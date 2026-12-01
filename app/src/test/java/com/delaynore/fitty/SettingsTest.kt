@@ -280,7 +280,7 @@ class SettingsTest {
             val installedBuild = PackageInfoCompat.getLongVersionCode(installed)
             compose.onNodeWithText("Настройки").performClick()
             compose.onNodeWithText("Приложение и обновления").assertIsDisplayed()
-            compose.onNodeWithText("F.").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("kinetic-brand-badge").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Fitty").assertIsDisplayed()
             compose.onNodeWithText("Версия ${installed.versionName} · сборка $installedBuild").assertIsDisplayed()
             compose.onNodeWithText("Проверка обновлений вручную").assertIsDisplayed()

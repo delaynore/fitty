@@ -1,6 +1,7 @@
 package com.delaynore.fitty.ui.settings
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -44,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.delaynore.fitty.R
 import com.delaynore.fitty.data.updates.FittyUpdate
 import com.delaynore.fitty.data.updates.UpdateCheckFailure
 import com.delaynore.fitty.data.updates.UpdateCheckResult
@@ -317,8 +322,8 @@ private fun RestTimerTile(
     ) {
         Text(
             text = formatRestDuration(restSeconds),
-            style = FittyTheme.typography.metric,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = FittyTheme.typography.displayMedium,
+            color = MaterialTheme.colorScheme.primary,
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -586,20 +591,49 @@ private fun UpdateCard(
 
 @Composable
 private fun KineticBrandBadge() {
-    Surface(
-        modifier = Modifier.size(44.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .testTag("kinetic-brand-badge"),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = "F.",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-            )
-        }
+        Image(
+            painter = painterResource(R.drawable.ic_launcher_background),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Image(
+            painter = painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+private fun UpdateStatusBanner(
+    text: String,
+    containerColor: Color,
+    borderColor: Color,
+    contentColor: Color,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = containerColor,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = contentColor,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        )
     }
 }
 
@@ -608,8 +642,10 @@ private fun UpdateCardStatusSlot(
     check: UpdateCheckState,
     install: UpdateInstallState,
 ) {
-    val errorColor = MaterialTheme.colorScheme.error
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val errorContainer = MaterialTheme.colorScheme.errorContainer
+    val errorBorder = FittyTheme.colors.errorBorder
+    val onErrorContainer = MaterialTheme.colorScheme.onErrorContainer
     when (install) {
         UpdateInstallState.Idle,
         UpdateInstallState.Warning -> when (check) {
@@ -652,12 +688,11 @@ private fun UpdateCardStatusSlot(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                UpdateCheckResult.UpToDate -> Text(
+                UpdateCheckResult.UpToDate -> UpdateStatusBanner(
                     text = "Сборка актуальна",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = mutedColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    borderColor = FittyTheme.colors.primaryBorder,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 UpdateCheckResult.NoStableRelease -> Text(
                     text = "Стабильных релизов пока нет",
@@ -666,16 +701,15 @@ private fun UpdateCardStatusSlot(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                is UpdateCheckResult.Failed -> Text(
+                is UpdateCheckResult.Failed -> UpdateStatusBanner(
                     text = when (result.reason) {
                         UpdateCheckFailure.Network -> "Не удалось подключиться. Проверь интернет и попробуй ещё раз."
                         UpdateCheckFailure.GitHub -> "Не удалось проверить обновления на GitHub. Попробуй ещё раз."
                         UpdateCheckFailure.MissingApk -> "В стабильном релизе нет подходящего APK для Fitty."
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = errorColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    containerColor = errorContainer,
+                    borderColor = errorBorder,
+                    contentColor = onErrorContainer,
                 )
             }
         }
@@ -735,31 +769,28 @@ private fun UpdateCardStatusSlot(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        is UpdateInstallState.DownloadFailed -> Text(
+        is UpdateInstallState.DownloadFailed -> UpdateStatusBanner(
             text = when (install.reason) {
                 UpdateDownloadFailure.Network -> "Не удалось скачать обновление. Проверь интернет и попробуй ещё раз."
                 UpdateDownloadFailure.Delivery -> "Не удалось получить APK целиком с GitHub. Попробуй ещё раз позже."
                 UpdateDownloadFailure.LocalWrite -> "Не удалось сохранить APK. Освободи место на устройстве и попробуй ещё раз."
                 UpdateDownloadFailure.InvalidApk -> "Скачанный APK повреждён или не соответствует релизу Fitty."
             },
-            style = MaterialTheme.typography.bodySmall,
-            color = errorColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            containerColor = errorContainer,
+            borderColor = errorBorder,
+            contentColor = onErrorContainer,
         )
-        UpdateInstallState.WorkoutCheckFailed -> Text(
+        UpdateInstallState.WorkoutCheckFailed -> UpdateStatusBanner(
             text = "Не удалось проверить, есть ли незавершённая тренировка.",
-            style = MaterialTheme.typography.bodySmall,
-            color = errorColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            containerColor = errorContainer,
+            borderColor = errorBorder,
+            contentColor = onErrorContainer,
         )
-        UpdateInstallState.InstallerUnavailable -> Text(
+        UpdateInstallState.InstallerUnavailable -> UpdateStatusBanner(
             text = "Не удалось открыть установщик Android.",
-            style = MaterialTheme.typography.bodySmall,
-            color = errorColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            containerColor = errorContainer,
+            borderColor = errorBorder,
+            contentColor = onErrorContainer,
         )
         UpdateInstallState.InstallCancelled -> Text(
             text = "Установка отменена.",
@@ -768,12 +799,11 @@ private fun UpdateCardStatusSlot(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        UpdateInstallState.InstallFailed -> Text(
+        UpdateInstallState.InstallFailed -> UpdateStatusBanner(
             text = "Android не смог установить обновление.",
-            style = MaterialTheme.typography.bodySmall,
-            color = errorColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            containerColor = errorContainer,
+            borderColor = errorBorder,
+            contentColor = onErrorContainer,
         )
     }
 }
