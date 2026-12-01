@@ -65,7 +65,9 @@ class WorkoutFormattingTest {
         assertNull(formatRecommendation(null, null))
         assertEquals("3 подх.", formatRecommendation(3, null))
         assertEquals("8 повт.", formatRecommendation(null, ExerciseGoal.Repetitions(8)))
+        assertEquals("8–12 повт.", formatRecommendation(null, ExerciseGoal.Repetitions(8, 12)))
         assertEquals("3 × 8", formatRecommendation(3, ExerciseGoal.Repetitions(8)))
+        assertEquals("3 × 8–12", formatRecommendation(3, ExerciseGoal.Repetitions(8, 12)))
         assertEquals("2 × 30 с", formatRecommendation(2, ExerciseGoal.Duration(30)))
         assertEquals("4 × 1,5 м", formatRecommendation(4, ExerciseGoal.Distance(1.5)))
     }

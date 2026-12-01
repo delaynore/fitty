@@ -10,7 +10,11 @@ internal data class WorkoutSummary(
     val programName: String,
     val dayName: String,
     val finishedAtMillis: Long?,
-)
+    val programId: Long? = null,
+) {
+    fun matchesProgram(programId: Long, programName: String): Boolean =
+        if (this.programId != null) this.programId == programId else this.programName == programName
+}
 
 internal data class LoggedSet(val position: Int, val result: SetResult, val id: Long = 0)
 
@@ -30,7 +34,16 @@ internal data class RemovedWorkoutSet(val set: LoggedSet?)
 
 internal data class WorkoutSession(val summary: WorkoutSummary, val exercises: List<WorkoutExercise>)
 
-internal data class InProgressWorkout(val id: Long, val dayName: String, val setCount: Int)
+internal data class InProgressWorkout(
+    val id: Long,
+    val dayName: String,
+    val setCount: Int,
+    val programId: Long? = null,
+    val programName: String = "",
+) {
+    fun matchesProgram(programId: Long, programName: String): Boolean =
+        if (this.programId != null) this.programId == programId else this.programName == programName
+}
 
 internal interface WorkoutsRepository {
     val inProgressWorkout: Flow<InProgressWorkout?>

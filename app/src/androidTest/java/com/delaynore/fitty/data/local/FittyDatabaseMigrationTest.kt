@@ -14,12 +14,14 @@ import com.delaynore.fitty.data.exercises.RoomExerciseCatalogRepository
 import com.delaynore.fitty.data.programs.RoomProgramsRepository
 import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.domain.LightWeekRule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -41,12 +43,12 @@ class FittyDatabaseMigrationTest {
 
     @Test
     @MigrationTest
-    fun migratesEveryVersionFromOneToEightAndPreservesWorkoutData() = runBlocking {
+    fun migratesEveryVersionFromOneToNineAndPreservesWorkoutData() = runBlocking {
         helper.createDatabase(databaseName, 1).let { database ->
             try { insertVersionOneRecords(database) } finally { database.close() }
         }
 
-        for (targetVersion in 2..8) {
+        for (targetVersion in 2..9) {
             helper.runMigrationsAndValidate(databaseName, targetVersion, true, *migrations)
         }
 
@@ -141,11 +143,69 @@ class FittyDatabaseMigrationTest {
         }
     }
 
+    @Test
+    @MigrationTest
+    fun migrationEightToNinePreservesDataAndSetsProgressionDefaultsByType() = runBlocking {
+        helper.createDatabase(databaseName, 8).let { database ->
+            try {
+                database.execSQL("INSERT INTO training_programs (name, id) VALUES ('Strength', 1)")
+                database.execSQL("INSERT INTO training_days (programId, name, id) VALUES (1, 'Day A', 10)")
+                database.execSQL("INSERT INTO training_days (programId, name, id) VALUES (1, 'Day B', 11)")
+                database.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, recommendedSets, recommendedRepetitions, id, position, type) " +
+                        "VALUES (10, 'Bench', 3, 8, 100, 0, 'WEIGHT_AND_REPS')",
+                )
+                database.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, recommendedSets, recommendedRepetitions, id, position, type) " +
+                        "VALUES (10, 'Pull-up', 3, 10, 101, 1, 'REPS')",
+                )
+                database.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, recommendedSets, recommendedDurationSeconds, id, position, type) " +
+                        "VALUES (11, 'Plank', 2, 45, 102, 0, 'DURATION')",
+                )
+                database.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, recommendedSets, recommendedDistanceMeters, id, position, type) " +
+                        "VALUES (11, 'Run', 1, 1000.0, 103, 1, 'DISTANCE')",
+                )
+                database.execSQL("INSERT INTO home_program (programId, id) VALUES (1, 0)")
+                insertSession(database, id = 200, finishedAtMillis = 2_000)
+                insertSession(database, id = 201)
+            } finally { database.close() }
+        }
+
+        helper.runMigrationsAndValidate(databaseName, 9, true, *migrations)
+
+        withOpenDatabase { database ->
+            val programs = RoomProgramsRepository(database)
+            val program = requireNotNull(programs.homeProgram.first())
+            assertEquals("Strength", program.name)
+            assertFalse(program.alternatingWeeks)
+            assertEquals(LightWeekRule.EASIER_SETS, program.lightWeekRule)
+            assertEquals(listOf("Day A", "Day B"), program.days.map { it.name })
+            val allExercises = program.days.flatMap { it.exercises }
+            assertEquals(listOf(true, true, false, false), allExercises.map { it.progressionEnabled })
+            assertEquals(listOf(false, false, false, false), allExercises.map { it.lightManualOverride })
+
+            val workouts = RoomWorkoutsRepository(database)
+            val completed = workouts.history.first().single()
+            assertEquals(200L, completed.id)
+            assertNull(completed.programId)
+            assertTrue(completed.matchesProgram(1L, "Strength"))
+
+            val active = requireNotNull(workouts.inProgressWorkout.first())
+            assertEquals(201L, active.id)
+            assertNull(active.programId)
+            assertEquals("Strength", active.programName)
+            assertTrue(active.matchesProgram(1L, "Strength"))
+        }
+    }
+
     private val migrations: Array<Migration>
         get() = FittyDatabase_Impl().createAutoMigrations(
             mapOf(
                 PreserveLegacySetTypes::class to PreserveLegacySetTypes(),
                 PreserveWorkoutReplacementLocks::class to PreserveWorkoutReplacementLocks(),
+                SetDefaultProgressionByExerciseType::class to SetDefaultProgressionByExerciseType(),
             ),
         ).toTypedArray()
 
