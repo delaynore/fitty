@@ -1,9 +1,11 @@
 package com.delaynore.fitty.ui.settings
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -32,6 +34,7 @@ internal fun SettingsScreen(
     updates: UpdateCoordinator,
     onBack: (() -> Unit)?,
     onBrowseExercises: () -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
     onUpdate: () -> Unit,
 ) {
     val state by updates.uiState.collectAsStateWithLifecycle()
@@ -39,6 +42,7 @@ internal fun SettingsScreen(
         installedApp = state.installedApp,
         check = state.updateCheck,
         install = state.updateInstall,
+        scrollState = scrollState,
         onBack = onBack,
         onBrowseExercises = onBrowseExercises,
         onCheck = updates::checkForUpdate,
@@ -63,8 +67,9 @@ internal fun SettingsContent(
     onDismissWarning: () -> Unit,
     onCancelDownload: () -> Unit,
     onContinueInstallation: () -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
-    ScreenColumn {
+    ScreenColumn(scrollState = scrollState) {
         PageHeader("Настройки", onBack)
         OutlinedButton(onClick = onBrowseExercises, modifier = Modifier.fillMaxWidth()) {
             Text("Каталог упражнений")

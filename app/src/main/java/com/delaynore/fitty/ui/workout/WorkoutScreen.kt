@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.workout
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -91,6 +92,7 @@ internal fun WorkoutScreen(id: Long, activeWorkout: ActiveWorkoutState, onBack: 
     }
     val state by activeWorkout.uiState.collectAsStateWithLifecycle()
     val current = state.takeIf { it.sessionId == id } ?: WorkoutUiState()
+    BackHandler(enabled = current.saving) {}
     val workout = current.session
     val finished = !current.saving && workout?.summary?.finishedAtMillis != null
     val missing = current.sessionLoaded && !current.saving && workout == null

@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.home
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +39,7 @@ internal fun HomeScreen(
     onCreateProgram: () -> Unit,
     onPrograms: () -> Unit,
     onWorkout: (Long) -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     UiEventEffect(state.pendingEvent, viewModel::consumeEvent) { event ->
@@ -44,6 +47,7 @@ internal fun HomeScreen(
     }
     HomeContent(
         state, onCreateProgram, onPrograms, onWorkout,
+        scrollState = scrollState,
         onSelectDay = viewModel::selectDay,
         onStartWorkout = viewModel::startWorkout,
         onConfirmCancelWorkout = viewModel::confirmCancelWorkout,
@@ -58,13 +62,14 @@ private fun HomeContent(
     onCreateProgram: () -> Unit,
     onPrograms: () -> Unit,
     onWorkout: (Long) -> Unit,
+    scrollState: ScrollState,
     onSelectDay: (Long) -> Unit,
     onStartWorkout: () -> Unit,
     onConfirmCancelWorkout: (Long) -> Unit,
     onDismissCancelWorkout: () -> Unit,
     onCancelWorkout: (Long) -> Unit,
 ) {
-    ScreenColumn {
+    ScreenColumn(scrollState = scrollState) {
         PageHeader("Fitty")
         val program = state.program
         val inProgress = state.inProgressWorkout

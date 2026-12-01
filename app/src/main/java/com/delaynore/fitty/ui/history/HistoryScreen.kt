@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -55,12 +57,17 @@ private val HistoryDateFormat = DateTimeFormatter.ofPattern("d MMMM uuuu", Local
 private val HistoryTimeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.forLanguageTag("ru"))
 
 @Composable
-internal fun HistoryScreen(viewModel: HistoryViewModel, onOpen: (Long) -> Unit) {
+internal fun HistoryScreen(
+    viewModel: HistoryViewModel,
+    listState: LazyListState = rememberLazyListState(),
+    onOpen: (Long) -> Unit,
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val state = uiState.history
 
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = listState,
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

@@ -4,9 +4,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -20,10 +23,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -65,6 +70,7 @@ import com.delaynore.fitty.ui.workout.WorkoutScreen
 import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.exercises.ExerciseEditorEvent
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 internal sealed interface TabRoute
@@ -102,6 +108,10 @@ internal fun FittyNavigation(container: AppContainer) {
     val current by nav.currentBackStackEntryAsState()
     val selected = current?.destination
     val back: () -> Unit = { nav.popBackStack() }
+    val homeScroll = rememberScrollState()
+    val historyListState = rememberLazyListState()
+    val settingsScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     UpdateInstallerEffect(container.updates, container.updateInstaller) {
         selected?.hasRoute<SettingsRoute>() == true
     }
@@ -111,7 +121,24 @@ internal fun FittyNavigation(container: AppContainer) {
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (bottomTabs.any { selected?.hasRoute(it.route::class) == true }) {
-                TabBar(selected, nav::selectTab)
+                TabBar(selected) { route ->
+                    if (selected?.hasRoute(route::class) == true) {
+                        scope.launch {
+                            when (route) {
+                                HomeRoute -> if (homeScroll.value > 0) homeScroll.animateScrollTo(0)
+                                HistoryRoute -> if (
+                                    historyListState.firstVisibleItemIndex > 0 ||
+                                    historyListState.firstVisibleItemScrollOffset > 0
+                                ) {
+                                    historyListState.animateScrollToItem(0)
+                                }
+                                SettingsRoute -> if (settingsScroll.value > 0) settingsScroll.animateScrollTo(0)
+                            }
+                        }
+                    } else {
+                        nav.selectTab(route)
+                    }
+                }
             }
         },
     ) { padding ->
@@ -129,6 +156,7 @@ internal fun FittyNavigation(container: AppContainer) {
                     onCreateProgram = { nav.navigate(ProgramEditorGraph()) },
                     onPrograms = { nav.navigate(ProgramsRoute) },
                     onWorkout = { nav.navigate(WorkoutRoute(it)) },
+                    scrollState = homeScroll,
                 )
             }
             composable<ProgramsRoute> {
@@ -209,7 +237,7 @@ internal fun FittyNavigation(container: AppContainer) {
             }
             composable<HistoryRoute> {
                 val history = viewModel { HistoryViewModel(container.workouts) }
-                HistoryScreen(history) { nav.navigate(WorkoutDetailsRoute(it)) }
+                HistoryScreen(history, listState = historyListState) { nav.navigate(WorkoutDetailsRoute(it)) }
             }
             composable<WorkoutDetailsRoute> { entry ->
                 val id = entry.toRoute<WorkoutDetailsRoute>().workoutId
@@ -217,7 +245,12 @@ internal fun FittyNavigation(container: AppContainer) {
                 WorkoutDetailsScreen(id, details, back)
             }
             composable<SettingsRoute> {
-                SettingsScreen(container.updates, null, { nav.navigate(BrowseCatalogRoute) }) {
+                SettingsScreen(
+                    updates = container.updates,
+                    onBack = null,
+                    onBrowseExercises = { nav.navigate(BrowseCatalogRoute) },
+                    scrollState = settingsScroll,
+                ) {
                     container.updates.startUpdate(hasUnsavedInput = false)
                 }
             }
@@ -375,9 +408,12 @@ private fun CatalogCard(
 @Composable
 private fun TabBar(selected: NavDestination?, onSelect: (TabRoute) -> Unit) {
     NavigationBar(
-        modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(26.dp)),
+        modifier = Modifier
+            .navigationBarsPadding()
+            .height(64.dp)
+            .testTag("bottom-nav-bar"),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp,
         windowInsets = WindowInsets(0, 0, 0, 0),
     ) {
         bottomTabs.forEach { tab ->
