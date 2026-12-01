@@ -10,7 +10,9 @@ import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
 import com.delaynore.fitty.ui.settings.InstalledApp
 import com.delaynore.fitty.ui.settings.UpdateCoordinator
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState
+import com.delaynore.fitty.domain.TimerSignalPlayer
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
+import com.delaynore.fitty.platform.workout.AndroidTimerSignalPlayer
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutPreferencesStore
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutTimerStore
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,7 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
     val catalog = RoomExerciseCatalogRepository(application.database)
     val workoutPreferences: WorkoutPreferencesStore =
         SharedPreferencesWorkoutPreferencesStore(application, application.databaseName)
+    val timerSignalPlayer: TimerSignalPlayer = AndroidTimerSignalPlayer(application, scope)
     val updateInstaller = application.updateInstaller
 
     val updates by lazy {
@@ -56,5 +59,8 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
         updates.pendingPermissionVersionCode?.let { putLong("pendingUpdatePermissionVersion", it) }
     }
 
-    fun close() = scope.cancel()
+    fun close() {
+        timerSignalPlayer.stop()
+        scope.cancel()
+    }
 }

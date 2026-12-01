@@ -2,10 +2,13 @@ package com.delaynore.fitty.domain
 
 import kotlinx.coroutines.flow.StateFlow
 
-internal enum class TimerSound {
-    SOFT_CHIME,
-    BEEP,
-    SILENT,
+internal enum class TimerSound(val durationMillis: Int) {
+    SOFT_CHIME(650),
+    DOUBLE_BEEP(520),
+    GONG(880),
+    CLICK(260),
+    BRIGHT_CHORD(680),
+    NONE(0),
 }
 
 internal data class WorkoutPreferences(

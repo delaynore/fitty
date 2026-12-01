@@ -38,7 +38,7 @@ class SharedPreferencesWorkoutPreferencesStoreTest {
             restDefaultSeconds = 180,
             restAutoStart = false,
             oneRmFormula = OneRmFormula.BRZYCKI,
-            timerSound = TimerSound.SILENT,
+            timerSound = TimerSound.NONE,
             timerVibrationEnabled = false,
             readinessCheckInEnabled = false,
             loadPromptsEnabled = false,
