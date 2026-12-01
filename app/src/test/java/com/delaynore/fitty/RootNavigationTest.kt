@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.ui.FittyConfirmationSheet
@@ -63,7 +64,7 @@ class RootNavigationTest {
         compose.awaitText("Приложение и обновления")
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
 
-        compose.onNodeWithText("Каталог упражнений").performClick()
+        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
         compose.awaitText("Каталог упражнений")
         compose.onNodeWithTag("bottom-nav-bar").assertDoesNotExist()
 

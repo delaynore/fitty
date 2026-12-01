@@ -1,6 +1,7 @@
 package com.delaynore.fitty.ui.settings
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -20,8 +22,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -31,11 +37,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.updates.UpdateCheckFailure
 import com.delaynore.fitty.data.updates.UpdateCheckResult
 import com.delaynore.fitty.data.updates.UpdateDownloadFailure
+import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.PageHeader
+import com.delaynore.fitty.ui.RestTimerSettingsSheet
 import com.delaynore.fitty.ui.ScreenColumn
+import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
 internal fun SettingsScreen(
@@ -47,6 +56,9 @@ internal fun SettingsScreen(
     SettingsContent(
         state = state,
         scrollState = scrollState,
+        onSelectRestSeconds = viewModel::setRestDefaultSeconds,
+        onStepRestSeconds = viewModel::stepRestDefaultSeconds,
+        onToggleRestAutoStart = viewModel::setRestAutoStart,
         onToggleReadinessCheckIn = viewModel::setReadinessCheckInEnabled,
         onToggleLoadPrompts = viewModel::setLoadPromptsEnabled,
         onBrowseExercises = onBrowseExercises,
@@ -62,6 +74,9 @@ internal fun SettingsScreen(
 @Composable
 internal fun SettingsContent(
     state: SettingsUiState,
+    onSelectRestSeconds: (Int) -> Unit,
+    onStepRestSeconds: (Int) -> Unit,
+    onToggleRestAutoStart: (Boolean) -> Unit,
     onToggleReadinessCheckIn: (Boolean) -> Unit,
     onToggleLoadPrompts: (Boolean) -> Unit,
     onBrowseExercises: () -> Unit,
@@ -76,11 +91,17 @@ internal fun SettingsContent(
     val installedApp = state.installedApp
     val check = state.updateCheck
     val install = state.updateInstall
+    var showRestTimerSheet by rememberSaveable { mutableStateOf(false) }
 
     ScreenColumn(scrollState = scrollState) {
         PageHeader("Настройки")
 
         SettingsSection("Тренировка") {
+            RestTimerTile(
+                restSeconds = state.restDefaultSeconds,
+                autoStart = state.restAutoStart,
+                onClick = { showRestTimerSheet = true },
+            )
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = MaterialTheme.shapes.large,
@@ -167,6 +188,16 @@ internal fun SettingsContent(
             }
         }
     }
+    if (showRestTimerSheet) {
+        RestTimerSettingsSheet(
+            restSeconds = state.restDefaultSeconds,
+            autoStart = state.restAutoStart,
+            onSelectRestSeconds = onSelectRestSeconds,
+            onStepRestSeconds = onStepRestSeconds,
+            onAutoStartChange = onToggleRestAutoStart,
+            onDismiss = { showRestTimerSheet = false },
+        )
+    }
     if (install == UpdateInstallState.Warning) {
         FittyConfirmationSheet(
             title = "Продолжить обновление?",
@@ -176,6 +207,62 @@ internal fun SettingsContent(
             onDismiss = onDismissWarning,
         ) {
             Text("Сохранённые программы и записанные подходы останутся. Несохранённый ввод может пропасть.")
+        }
+    }
+}
+
+@Composable
+private fun RestTimerTile(
+    restSeconds: Int,
+    autoStart: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SettingsIconTile(FittyIcon.Stopwatch)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("Таймер отдыха", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (autoStart) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                    }
+                    Text(
+                        text = if (autoStart) "Автостарт вкл." else "Старт вручную",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (autoStart) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+            Text(
+                text = WorkoutPreferences.formatRestDuration(restSeconds),
+                style = FittyTheme.typography.displayMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }

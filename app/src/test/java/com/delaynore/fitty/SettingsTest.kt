@@ -9,6 +9,9 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -86,6 +89,52 @@ class SettingsTest {
             compose.onNodeWithText("Настройки").performClick()
             compose.onNodeWithText("Опрос о самочувствии").assertIsOff()
             compose.onNodeWithText("Подсказки по нагрузке").assertIsOff()
+        }
+    }
+
+    @Test
+    fun restTimerTileAndSheetUpdateDurationRespectBoundsAndPersistAutoStart() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("Настройки").performClick()
+            compose.onNodeWithText("Таймер отдыха").assertIsDisplayed()
+            compose.onNodeWithText("2:00").assertIsDisplayed()
+            compose.onNodeWithText("Автостарт вкл.").assertIsDisplayed()
+
+            compose.onNodeWithText("Таймер отдыха").performClick()
+            compose.onNodeWithText("Настройка синхронизируется с экраном тренировки.").assertIsDisplayed()
+            compose.onNode(isSelectable() and hasText("2:00")).assertIsSelected()
+
+            // Select preset 1:00 and step down to lower bound 0:15
+            compose.onNode(isSelectable() and hasText("1:00")).performClick()
+            compose.onNode(isSelectable() and hasText("1:00")).assertIsSelected()
+            repeat(3) {
+                compose.onNodeWithContentDescription("Уменьшить на 15 секунд").performClick()
+            }
+            compose.onNodeWithContentDescription("Уменьшить на 15 секунд").assertIsNotEnabled()
+            compose.onNodeWithContentDescription("Увеличить на 15 секунд").assertIsEnabled()
+
+            // Select preset 1:30, then 3:00, then step +15s to 3:15
+            compose.onNode(isSelectable() and hasText("1:30")).performClick()
+            compose.onNode(isSelectable() and hasText("1:30")).assertIsSelected()
+            compose.onNode(isSelectable() and hasText("3:00")).performClick()
+            compose.onNode(isSelectable() and hasText("3:00")).assertIsSelected()
+            compose.onNodeWithContentDescription("Увеличить на 15 секунд").performClick()
+
+            // Disable auto-start and close sheet
+            compose.onNodeWithText("Автозапуск после подхода").assertIsOn().performClick()
+            compose.onNodeWithText("Автозапуск после подхода").assertIsOff()
+            compose.onNodeWithText("Готово").performClick()
+
+            compose.onNodeWithText("3:15").assertIsDisplayed()
+            compose.onNodeWithText("Старт вручную").assertIsDisplayed()
+        }
+
+        application.clearAppContainer()
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("Настройки").performClick()
+            compose.onNodeWithText("3:15").assertIsDisplayed()
+            compose.onNodeWithText("Старт вручную").assertIsDisplayed()
         }
     }
 

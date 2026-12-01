@@ -58,9 +58,44 @@ class SettingsViewModelTest {
         val store = InMemoryWorkoutPreferencesStore()
         val viewModel = createViewModel(store, this)
 
+        assertEquals(120, viewModel.uiState.value.restDefaultSeconds)
+        assertTrue(viewModel.uiState.value.restAutoStart)
         assertTrue(viewModel.uiState.value.readinessCheckInEnabled)
         assertTrue(viewModel.uiState.value.loadPromptsEnabled)
         assertEquals(InstalledApp("2.0", 20), viewModel.uiState.value.installedApp)
+    }
+
+    @Test
+    fun updatingRestTimerClampsStepsAndPersistsAutoStart() = runTest(testDispatcher) {
+        val store = InMemoryWorkoutPreferencesStore()
+        val viewModel = createViewModel(store, this)
+        val collectJob = launch { viewModel.uiState.collect {} }
+
+        viewModel.stepRestDefaultSeconds(1)
+        advanceUntilIdle()
+        assertEquals(135, store.preferences.value.restDefaultSeconds)
+        assertEquals(135, viewModel.uiState.value.restDefaultSeconds)
+
+        viewModel.setRestDefaultSeconds(60)
+        advanceUntilIdle()
+        assertEquals(60, viewModel.uiState.value.restDefaultSeconds)
+
+        viewModel.setRestDefaultSeconds(15)
+        viewModel.stepRestDefaultSeconds(-1)
+        advanceUntilIdle()
+        assertEquals(15, viewModel.uiState.value.restDefaultSeconds)
+
+        viewModel.setRestDefaultSeconds(600)
+        viewModel.stepRestDefaultSeconds(1)
+        advanceUntilIdle()
+        assertEquals(600, viewModel.uiState.value.restDefaultSeconds)
+
+        viewModel.setRestAutoStart(false)
+        advanceUntilIdle()
+        assertFalse(store.preferences.value.restAutoStart)
+        assertFalse(viewModel.uiState.value.restAutoStart)
+
+        collectJob.cancel()
     }
 
     @Test

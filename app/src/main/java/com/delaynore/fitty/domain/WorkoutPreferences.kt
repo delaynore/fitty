@@ -32,10 +32,27 @@ internal data class WorkoutPreferences(
         const val MIN_REST_SECONDS = 15
         const val MAX_REST_SECONDS = 600
         const val REST_STEP_SECONDS = 15
+        val REST_PRESET_SECONDS: List<Int> = listOf(60, 90, 120, 180)
 
         fun normalizeRestSeconds(seconds: Int): Int {
             val clamped = seconds.coerceIn(MIN_REST_SECONDS, MAX_REST_SECONDS)
             return ((clamped + REST_STEP_SECONDS / 2) / REST_STEP_SECONDS) * REST_STEP_SECONDS
+        }
+
+        fun stepRestSeconds(currentSeconds: Int, deltaSteps: Int): Int =
+            normalizeRestSeconds(normalizeRestSeconds(currentSeconds) + deltaSteps * REST_STEP_SECONDS)
+
+        fun canDecrementRestSeconds(seconds: Int): Boolean =
+            normalizeRestSeconds(seconds) > MIN_REST_SECONDS
+
+        fun canIncrementRestSeconds(seconds: Int): Boolean =
+            normalizeRestSeconds(seconds) < MAX_REST_SECONDS
+
+        fun formatRestDuration(seconds: Int): String {
+            val normalized = normalizeRestSeconds(seconds)
+            val minutes = normalized / 60
+            val remainder = normalized % 60
+            return "$minutes:${remainder.toString().padStart(2, '0')}"
         }
     }
 }

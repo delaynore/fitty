@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.stateIn
 
 @Immutable
 internal data class SettingsUiState(
+    val restDefaultSeconds: Int = WorkoutPreferences.DEFAULT_REST_SECONDS,
+    val restAutoStart: Boolean = true,
     val readinessCheckInEnabled: Boolean = true,
     val loadPromptsEnabled: Boolean = true,
     val installedApp: InstalledApp = InstalledApp("", 0),
@@ -33,6 +35,22 @@ internal class SettingsViewModel(
         initialValue = buildUiState(preferencesStore.preferences.value, updates.uiState.value),
     )
 
+    fun setRestDefaultSeconds(seconds: Int) {
+        preferencesStore.update {
+            it.copy(restDefaultSeconds = WorkoutPreferences.normalizeRestSeconds(seconds))
+        }
+    }
+
+    fun stepRestDefaultSeconds(deltaSteps: Int) {
+        preferencesStore.update {
+            it.copy(restDefaultSeconds = WorkoutPreferences.stepRestSeconds(it.restDefaultSeconds, deltaSteps))
+        }
+    }
+
+    fun setRestAutoStart(enabled: Boolean) {
+        preferencesStore.update { it.copy(restAutoStart = enabled) }
+    }
+
     fun setReadinessCheckInEnabled(enabled: Boolean) {
         preferencesStore.update { it.copy(readinessCheckInEnabled = enabled) }
     }
@@ -52,6 +70,8 @@ internal class SettingsViewModel(
         preferences: WorkoutPreferences,
         updateState: UpdateUiState,
     ) = SettingsUiState(
+        restDefaultSeconds = preferences.restDefaultSeconds,
+        restAutoStart = preferences.restAutoStart,
         readinessCheckInEnabled = preferences.readinessCheckInEnabled,
         loadPromptsEnabled = preferences.loadPromptsEnabled,
         installedApp = updateState.installedApp,
