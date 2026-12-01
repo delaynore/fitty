@@ -61,7 +61,6 @@ internal fun CatalogFiltersDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -71,12 +70,17 @@ internal fun CatalogFiltersDialog(
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.semantics { heading() },
             )
-            CatalogFilterOptions(
-                filters = draft,
-                onMuscleChange = { draft = draft.copy(muscle = it) },
-                onRoleChange = { draft = draft.copy(role = it) },
-                onToggleEquipment = { draft = draft.toggleEquipment(it) },
-            )
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CatalogFilterOptions(
+                    filters = draft,
+                    onMuscleChange = { draft = draft.copy(muscle = it) },
+                    onRoleChange = { draft = draft.copy(role = it) },
+                    onToggleEquipment = { draft = draft.toggleEquipment(it) },
+                )
+            }
             Button(
                 onClick = { onApply(draft) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -97,7 +101,6 @@ private fun CatalogFilterOptions(
     onToggleEquipment: (Equipment) -> Unit,
 ) {
     Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text("Мышечная группа", style = MaterialTheme.typography.titleSmall)
