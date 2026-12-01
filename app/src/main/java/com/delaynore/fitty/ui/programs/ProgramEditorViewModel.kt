@@ -3,12 +3,17 @@ package com.delaynore.fitty.ui.programs
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.exercises.usesRepetitions
 import com.delaynore.fitty.data.programs.ProgramsRepository
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.domain.DAY_NAME_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.LightTargetResult
+import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.calculateLightTarget
 import com.delaynore.fitty.domain.inputText
 import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.domain.trimmedGraphemeCount
@@ -29,12 +34,38 @@ internal data class ExerciseDraft(
     val target: String = "",
     val catalogExerciseId: String? = null,
     val type: ExerciseType = ExerciseType.WEIGHT_AND_REPS,
+    val progressionEnabled: Boolean = type.usesRepetitions,
+    val lightManualOverride: Boolean = false,
+    val lightRecommendedSets: Int? = null,
+    val lightGoal: ExerciseGoal? = null,
 ) {
     val valid: Boolean
         get() = name.isNotBlank() && sets.validRecommendation() && validTarget
 
     val goal get() = type.parseGoal(target)
     val validTarget get() = target.isBlank() || goal != null
+
+    fun withRecalculatedLight(rule: LightWeekRule): ExerciseDraft {
+        if (lightManualOverride) return this
+        val result = calculateLightTarget(
+            type = type,
+            heavySets = sets.trim().toIntOrNull(),
+            heavyGoal = goal,
+            rule = rule,
+            progressionEnabled = progressionEnabled,
+            heavyValid = sets.validRecommendation() && validTarget,
+        )
+        return when (result) {
+            is LightTargetResult.Computed -> copy(
+                lightRecommendedSets = result.sets,
+                lightGoal = result.goal,
+            )
+            LightTargetResult.PausedInvalidHeavy -> this
+        }
+    }
+
+    fun withoutAutoLight(): ExerciseDraft =
+        if (lightManualOverride) this else copy(lightRecommendedSets = null, lightGoal = null)
 
     fun toExercise() = TrainingExercise(
         id = id,
@@ -43,6 +74,10 @@ internal data class ExerciseDraft(
         goal = goal,
         catalogExerciseId = catalogExerciseId,
         type = type,
+        progressionEnabled = progressionEnabled,
+        lightManualOverride = lightManualOverride,
+        lightRecommendedSets = lightRecommendedSets,
+        lightGoal = lightGoal,
     )
 }
 
@@ -66,8 +101,12 @@ internal data class ProgramEditorUiState(
     val programId: Long = 0,
     val name: String = "",
     val days: List<TrainingDayDraft> = emptyList(),
+    val alternatingWeeks: Boolean = false,
+    val lightWeekRule: LightWeekRule = LightWeekRule.EASIER_SETS,
     val initialName: String = "",
     val initialDays: List<TrainingDayDraft> = emptyList(),
+    val initialAlternatingWeeks: Boolean = false,
+    val initialLightWeekRule: LightWeekRule = LightWeekRule.EASIER_SETS,
     val undoDeadlines: Map<Long, Long> = emptyMap(),
     val editingDayId: Long? = null,
     val saving: Boolean = false,
@@ -79,7 +118,13 @@ internal data class ProgramEditorUiState(
     val visibleDays get() = days.filterNot { it.id in undoDeadlines }
     val removedDays get() = undoDeadlines.keys.mapNotNull { id -> days.find { it.id == id } }
     val editingDay get() = days.find { it.id == editingDayId }
-    val hasChanges get() = name != initialName || visibleDays != initialDays
+    val manualLightOverridesCount: Int
+        get() = visibleDays.sumOf { day -> day.exercises.count { it.lightManualOverride } }
+    val hasChanges
+        get() = name != initialName ||
+            visibleDays != initialDays ||
+            alternatingWeeks != initialAlternatingWeeks ||
+            lightWeekRule != initialLightWeekRule
     val editingExistingProgram get() = programId > 0
 }
 
@@ -99,23 +144,85 @@ internal class ProgramEditorViewModel(
 
     fun openEditor(program: TrainingProgram? = null) {
         val name = program?.name.orEmpty()
+        val alternatingWeeks = program?.alternatingWeeks ?: false
+        val lightWeekRule = program?.lightWeekRule ?: LightWeekRule.EASIER_SETS
         val days = program?.days.orEmpty().map { day ->
             TrainingDayDraft(day.id, day.name, day.exercises.map { exercise ->
                 ExerciseDraft(
-                    exercise.id,
-                    exercise.name,
-                    exercise.recommendedSets?.toString().orEmpty(),
-                    exercise.goal?.inputText().orEmpty(),
-                    exercise.catalogExerciseId,
-                    exercise.type,
+                    id = exercise.id,
+                    name = exercise.name,
+                    sets = exercise.recommendedSets?.toString().orEmpty(),
+                    target = exercise.goal?.inputText().orEmpty(),
+                    catalogExerciseId = exercise.catalogExerciseId,
+                    type = exercise.type,
+                    progressionEnabled = exercise.progressionEnabled,
+                    lightManualOverride = exercise.lightManualOverride,
+                    lightRecommendedSets = exercise.lightRecommendedSets,
+                    lightGoal = exercise.lightGoal,
                 )
             })
         }
         state.update {
             it.copy(
-                draftVersion = it.draftVersion + 1, editing = true, programId = program?.id ?: 0,
-                name = name, days = days, initialName = name, initialDays = days,
-                undoDeadlines = emptyMap(), editingDayId = null, error = null, showProgramErrors = false, showDayErrors = false,
+                draftVersion = it.draftVersion + 1,
+                editing = true,
+                programId = program?.id ?: 0,
+                name = name,
+                days = days,
+                alternatingWeeks = alternatingWeeks,
+                lightWeekRule = lightWeekRule,
+                initialName = name,
+                initialDays = days,
+                initialAlternatingWeeks = alternatingWeeks,
+                initialLightWeekRule = lightWeekRule,
+                undoDeadlines = emptyMap(),
+                editingDayId = null,
+                error = null,
+                showProgramErrors = false,
+                showDayErrors = false,
+            )
+        }
+    }
+
+    fun setAlternatingWeeks(enabled: Boolean) {
+        state.update { current ->
+            if (current.alternatingWeeks == enabled) return@update current
+            val nextRule = if (enabled && !current.initialAlternatingWeeks && current.days == current.initialDays) {
+                LightWeekRule.EASIER_SETS
+            } else {
+                current.lightWeekRule
+            }
+            val updatedDays = current.days.map { day ->
+                day.copy(
+                    exercises = day.exercises.map { exercise ->
+                        if (enabled) exercise.withRecalculatedLight(nextRule)
+                        else exercise.withoutAutoLight()
+                    },
+                )
+            }
+            current.copy(
+                alternatingWeeks = enabled,
+                lightWeekRule = nextRule,
+                days = updatedDays,
+                error = null,
+            )
+        }
+    }
+
+    fun changeLightWeekRule(rule: LightWeekRule) {
+        state.update { current ->
+            if (current.lightWeekRule == rule) return@update current
+            val updatedDays = if (current.alternatingWeeks) {
+                current.days.map { day ->
+                    day.copy(exercises = day.exercises.map { it.withRecalculatedLight(rule) })
+                }
+            } else {
+                current.days
+            }
+            current.copy(
+                lightWeekRule = rule,
+                days = updatedDays,
+                error = null,
             )
         }
     }
@@ -237,7 +344,13 @@ internal class ProgramEditorViewModel(
             state.update { it.copy(pendingEvent = ProgramEditorEvent.OpenDay(invalidDay.id)) }
             return
         }
-        val program = TrainingProgram(current.programId, current.name.trim(), days.map { it.toDay() })
+        val program = TrainingProgram(
+            id = current.programId,
+            name = current.name.trim(),
+            days = days.map { it.toDay() },
+            alternatingWeeks = current.alternatingWeeks,
+            lightWeekRule = current.lightWeekRule,
+        )
         viewModelScope.launchPersistenceSave(
             state = state,
             isBusy = { it.saving },

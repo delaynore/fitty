@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.DAY_NAME_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.PROGRAM_NAME_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.evaluateTextLimit
 import com.delaynore.fitty.domain.validateDayName
@@ -72,6 +73,8 @@ internal fun ProgramEditorScreen(
     ProgramEditorContent(
         state, onBack,
         onNameChange = viewModel::changeName,
+        onAlternatingWeeksChange = viewModel::setAlternatingWeeks,
+        onLightWeekRuleChange = viewModel::changeLightWeekRule,
         onRemoveDay = viewModel::removeDay,
         onRestoreDay = viewModel::restoreDay,
         onOpenDay = viewModel::openDay,
@@ -81,10 +84,12 @@ internal fun ProgramEditorScreen(
 }
 
 @Composable
-private fun ProgramEditorContent(
+internal fun ProgramEditorContent(
     state: ProgramEditorUiState,
     onBack: () -> Unit,
     onNameChange: (String) -> Unit,
+    onAlternatingWeeksChange: (Boolean) -> Unit,
+    onLightWeekRuleChange: (LightWeekRule) -> Unit,
     onRemoveDay: (Long) -> Unit,
     onRestoreDay: (Long) -> Unit,
     onOpenDay: (Long) -> Unit,
@@ -92,6 +97,7 @@ private fun ProgramEditorContent(
     onSave: () -> Unit,
 ) {
     val focus = LocalFocusManager.current
+    var showRuleSheet by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxHeight()) {
         ScreenColumn(Modifier.weight(1f)) {
             PageHeader(
@@ -111,6 +117,20 @@ private fun ProgramEditorContent(
                 isError = programNameError != null,
                 supportingText = limitSupportingText(programNameLimit, programNameError),
                 modifier = Modifier.fillMaxWidth().testTag("program-name"),
+            )
+            WeeksAndLoadCard(
+                alternatingWeeks = state.alternatingWeeks,
+                lightWeekRule = state.lightWeekRule,
+                manualLightOverridesCount = state.manualLightOverridesCount,
+                enabled = !state.saving,
+                onAlternatingWeeksChange = {
+                    focus.clearFocus()
+                    onAlternatingWeeksChange(it)
+                },
+                onOpenRuleSheet = {
+                    focus.clearFocus()
+                    showRuleSheet = true
+                },
             )
             Text("Тренировочные дни", style = MaterialTheme.typography.titleMedium)
             state.visibleDays.forEach { day ->
@@ -188,6 +208,13 @@ private fun ProgramEditorContent(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             ) { Text("Сохранить программу") }
         }
+    }
+    if (showRuleSheet) {
+        LightWeekRuleSheet(
+            selectedRule = state.lightWeekRule,
+            onSelectRule = onLightWeekRuleChange,
+            onDismiss = { showRuleSheet = false },
+        )
     }
 }
 
