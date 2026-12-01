@@ -76,13 +76,13 @@ internal class UpdateCoordinator(
         scope.launch { state.update { it.copy(updateCheck = UpdateCheckState.Checked(updateService.checkForUpdate(it.installedApp.versionCode))) } }
     }
 
-    fun startUpdate(hasUnsavedInput: Boolean) {
+    fun startUpdate() {
         val update = availableUpdate() ?: return
         if (!state.value.updateInstall.canStartAnotherUpdate) return
         setInstall(UpdateInstallState.CheckingWorkout)
         scope.launch {
             try {
-                if (hasUnsavedInput || workouts.hasInProgressWorkout()) setInstall(UpdateInstallState.Warning) else download(update)
+                if (workouts.hasInProgressWorkout()) setInstall(UpdateInstallState.Warning) else download(update)
             } catch (_: StorageException) { setInstall(UpdateInstallState.WorkoutCheckFailed) }
         }
     }

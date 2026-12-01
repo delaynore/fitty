@@ -528,13 +528,17 @@ class RepositoryConsumerTest {
             override suspend fun download(update: FittyUpdate, installedVersionCode: Long, onProgress: (Int) -> Unit) =
                 UpdateDownloadResult.Downloaded(apk)
         }
+        val workouts = FakeWorkoutsRepository(
+            mapOf(1L to WorkoutSession(WorkoutSummary(0, "Strength", "A", null), emptyList())),
+        )
+        requireNotNull(workouts.startWorkout(1L))
         val settings = UpdateCoordinator(
-            installed, service, NoopSessionManager, NoopAttemptStore, FakeWorkoutsRepository(), backgroundScope,
+            installed, service, NoopSessionManager, NoopAttemptStore, workouts, backgroundScope,
         )
         settings.checkForUpdate()
         assertEquals(UpdateCheckState.Checking, settings.uiState.value.updateCheck)
         runCurrent()
-        settings.startUpdate(hasUnsavedInput = true)
+        settings.startUpdate()
         runCurrent()
         assertEquals(UpdateInstallState.Warning, settings.uiState.value.updateInstall)
         settings.confirmDownload()

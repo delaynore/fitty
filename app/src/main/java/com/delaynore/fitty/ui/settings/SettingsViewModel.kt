@@ -122,7 +122,7 @@ internal class SettingsViewModel(
     }
 
     fun checkForUpdate() = updates.checkForUpdate()
-    fun startUpdate(hasUnsavedInput: Boolean = false) = updates.startUpdate(hasUnsavedInput)
+    fun startUpdate() = updates.startUpdate()
     fun confirmDownload() = updates.confirmDownload()
     fun dismissWarning() = updates.dismissWarning()
     fun cancelDownload() = updates.cancelDownload()

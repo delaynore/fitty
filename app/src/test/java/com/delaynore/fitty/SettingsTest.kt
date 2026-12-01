@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.height
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -28,6 +30,7 @@ import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.updates.FittyUpdate
 import com.delaynore.fitty.data.updates.UpdateCheckResult
+import com.delaynore.fitty.data.updates.UpdateDownloadFailure
 import com.delaynore.fitty.data.updates.UpdateDownloadResult
 import com.delaynore.fitty.data.updates.UpdateService
 import com.delaynore.fitty.data.updates.InstallSession
@@ -277,13 +280,15 @@ class SettingsTest {
             val installedBuild = PackageInfoCompat.getLongVersionCode(installed)
             compose.onNodeWithText("Настройки").performClick()
             compose.onNodeWithText("Приложение и обновления").assertIsDisplayed()
+            compose.onNodeWithText("F.").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Fitty").assertIsDisplayed()
             compose.onNodeWithText("Версия ${installed.versionName} · сборка $installedBuild").assertIsDisplayed()
+            compose.onNodeWithText("Проверка обновлений вручную").assertIsDisplayed()
             compose.runOnIdle { assertFalse(checkStarted.isCompleted) }
 
-            compose.onNodeWithText("Проверить обновления").performClick()
+            compose.onNodeWithText("Проверить обновления").performScrollTo().performClick()
             compose.onNodeWithText("Проверяем обновления…").assertIsDisplayed()
-            compose.onNodeWithText("Проверить обновления").assertIsNotEnabled()
+            compose.onNodeWithText("Проверяем…").assertIsNotEnabled()
 
             assertEquals(installedBuild, runBlocking { withTimeout(5_000) { checkStarted.await() } })
             val nextBuild = installedBuild + 1
@@ -295,6 +300,48 @@ class SettingsTest {
             compose.awaitText("Доступно обновление")
             compose.onNodeWithText("Доступно обновление").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Версия ${installed.versionName} · сборка $nextBuild").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("v${installed.versionName}").assertIsDisplayed()
+            compose.onNodeWithText("Обновить до v${installed.versionName}").assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun updateCardKeepsFixedHeightAcrossAllStatesWithoutLayoutShift() {
+        val checkResult = CompletableDeferred<UpdateCheckResult>()
+        val downloadResult = CompletableDeferred<UpdateDownloadResult>()
+        val updates = FakeUpdates(downloadResult = { downloadResult.await() }) {
+            checkResult.await()
+        }
+        application.updateServiceOverride = updates
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("Настройки").performClick()
+            compose.onNodeWithTag("update-card").performScrollTo()
+            val idleHeight = compose.onNodeWithTag("update-card").getUnclippedBoundsInRoot().height
+
+            // idle -> checking
+            compose.onNodeWithText("Проверить обновления").performClick()
+            compose.onNodeWithText("Проверяем обновления…").assertIsDisplayed()
+            assertEquals(idleHeight, compose.onNodeWithTag("update-card").getUnclippedBoundsInRoot().height)
+
+            // checking -> available
+            checkResult.complete(
+                UpdateCheckResult.Available(
+                    FittyUpdate("1.1", 999, "https://github.com/delaynore/fitty/releases/download/test/fitty-999.apk"),
+                ),
+            )
+            compose.awaitText("Доступно обновление")
+            assertEquals(idleHeight, compose.onNodeWithTag("update-card").getUnclippedBoundsInRoot().height)
+
+            // available -> downloading
+            compose.onNodeWithText("Обновить до v1.1").performClick()
+            compose.awaitText("Скачиваем обновление…")
+            assertEquals(idleHeight, compose.onNodeWithTag("update-card").getUnclippedBoundsInRoot().height)
+
+            // downloading -> error (DownloadFailed)
+            downloadResult.complete(UpdateDownloadResult.Failed(UpdateDownloadFailure.Network))
+            compose.awaitText("Повторить загрузку")
+            assertEquals(idleHeight, compose.onNodeWithTag("update-card").getUnclippedBoundsInRoot().height)
         }
     }
 
@@ -312,8 +359,8 @@ class SettingsTest {
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
             findUpdate()
-            compose.onNodeWithText("Обновить").performScrollTo().performClick()
-            compose.onNodeWithText("Продолжить обновление?").assertDoesNotExist()
+            compose.onNodeWithText("Обновить до v1.1").performScrollTo().performClick()
+            compose.onNodeWithText("Идёт тренировка").assertDoesNotExist()
             assertInstallerOpened(updates)
         }
     }
@@ -329,18 +376,18 @@ class SettingsTest {
             compose.onNodeWithContentDescription("Назад").performClick()
 
             findUpdate()
-            compose.onNodeWithText("Обновить").performScrollTo().performClick()
-            compose.awaitText("Продолжить обновление?")
-            compose.onNodeWithText("Продолжить обновление?").assertIsDisplayed()
-            compose.onNodeWithText("Сохранённые программы и записанные подходы останутся. Несохранённый ввод может пропасть.")
+            compose.onNodeWithText("Обновить до v1.1").performScrollTo().performClick()
+            compose.awaitText("Идёт тренировка")
+            compose.onNodeWithText("Идёт тренировка").assertIsDisplayed()
+            compose.onNodeWithText("Записанные подходы сохранятся в базе, но установка перезапустит Fitty и остановит активные таймеры.")
                 .assertIsDisplayed()
-            compose.onNodeWithText("Назад").performClick()
+            compose.onNodeWithText("Обновить позже").performClick()
             compose.runOnIdle { assertFalse(updates.downloadStarted.isCompleted) }
 
-            compose.onNodeWithText("Обновить").performScrollTo().performClick()
-            compose.awaitText("Продолжить обновление?")
-            compose.onNodeWithText("Продолжить").performClick()
-            compose.onNodeWithText("Продолжить обновление?").assertDoesNotExist()
+            compose.onNodeWithText("Обновить до v1.1").performScrollTo().performClick()
+            compose.awaitText("Идёт тренировка")
+            compose.onNodeWithText("Скачать обновление").performClick()
+            compose.onNodeWithText("Идёт тренировка").assertDoesNotExist()
             assertInstallerOpened(updates)
         }
     }
@@ -381,7 +428,7 @@ class SettingsTest {
         val updates = offerUpdate { download.await() }
         ActivityScenario.launch(MainActivity::class.java).use {
             findUpdate()
-            compose.onNodeWithText("Обновить").performScrollTo().performClick()
+            compose.onNodeWithText("Обновить до v1.1").performScrollTo().performClick()
             compose.awaitText("Скачиваем обновление…")
             compose.onNodeWithText("Скачиваем обновление…").assertIsDisplayed()
             compose.onNodeWithText("История").performClick()
@@ -398,12 +445,31 @@ class SettingsTest {
     }
 
     @Test
+    fun aDownloadThatFinishesInExerciseCatalogOnlyOpensTheInstallerOnceBackInSettings() {
+        val download = CompletableDeferred<UpdateDownloadResult>()
+        val updates = offerUpdate { download.await() }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            findUpdate()
+            compose.onNodeWithText("Обновить до v1.1").performScrollTo().performClick()
+            compose.awaitText("Скачиваем обновление…")
+            compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+            compose.runOnIdle { download.complete(UpdateDownloadResult.Downloaded(updates.apk)) }
+            awaitReadyToInstall(updates)
+            compose.runOnIdle { assertEquals(0, updates.installAttempts.get()) }
+
+            compose.onNodeWithContentDescription("Назад").performClick()
+            assertInstallerOpened(updates)
+            compose.runOnIdle { assertEquals(1, updates.installAttempts.get()) }
+        }
+    }
+
+    @Test
     fun aDownloadOnSettingsWaitsForTheAppToResumeBeforeOpeningTheInstaller() {
         val download = CompletableDeferred<UpdateDownloadResult>()
         val updates = offerUpdate { download.await() }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             findUpdate()
-            compose.onNodeWithText("Обновить").performScrollTo().performClick()
+            compose.onNodeWithText("Обновить до v1.1").performScrollTo().performClick()
             compose.awaitText("Скачиваем обновление…")
             compose.onNodeWithText("Скачиваем обновление…").assertIsDisplayed()
 
@@ -427,19 +493,21 @@ class SettingsTest {
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             findUpdate()
-            compose.onNodeWithText("Обновить").performScrollTo().performClick()
+            compose.onNodeWithText("Обновить до v1.1").performScrollTo().performClick()
             assertProgress(ProgressBarRangeInfo.Indeterminate)
             val reportProgress = runBlocking { withTimeout(5_000) { progress.await() } }
             compose.runOnIdle { reportProgress(25) }
             assertProgress(ProgressBarRangeInfo(0.25f, 0f..1f))
+            compose.onNodeWithText("25%").assertIsDisplayed()
 
             compose.onNodeWithText("История").performClick()
             compose.runOnIdle { reportProgress(70) }
             compose.onNodeWithText("Настройки").performClick()
             assertProgress(ProgressBarRangeInfo(0.7f, 0f..1f))
-            compose.onNodeWithText("Отменить").performScrollTo().performClick()
+            compose.onNodeWithText("70%").assertIsDisplayed()
+            compose.onNodeWithText("Отменить загрузку").performScrollTo().performClick()
             compose.onNodeWithText("Скачиваем обновление…").assertDoesNotExist()
-            compose.onNodeWithText("Обновить").assertIsEnabled()
+            compose.onNodeWithText("Обновить до v1.1").assertIsEnabled()
         }
     }
 

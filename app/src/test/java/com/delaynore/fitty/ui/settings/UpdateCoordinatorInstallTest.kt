@@ -22,7 +22,7 @@ class UpdateCoordinatorInstallTest {
             InstalledApp("1", 1), service, installer, MemoryAttemptStore(), FakeWorkoutsRepository(), backgroundScope,
         )
         coordinator.checkForUpdate(); runCurrent()
-        coordinator.startUpdate(false); runCurrent()
+        coordinator.startUpdate(); runCurrent()
         val ready = coordinator.uiState.value.updateInstall as UpdateInstallState.Ready
 
         coordinator.beginInstallation(ready)
@@ -41,7 +41,7 @@ class UpdateCoordinatorInstallTest {
         val coordinator = UpdateCoordinator(
             InstalledApp("1", 1), service, installer, MemoryAttemptStore(), FakeWorkoutsRepository(), backgroundScope,
         )
-        coordinator.checkForUpdate(); runCurrent(); coordinator.startUpdate(false); runCurrent()
+        coordinator.checkForUpdate(); runCurrent(); coordinator.startUpdate(); runCurrent()
         coordinator.beginInstallation(coordinator.uiState.value.updateInstall as UpdateInstallState.Ready)
         coordinator.onInstallPermissionReturned()
 
@@ -186,7 +186,7 @@ class UpdateCoordinatorInstallTest {
             MemoryAttemptStore(), FakeWorkoutsRepository(), backgroundScope,
         )
         failCommit.checkForUpdate(); runCurrent()
-        failCommit.startUpdate(false); runCurrent()
+        failCommit.startUpdate(); runCurrent()
         failCommit.beginInstallation(failCommit.uiState.value.updateInstall as UpdateInstallState.Ready)
         runCurrent()
         assertEquals(UpdateInstallState.InstallerUnavailable, failCommit.uiState.value.updateInstall)
