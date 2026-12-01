@@ -33,6 +33,41 @@ class ArchitectureBoundaryTest {
         )
     }
 
+    @Test
+    fun rawColorLiteralsAreConfinedToUiThemeColorKt() {
+        val root = sourceRoot()
+        val rawColorCall = Regex("""\bColor\s*\(\s*0x""")
+        val namedColor = Regex("""\bColor\.([A-Za-z_][A-Za-z0-9_]*)""")
+        val violations = root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filterNot { file ->
+                val normalized = file.invariantSeparatorsPath
+                normalized.endsWith("/ui/theme/Color.kt")
+            }
+            .flatMap { file ->
+                val isMainActivity = file.name == "MainActivity.kt"
+                file.readLines().mapIndexedNotNull { index, rawLine ->
+                    val line = rawLine.substringBefore("//")
+                    val hasHex = rawColorCall.containsMatchIn(line)
+                    val badNamed = namedColor.findAll(line)
+                        .map { it.groupValues[1] }
+                        .any { name ->
+                            name != "Transparent" && !(isMainActivity && name == "TRANSPARENT")
+                        }
+                    if (hasHex || badNamed) {
+                        "${file.name}:${index + 1}: ${rawLine.trim()}"
+                    } else {
+                        null
+                    }
+                }.asSequence()
+            }
+            .toList()
+        assertTrue(
+            "Raw Color literals outside ui/theme/Color.kt:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     private fun sourceRoot(): File =
         listOf(File("src/main/java/com/delaynore/fitty"), File("app/src/main/java/com/delaynore/fitty"))
             .first(File::isDirectory)

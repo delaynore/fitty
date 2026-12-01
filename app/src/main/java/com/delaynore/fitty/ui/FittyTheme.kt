@@ -15,13 +15,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -30,27 +28,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-
-private val FittyColors = darkColorScheme(
-    primary = Color(0xFFC5FA55),
-    onPrimary = Color(0xFF1A2506),
-    primaryContainer = Color(0xFF303E1B),
-    onPrimaryContainer = Color(0xFFDDFF98),
-    background = Color(0xFF0D100D),
-    onBackground = Color(0xFFF0F3EA),
-    surface = Color(0xFF141914),
-    onSurface = Color(0xFFF0F3EA),
-    surfaceVariant = Color(0xFF252D24),
-    onSurfaceVariant = Color(0xFFB6C1B3),
-    surfaceContainer = Color(0xFF1C231C),
-    outline = Color(0xFF81907D),
-    outlineVariant = Color(0xFF343E33),
-)
-
-@Composable
-internal fun FittyTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = FittyColors, content = content)
-}
 
 @Composable
 internal fun ScreenColumn(
