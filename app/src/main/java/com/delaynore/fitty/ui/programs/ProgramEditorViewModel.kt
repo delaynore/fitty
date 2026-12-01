@@ -9,10 +9,10 @@ import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.domain.DAY_NAME_MAX_GRAPHEMES
-import com.delaynore.fitty.domain.PROGRAM_NAME_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.inputText
 import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.domain.trimmedGraphemeCount
+import com.delaynore.fitty.domain.validateProgramName
 import com.delaynore.fitty.ui.launchPersistenceSave
 import com.delaynore.fitty.domain.parseGoal
 import com.delaynore.fitty.ui.consumePendingEvent
@@ -72,6 +72,7 @@ internal data class ProgramEditorUiState(
     val editingDayId: Long? = null,
     val saving: Boolean = false,
     val error: String? = null,
+    val showProgramErrors: Boolean = false,
     val showDayErrors: Boolean = false,
     val pendingEvent: ProgramEditorEvent? = null,
 ) {
@@ -114,7 +115,7 @@ internal class ProgramEditorViewModel(
             it.copy(
                 draftVersion = it.draftVersion + 1, editing = true, programId = program?.id ?: 0,
                 name = name, days = days, initialName = name, initialDays = days,
-                undoDeadlines = emptyMap(), editingDayId = null, error = null, showDayErrors = false,
+                undoDeadlines = emptyMap(), editingDayId = null, error = null, showProgramErrors = false, showDayErrors = false,
             )
         }
     }
@@ -221,15 +222,13 @@ internal class ProgramEditorViewModel(
         val current = state.value
         if (current.saving) return
         val days = current.visibleDays
-        val error = when {
-            current.name.isBlank() -> "Введи название программы"
-            current.name.trimmedGraphemeCount() > PROGRAM_NAME_MAX_GRAPHEMES ->
-                "Название не длиннее $PROGRAM_NAME_MAX_GRAPHEMES символов"
-            days.isEmpty() -> "Добавь хотя бы один тренировочный день"
-            else -> null
+        val nameError = validateProgramName(current.name)
+        if (nameError != null) {
+            state.update { it.copy(showProgramErrors = true, error = null) }
+            return
         }
-        if (error != null) {
-            state.update { it.copy(error = error) }
+        if (days.isEmpty()) {
+            state.update { it.copy(showProgramErrors = true, error = "Добавь хотя бы один тренировочный день") }
             return
         }
         val invalidDay = days.firstOrNull { !it.valid }

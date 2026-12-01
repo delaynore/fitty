@@ -64,7 +64,7 @@ class CatalogNavigationTest {
     }
 
     @Test
-    fun browsingTheSettingsCatalogReturnsToTheSameDraftWithoutAddingTheExercise() {
+    fun browsingTheDayCatalogReturnsToTheSameDraftWithoutAddingTheExercise() {
         openDayDraft("Черновик среды")
         val exercise = "Планка на предплечьях"
         tap("Добавить упражнение")

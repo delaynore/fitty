@@ -61,12 +61,12 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.DeleteIconButton
+import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.ui.measureLabel
 import com.delaynore.fitty.ui.measureTag
@@ -343,11 +343,9 @@ private fun ExerciseEditor(
                         .semantics { stateDescription = if (expanded) "Развёрнуто" else "Свёрнуто" }
                         .padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
                 ) {
-                    Text(
+                    ListTitleText(
                         exercise.name,
                         style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (target != null) Text(target, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     if (!expanded && (setsError || targetError)) {

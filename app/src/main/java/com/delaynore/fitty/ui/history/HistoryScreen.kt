@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.history
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,12 +35,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.FullWrapText
+import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.SetFields
@@ -82,23 +84,19 @@ internal fun HistoryScreen(
                 Card(
                     onClick = { onOpen(workout.id) },
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         workout.finishedAtMillis?.let {
                             WorkoutDate(it)
                         }
-                        Text(
+                        ListTitleText(
                             workout.dayName,
                             style = MaterialTheme.typography.titleLarge,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
+                        ListTitleText(
                             workout.programName,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -110,6 +108,7 @@ internal fun HistoryScreen(
 @Composable
 internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    BackHandler(enabled = state.saving) {}
     val details = state.details.takeIf { state.workoutId == id }
     var confirmingDeletion by rememberSaveable(id) { mutableStateOf(false) }
     val workout = details?.workout?.takeIf { it.summary.id == id }
@@ -133,9 +132,9 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
             workout.summary.finishedAtMillis?.let { WorkoutDate(it) }
             Text(workout.summary.programName, color = MaterialTheme.colorScheme.onSurfaceVariant)
             workout.exercises.forEach { exercise ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                        Text(
+                        FullWrapText(
                             exercise.name,
                             Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.titleLarge,

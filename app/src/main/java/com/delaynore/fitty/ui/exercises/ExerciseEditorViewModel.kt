@@ -5,10 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.ExerciseType
-import com.delaynore.fitty.domain.EXERCISE_NAME_MAX_GRAPHEMES
-import com.delaynore.fitty.domain.TECHNIQUE_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.normalizeSingleLineInput
-import com.delaynore.fitty.domain.trimmedGraphemeCount
+import com.delaynore.fitty.domain.validateExerciseName
+import com.delaynore.fitty.domain.validateTechnique
 import com.delaynore.fitty.ui.launchPersistenceSave
 import com.delaynore.fitty.ui.consumePendingEvent
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,23 +75,15 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
         if (current.saving) return
         val details = current.details
         if (details != null) {
-            val techniqueCount = details.technique.orEmpty().trimmedGraphemeCount()
-            if (techniqueCount > TECHNIQUE_MAX_GRAPHEMES) {
-                state.update {
-                    it.copy(draft = current.copy(showValidation = true, error = "Техника не длиннее $TECHNIQUE_MAX_GRAPHEMES символов"))
-                }
+            if (validateTechnique(details.technique) != null) return
+        } else {
+            val nameError = validateExerciseName(current.name)
+            if (nameError != null) {
+                state.update { it.copy(draft = current.copy(showValidation = true, error = null)) }
                 return
             }
-        } else {
-            val validationError = when {
-                current.name.isBlank() -> "Введи название упражнения"
-                current.name.trimmedGraphemeCount() > EXERCISE_NAME_MAX_GRAPHEMES ->
-                    "Название не длиннее $EXERCISE_NAME_MAX_GRAPHEMES символов"
-                current.type == null -> "Выбери тип записи"
-                else -> null
-            }
-            if (validationError != null) {
-                state.update { it.copy(draft = current.copy(showValidation = true, error = validationError)) }
+            if (current.type == null) {
+                state.update { it.copy(draft = current.copy(showValidation = true, error = "Выбери тип записи")) }
                 return
             }
         }

@@ -32,7 +32,6 @@ import com.delaynore.fitty.ui.ScreenColumn
 @Composable
 internal fun SettingsScreen(
     updates: UpdateCoordinator,
-    onBack: (() -> Unit)?,
     onBrowseExercises: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
     onUpdate: () -> Unit,
@@ -43,7 +42,6 @@ internal fun SettingsScreen(
         check = state.updateCheck,
         install = state.updateInstall,
         scrollState = scrollState,
-        onBack = onBack,
         onBrowseExercises = onBrowseExercises,
         onCheck = updates::checkForUpdate,
         onUpdate = onUpdate,
@@ -59,7 +57,6 @@ internal fun SettingsContent(
     installedApp: InstalledApp,
     check: UpdateCheckState,
     install: UpdateInstallState,
-    onBack: (() -> Unit)?,
     onBrowseExercises: () -> Unit,
     onCheck: () -> Unit,
     onUpdate: () -> Unit,
@@ -70,11 +67,11 @@ internal fun SettingsContent(
     scrollState: ScrollState = rememberScrollState(),
 ) {
     ScreenColumn(scrollState = scrollState) {
-        PageHeader("Настройки", onBack)
+        PageHeader("Настройки")
         OutlinedButton(onClick = onBrowseExercises, modifier = Modifier.fillMaxWidth()) {
             Text("Каталог упражнений")
         }
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("О приложении", style = MaterialTheme.typography.titleMedium)
                 Text("Fitty", style = MaterialTheme.typography.titleLarge)

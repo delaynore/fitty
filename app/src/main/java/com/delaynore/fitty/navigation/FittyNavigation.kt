@@ -247,7 +247,6 @@ internal fun FittyNavigation(container: AppContainer) {
             composable<SettingsRoute> {
                 SettingsScreen(
                     updates = container.updates,
-                    onBack = null,
                     onBrowseExercises = { nav.navigate(BrowseCatalogRoute) },
                     scrollState = settingsScroll,
                 ) {

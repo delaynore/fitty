@@ -65,3 +65,31 @@ internal fun evaluateTextLimit(
         isOverLimit = isOverLimit,
     )
 }
+
+internal fun validateProgramName(name: String): String? = when {
+    name.isBlank() -> "Введи название программы"
+    name.trimmedGraphemeCount() > PROGRAM_NAME_MAX_GRAPHEMES ->
+        "Название не длиннее $PROGRAM_NAME_MAX_GRAPHEMES символов"
+    else -> null
+}
+
+internal fun validateDayName(name: String): String? = when {
+    name.isBlank() -> "Введи название дня"
+    name.trimmedGraphemeCount() > DAY_NAME_MAX_GRAPHEMES ->
+        "Название не длиннее $DAY_NAME_MAX_GRAPHEMES символов"
+    else -> null
+}
+
+internal fun validateExerciseName(name: String): String? = when {
+    name.isBlank() -> "Введи название упражнения"
+    name.trimmedGraphemeCount() > EXERCISE_NAME_MAX_GRAPHEMES ->
+        "Название не длиннее $EXERCISE_NAME_MAX_GRAPHEMES символов"
+    else -> null
+}
+
+internal fun validateTechnique(technique: String?): String? =
+    if (technique.orEmpty().trimmedGraphemeCount() > TECHNIQUE_MAX_GRAPHEMES) {
+        "Техника не длиннее $TECHNIQUE_MAX_GRAPHEMES символов"
+    } else {
+        null
+    }

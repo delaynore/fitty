@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -23,11 +24,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.workouts.InProgressWorkout
+import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.FullWrapText
+import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.UiEventEffect
@@ -82,7 +85,7 @@ private fun HomeContent(
         when {
             state.loading -> CircularProgressIndicator()
             program == null -> Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(24.dp),
             ) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -107,11 +110,9 @@ private fun HomeContent(
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Мои программы", style = MaterialTheme.typography.labelLarge)
-                            Text(
+                            ListTitleText(
                                 program.name,
                                 style = MaterialTheme.typography.titleLarge,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Text("›", style = MaterialTheme.typography.titleLarge)
@@ -123,22 +124,21 @@ private fun HomeContent(
                         FilterChip(
                             selected = day.id == selectedDay?.id,
                             onClick = { onSelectDay(day.id) },
-                            label = { Text(day.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier.widthIn(max = 220.dp),
+                            label = { CompactText(day.name) },
                         )
                     }
                 }
                 if (selectedDay != null) {
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
+                    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp)) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Упражнения", style = MaterialTheme.typography.titleMedium)
                             selectedDay.exercises.forEachIndexed { index, exercise ->
                                 if (index > 0) HorizontalDivider()
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
+                                    ListTitleText(
                                         exercise.name,
                                         Modifier.weight(1f),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     formatRecommendation(exercise.recommendedSets, exercise.goal)?.let {
                                         Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -172,14 +172,12 @@ private fun InProgressWorkoutCard(
     onDismissCancelWorkout: () -> Unit,
     onCancelWorkout: (Long) -> Unit,
 ) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
+    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Незавершённая тренировка", style = MaterialTheme.typography.labelLarge)
-            Text(
+            ListTitleText(
                 workout.dayName,
                 style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
             Text("Записано подходов: ${workout.setCount}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(
@@ -204,7 +202,7 @@ private fun InProgressWorkoutCard(
             destructive = true,
             busy = starting,
         ) {
-            Text("${workout.dayName}. Записано подходов: ${workout.setCount}")
+            FullWrapText("${workout.dayName}. Записано подходов: ${workout.setCount}")
             Text("Записанные подходы удалятся.")
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }

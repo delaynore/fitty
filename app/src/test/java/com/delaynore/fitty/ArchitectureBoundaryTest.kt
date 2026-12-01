@@ -52,7 +52,9 @@ class ArchitectureBoundaryTest {
                     val badNamed = namedColor.findAll(line)
                         .map { it.groupValues[1] }
                         .any { name ->
-                            name != "Transparent" && !(isMainActivity && name == "TRANSPARENT")
+                            name != "Transparent" &&
+                                name != "Unspecified" &&
+                                !(isMainActivity && name == "TRANSPARENT")
                         }
                     if (hasHex || badNamed) {
                         "${file.name}:${index + 1}: ${rawLine.trim()}"

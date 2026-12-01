@@ -68,6 +68,7 @@ import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.SET_WEIGHT_LABEL
 import com.delaynore.fitty.ui.SetFields
@@ -604,16 +605,14 @@ private fun AllExercises(workout: WorkoutSession, onDismiss: () -> Unit, onSelec
             itemsIndexed(workout.exercises, key = { _, exercise -> exercise.id }) { index, exercise ->
                 Surface(
                     onClick = { onSelect(index) },
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 ) {
                     Column(Modifier.padding(14.dp)) {
-                        Text(
+                        ListTitleText(
                             "${index + 1}. ${exercise.name}",
                             style = MaterialTheme.typography.titleMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         Text("Записано подходов: ${exercise.sets.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

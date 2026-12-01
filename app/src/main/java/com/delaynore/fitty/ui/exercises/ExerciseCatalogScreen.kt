@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.exercises.CatalogExercise
@@ -42,6 +41,7 @@ import com.delaynore.fitty.domain.CATALOG_SEARCH_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.CatalogFilters
 import com.delaynore.fitty.domain.capGraphemes
 import com.delaynore.fitty.domain.normalizeSingleLineInput
+import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 
@@ -110,7 +110,7 @@ private fun ExerciseCatalogList(
     )
 
     if (showFilters) {
-        CatalogFiltersDialog(
+        CatalogFiltersSheet(
             filters = filters,
             onApply = {
                 if (filters != it) listState.requestScrollToItem(0)
@@ -165,7 +165,7 @@ private fun ExerciseCatalogContent(
             items(exercises.orEmpty(), key = { it.id }) { exercise ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -173,11 +173,9 @@ private fun ExerciseCatalogContent(
                             Modifier.weight(1f).clickable { onOpenExercise(exercise) }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                         ) {
-                            Text(
+                            ListTitleText(
                                 exercise.name,
                                 style = MaterialTheme.typography.titleMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(exercise.type.label, style = MaterialTheme.typography.bodyMedium)
                         }

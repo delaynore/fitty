@@ -81,6 +81,29 @@ internal fun FittySheetHandle(modifier: Modifier = Modifier) {
 }
 
 @Composable
+internal fun FittySheetContent(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        FullWrapText(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.semantics { heading() },
+        )
+        content()
+    }
+}
+
+@Composable
 internal fun FittyConfirmationSheet(
     title: String,
     confirmLabel: String,
@@ -96,42 +119,26 @@ internal fun FittyConfirmationSheet(
         onDismissRequest = onDismiss,
         dismissible = !busy,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.semantics { heading() },
-            )
+        FittySheetContent(title = title) {
             content()
+            val confirmColors = if (destructive) {
+                ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            } else {
+                ButtonDefaults.buttonColors()
+            }
+            val confirmBorder = if (destructive) BorderStroke(1.dp, FittyTheme.colors.errorBorder) else null
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (destructive) {
-                    Button(
-                        onClick = onConfirm,
-                        enabled = confirmEnabled && !busy,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        ),
-                        border = BorderStroke(1.dp, FittyTheme.colors.errorBorder),
-                    ) {
-                        Text(confirmLabel)
-                    }
-                } else {
-                    Button(
-                        onClick = onConfirm,
-                        enabled = confirmEnabled && !busy,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text(confirmLabel)
-                    }
+                Button(
+                    onClick = onConfirm,
+                    enabled = confirmEnabled && !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    colors = confirmColors,
+                    border = confirmBorder,
+                ) {
+                    Text(confirmLabel)
                 }
                 OutlinedButton(
                     onClick = onDismiss,

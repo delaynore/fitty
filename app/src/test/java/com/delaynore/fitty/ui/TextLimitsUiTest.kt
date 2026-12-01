@@ -69,7 +69,8 @@ class TextLimitsUiTest {
         rule.onNodeWithText("Сохранить программу").assertIsEnabled().performClick()
         rule.runOnIdle {
             assertEquals(false, saved)
-            assertEquals("Название не длиннее 60 символов", editor.uiState.value.error)
+            assertEquals(true, editor.uiState.value.showProgramErrors)
+            assertNull(editor.uiState.value.error)
         }
     }
 

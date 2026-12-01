@@ -18,11 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.domain.ExerciseReplacements
 import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.ListTitleText
 
 @Composable
 internal fun ExerciseReplacementSheet(
@@ -78,16 +78,14 @@ private fun ReplacementRow(exercise: CatalogExercise, saving: Boolean, onSelect:
     Surface(
         onClick = { onSelect(exercise) },
         enabled = !saving,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(14.dp)) {
-            Text(
+            ListTitleText(
                 exercise.name,
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
             val equipment = exercise.equipment.joinToString(", ") { it.label }
             val details = if (equipment.isBlank()) exercise.type.label else "${exercise.type.label} · $equipment"

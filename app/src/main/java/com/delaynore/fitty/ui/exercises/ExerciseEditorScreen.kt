@@ -28,6 +28,8 @@ import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.domain.EXERCISE_NAME_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.TECHNIQUE_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.evaluateTextLimit
+import com.delaynore.fitty.domain.validateExerciseName
+import com.delaynore.fitty.domain.validateTechnique
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
@@ -64,11 +66,8 @@ internal fun ExerciseEditorContent(
             ExerciseDetailsFields(state.details, !state.saving, onDetailsChange)
         } else {
             val nameLimit = evaluateTextLimit(state.name, EXERCISE_NAME_MAX_GRAPHEMES)
-            val nameError = when {
-                nameLimit.isOverLimit -> "Название не длиннее $EXERCISE_NAME_MAX_GRAPHEMES символов"
-                state.showValidation && state.name.isBlank() -> "Введи название упражнения"
-                else -> null
-            }
+            val nameError = validateExerciseName(state.name)
+                ?.takeIf { state.showValidation || nameLimit.isOverLimit }
             DraftTextField(
                 value = state.name,
                 onValueChange = onNameChange,
@@ -114,11 +113,7 @@ private fun ExerciseDetailsFields(
     ) { difficulty -> onChange { it.copy(difficulty = difficulty) } }
     val technique = exercise.technique.orEmpty()
     val techniqueLimit = evaluateTextLimit(technique, TECHNIQUE_MAX_GRAPHEMES, alwaysShowCounter = true)
-    val techniqueError = if (techniqueLimit.isOverLimit) {
-        "Техника не длиннее $TECHNIQUE_MAX_GRAPHEMES символов"
-    } else {
-        null
-    }
+    val techniqueError = validateTechnique(technique)
     DraftTextField(
         value = technique,
         onValueChange = { text -> onChange { it.copy(technique = text) } },

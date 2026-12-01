@@ -33,16 +33,19 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.DAY_NAME_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.PROGRAM_NAME_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.evaluateTextLimit
+import com.delaynore.fitty.domain.validateDayName
+import com.delaynore.fitty.domain.validateProgramName
+import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.limitSupportingText
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.SwipeToRevealDelete
@@ -96,11 +99,8 @@ private fun ProgramEditorContent(
                 onBack,
             )
             val programNameLimit = evaluateTextLimit(state.name, PROGRAM_NAME_MAX_GRAPHEMES)
-            val programNameError = when {
-                programNameLimit.isOverLimit -> "Название не длиннее $PROGRAM_NAME_MAX_GRAPHEMES символов"
-                state.error != null && state.name.isBlank() -> state.error
-                else -> null
-            }
+            val programNameError = validateProgramName(state.name)
+                ?.takeIf { state.showProgramErrors || programNameLimit.isOverLimit }
             DraftTextField(
                 value = state.name,
                 resetKey = state.draftVersion,
@@ -129,14 +129,12 @@ private fun ProgramEditorContent(
                             enabled = !state.saving,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            color = MaterialTheme.colorScheme.surface,
                         ) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
+                                ListTitleText(
                                     name,
                                     style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text("Упражнения: ${day.exercises.size}", style = MaterialTheme.typography.bodySmall)
                             }
@@ -169,7 +167,7 @@ private fun ProgramEditorContent(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("Удалён день «$name»", Modifier.weight(1f))
+                                    CompactText("Удалён день «$name»", Modifier.weight(1f))
                                     TextButton(
                                         onClick = { onRestoreDay(day.id) },
                                         enabled = !state.saving,
@@ -250,11 +248,8 @@ internal fun TrainingDayEditorContent(
         ) {
             PageHeader("Тренировочный день", onBack)
             val dayNameLimit = evaluateTextLimit(day.name, DAY_NAME_MAX_GRAPHEMES)
-            val dayNameError = when {
-                dayNameLimit.isOverLimit -> "Название не длиннее $DAY_NAME_MAX_GRAPHEMES символов"
-                showErrors && day.name.isBlank() -> "Введи название дня"
-                else -> null
-            }
+            val dayNameError = validateDayName(day.name)
+                ?.takeIf { showErrors || dayNameLimit.isOverLimit }
             DraftTextField(
                 value = day.name,
                 resetKey = day.id,
