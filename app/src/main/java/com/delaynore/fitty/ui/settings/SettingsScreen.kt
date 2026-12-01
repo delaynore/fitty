@@ -5,8 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -15,12 +18,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,12 +42,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.updates.UpdateCheckFailure
 import com.delaynore.fitty.data.updates.UpdateCheckResult
 import com.delaynore.fitty.data.updates.UpdateDownloadFailure
+import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.OneRmFormulaSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.RestTimerSettingsSheet
 import com.delaynore.fitty.ui.ScreenColumn
+import com.delaynore.fitty.ui.displayName
 import com.delaynore.fitty.ui.formatRestDuration
 import com.delaynore.fitty.ui.theme.FittyTheme
 
@@ -59,6 +67,7 @@ internal fun SettingsScreen(
         onSelectRestSeconds = viewModel::setRestDefaultSeconds,
         onStepRestSeconds = viewModel::stepRestDefaultSeconds,
         onToggleRestAutoStart = viewModel::setRestAutoStart,
+        onSelectOneRmFormula = viewModel::setOneRmFormula,
         onToggleReadinessCheckIn = viewModel::setReadinessCheckInEnabled,
         onToggleLoadPrompts = viewModel::setLoadPromptsEnabled,
         onBrowseExercises = onBrowseExercises,
@@ -77,6 +86,7 @@ internal fun SettingsContent(
     onSelectRestSeconds: (Int) -> Unit,
     onStepRestSeconds: (Int) -> Unit,
     onToggleRestAutoStart: (Boolean) -> Unit,
+    onSelectOneRmFormula: (OneRmFormula) -> Unit,
     onToggleReadinessCheckIn: (Boolean) -> Unit,
     onToggleLoadPrompts: (Boolean) -> Unit,
     onBrowseExercises: () -> Unit,
@@ -92,16 +102,34 @@ internal fun SettingsContent(
     val check = state.updateCheck
     val install = state.updateInstall
     var showRestTimerSheet by rememberSaveable { mutableStateOf(false) }
+    var showOneRmFormulaSheet by rememberSaveable { mutableStateOf(false) }
 
     ScreenColumn(scrollState = scrollState) {
         PageHeader("Настройки")
 
         SettingsSection("Тренировка") {
-            RestTimerTile(
-                restSeconds = state.restDefaultSeconds,
-                autoStart = state.restAutoStart,
-                onClick = { showRestTimerSheet = true },
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                RestTimerTile(
+                    restSeconds = state.restDefaultSeconds,
+                    autoStart = state.restAutoStart,
+                    onClick = { showRestTimerSheet = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+                OneRmFormulaTile(
+                    formula = state.oneRmFormula,
+                    onClick = { showOneRmFormulaSheet = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+            }
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = MaterialTheme.shapes.large,
@@ -198,6 +226,13 @@ internal fun SettingsContent(
             onDismiss = { showRestTimerSheet = false },
         )
     }
+    if (showOneRmFormulaSheet) {
+        OneRmFormulaSheet(
+            selectedFormula = state.oneRmFormula,
+            onSelectFormula = onSelectOneRmFormula,
+            onDismiss = { showOneRmFormulaSheet = false },
+        )
+    }
     if (install == UpdateInstallState.Warning) {
         FittyConfirmationSheet(
             title = "Продолжить обновление?",
@@ -216,52 +251,111 @@ private fun RestTimerTile(
     restSeconds: Int,
     autoStart: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         onClick = onClick,
+        modifier = modifier,
         color = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            SettingsIconTile(FittyIcon.Stopwatch)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Таймер отдыха", style = MaterialTheme.typography.titleMedium)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (autoStart) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                        )
-                    }
-                    Text(
-                        text = if (autoStart) "Автостарт вкл." else "Старт вручную",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (autoStart) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
+                Text(
+                    text = "Таймер отдыха",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
+                    FittyGlyph(FittyIcon.Stopwatch)
                 }
             }
             Text(
                 text = formatRestDuration(restSeconds),
-                style = FittyTheme.typography.displayMedium,
-                color = MaterialTheme.colorScheme.primary,
+                style = FittyTheme.typography.metric,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (autoStart) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+                Text(
+                    text = if (autoStart) "Автостарт вкл." else "Старт вручную",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (autoStart) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OneRmFormulaTile(
+    formula: OneRmFormula,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val footer = if (formula == OneRmFormula.DEFAULT) {
+        "По умолчанию · ${OneRmFormula.entries.size}"
+    } else {
+        "Выбрана · из ${OneRmFormula.entries.size}"
+    }
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Формула 1RM",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
+                    FittyGlyph(FittyIcon.Scale)
+                }
+            }
+            Text(
+                text = formula.displayName,
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = footer,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

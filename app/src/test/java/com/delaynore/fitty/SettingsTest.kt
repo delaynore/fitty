@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.Lifecycle
@@ -135,6 +136,44 @@ class SettingsTest {
             compose.onNodeWithText("Настройки").performClick()
             compose.onNodeWithText("3:15").assertIsDisplayed()
             compose.onNodeWithText("Старт вручную").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun oneRmFormulaTileAndSheetShowAllSevenFormulasWithLiveEstimatesAndPersistSelection() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("Настройки").performClick()
+            compose.onNodeWithText("Формула 1RM").assertIsDisplayed()
+            compose.onNodeWithText("Эпли").assertIsDisplayed()
+            compose.onNodeWithText("По умолчанию · 7").assertIsDisplayed()
+
+            compose.onNodeWithText("Формула 1RM").performClick()
+            compose.onNodeWithText("Формула расчёта 1RM").assertIsDisplayed()
+            compose.onNode(isSelectable() and hasText("Эпли · по умолчанию")).assertIsSelected()
+
+            // Verify live working-weight estimates for 60 kg x 8 reps -> target 10 reps (inv at 12)
+            compose.onNodeWithText("≈ 54,29 кг").assertIsDisplayed()
+            compose.onNodeWithText("≈ 51,72 кг").assertIsDisplayed()
+            compose.onNodeWithText("≈ 55,38 кг").assertIsDisplayed()
+            compose.onNodeWithText("≈ 57,62 кг").assertIsDisplayed()
+            compose.onNodeWithText("≈ 51,98 кг").assertIsDisplayed()
+            compose.onNodeWithText("≈ 55,96 кг").assertIsDisplayed()
+            compose.onNodeWithText("≈ 54,14 кг").assertIsDisplayed()
+
+            compose.onNode(isSelectable() and hasText("Уотан")).performClick()
+            compose.onNode(isSelectable() and hasText("Уотан")).assertIsSelected()
+            compose.onNodeWithText("Готово").performClick()
+
+            compose.onNodeWithText("Уотан").assertIsDisplayed()
+            compose.onNodeWithText("Выбрана · из 7").assertIsDisplayed()
+        }
+
+        application.clearAppContainer()
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("Настройки").performClick()
+            compose.onNodeWithText("Уотан").assertIsDisplayed()
+            compose.onNodeWithText("Выбрана · из 7").assertIsDisplayed()
         }
     }
 
@@ -312,7 +351,7 @@ class SettingsTest {
             compose.runOnIdle { reportProgress(70) }
             compose.onNodeWithText("Настройки").performClick()
             assertProgress(ProgressBarRangeInfo(0.7f, 0f..1f))
-            compose.onNodeWithText("Отменить").performClick()
+            compose.onNodeWithText("Отменить").performScrollTo().performClick()
             compose.onNodeWithText("Скачиваем обновление…").assertDoesNotExist()
             compose.onNodeWithText("Обновить").assertIsEnabled()
         }

@@ -72,6 +72,7 @@ internal enum class FittyIcon {
     Readiness,
     LoadPrompt,
     Catalog,
+    Scale,
 }
 
 @Composable
@@ -168,6 +169,22 @@ internal fun FittyGlyph(icon: FittyIcon) {
                 path.lineTo(12 * scale, 8 * scale)
                 path.lineTo(12 * scale, 19 * scale)
                 path.lineTo(20 * scale, 19 * scale)
+                path.close()
+            }
+            FittyIcon.Scale -> {
+                path.moveTo(12 * scale, 4 * scale)
+                path.lineTo(12 * scale, 20 * scale)
+                path.moveTo(7 * scale, 20 * scale)
+                path.lineTo(17 * scale, 20 * scale)
+                path.moveTo(4 * scale, 8 * scale)
+                path.lineTo(20 * scale, 8 * scale)
+                path.moveTo(6 * scale, 8 * scale)
+                path.lineTo(3.5f * scale, 14 * scale)
+                path.lineTo(8.5f * scale, 14 * scale)
+                path.close()
+                path.moveTo(18 * scale, 8 * scale)
+                path.lineTo(15.5f * scale, 14 * scale)
+                path.lineTo(20.5f * scale, 14 * scale)
                 path.close()
             }
         }

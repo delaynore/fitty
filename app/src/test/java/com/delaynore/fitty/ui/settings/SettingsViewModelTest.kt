@@ -17,6 +17,7 @@ import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
+import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.WorkoutPreferences
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +61,7 @@ class SettingsViewModelTest {
 
         assertEquals(120, viewModel.uiState.value.restDefaultSeconds)
         assertTrue(viewModel.uiState.value.restAutoStart)
+        assertEquals(OneRmFormula.EPLEY, viewModel.uiState.value.oneRmFormula)
         assertTrue(viewModel.uiState.value.readinessCheckInEnabled)
         assertTrue(viewModel.uiState.value.loadPromptsEnabled)
         assertEquals(InstalledApp("2.0", 20), viewModel.uiState.value.installedApp)
@@ -94,6 +96,25 @@ class SettingsViewModelTest {
         advanceUntilIdle()
         assertFalse(store.preferences.value.restAutoStart)
         assertFalse(viewModel.uiState.value.restAutoStart)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun selectingOneRmFormulaUpdatesStoreAndUiState() = runTest(testDispatcher) {
+        val store = InMemoryWorkoutPreferencesStore()
+        val viewModel = createViewModel(store, this)
+        val collectJob = launch { viewModel.uiState.collect {} }
+
+        viewModel.setOneRmFormula(OneRmFormula.WATHAN)
+        advanceUntilIdle()
+        assertEquals(OneRmFormula.WATHAN, store.preferences.value.oneRmFormula)
+        assertEquals(OneRmFormula.WATHAN, viewModel.uiState.value.oneRmFormula)
+
+        viewModel.setOneRmFormula(OneRmFormula.BRZYCKI)
+        advanceUntilIdle()
+        assertEquals(OneRmFormula.BRZYCKI, store.preferences.value.oneRmFormula)
+        assertEquals(OneRmFormula.BRZYCKI, viewModel.uiState.value.oneRmFormula)
 
         collectJob.cancel()
     }

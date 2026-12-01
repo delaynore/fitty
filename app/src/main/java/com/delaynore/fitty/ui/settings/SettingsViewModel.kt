@@ -3,6 +3,7 @@ package com.delaynore.fitty.ui.settings
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import kotlinx.coroutines.flow.SharingStarted
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.stateIn
 internal data class SettingsUiState(
     val restDefaultSeconds: Int = WorkoutPreferences.DEFAULT_REST_SECONDS,
     val restAutoStart: Boolean = true,
+    val oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
     val readinessCheckInEnabled: Boolean = true,
     val loadPromptsEnabled: Boolean = true,
     val installedApp: InstalledApp = InstalledApp("", 0),
@@ -51,6 +53,10 @@ internal class SettingsViewModel(
         preferencesStore.update { it.copy(restAutoStart = enabled) }
     }
 
+    fun setOneRmFormula(formula: OneRmFormula) {
+        preferencesStore.update { it.copy(oneRmFormula = formula) }
+    }
+
     fun setReadinessCheckInEnabled(enabled: Boolean) {
         preferencesStore.update { it.copy(readinessCheckInEnabled = enabled) }
     }
@@ -72,6 +78,7 @@ internal class SettingsViewModel(
     ) = SettingsUiState(
         restDefaultSeconds = preferences.restDefaultSeconds,
         restAutoStart = preferences.restAutoStart,
+        oneRmFormula = preferences.oneRmFormula,
         readinessCheckInEnabled = preferences.readinessCheckInEnabled,
         loadPromptsEnabled = preferences.loadPromptsEnabled,
         installedApp = updateState.installedApp,

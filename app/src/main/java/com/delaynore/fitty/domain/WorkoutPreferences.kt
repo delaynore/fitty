@@ -2,12 +2,6 @@ package com.delaynore.fitty.domain
 
 import kotlinx.coroutines.flow.StateFlow
 
-internal enum class OneRmFormula {
-    EPLEY,
-    BRZYCKI,
-    LOMBARDI,
-}
-
 internal enum class TimerSound {
     SOFT_CHIME,
     BEEP,
