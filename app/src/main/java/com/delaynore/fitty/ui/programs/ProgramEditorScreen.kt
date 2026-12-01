@@ -35,7 +35,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.delaynore.fitty.domain.DAY_NAME_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.PROGRAM_NAME_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.evaluateTextLimit
 import com.delaynore.fitty.ui.DraftTextField
+import com.delaynore.fitty.ui.limitSupportingText
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.PageHeader
@@ -90,6 +94,12 @@ private fun ProgramEditorContent(
                 if (state.editingExistingProgram) "Редактирование программы" else "Новая программа",
                 onBack,
             )
+            val programNameLimit = evaluateTextLimit(state.name, PROGRAM_NAME_MAX_GRAPHEMES)
+            val programNameError = when {
+                programNameLimit.isOverLimit -> "Название не длиннее $PROGRAM_NAME_MAX_GRAPHEMES символов"
+                state.error != null && state.name.isBlank() -> state.error
+                else -> null
+            }
             DraftTextField(
                 value = state.name,
                 resetKey = state.draftVersion,
@@ -97,6 +107,8 @@ private fun ProgramEditorContent(
                 label = { Text("Название программы") },
                 singleLine = true,
                 enabled = !state.saving,
+                isError = programNameError != null,
+                supportingText = limitSupportingText(programNameLimit, programNameError),
                 modifier = Modifier.fillMaxWidth().testTag("program-name"),
             )
             Text("Тренировочные дни", style = MaterialTheme.typography.titleMedium)
@@ -231,14 +243,20 @@ internal fun TrainingDayEditorContent(
             scrollState = scrollState,
         ) {
             PageHeader("Тренировочный день", onBack)
+            val dayNameLimit = evaluateTextLimit(day.name, DAY_NAME_MAX_GRAPHEMES)
+            val dayNameError = when {
+                dayNameLimit.isOverLimit -> "Название не длиннее $DAY_NAME_MAX_GRAPHEMES символов"
+                showErrors && day.name.isBlank() -> "Введи название дня"
+                else -> null
+            }
             DraftTextField(
                 value = day.name,
                 resetKey = day.id,
                 onValueChange = onDayNameChange,
                 label = { Text("Название дня") },
                 singleLine = true,
-                isError = showErrors && day.name.isBlank(),
-                supportingText = if (showErrors && day.name.isBlank()) ({ Text("Введи название дня") }) else null,
+                isError = dayNameError != null,
+                supportingText = limitSupportingText(dayNameLimit, dayNameError),
                 modifier = Modifier.fillMaxWidth().testTag("day-name"),
             )
             DayExercisesEditor(

@@ -8,7 +8,11 @@ import com.delaynore.fitty.data.programs.ProgramsRepository
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
+import com.delaynore.fitty.domain.DAY_NAME_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.PROGRAM_NAME_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.inputText
+import com.delaynore.fitty.domain.normalizeSingleLineInput
+import com.delaynore.fitty.domain.trimmedGraphemeCount
 import com.delaynore.fitty.ui.launchPersistenceSave
 import com.delaynore.fitty.domain.parseGoal
 import com.delaynore.fitty.ui.consumePendingEvent
@@ -45,9 +49,13 @@ internal data class ExerciseDraft(
 internal fun String.validRecommendation() = isBlank() || (trim().toIntOrNull() ?: 0) > 0
 
 internal data class TrainingDayDraft(val id: Long, val name: String, val exercises: List<ExerciseDraft>) {
-    val valid: Boolean get() = name.isNotBlank() && exercises.isNotEmpty() && exercises.all { it.valid }
+    val valid: Boolean
+        get() = name.isNotBlank() &&
+            name.trimmedGraphemeCount() <= DAY_NAME_MAX_GRAPHEMES &&
+            exercises.isNotEmpty() &&
+            exercises.all { it.valid }
 
-    fun toDay() = TrainingDay(id, name, exercises.map { it.toExercise() })
+    fun toDay() = TrainingDay(id, name.trim(), exercises.map { it.toExercise() })
 }
 
 private const val UNDO_MILLIS = 5_000L
@@ -112,7 +120,8 @@ internal class ProgramEditorViewModel(
     }
 
     fun changeName(value: String) {
-        state.update { it.copy(name = value, error = null) }
+        val normalized = value.normalizeSingleLineInput()
+        state.update { it.copy(name = normalized, error = null) }
     }
 
     fun addDay() {
@@ -133,7 +142,7 @@ internal class ProgramEditorViewModel(
     private fun ProgramEditorUiState.withEditingDay(id: Long) =
         copy(editingDayId = id, showDayErrors = false, error = null)
 
-    fun changeDayName(value: String) = updateDay { it.copy(name = value) }
+    fun changeDayName(value: String) = updateDay { it.copy(name = value.normalizeSingleLineInput()) }
 
     fun selectExercise(exercise: CatalogExercise, legacyId: Long?) {
         val newId = if (legacyId == null) nextDraftId-- else null
@@ -214,6 +223,8 @@ internal class ProgramEditorViewModel(
         val days = current.visibleDays
         val error = when {
             current.name.isBlank() -> "Введи название программы"
+            current.name.trimmedGraphemeCount() > PROGRAM_NAME_MAX_GRAPHEMES ->
+                "Название не длиннее $PROGRAM_NAME_MAX_GRAPHEMES символов"
             days.isEmpty() -> "Добавь хотя бы один тренировочный день"
             else -> null
         }
@@ -227,7 +238,7 @@ internal class ProgramEditorViewModel(
             state.update { it.copy(pendingEvent = ProgramEditorEvent.OpenDay(invalidDay.id)) }
             return
         }
-        val program = TrainingProgram(current.programId, current.name, days.map { it.toDay() })
+        val program = TrainingProgram(current.programId, current.name.trim(), days.map { it.toDay() })
         viewModelScope.launchPersistenceSave(
             state = state,
             isBusy = { it.saving },

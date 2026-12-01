@@ -37,7 +37,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.domain.CATALOG_SEARCH_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.CatalogFilters
+import com.delaynore.fitty.domain.capGraphemes
+import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 
@@ -85,8 +88,9 @@ private fun ExerciseCatalogList(
         listState = listState,
         query = query,
         onQueryChange = {
+            val capped = it.normalizeSingleLineInput().capGraphemes(CATALOG_SEARCH_MAX_GRAPHEMES)
             listState.requestScrollToItem(0)
-            onQueryChange(it)
+            onQueryChange(capped)
         },
         activeFilters = filters.activeCount,
         onOpenFilters = {

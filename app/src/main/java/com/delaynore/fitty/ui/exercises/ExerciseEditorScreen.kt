@@ -25,9 +25,13 @@ import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
+import com.delaynore.fitty.domain.EXERCISE_NAME_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.TECHNIQUE_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.evaluateTextLimit
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
+import com.delaynore.fitty.ui.limitSupportingText
 
 @Composable
 internal fun ExerciseEditorScreen(viewModel: ExerciseEditorViewModel, onBack: () -> Unit) {
@@ -59,6 +63,12 @@ internal fun ExerciseEditorContent(
         if (state.details != null) {
             ExerciseDetailsFields(state.details, !state.saving, onDetailsChange)
         } else {
+            val nameLimit = evaluateTextLimit(state.name, EXERCISE_NAME_MAX_GRAPHEMES)
+            val nameError = when {
+                nameLimit.isOverLimit -> "Название не длиннее $EXERCISE_NAME_MAX_GRAPHEMES символов"
+                state.showValidation && state.name.isBlank() -> "Введи название упражнения"
+                else -> null
+            }
             DraftTextField(
                 value = state.name,
                 onValueChange = onNameChange,
@@ -66,6 +76,8 @@ internal fun ExerciseEditorContent(
                 enabled = !state.saving,
                 label = { Text("Название упражнения") },
                 singleLine = true,
+                isError = nameError != null,
+                supportingText = limitSupportingText(nameLimit, nameError),
             )
             Text("Тип записи", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -100,12 +112,21 @@ private fun ExerciseDetailsFields(
         emptyLabel = "Не указана",
         enabled = enabled,
     ) { difficulty -> onChange { it.copy(difficulty = difficulty) } }
+    val technique = exercise.technique.orEmpty()
+    val techniqueLimit = evaluateTextLimit(technique, TECHNIQUE_MAX_GRAPHEMES, alwaysShowCounter = true)
+    val techniqueError = if (techniqueLimit.isOverLimit) {
+        "Техника не длиннее $TECHNIQUE_MAX_GRAPHEMES символов"
+    } else {
+        null
+    }
     DraftTextField(
-        value = exercise.technique.orEmpty(),
+        value = technique,
         onValueChange = { text -> onChange { it.copy(technique = text) } },
         modifier = Modifier.fillMaxWidth(),
         enabled = enabled,
         label = { Text("Техника выполнения") },
+        isError = techniqueError != null,
+        supportingText = limitSupportingText(techniqueLimit, techniqueError),
     )
     Text("Оборудование", style = MaterialTheme.typography.titleSmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
