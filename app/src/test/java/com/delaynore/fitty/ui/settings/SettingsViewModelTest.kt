@@ -1,0 +1,194 @@
+package com.delaynore.fitty.ui.settings
+
+import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.data.updates.InstallSession
+import com.delaynore.fitty.data.updates.UpdateAttempt
+import com.delaynore.fitty.data.updates.UpdateAttemptStore
+import com.delaynore.fitty.data.updates.UpdateCheckResult
+import com.delaynore.fitty.data.updates.UpdateDownloadResult
+import com.delaynore.fitty.data.updates.UpdateService
+import com.delaynore.fitty.data.updates.UpdateSessionManager
+import com.delaynore.fitty.data.workouts.InProgressWorkout
+import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.RemovedWorkoutSet
+import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutSession
+import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
+import com.delaynore.fitty.domain.WorkoutPreferences
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SettingsViewModelTest {
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun initialStateReflectsDefaultPreferencesAndInstalledApp() = runTest(testDispatcher) {
+        val store = InMemoryWorkoutPreferencesStore()
+        val viewModel = createViewModel(store, this)
+
+        assertTrue(viewModel.uiState.value.readinessCheckInEnabled)
+        assertTrue(viewModel.uiState.value.loadPromptsEnabled)
+        assertEquals(InstalledApp("2.0", 20), viewModel.uiState.value.installedApp)
+    }
+
+    @Test
+    fun togglingPreferencesUpdatesStoreAndUiState() = runTest(testDispatcher) {
+        val store = InMemoryWorkoutPreferencesStore()
+        val viewModel = createViewModel(store, this)
+        val collectJob = launch { viewModel.uiState.collect {} }
+
+        viewModel.setReadinessCheckInEnabled(false)
+        viewModel.setLoadPromptsEnabled(false)
+        advanceUntilIdle()
+
+        assertFalse(store.preferences.value.readinessCheckInEnabled)
+        assertFalse(store.preferences.value.loadPromptsEnabled)
+        assertFalse(viewModel.uiState.value.readinessCheckInEnabled)
+        assertFalse(viewModel.uiState.value.loadPromptsEnabled)
+
+        viewModel.setReadinessCheckInEnabled(true)
+        advanceUntilIdle()
+
+        assertTrue(store.preferences.value.readinessCheckInEnabled)
+        assertTrue(viewModel.uiState.value.readinessCheckInEnabled)
+        assertFalse(viewModel.uiState.value.loadPromptsEnabled)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun externalPreferenceChangesPropagateToUiState() = runTest(testDispatcher) {
+        val store = InMemoryWorkoutPreferencesStore(
+            WorkoutPreferences(readinessCheckInEnabled = false, loadPromptsEnabled = true),
+        )
+        val viewModel = createViewModel(store, this)
+        val collectJob = launch { viewModel.uiState.collect {} }
+
+        assertFalse(viewModel.uiState.value.readinessCheckInEnabled)
+        assertTrue(viewModel.uiState.value.loadPromptsEnabled)
+
+        store.update { it.copy(loadPromptsEnabled = false) }
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.loadPromptsEnabled)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun checkForUpdateDelegatesToCoordinatorAndReflectsResult() = runTest(testDispatcher) {
+        val store = InMemoryWorkoutPreferencesStore()
+        val viewModel = createViewModel(store, this)
+        val collectJob = launch { viewModel.uiState.collect {} }
+
+        viewModel.checkForUpdate()
+        advanceUntilIdle()
+
+        assertEquals(UpdateCheckState.Checked(UpdateCheckResult.UpToDate), viewModel.uiState.value.updateCheck)
+        collectJob.cancel()
+    }
+
+    private fun createViewModel(
+        store: InMemoryWorkoutPreferencesStore,
+        scope: TestScope,
+    ): SettingsViewModel {
+        val coordinator = UpdateCoordinator(
+            installedApp = InstalledApp("2.0", 20),
+            updateService = StubUpdateService(),
+            installer = StubSessionManager(),
+            attempts = StubAttemptStore(),
+            workouts = StubWorkoutsRepository(),
+            scope = scope.backgroundScope,
+        )
+        return SettingsViewModel(store, coordinator)
+    }
+}
+
+private class StubUpdateService : UpdateService {
+    override suspend fun checkForUpdate(installedVersionCode: Long) = UpdateCheckResult.UpToDate
+    override suspend fun download(
+        update: com.delaynore.fitty.data.updates.FittyUpdate,
+        installedVersionCode: Long,
+        onProgress: (Int) -> Unit,
+    ): UpdateDownloadResult = UpdateDownloadResult.Downloaded(File("stub.apk"))
+    override suspend fun pruneAbandonedDownloads(pendingPermissionApk: File?) = Unit
+}
+
+private class StubSessionManager : UpdateSessionManager {
+    override val sessionUpdates = MutableSharedFlow<Unit>()
+    override fun canRequestInstall() = true
+    override suspend fun commitInstall(apk: File, expectedVersionCode: Long) = InstallSession(1, 1)
+    override suspend fun abandonSession(sessionId: Int) = Unit
+    override fun hasSession(sessionId: Int) = false
+    override fun hasConfirmation(sessionId: Int, requestId: Long) = false
+}
+
+private class StubAttemptStore : UpdateAttemptStore {
+    override fun read() = null
+    override fun write(attempt: UpdateAttempt) = Unit
+    override fun clear() = Unit
+}
+
+private class StubWorkoutsRepository : WorkoutsRepository {
+    override val inProgressWorkout: Flow<InProgressWorkout?> = flowOf(null)
+    override val history: Flow<List<WorkoutSummary>> = flowOf(emptyList())
+    override suspend fun hasInProgressWorkout() = false
+    override suspend fun startWorkout(dayId: Long): Long? = null
+    override fun observeWorkout(id: Long): Flow<WorkoutSession?> = emptyFlow()
+    override suspend fun logSet(sessionId: Long, expectedExercise: WorkoutExercise, set: LoggedSet) = false
+    override suspend fun replaceExercise(
+        sessionId: Long,
+        exerciseId: Long,
+        sourceCatalogId: String,
+        replacement: CatalogExercise,
+    ) = false
+    override suspend fun updateInProgressSet(sessionId: Long, exerciseId: Long, set: LoggedSet) = false
+    override suspend fun removeSetPosition(
+        sessionId: Long,
+        expectedExercise: WorkoutExercise,
+        position: Int,
+        isRecorded: Boolean,
+    ): RemovedWorkoutSet? = null
+    override suspend fun restoreSetPosition(
+        sessionId: Long,
+        exerciseId: Long,
+        position: Int,
+        set: LoggedSet?,
+    ) = false
+    override suspend fun finishWorkout(sessionId: Long) = false
+    override suspend fun cancelWorkout(sessionId: Long) = false
+    override suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult) = false
+    override suspend fun deleteCompletedSet(sessionId: Long, setId: Long) = false
+    override suspend fun deleteCompletedWorkout(sessionId: Long) = false
+}

@@ -7,6 +7,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -61,6 +63,33 @@ class SettingsTest {
     }
 
     @Test
+    fun settingsShowsThreeV2SectionsAndPersistsWorkoutTogglesAcrossAppRestart() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("Настройки").performClick()
+            compose.onNodeWithText("Тренировка").assertIsDisplayed()
+            compose.onNodeWithText("База упражнений").assertIsDisplayed()
+            compose.onNodeWithText("Приложение и обновления").assertIsDisplayed()
+            compose.onNodeWithText("Каталог упражнений").assertIsDisplayed()
+            compose.onNodeWithText("Поиск, фильтры и техника выполнения").assertIsDisplayed()
+            compose.onNodeWithText("Опрос о самочувствии").assertIsDisplayed().assertIsOn()
+            compose.onNodeWithText("Подсказки по нагрузке").assertIsDisplayed().assertIsOn()
+
+            compose.onNodeWithText("Опрос о самочувствии").performClick()
+            compose.onNodeWithText("Подсказки по нагрузке").performClick()
+            compose.onNodeWithText("Опрос о самочувствии").assertIsOff()
+            compose.onNodeWithText("Подсказки по нагрузке").assertIsOff()
+        }
+
+        application.clearAppContainer()
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("Настройки").performClick()
+            compose.onNodeWithText("Опрос о самочувствии").assertIsOff()
+            compose.onNodeWithText("Подсказки по нагрузке").assertIsOff()
+        }
+    }
+
+    @Test
     fun checkingOnlyStartsOnRequestAndShowsTheNewBuildEvenWhenTheVersionNameMatches() {
         val checkStarted = CompletableDeferred<Long>()
         val result = CompletableDeferred<UpdateCheckResult>()
@@ -73,7 +102,7 @@ class SettingsTest {
             val installed = application.packageManager.getPackageInfoCompat(application.packageName)
             val installedBuild = PackageInfoCompat.getLongVersionCode(installed)
             compose.onNodeWithText("Настройки").performClick()
-            compose.onNodeWithText("О приложении").assertIsDisplayed()
+            compose.onNodeWithText("Приложение и обновления").assertIsDisplayed()
             compose.onNodeWithText("Fitty").assertIsDisplayed()
             compose.onNodeWithText("Версия ${installed.versionName} · сборка $installedBuild").assertIsDisplayed()
             compose.runOnIdle { assertFalse(checkStarted.isCompleted) }

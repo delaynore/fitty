@@ -65,6 +65,7 @@ import com.delaynore.fitty.ui.programs.ProgramsScreen
 import com.delaynore.fitty.ui.programs.ProgramsViewModel
 import com.delaynore.fitty.ui.programs.TrainingDayEditorScreen
 import com.delaynore.fitty.ui.settings.SettingsScreen
+import com.delaynore.fitty.ui.settings.SettingsViewModel
 import com.delaynore.fitty.ui.settings.UpdateInstallerEffect
 import com.delaynore.fitty.ui.workout.WorkoutScreen
 import com.delaynore.fitty.ui.UiEventEffect
@@ -245,13 +246,12 @@ internal fun FittyNavigation(container: AppContainer) {
                 WorkoutDetailsScreen(id, details, back)
             }
             composable<SettingsRoute> {
+                val settings = viewModel { SettingsViewModel(container.workoutPreferences, container.updates) }
                 SettingsScreen(
-                    updates = container.updates,
+                    viewModel = settings,
                     onBrowseExercises = { nav.navigate(BrowseCatalogRoute) },
                     scrollState = settingsScroll,
-                ) {
-                    container.updates.startUpdate(hasUnsavedInput = false)
-                }
+                )
             }
             composable<BrowseCatalogRoute> {
                 val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }

@@ -11,6 +11,7 @@ import com.delaynore.fitty.platform.updates.AndroidUpdateInstaller
 import com.delaynore.fitty.platform.updates.SharedPreferencesUpdateAttemptStore
 import com.delaynore.fitty.platform.updates.UpdateInstaller
 import com.delaynore.fitty.platform.workout.SetTimerSignals
+import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutPreferencesStore
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutTimerStore
 import com.delaynore.fitty.platform.workout.playSetTimerCue
 import kotlinx.coroutines.delay
@@ -60,6 +61,7 @@ open class FittyApplication : Application() {
     internal fun deleteDatabase() {
         closeDatabase()
         SharedPreferencesUpdateAttemptStore.clear(this, databaseName)
+        SharedPreferencesWorkoutPreferencesStore.clear(this, databaseName)
         SharedPreferencesWorkoutTimerStore.clear(this, databaseName)
         deleteDatabase(databaseName)
     }

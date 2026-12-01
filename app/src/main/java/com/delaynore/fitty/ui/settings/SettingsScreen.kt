@@ -2,22 +2,28 @@ package com.delaynore.fitty.ui.settings
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -26,37 +32,38 @@ import com.delaynore.fitty.data.updates.UpdateCheckFailure
 import com.delaynore.fitty.data.updates.UpdateCheckResult
 import com.delaynore.fitty.data.updates.UpdateDownloadFailure
 import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.FittyGlyph
+import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 
 @Composable
 internal fun SettingsScreen(
-    updates: UpdateCoordinator,
+    viewModel: SettingsViewModel,
     onBrowseExercises: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
-    onUpdate: () -> Unit,
 ) {
-    val state by updates.uiState.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     SettingsContent(
-        installedApp = state.installedApp,
-        check = state.updateCheck,
-        install = state.updateInstall,
+        state = state,
         scrollState = scrollState,
+        onToggleReadinessCheckIn = viewModel::setReadinessCheckInEnabled,
+        onToggleLoadPrompts = viewModel::setLoadPromptsEnabled,
         onBrowseExercises = onBrowseExercises,
-        onCheck = updates::checkForUpdate,
-        onUpdate = onUpdate,
-        onConfirmDownload = updates::confirmDownload,
-        onDismissWarning = updates::dismissWarning,
-        onCancelDownload = updates::cancelDownload,
-        onContinueInstallation = updates::continueInstallation,
+        onCheck = viewModel::checkForUpdate,
+        onUpdate = { viewModel.startUpdate(hasUnsavedInput = false) },
+        onConfirmDownload = viewModel::confirmDownload,
+        onDismissWarning = viewModel::dismissWarning,
+        onCancelDownload = viewModel::cancelDownload,
+        onContinueInstallation = viewModel::continueInstallation,
     )
 }
 
 @Composable
 internal fun SettingsContent(
-    installedApp: InstalledApp,
-    check: UpdateCheckState,
-    install: UpdateInstallState,
+    state: SettingsUiState,
+    onToggleReadinessCheckIn: (Boolean) -> Unit,
+    onToggleLoadPrompts: (Boolean) -> Unit,
     onBrowseExercises: () -> Unit,
     onCheck: () -> Unit,
     onUpdate: () -> Unit,
@@ -66,37 +73,94 @@ internal fun SettingsContent(
     onContinueInstallation: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
 ) {
+    val installedApp = state.installedApp
+    val check = state.updateCheck
+    val install = state.updateInstall
+
     ScreenColumn(scrollState = scrollState) {
         PageHeader("Настройки")
-        OutlinedButton(onClick = onBrowseExercises, modifier = Modifier.fillMaxWidth()) {
-            Text("Каталог упражнений")
-        }
-        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("О приложении", style = MaterialTheme.typography.titleMedium)
-                Text("Fitty", style = MaterialTheme.typography.titleLarge)
-                Text("Версия ${installedApp.versionName} · сборка ${installedApp.versionCode}")
-                Button(onClick = onCheck, enabled = check != UpdateCheckState.Checking && install.canCheckForUpdates) {
-                    Text("Проверить обновления")
+
+        SettingsSection("Тренировка") {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    SettingsToggleRow(
+                        icon = FittyIcon.Readiness,
+                        title = "Опрос о самочувствии",
+                        checked = state.readinessCheckInEnabled,
+                        onCheckedChange = onToggleReadinessCheckIn,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    SettingsToggleRow(
+                        icon = FittyIcon.LoadPrompt,
+                        title = "Подсказки по нагрузке",
+                        checked = state.loadPromptsEnabled,
+                        onCheckedChange = onToggleLoadPrompts,
+                    )
                 }
-                Column(
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+            }
+        }
+
+        SettingsSection("База упражнений") {
+            Surface(
+                onClick = onBrowseExercises,
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    when (check) {
-                        UpdateCheckState.Idle -> Unit
-                        UpdateCheckState.Checking -> {
-                            Text("Проверяем обновления…")
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                        }
-                        is UpdateCheckState.Checked -> UpdateCheckResultContent(check.result)
-                    }
-                    UpdateInstallContent(install, onCancelDownload, onContinueInstallation)
-                    if (check is UpdateCheckState.Checked && check.result is UpdateCheckResult.Available &&
-                        install.canStartAnotherUpdate
+                    SettingsIconTile(FittyIcon.Catalog)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Button(onClick = onUpdate) {
-                            Text(if (install is UpdateInstallState.DownloadFailed) "Повторить загрузку" else "Обновить")
+                        Text("Каталог упражнений", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Поиск, фильтры и техника выполнения",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    FittyGlyph(FittyIcon.ChevronRight)
+                }
+            }
+        }
+
+        SettingsSection("Приложение и обновления") {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Fitty", style = MaterialTheme.typography.titleLarge)
+                    Text("Версия ${installedApp.versionName} · сборка ${installedApp.versionCode}")
+                    Button(onClick = onCheck, enabled = check != UpdateCheckState.Checking && install.canCheckForUpdates) {
+                        Text("Проверить обновления")
+                    }
+                    Column(
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        when (check) {
+                            UpdateCheckState.Idle -> Unit
+                            UpdateCheckState.Checking -> {
+                                Text("Проверяем обновления…")
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            }
+                            is UpdateCheckState.Checked -> UpdateCheckResultContent(check.result)
+                        }
+                        UpdateInstallContent(install, onCancelDownload, onContinueInstallation)
+                        if (check is UpdateCheckState.Checked && check.result is UpdateCheckResult.Available &&
+                            install.canStartAnotherUpdate
+                        ) {
+                            Button(onClick = onUpdate) {
+                                Text(if (install is UpdateInstallState.DownloadFailed) "Повторить загрузку" else "Обновить")
+                            }
                         }
                     }
                 }
@@ -113,6 +177,62 @@ internal fun SettingsContent(
         ) {
             Text("Сохранённые программы и записанные подходы останутся. Несохранённый ввод может пропасть.")
         }
+    }
+}
+
+@Composable
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        content()
+    }
+}
+
+@Composable
+private fun SettingsIconTile(icon: FittyIcon) {
+    Surface(
+        modifier = Modifier.size(40.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.small,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            FittyGlyph(icon)
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    icon: FittyIcon,
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SettingsIconTile(icon)
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+        )
     }
 }
 

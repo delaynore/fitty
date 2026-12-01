@@ -60,7 +60,19 @@ internal fun PageHeader(
     }
 }
 
-internal enum class FittyIcon { Home, History, Settings, Back, Check, Stopwatch, Stop }
+internal enum class FittyIcon {
+    Home,
+    History,
+    Settings,
+    Back,
+    Check,
+    Stopwatch,
+    Stop,
+    ChevronRight,
+    Readiness,
+    LoadPrompt,
+    Catalog,
+}
 
 @Composable
 internal fun FittyGlyph(icon: FittyIcon) {
@@ -122,6 +134,42 @@ internal fun FittyGlyph(icon: FittyIcon) {
                 path.lineTo(15 * scale, 14 * scale)
             }
             FittyIcon.Stop -> drawRect(color, topLeft = Offset(7 * scale, 7 * scale), size = Size(10 * scale, 10 * scale))
+            FittyIcon.ChevronRight -> {
+                path.moveTo(9 * scale, 6 * scale)
+                path.lineTo(15 * scale, 12 * scale)
+                path.lineTo(9 * scale, 18 * scale)
+            }
+            FittyIcon.Readiness -> {
+                path.moveTo(3 * scale, 12 * scale)
+                path.lineTo(7 * scale, 12 * scale)
+                path.lineTo(10 * scale, 6 * scale)
+                path.lineTo(14 * scale, 18 * scale)
+                path.lineTo(17 * scale, 12 * scale)
+                path.lineTo(21 * scale, 12 * scale)
+            }
+            FittyIcon.LoadPrompt -> {
+                path.moveTo(4 * scale, 16 * scale)
+                path.lineTo(10 * scale, 10 * scale)
+                path.lineTo(14 * scale, 14 * scale)
+                path.lineTo(20 * scale, 7 * scale)
+                path.moveTo(15 * scale, 7 * scale)
+                path.lineTo(20 * scale, 7 * scale)
+                path.lineTo(20 * scale, 12 * scale)
+            }
+            FittyIcon.Catalog -> {
+                path.moveTo(4 * scale, 6 * scale)
+                path.lineTo(11 * scale, 6 * scale)
+                path.lineTo(12 * scale, 8 * scale)
+                path.lineTo(12 * scale, 19 * scale)
+                path.lineTo(4 * scale, 19 * scale)
+                path.close()
+                path.moveTo(20 * scale, 6 * scale)
+                path.lineTo(13 * scale, 6 * scale)
+                path.lineTo(12 * scale, 8 * scale)
+                path.lineTo(12 * scale, 19 * scale)
+                path.lineTo(20 * scale, 19 * scale)
+                path.close()
+            }
         }
         drawPath(path, color, style = stroke)
     }

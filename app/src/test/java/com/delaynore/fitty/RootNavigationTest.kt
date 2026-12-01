@@ -60,7 +60,7 @@ class RootNavigationTest {
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
 
         compose.onNodeWithText("Настройки").performClick()
-        compose.awaitText("О приложении")
+        compose.awaitText("Приложение и обновления")
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
 
         compose.onNodeWithText("Каталог упражнений").performClick()
@@ -68,13 +68,13 @@ class RootNavigationTest {
         compose.onNodeWithTag("bottom-nav-bar").assertDoesNotExist()
 
         compose.onNodeWithContentDescription("Назад").performClick()
-        compose.awaitText("О приложении")
+        compose.awaitText("Приложение и обновления")
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed()
 
         // Back from Settings after switching from History returns directly to Home
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.awaitText("Fitty")
-        compose.onNodeWithText("О приложении").assertDoesNotExist()
+        compose.onNodeWithText("Приложение и обновления").assertDoesNotExist()
     }
 }
 
