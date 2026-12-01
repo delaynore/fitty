@@ -24,6 +24,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.delaynore.fitty.domain.SetTimer
+import com.delaynore.fitty.ui.CompactText
 import kotlinx.coroutines.delay
 
 @Composable
@@ -73,7 +74,7 @@ private fun SetTimerContent(
     ) {
         Column(Modifier.weight(1f)) {
             Text("Замер подхода", style = MaterialTheme.typography.labelLarge)
-            otherExerciseName?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            otherExerciseName?.let { CompactText(it, style = MaterialTheme.typography.bodySmall) }
         }
         Text(
             "${elapsedSeconds / 60}:${(elapsedSeconds % 60).toString().padStart(2, '0')}",

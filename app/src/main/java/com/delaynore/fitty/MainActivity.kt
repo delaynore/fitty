@@ -7,7 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.delaynore.fitty.navigation.FittyNavigation
-import com.delaynore.fitty.ui.FittyTheme
+import com.delaynore.fitty.ui.theme.FittyTheme
 
 class MainActivity : ComponentActivity() {
     private lateinit var container: AppContainer

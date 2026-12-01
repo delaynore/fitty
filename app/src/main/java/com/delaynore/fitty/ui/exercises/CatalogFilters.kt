@@ -4,16 +4,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,8 @@ import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.domain.CatalogFilters
 import com.delaynore.fitty.domain.MuscleRole
+import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.FittySheetContent
 
 internal val CatalogFiltersSaver = listSaver<CatalogFilters, String>(
     save = { filters ->
@@ -43,31 +46,36 @@ internal val CatalogFiltersSaver = listSaver<CatalogFilters, String>(
 )
 
 @Composable
-internal fun CatalogFiltersDialog(
+internal fun CatalogFiltersSheet(
     filters: CatalogFilters,
     onApply: (CatalogFilters) -> Unit,
     onCancel: () -> Unit,
 ) {
     var draft by rememberSaveable(stateSaver = CatalogFiltersSaver) { mutableStateOf(filters) }
 
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text("Фильтры каталога") },
-        text = {
-            CatalogFilterOptions(
-                filters = draft,
-                onMuscleChange = { draft = draft.copy(muscle = it) },
-                onRoleChange = { draft = draft.copy(role = it) },
-                onToggleEquipment = { draft = draft.toggleEquipment(it) },
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onApply(draft) }) { Text("Применить") }
-        },
-        dismissButton = {
-            TextButton(onClick = { onApply(CatalogFilters()) }) { Text("Сбросить") }
-        },
-    )
+    FittyModalSheet(onDismissRequest = onCancel) {
+        FittySheetContent(title = "Фильтры каталога") {
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CatalogFilterOptions(
+                    filters = draft,
+                    onMuscleChange = { draft = draft.copy(muscle = it) },
+                    onRoleChange = { draft = draft.copy(role = it) },
+                    onToggleEquipment = { draft = draft.toggleEquipment(it) },
+                )
+            }
+            Button(
+                onClick = { onApply(draft) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text("Применить") }
+            OutlinedButton(
+                onClick = { onApply(CatalogFilters()) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text("Сбросить") }
+        }
+    }
 }
 
 @Composable
@@ -78,7 +86,6 @@ private fun CatalogFilterOptions(
     onToggleEquipment: (Equipment) -> Unit,
 ) {
     Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text("Мышечная группа", style = MaterialTheme.typography.titleSmall)

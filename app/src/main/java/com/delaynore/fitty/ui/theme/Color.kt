@@ -1,0 +1,59 @@
+package com.delaynore.fitty.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Brand and surface palette
+internal val BrandBackground = Color(0xFF0B0E0B)
+internal val BrandSurface = Color(0xFF141914)
+internal val BrandSurfaceElevated = Color(0xFF1C231C)
+internal val BrandSurfaceControl = Color(0xFF252D24)
+internal val BrandOutline = Color(0xFF343E33)
+internal val BrandOutlineStrong = Color(0xFF4B5849)
+internal val BrandOutlineDim = Color(0xFF81907D)
+
+internal val BrandPrimary = Color(0xFFC5FA55)
+internal val BrandOnPrimary = Color(0xFF1A2506)
+internal val BrandPrimaryContainer = Color(0xFF303E1B)
+internal val BrandPrimaryBorder = Color(0xFF4A6128)
+internal val BrandOnPrimaryContainer = Color(0xFFDDFF98)
+internal val BrandBadgeDone = Color(0xFF1F2B0D)
+
+internal val BrandText = Color(0xFFF0F3EA)
+internal val BrandTextMuted = Color(0xFFB6C1B3)
+internal val BrandInverseSurface = Color(0xFFF0F3EA)
+internal val BrandInverseOnSurface = Color(0xFF0B0E0B)
+internal val BrandScrim = Color(0xCC0B0E0B)
+
+// Domain semantic colors
+internal val SemanticTextDim = Color(0xFF81907D)
+internal val SemanticTextPlaceholder = Color(0xFF728070)
+internal val SemanticTextDisabled = Color(0xFF5A665A)
+
+internal val SemanticError = Color(0xFFFFB4AB)
+internal val SemanticOnError = Color(0xFF361C1A)
+internal val SemanticErrorContainer = Color(0xFF361C1A)
+internal val SemanticOnErrorContainer = Color(0xFFFFB4AB)
+internal val SemanticErrorBorder = Color(0xFF6E3631)
+
+internal val SemanticLoadHeavy = Color(0xFFF59E42)
+internal val SemanticLoadLight = Color(0xFF5CC8FA)
+internal val SemanticLoadLightContainer = Color(0xFF132531)
+internal val SemanticLoadLightBorder = Color(0xFF2A526B)
+internal val SemanticOnLoadLightContainer = Color(0xFFBFE9FF)
+
+internal val SemanticLoadEase = Color(0xFFC09BFF)
+internal val SemanticLoadEaseContainer = Color(0xFF221933)
+internal val SemanticLoadEaseBorder = Color(0xFF55407D)
+internal val SemanticOnLoadEaseContainer = Color(0xFFE5D6FF)
+
+internal val SemanticAmber = Color(0xFFF5C469)
+internal val SemanticAmberContainer = Color(0xFF2B2416)
+internal val SemanticAmberBorder = Color(0xFF554524)
+internal val SemanticOnAmberContainer = Color(0xFFFFE0A3)
+
+internal val SemanticWarn = Color(0xFFF7D16B)
+internal val SemanticWarnContainer = Color(0xFF2C2514)
+internal val SemanticWarnBorder = Color(0xFF594A22)
+
+internal val SemanticDownContainer = Color(0xFF25221D)
+internal val SemanticOnDownContainer = Color(0xFFD7B98E)

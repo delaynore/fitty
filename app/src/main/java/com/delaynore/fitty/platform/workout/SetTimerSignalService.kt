@@ -175,7 +175,7 @@ internal class SetTimerSignalService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_set_timer)
+            .setSmallIcon(R.drawable.ic_notification_fitty)
             .setContentTitle("Идёт замер подхода")
             .setContentIntent(open)
             .setOngoing(true)

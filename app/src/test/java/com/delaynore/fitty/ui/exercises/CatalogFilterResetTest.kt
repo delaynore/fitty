@@ -11,7 +11,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.delaynore.fitty.data.exercises.BuiltInExercises
 import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
-import com.delaynore.fitty.ui.FittyTheme
+import com.delaynore.fitty.ui.theme.FittyTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith

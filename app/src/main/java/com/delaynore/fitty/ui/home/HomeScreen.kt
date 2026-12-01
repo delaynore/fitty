@@ -1,15 +1,17 @@
 package com.delaynore.fitty.ui.home
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -25,6 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.workouts.InProgressWorkout
+import com.delaynore.fitty.ui.CompactText
+import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.FullWrapText
+import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.UiEventEffect
@@ -36,6 +42,7 @@ internal fun HomeScreen(
     onCreateProgram: () -> Unit,
     onPrograms: () -> Unit,
     onWorkout: (Long) -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     UiEventEffect(state.pendingEvent, viewModel::consumeEvent) { event ->
@@ -43,6 +50,7 @@ internal fun HomeScreen(
     }
     HomeContent(
         state, onCreateProgram, onPrograms, onWorkout,
+        scrollState = scrollState,
         onSelectDay = viewModel::selectDay,
         onStartWorkout = viewModel::startWorkout,
         onConfirmCancelWorkout = viewModel::confirmCancelWorkout,
@@ -57,13 +65,14 @@ private fun HomeContent(
     onCreateProgram: () -> Unit,
     onPrograms: () -> Unit,
     onWorkout: (Long) -> Unit,
+    scrollState: ScrollState,
     onSelectDay: (Long) -> Unit,
     onStartWorkout: () -> Unit,
     onConfirmCancelWorkout: (Long) -> Unit,
     onDismissCancelWorkout: () -> Unit,
     onCancelWorkout: (Long) -> Unit,
 ) {
-    ScreenColumn {
+    ScreenColumn(scrollState = scrollState) {
         PageHeader("Fitty")
         val program = state.program
         val inProgress = state.inProgressWorkout
@@ -76,7 +85,7 @@ private fun HomeContent(
         when {
             state.loading -> CircularProgressIndicator()
             program == null -> Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(24.dp),
             ) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -101,7 +110,10 @@ private fun HomeContent(
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Мои программы", style = MaterialTheme.typography.labelLarge)
-                            Text(program.name, style = MaterialTheme.typography.titleLarge)
+                            ListTitleText(
+                                program.name,
+                                style = MaterialTheme.typography.titleLarge,
+                            )
                         }
                         Text("›", style = MaterialTheme.typography.titleLarge)
                     }
@@ -112,18 +124,22 @@ private fun HomeContent(
                         FilterChip(
                             selected = day.id == selectedDay?.id,
                             onClick = { onSelectDay(day.id) },
-                            label = { Text(day.name) },
+                            modifier = Modifier.widthIn(max = 220.dp),
+                            label = { CompactText(day.name) },
                         )
                     }
                 }
                 if (selectedDay != null) {
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
+                    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp)) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Упражнения", style = MaterialTheme.typography.titleMedium)
                             selectedDay.exercises.forEachIndexed { index, exercise ->
                                 if (index > 0) HorizontalDivider()
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(exercise.name, Modifier.weight(1f))
+                                    ListTitleText(
+                                        exercise.name,
+                                        Modifier.weight(1f),
+                                    )
                                     formatRecommendation(exercise.recommendedSets, exercise.goal)?.let {
                                         Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
@@ -156,10 +172,13 @@ private fun InProgressWorkoutCard(
     onDismissCancelWorkout: () -> Unit,
     onCancelWorkout: (Long) -> Unit,
 ) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
+    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Незавершённая тренировка", style = MaterialTheme.typography.labelLarge)
-            Text(workout.dayName, style = MaterialTheme.typography.titleLarge)
+            ListTitleText(
+                workout.dayName,
+                style = MaterialTheme.typography.titleLarge,
+            )
             Text("Записано подходов: ${workout.setCount}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(
                 onClick = { onWorkout(workout.id) },
@@ -174,23 +193,18 @@ private fun InProgressWorkoutCard(
         }
     }
     if (confirmingCancel) {
-        AlertDialog(
-            onDismissRequest = onDismissCancelWorkout,
-            title = { Text("Отменить тренировку?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${workout.dayName}. Записано подходов: ${workout.setCount}")
-                    Text("Записанные подходы удалятся.")
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { onCancelWorkout(workout.id) },
-                    enabled = !starting,
-                ) { Text("Отменить", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = onDismissCancelWorkout) { Text("Оставить тренировку") } },
-        )
+        FittyConfirmationSheet(
+            title = "Отменить тренировку?",
+            confirmLabel = "Отменить",
+            dismissLabel = "Оставить тренировку",
+            onConfirm = { onCancelWorkout(workout.id) },
+            onDismiss = onDismissCancelWorkout,
+            destructive = true,
+            busy = starting,
+        ) {
+            FullWrapText("${workout.dayName}. Записано подходов: ${workout.setCount}")
+            Text("Записанные подходы удалятся.")
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
     }
 }

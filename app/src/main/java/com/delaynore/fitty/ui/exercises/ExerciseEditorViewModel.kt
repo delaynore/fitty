@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.domain.normalizeSingleLineInput
+import com.delaynore.fitty.domain.validateExerciseName
+import com.delaynore.fitty.domain.validateTechnique
 import com.delaynore.fitty.ui.launchPersistenceSave
 import com.delaynore.fitty.ui.consumePendingEvent
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,8 +20,9 @@ internal data class ExerciseEditorState(
     val details: CatalogExercise? = null,
     val saving: Boolean = false,
     val error: String? = null,
+    val showValidation: Boolean = false,
 ) {
-    val canSave: Boolean get() = name.isNotBlank() && type != null && !saving
+    val canSave: Boolean get() = !saving
 }
 
 internal data class ExerciseEditorUiState(
@@ -49,7 +53,8 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
     }
 
     fun changeName(name: String) {
-        state.update { it.copy(draft = it.draft?.copy(name = name, error = null)) }
+        val normalized = name.normalizeSingleLineInput()
+        state.update { it.copy(draft = it.draft?.copy(name = normalized, error = null)) }
     }
 
     fun selectType(type: ExerciseType) {
@@ -67,8 +72,25 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
     fun save() {
         val version = state.value.draftVersion
         val current = state.value.draft ?: return
+        if (current.saving) return
+        val details = current.details
+        if (details != null) {
+            if (validateTechnique(details.technique) != null) return
+        } else {
+            val nameError = validateExerciseName(current.name)
+            if (nameError != null) {
+                state.update { it.copy(draft = current.copy(showValidation = true, error = null)) }
+                return
+            }
+            if (current.type == null) {
+                state.update { it.copy(draft = current.copy(showValidation = true, error = "Выбери тип записи")) }
+                return
+            }
+        }
         val type = current.type ?: return
-        if (!current.canSave) return
+        val normalizedDetails = details?.let {
+            it.copy(technique = it.technique?.trim()?.takeIf(String::isNotEmpty))
+        }
         viewModelScope.launchPersistenceSave(
             state = state,
             isBusy = { it.draft?.saving == true || it.pendingEvent != null },
@@ -84,8 +106,8 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
                 if (it.draftVersion == version) it.copy(draft = it.draft?.copy(saving = false)) else it
             },
         ) {
-            val saved = current.details?.also { catalog.saveDetails(it) }
-                ?: catalog.create(current.name, type)
+            val saved = normalizedDetails?.also { catalog.saveDetails(it) }
+                ?: catalog.create(current.name.trim(), type)
             state.update {
                 if (it.draftVersion == version) it.copy(pendingEvent = ExerciseEditorEvent.Saved(saved)) else it
             }

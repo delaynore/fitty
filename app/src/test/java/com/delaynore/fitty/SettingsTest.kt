@@ -143,29 +143,32 @@ class SettingsTest {
     }
 
     @Test
-    fun unsavedProgramWarnsBeforeDownloadAndRemainsInTheEditor() {
-        val updates = offerUpdate()
+    fun programAndDayEditorsDoNotExposeSettingsShortcutAndProgramsOpenDirectlyInEditor() {
+        runBlocking {
+            application.appContainer(null).programs.saveProgram(
+                TrainingProgram(
+                    0,
+                    "Силовая",
+                    listOf(TrainingDay(0, "День А", listOf(TrainingExercise(0, "Жим штанги лёжа", null, null)))),
+                )
+            )
+        }
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.awaitText("Создать программу")
-            compose.onNodeWithText("Создать программу").performClick()
-            compose.onNodeWithTag("program-name").performTextInput("Черновик программы")
+            compose.awaitText("Силовая")
+            compose.onNodeWithText("Мои программы").performClick()
+            compose.awaitText("Силовая")
+            compose.onNodeWithText("Силовая").performClick()
 
-            compose.onNodeWithContentDescription("Настройки").performClick()
-            compose.onNodeWithText("Проверить обновления").performClick()
-            compose.onNodeWithText("Обновить").performClick()
-            compose.awaitText("Продолжить обновление?")
-            compose.onNodeWithText("Продолжить обновление?").assertIsDisplayed()
-            compose.onNodeWithText("Назад").performClick()
-            compose.runOnIdle { assertFalse(updates.downloadStarted.isCompleted) }
+            compose.awaitText("Редактирование программы")
+            compose.onNodeWithText("Редактировать программу").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Настройки").assertDoesNotExist()
 
-            compose.onNodeWithContentDescription("Назад").performClick()
-            compose.onNodeWithText("Черновик программы").assertIsDisplayed()
+            compose.onNodeWithTag("program-name").performTextInput(" v2")
+            compose.onNodeWithContentDescription("Настройки").assertDoesNotExist()
 
-            compose.onNodeWithContentDescription("Настройки").performClick()
-            compose.onNodeWithText("Обновить").performClick()
-            compose.awaitText("Продолжить обновление?")
-            compose.onNodeWithText("Продолжить").performClick()
-            assertInstallerOpened(updates)
+            compose.onNodeWithText("День А").performClick()
+            compose.awaitText("Тренировочный день")
+            compose.onNodeWithContentDescription("Настройки").assertDoesNotExist()
         }
     }
 

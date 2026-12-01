@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.workout
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,14 +19,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
@@ -66,8 +64,11 @@ import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
+import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.SET_WEIGHT_LABEL
 import com.delaynore.fitty.ui.SetFields
@@ -92,6 +93,7 @@ internal fun WorkoutScreen(id: Long, activeWorkout: ActiveWorkoutState, onBack: 
     }
     val state by activeWorkout.uiState.collectAsStateWithLifecycle()
     val current = state.takeIf { it.sessionId == id } ?: WorkoutUiState()
+    BackHandler(enabled = current.saving) {}
     val workout = current.session
     val finished = !current.saving && workout?.summary?.finishedAtMillis != null
     val missing = current.sessionLoaded && !current.saving && workout == null
@@ -272,25 +274,18 @@ private fun WorkoutContent(
             }
             if (confirmFinish) {
                 val setCount = workout.exercises.sumOf { it.sets.size }
-                AlertDialog(
-                    onDismissRequest = { if (!saving) confirmFinish = false },
-                    title = { Text("Завершить тренировку?") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("${workout.summary.dayName}\nЗаписано подходов: $setCount")
-                            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = onFinish,
-                            enabled = !saving && setCount > 0,
-                        ) { Text("Завершить тренировку") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { confirmFinish = false }, enabled = !saving) { Text("Продолжить") }
-                    },
-                )
+                FittyConfirmationSheet(
+                    title = "Завершить тренировку?",
+                    confirmLabel = "Завершить тренировку",
+                    dismissLabel = "Продолжить",
+                    onConfirm = onFinish,
+                    onDismiss = { confirmFinish = false },
+                    confirmEnabled = setCount > 0,
+                    busy = saving,
+                ) {
+                    Text("${workout.summary.dayName}\nЗаписано подходов: $setCount")
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
             }
             editingSet?.let { edit ->
                 key(workout.summary.id, edit.version) {
@@ -602,21 +597,23 @@ private fun ExerciseControls(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AllExercises(workout: WorkoutSession, onDismiss: () -> Unit, onSelect: (Int) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    FittyModalSheet(onDismissRequest = onDismiss) {
         Text("Все упражнения", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
         LazyColumn(Modifier.heightIn(max = 420.dp), contentPadding = PaddingValues(20.dp)) {
             itemsIndexed(workout.exercises, key = { _, exercise -> exercise.id }) { index, exercise ->
                 Surface(
                     onClick = { onSelect(index) },
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 ) {
                     Column(Modifier.padding(14.dp)) {
-                        Text("${index + 1}. ${exercise.name}", style = MaterialTheme.typography.titleMedium)
+                        ListTitleText(
+                            "${index + 1}. ${exercise.name}",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                         Text("Записано подходов: ${exercise.sets.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -699,7 +696,6 @@ private fun LoggedSetRow(number: Int, set: LoggedSet, onEdit: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditSetSheet(
     edit: WorkoutSetEdit,
@@ -709,7 +705,10 @@ private fun EditSetSheet(
     onDismiss: () -> Unit,
     onSave: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    FittyModalSheet(
+        onDismissRequest = onDismiss,
+        dismissible = !saving,
+    ) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(edit.exerciseName, style = MaterialTheme.typography.titleLarge)
             Text("Подход ${edit.number}", style = MaterialTheme.typography.titleMedium)

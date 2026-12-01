@@ -66,6 +66,7 @@ import androidx.compose.ui.zIndex
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.DeleteIconButton
+import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.ui.measureLabel
 import com.delaynore.fitty.ui.measureTag
@@ -342,7 +343,7 @@ private fun ExerciseEditor(
                         .semantics { stateDescription = if (expanded) "Развёрнуто" else "Свёрнуто" }
                         .padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
                 ) {
-                    Text(
+                    ListTitleText(
                         exercise.name,
                         style = MaterialTheme.typography.titleMedium,
                     )

@@ -3,6 +3,7 @@ package com.delaynore.fitty.platform.workout
 import android.media.ToneGenerator
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.FittyApplication
+import com.delaynore.fitty.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -95,6 +96,21 @@ class SetTimerSignalServiceTest {
             assertTrue(secondCuePlayed.isCompleted)
             assertNull(application.setTimerSignals.pending.value)
             assertTrue(shadowOf(service).isStoppedBySelf)
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun notificationUsesKineticFIcon() {
+        val application = ApplicationProvider.getApplicationContext<SignalServiceTestApplication>()
+        val controller = Robolectric.buildService(SetTimerSignalService::class.java).create()
+        val service = controller.get()
+        try {
+            assertTrue(application.setTimerSignals.schedule("icon-check", workoutId = 1, deadlineMillis = 10_000L))
+            service.onStartCommand(null, 0, 1)
+            val notification = shadowOf(service).lastForegroundNotification
+            assertEquals(R.drawable.ic_notification_fitty, notification.smallIcon.resId)
         } finally {
             controller.destroy()
         }

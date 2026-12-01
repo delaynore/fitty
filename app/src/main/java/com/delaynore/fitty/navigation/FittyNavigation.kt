@@ -4,11 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -21,10 +23,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -42,6 +46,7 @@ import com.delaynore.fitty.AppContainer
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.exercises.ExerciseCardContent
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogViewModel
@@ -53,8 +58,6 @@ import com.delaynore.fitty.ui.history.WorkoutDetailsScreen
 import com.delaynore.fitty.ui.history.WorkoutDetailsViewModel
 import com.delaynore.fitty.ui.home.HomeScreen
 import com.delaynore.fitty.ui.home.HomeViewModel
-import com.delaynore.fitty.ui.programs.ProgramDetailsScreen
-import com.delaynore.fitty.ui.programs.ProgramDetailsViewModel
 import com.delaynore.fitty.ui.programs.ProgramEditorScreen
 import com.delaynore.fitty.ui.programs.ProgramEditorViewModel
 import com.delaynore.fitty.platform.elapsedRealtime
@@ -67,6 +70,7 @@ import com.delaynore.fitty.ui.workout.WorkoutScreen
 import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.exercises.ExerciseEditorEvent
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 internal sealed interface TabRoute
@@ -74,7 +78,6 @@ internal sealed interface TabRoute
 // Serialization looks up object instances reflectively on the JVM.
 @Serializable internal object HomeRoute : TabRoute
 @Serializable internal object ProgramsRoute
-@Serializable private data class ProgramDetailsRoute(val programId: Long)
 @Serializable private data class ProgramEditorGraph(val programId: Long? = null)
 @Serializable internal object ProgramEditorRoute
 @Serializable private data class DayEditorRoute(val dayId: Long)
@@ -87,7 +90,6 @@ internal sealed interface TabRoute
 @Serializable internal object HistoryRoute : TabRoute
 @Serializable private data class WorkoutDetailsRoute(val workoutId: Long)
 @Serializable internal object SettingsRoute : TabRoute
-@Serializable internal object EditorSettingsRoute
 @Serializable internal object BrowseCatalogRoute
 @Serializable private data class ExerciseCardRoute(val exerciseId: String)
 @Serializable private data class EditExerciseRoute(val exerciseId: String)
@@ -106,9 +108,12 @@ internal fun FittyNavigation(container: AppContainer) {
     val current by nav.currentBackStackEntryAsState()
     val selected = current?.destination
     val back: () -> Unit = { nav.popBackStack() }
+    val homeScroll = rememberScrollState()
+    val historyListState = rememberLazyListState()
+    val settingsScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     UpdateInstallerEffect(container.updates, container.updateInstaller) {
-        val destination = selected
-        destination?.hasRoute<SettingsRoute>() == true || destination?.hasRoute<EditorSettingsRoute>() == true
+        selected?.hasRoute<SettingsRoute>() == true
     }
 
     Scaffold(
@@ -116,7 +121,24 @@ internal fun FittyNavigation(container: AppContainer) {
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (bottomTabs.any { selected?.hasRoute(it.route::class) == true }) {
-                TabBar(selected, nav::selectTab)
+                TabBar(selected) { route ->
+                    if (selected?.hasRoute(route::class) == true) {
+                        scope.launch {
+                            when (route) {
+                                HomeRoute -> if (homeScroll.value > 0) homeScroll.animateScrollTo(0)
+                                HistoryRoute -> if (
+                                    historyListState.firstVisibleItemIndex > 0 ||
+                                    historyListState.firstVisibleItemScrollOffset > 0
+                                ) {
+                                    historyListState.animateScrollToItem(0)
+                                }
+                                SettingsRoute -> if (settingsScroll.value > 0) settingsScroll.animateScrollTo(0)
+                            }
+                        }
+                    } else {
+                        nav.selectTab(route)
+                    }
+                }
             }
         },
     ) { padding ->
@@ -134,6 +156,7 @@ internal fun FittyNavigation(container: AppContainer) {
                     onCreateProgram = { nav.navigate(ProgramEditorGraph()) },
                     onPrograms = { nav.navigate(ProgramsRoute) },
                     onWorkout = { nav.navigate(WorkoutRoute(it)) },
+                    scrollState = homeScroll,
                 )
             }
             composable<ProgramsRoute> {
@@ -142,14 +165,9 @@ internal fun FittyNavigation(container: AppContainer) {
                     viewModel = programs,
                     onBack = back,
                     onCreate = { nav.navigate(ProgramEditorGraph()) },
-                    onDetails = { nav.navigate(ProgramDetailsRoute(it)) },
+                    onOpenProgram = { nav.navigate(ProgramEditorGraph(it)) },
                     onSelected = { nav.popBackStack<HomeRoute>(inclusive = false) },
                 )
-            }
-            composable<ProgramDetailsRoute> { entry ->
-                val id = entry.toRoute<ProgramDetailsRoute>().programId
-                val details = viewModel { ProgramDetailsViewModel(id, container.programs) }
-                ProgramDetailsScreen(id, details, back) { nav.navigate(ProgramEditorGraph(it.id)) }
             }
             navigation<ProgramEditorGraph>(startDestination = ProgramEditorRoute) {
                 composable<ProgramEditorRoute> { entry ->
@@ -164,7 +182,6 @@ internal fun FittyNavigation(container: AppContainer) {
                         dayId = dayId,
                         onMissingDay = { nav.popBackStack<ProgramEditorRoute>(inclusive = false) },
                         onBack = back,
-                        onSettings = { nav.navigate(EditorSettingsRoute) },
                         onPickExercise = { replaceId -> nav.navigate(PickExerciseRoute(dayId, replaceId)) },
                     )
                 }
@@ -206,12 +223,6 @@ internal fun FittyNavigation(container: AppContainer) {
                         nav.pickExercise(editor, route.dayId, route.replaceId, it)
                     }
                 }
-                composable<EditorSettingsRoute> { entry ->
-                    val editor = programEditor(nav, entry, container)
-                    SettingsScreen(container.updates, back, { nav.navigate(BrowseCatalogRoute) }) {
-                        container.updates.startUpdate(editor.uiState.value.hasChanges)
-                    }
-                }
             }
             composable<WorkoutRoute> { entry ->
                 val id = entry.toRoute<WorkoutRoute>().workoutId
@@ -226,7 +237,7 @@ internal fun FittyNavigation(container: AppContainer) {
             }
             composable<HistoryRoute> {
                 val history = viewModel { HistoryViewModel(container.workouts) }
-                HistoryScreen(history) { nav.navigate(WorkoutDetailsRoute(it)) }
+                HistoryScreen(history, listState = historyListState) { nav.navigate(WorkoutDetailsRoute(it)) }
             }
             composable<WorkoutDetailsRoute> { entry ->
                 val id = entry.toRoute<WorkoutDetailsRoute>().workoutId
@@ -234,7 +245,11 @@ internal fun FittyNavigation(container: AppContainer) {
                 WorkoutDetailsScreen(id, details, back)
             }
             composable<SettingsRoute> {
-                SettingsScreen(container.updates, null, { nav.navigate(BrowseCatalogRoute) }) {
+                SettingsScreen(
+                    updates = container.updates,
+                    onBrowseExercises = { nav.navigate(BrowseCatalogRoute) },
+                    scrollState = settingsScroll,
+                ) {
                     container.updates.startUpdate(hasUnsavedInput = false)
                 }
             }
@@ -329,18 +344,19 @@ private fun ProgramEditorDestination(editor: ProgramEditorViewModel, nav: NavHos
     }
     BackHandler(onBack = back)
     if (confirmDiscard) {
-        AlertDialog(
-            onDismissRequest = { confirmDiscard = false },
-            title = { Text("Выйти без сохранения?") },
-            confirmButton = { TextButton(onClick = exit) { Text("Выйти") } },
-            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Продолжить редактирование") } },
+        FittyConfirmationSheet(
+            title = "Выйти без сохранения?",
+            confirmLabel = "Выйти",
+            dismissLabel = "Продолжить редактирование",
+            onConfirm = exit,
+            onDismiss = { confirmDiscard = false },
+            destructive = true,
         )
     }
     ProgramEditorScreen(
         viewModel = editor,
         onBack = back,
         onEditDay = { nav.navigate(DayEditorRoute(it)) },
-        onSettings = { nav.navigate(EditorSettingsRoute) },
         onSaved = exit,
     )
 }
@@ -391,9 +407,12 @@ private fun CatalogCard(
 @Composable
 private fun TabBar(selected: NavDestination?, onSelect: (TabRoute) -> Unit) {
     NavigationBar(
-        modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(26.dp)),
+        modifier = Modifier
+            .navigationBarsPadding()
+            .height(64.dp)
+            .testTag("bottom-nav-bar"),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp,
         windowInsets = WindowInsets(0, 0, 0, 0),
     ) {
         bottomTabs.forEach { tab ->

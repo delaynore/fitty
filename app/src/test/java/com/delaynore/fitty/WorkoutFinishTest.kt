@@ -15,7 +15,7 @@ import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
-import com.delaynore.fitty.ui.FittyTheme
+import com.delaynore.fitty.ui.theme.FittyTheme
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState

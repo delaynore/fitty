@@ -21,7 +21,7 @@ import com.delaynore.fitty.data.programs.FakeProgramsRepository
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
-import com.delaynore.fitty.ui.FittyTheme
+import com.delaynore.fitty.ui.theme.FittyTheme
 import com.delaynore.fitty.ui.programs.ExerciseDraft
 import com.delaynore.fitty.ui.programs.ProgramEditorEvent
 import com.delaynore.fitty.ui.programs.ProgramEditorViewModel
@@ -120,7 +120,6 @@ class TrainingDayEditorContentTest {
                     dayId = routeDay.id,
                     onMissingDay = { error("The route day is in the draft") },
                     onBack = {},
-                    onSettings = {},
                     onPickExercise = {},
                 )
             }
@@ -149,7 +148,6 @@ class TrainingDayEditorContentTest {
                     dayId = day.id,
                     onMissingDay = { error("The route day is in the draft") },
                     onBack = { finished = true },
-                    onSettings = {},
                     onPickExercise = {},
                 )
             }
@@ -176,7 +174,6 @@ class TrainingDayEditorContentTest {
                         day = day.value,
                         showErrors = false,
                         onBack = {},
-                        onSettings = null,
                         onPickExercise = {},
                         onDayNameChange = {},
                         onChangeExercise = { id, change ->

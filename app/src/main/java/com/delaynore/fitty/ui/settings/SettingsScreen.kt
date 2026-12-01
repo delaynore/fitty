@@ -1,11 +1,12 @@
 package com.delaynore.fitty.ui.settings
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -24,14 +25,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.updates.UpdateCheckFailure
 import com.delaynore.fitty.data.updates.UpdateCheckResult
 import com.delaynore.fitty.data.updates.UpdateDownloadFailure
+import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 
 @Composable
 internal fun SettingsScreen(
     updates: UpdateCoordinator,
-    onBack: (() -> Unit)?,
     onBrowseExercises: () -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
     onUpdate: () -> Unit,
 ) {
     val state by updates.uiState.collectAsStateWithLifecycle()
@@ -39,7 +41,7 @@ internal fun SettingsScreen(
         installedApp = state.installedApp,
         check = state.updateCheck,
         install = state.updateInstall,
-        onBack = onBack,
+        scrollState = scrollState,
         onBrowseExercises = onBrowseExercises,
         onCheck = updates::checkForUpdate,
         onUpdate = onUpdate,
@@ -55,7 +57,6 @@ internal fun SettingsContent(
     installedApp: InstalledApp,
     check: UpdateCheckState,
     install: UpdateInstallState,
-    onBack: (() -> Unit)?,
     onBrowseExercises: () -> Unit,
     onCheck: () -> Unit,
     onUpdate: () -> Unit,
@@ -63,13 +64,14 @@ internal fun SettingsContent(
     onDismissWarning: () -> Unit,
     onCancelDownload: () -> Unit,
     onContinueInstallation: () -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
-    ScreenColumn {
-        PageHeader("Настройки", onBack)
+    ScreenColumn(scrollState = scrollState) {
+        PageHeader("Настройки")
         OutlinedButton(onClick = onBrowseExercises, modifier = Modifier.fillMaxWidth()) {
             Text("Каталог упражнений")
         }
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
+        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("О приложении", style = MaterialTheme.typography.titleMedium)
                 Text("Fitty", style = MaterialTheme.typography.titleLarge)
@@ -102,13 +104,15 @@ internal fun SettingsContent(
         }
     }
     if (install == UpdateInstallState.Warning) {
-        AlertDialog(
-            onDismissRequest = onDismissWarning,
-            title = { Text("Продолжить обновление?") },
-            text = { Text("Сохранённые программы и записанные подходы останутся. Несохранённый ввод может пропасть.") },
-            confirmButton = { TextButton(onClick = onConfirmDownload) { Text("Продолжить") } },
-            dismissButton = { TextButton(onClick = onDismissWarning) { Text("Назад") } },
-        )
+        FittyConfirmationSheet(
+            title = "Продолжить обновление?",
+            confirmLabel = "Продолжить",
+            dismissLabel = "Назад",
+            onConfirm = onConfirmDownload,
+            onDismiss = onDismissWarning,
+        ) {
+            Text("Сохранённые программы и записанные подходы останутся. Несохранённый ввод может пропасть.")
+        }
     }
 }
 
