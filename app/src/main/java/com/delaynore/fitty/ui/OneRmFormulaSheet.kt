@@ -72,7 +72,9 @@ internal fun OneRmFormulaSheet(
     sampleWeightKg: Double = DEFAULT_ONE_RM_SAMPLE_WEIGHT_KG,
     sampleReps: Int = DEFAULT_ONE_RM_SAMPLE_REPS,
     targetReps: Int = DEFAULT_ONE_RM_TARGET_REPS,
-    description: String = "Используется в подборе веса «По повторениям». Пример для замера ${formatDecimal(sampleWeightKg)} кг × $sampleReps повт. под цель $targetReps повт.:",
+    description: String = "Используется в подборе веса «По повторениям». Пример для замера ${
+        if (sampleWeightKg.isFinite()) formatDecimal(sampleWeightKg) else "—"
+    } кг × $sampleReps повт. под цель $targetReps повт.:",
     dismissLabel: String = "Готово",
 ) {
     FittyModalSheet(onDismissRequest = onDismiss) {

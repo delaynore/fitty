@@ -90,6 +90,7 @@ class OneRmFormulaTest {
             assertNull(formula.estimateWeightForReps(oneRmKg = 0.0, reps = 10))
             assertNull(formula.estimateWeightForReps(oneRmKg = -50.0, reps = 10))
             assertNull(formula.estimateWeightForReps(oneRmKg = Double.NaN, reps = 10))
+            assertNull(formula.estimateWeightForReps(oneRmKg = Double.POSITIVE_INFINITY, reps = 10))
             assertNull(formula.estimateWeightForReps(oneRmKg = 80.0, reps = 0))
             assertNull(formula.estimateWeightForReps(oneRmKg = 80.0, reps = -1))
 

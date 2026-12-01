@@ -247,11 +247,12 @@ internal fun SettingsContent(
 }
 
 @Composable
-private fun RestTimerTile(
-    restSeconds: Int,
-    autoStart: Boolean,
+private fun SettingsBentoTile(
+    title: String,
+    icon: FittyIcon,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
 ) {
     Surface(
         onClick = onClick,
@@ -271,41 +272,58 @@ private fun RestTimerTile(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Таймер отдыха",
+                    text = title,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
-                    FittyGlyph(FittyIcon.Stopwatch)
+                    FittyGlyph(icon)
                 }
             }
-            Text(
-                text = formatRestDuration(restSeconds),
-                style = FittyTheme.typography.metric,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (autoStart) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                }
-                Text(
-                    text = if (autoStart) "Автостарт вкл." else "Старт вручную",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (autoStart) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+            content()
+        }
+    }
+}
+
+@Composable
+private fun RestTimerTile(
+    restSeconds: Int,
+    autoStart: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SettingsBentoTile(
+        title = "Таймер отдыха",
+        icon = FittyIcon.Stopwatch,
+        onClick = onClick,
+        modifier = modifier,
+    ) {
+        Text(
+            text = formatRestDuration(restSeconds),
+            style = FittyTheme.typography.metric,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (autoStart) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
                 )
             }
+            Text(
+                text = if (autoStart) "Автостарт вкл." else "Старт вручную",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (autoStart) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
         }
     }
 }
@@ -321,43 +339,22 @@ private fun OneRmFormulaTile(
     } else {
         "Выбрана · из ${OneRmFormula.entries.size}"
     }
-    Surface(
+    SettingsBentoTile(
+        title = "Формула 1RM",
+        icon = FittyIcon.Scale,
         onClick = onClick,
         modifier = modifier,
-        color = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.large,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "Формула 1RM",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
-                    FittyGlyph(FittyIcon.Scale)
-                }
-            }
-            Text(
-                text = formula.displayName,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = footer,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            text = formula.displayName,
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = footer,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
