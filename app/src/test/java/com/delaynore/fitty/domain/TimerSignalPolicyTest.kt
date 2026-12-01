@@ -8,52 +8,31 @@ import org.junit.Test
 class TimerSignalPolicyTest {
     @Test
     fun normalModePreservesSelectedSoundAndVibrationForAllCombinations() {
-        for (sound in TimerSound.entries) {
-            for (vibration in listOf(false, true)) {
-                val prefs = WorkoutPreferences(
-                    timerSound = sound,
-                    timerVibrationEnabled = vibration,
-                )
+        forAllPreferenceCombinations { prefs ->
+            val effective = resolveEffectiveTimerSignal(prefs, SystemSoundMode.NORMAL)
 
-                val effective = resolveEffectiveTimerSignal(prefs, SystemSoundMode.NORMAL)
-
-                assertEquals("NORMAL sound for $sound/$vibration", sound, effective.sound)
-                assertEquals("NORMAL vibrate for $sound/$vibration", vibration, effective.vibrate)
-            }
+            assertEquals("NORMAL sound for $prefs", prefs.timerSound, effective.sound)
+            assertEquals("NORMAL vibrate for $prefs", prefs.timerVibrationEnabled, effective.vibrate)
         }
     }
 
     @Test
     fun vibrateModeAlwaysSuppressesSoundAndRespectsVibrationToggle() {
-        for (sound in TimerSound.entries) {
-            for (vibration in listOf(false, true)) {
-                val prefs = WorkoutPreferences(
-                    timerSound = sound,
-                    timerVibrationEnabled = vibration,
-                )
+        forAllPreferenceCombinations { prefs ->
+            val effective = resolveEffectiveTimerSignal(prefs, SystemSoundMode.VIBRATE)
 
-                val effective = resolveEffectiveTimerSignal(prefs, SystemSoundMode.VIBRATE)
-
-                assertEquals("VIBRATE sound for $sound/$vibration", TimerSound.NONE, effective.sound)
-                assertEquals("VIBRATE vibrate for $sound/$vibration", vibration, effective.vibrate)
-            }
+            assertEquals("VIBRATE sound for $prefs", TimerSound.NONE, effective.sound)
+            assertEquals("VIBRATE vibrate for $prefs", prefs.timerVibrationEnabled, effective.vibrate)
         }
     }
 
     @Test
     fun silentOrDndModeSuppressesBothSoundAndVibrationForAllCombinations() {
-        for (sound in TimerSound.entries) {
-            for (vibration in listOf(false, true)) {
-                val prefs = WorkoutPreferences(
-                    timerSound = sound,
-                    timerVibrationEnabled = vibration,
-                )
+        forAllPreferenceCombinations { prefs ->
+            val effective = resolveEffectiveTimerSignal(prefs, SystemSoundMode.SILENT_OR_DND)
 
-                val effective = resolveEffectiveTimerSignal(prefs, SystemSoundMode.SILENT_OR_DND)
-
-                assertEquals("SILENT_OR_DND sound for $sound/$vibration", TimerSound.NONE, effective.sound)
-                assertFalse("SILENT_OR_DND vibrate for $sound/$vibration", effective.vibrate)
-            }
+            assertEquals("SILENT_OR_DND sound for $prefs", TimerSound.NONE, effective.sound)
+            assertFalse("SILENT_OR_DND vibrate for $prefs", effective.vibrate)
         }
     }
 
@@ -77,5 +56,18 @@ class TimerSignalPolicyTest {
             assertTrue("${sound.name} duration must be < 1000ms", sound.durationMillis < 1_000)
         }
         assertEquals(0, TimerSound.NONE.durationMillis)
+    }
+
+    private fun forAllPreferenceCombinations(block: (WorkoutPreferences) -> Unit) {
+        for (sound in TimerSound.entries) {
+            for (vibration in listOf(false, true)) {
+                block(
+                    WorkoutPreferences(
+                        timerSound = sound,
+                        timerVibrationEnabled = vibration,
+                    ),
+                )
+            }
+        }
     }
 }

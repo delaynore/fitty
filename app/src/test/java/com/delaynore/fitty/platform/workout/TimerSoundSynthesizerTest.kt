@@ -21,6 +21,12 @@ class TimerSoundSynthesizerTest {
             val peak = pcm.maxOf { abs(it.toInt()) }
             assertTrue("Preset $sound should have audible signal (peak=$peak)", peak > 1_000)
             assertTrue("Preset $sound should not clip (peak=$peak)", peak < Short.MAX_VALUE)
+
+            val maxToneEndSec = TimerSoundSynthesizer.toneSpecsFor(sound).maxOf { it.startSeconds + it.durationSeconds }
+            assertTrue(
+                "Tones for $sound must fit within durationMillis (${sound.durationMillis}ms, end=${maxToneEndSec}s)",
+                maxToneEndSec <= sound.durationMillis / 1_000.0,
+            )
         }
     }
 

@@ -63,7 +63,7 @@ class AndroidTimerSignalPlayerTest {
 
     @Test
     fun detectsSystemSoundModeFromRingerModeAndDnd() {
-        val player = AndroidTimerSignalPlayer(context, TestScope())
+        val (player) = createPlayerHarness()
 
         audioManager.ringerMode = AudioManager.RINGER_MODE_NORMAL
         notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
@@ -88,12 +88,7 @@ class AndroidTimerSignalPlayerTest {
 
     @Test
     fun playTimerSignalUsesUsageMediaAndTransientMayDuckAndReleasesFocusAfterSignal() {
-        val dispatcher = StandardTestDispatcher()
-        val scope = TestScope(dispatcher)
-        val recordedTracks = mutableListOf<FakeTrack>()
-        val player = AndroidTimerSignalPlayer(context, scope) { attributes, pcm ->
-            FakeTrack(attributes, pcm).also { recordedTracks += it }
-        }
+        val (player, scope, recordedTracks) = createPlayerHarness()
 
         player.playTimerSignal(
             WorkoutPreferences(
@@ -130,11 +125,7 @@ class AndroidTimerSignalPlayerTest {
 
     @Test
     fun playTimerSignalSuppressesSoundInVibrateModeAndSilencesAllInDnd() {
-        val scope = TestScope(StandardTestDispatcher())
-        val recordedTracks = mutableListOf<FakeTrack>()
-        val player = AndroidTimerSignalPlayer(context, scope) { attributes, pcm ->
-            FakeTrack(attributes, pcm).also { recordedTracks += it }
-        }
+        val (player, _, recordedTracks) = createPlayerHarness()
         val prefs = WorkoutPreferences(
             timerSound = TimerSound.GONG,
             timerVibrationEnabled = true,
@@ -158,11 +149,7 @@ class AndroidTimerSignalPlayerTest {
 
     @Test
     fun previewSoundPlaysImmediatelyEvenInVibrateModeAndInterruptsPreviousPreview() {
-        val scope = TestScope(StandardTestDispatcher())
-        val recordedTracks = mutableListOf<FakeTrack>()
-        val player = AndroidTimerSignalPlayer(context, scope) { attributes, pcm ->
-            FakeTrack(attributes, pcm).also { recordedTracks += it }
-        }
+        val (player, _, recordedTracks) = createPlayerHarness()
 
         audioManager.ringerMode = AudioManager.RINGER_MODE_VIBRATE
         player.previewSound(TimerSound.CLICK)
@@ -185,7 +172,7 @@ class AndroidTimerSignalPlayerTest {
 
     @Test
     fun testVibrationTriggersShortPulseAndDoesNotCrashWithoutVibrator() {
-        val player = AndroidTimerSignalPlayer(context, TestScope())
+        val (player) = createPlayerHarness()
 
         player.testVibration()
         assertTrue(shadowVibrator.isVibrating)
@@ -195,6 +182,21 @@ class AndroidTimerSignalPlayerTest {
         player.testVibration()
         assertFalse(shadowVibrator.isVibrating)
     }
+
+    private fun createPlayerHarness(): PlayerHarness {
+        val scope = TestScope(StandardTestDispatcher())
+        val recordedTracks = mutableListOf<FakeTrack>()
+        val player = AndroidTimerSignalPlayer(context, scope) { attributes, pcm ->
+            FakeTrack(attributes, pcm).also { recordedTracks += it }
+        }
+        return PlayerHarness(player, scope, recordedTracks)
+    }
+
+    private data class PlayerHarness(
+        val player: AndroidTimerSignalPlayer,
+        val scope: TestScope,
+        val recordedTracks: MutableList<FakeTrack>,
+    )
 
     private class FakeTrack(
         val attributes: AudioAttributes,
