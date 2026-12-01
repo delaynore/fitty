@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.delaynore.fitty.data.exercises.ExerciseType
@@ -345,6 +346,8 @@ private fun ExerciseEditor(
                     Text(
                         exercise.name,
                         style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (target != null) Text(target, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     if (!expanded && (setsError || targetError)) {

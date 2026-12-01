@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.workouts.InProgressWorkout
@@ -101,7 +102,12 @@ private fun HomeContent(
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Мои программы", style = MaterialTheme.typography.labelLarge)
-                            Text(program.name, style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                program.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         Text("›", style = MaterialTheme.typography.titleLarge)
                     }
@@ -112,7 +118,7 @@ private fun HomeContent(
                         FilterChip(
                             selected = day.id == selectedDay?.id,
                             onClick = { onSelectDay(day.id) },
-                            label = { Text(day.name) },
+                            label = { Text(day.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
@@ -123,7 +129,12 @@ private fun HomeContent(
                             selectedDay.exercises.forEachIndexed { index, exercise ->
                                 if (index > 0) HorizontalDivider()
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(exercise.name, Modifier.weight(1f))
+                                    Text(
+                                        exercise.name,
+                                        Modifier.weight(1f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     formatRecommendation(exercise.recommendedSets, exercise.goal)?.let {
                                         Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
@@ -159,7 +170,12 @@ private fun InProgressWorkoutCard(
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Незавершённая тренировка", style = MaterialTheme.typography.labelLarge)
-            Text(workout.dayName, style = MaterialTheme.typography.titleLarge)
+            Text(
+                workout.dayName,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text("Записано подходов: ${workout.setCount}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(
                 onClick = { onWorkout(workout.id) },

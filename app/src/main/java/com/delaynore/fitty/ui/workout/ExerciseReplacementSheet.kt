@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.domain.ExerciseReplacements
@@ -82,7 +83,12 @@ private fun ReplacementRow(exercise: CatalogExercise, saving: Boolean, onSelect:
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(14.dp)) {
-            Text(exercise.name, style = MaterialTheme.typography.titleMedium)
+            Text(
+                exercise.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             val equipment = exercise.equipment.joinToString(", ") { it.label }
             val details = if (equipment.isBlank()) exercise.type.label else "${exercise.type.label} · $equipment"
             Text(details, color = MaterialTheme.colorScheme.onSurfaceVariant)

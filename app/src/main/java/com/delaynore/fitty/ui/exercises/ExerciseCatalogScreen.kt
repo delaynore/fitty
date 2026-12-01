@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.exercises.CatalogExercise
@@ -172,7 +173,12 @@ private fun ExerciseCatalogContent(
                             Modifier.weight(1f).clickable { onOpenExercise(exercise) }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                         ) {
-                            Text(exercise.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                exercise.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             Text(exercise.type.label, style = MaterialTheme.typography.bodyMedium)
                         }
                         if (onSelectExercise != null) {

@@ -607,7 +607,12 @@ private fun AllExercises(workout: WorkoutSession, onDismiss: () -> Unit, onSelec
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 ) {
                     Column(Modifier.padding(14.dp)) {
-                        Text("${index + 1}. ${exercise.name}", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "${index + 1}. ${exercise.name}",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         Text("Записано подходов: ${exercise.sets.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
