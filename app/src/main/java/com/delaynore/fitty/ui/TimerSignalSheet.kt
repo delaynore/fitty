@@ -81,7 +81,6 @@ internal fun TimerSignalSheet(
     onSelectSound: (TimerSound) -> Unit,
     onVibrationEnabledChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    dismissLabel: String = "Готово",
 ) {
     FittyModalSheet(onDismissRequest = onDismiss) {
         FittySheetContent(
@@ -161,7 +160,7 @@ internal fun TimerSignalSheet(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
                 ) {
-                    Text(dismissLabel)
+                    Text("Готово")
                 }
             }
         }

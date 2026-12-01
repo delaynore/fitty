@@ -82,13 +82,11 @@ internal class SettingsViewModel(
 
     fun selectTimerSound(sound: TimerSound) {
         preferencesStore.update { it.copy(timerSound = sound) }
-        previewJob?.cancel()
-        previewJob = null
         if (sound == TimerSound.NONE) {
-            previewingSound.value = null
-            timerSignalPlayer.stop()
+            stopTimerSoundPreview()
             return
         }
+        previewJob?.cancel()
         previewingSound.value = sound
         timerSignalPlayer.previewSound(sound)
         previewJob = viewModelScope.launch {

@@ -190,7 +190,9 @@ internal fun FittyGlyph(icon: FittyIcon) {
                 path.lineTo(20.5f * scale, 14 * scale)
                 path.close()
             }
-            FittyIcon.Bell -> {
+            FittyIcon.Bell,
+            FittyIcon.BellOff,
+            -> {
                 path.moveTo(18 * scale, 16 * scale)
                 path.lineTo(6 * scale, 16 * scale)
                 path.lineTo(7.5f * scale, 13.5f * scale)
@@ -201,6 +203,10 @@ internal fun FittyGlyph(icon: FittyIcon) {
                 path.close()
                 path.moveTo(10 * scale, 19 * scale)
                 path.cubicTo(10.5f * scale, 20.2f * scale, 13.5f * scale, 20.2f * scale, 14 * scale, 19 * scale)
+                if (icon == FittyIcon.BellOff) {
+                    path.moveTo(4 * scale, 4 * scale)
+                    path.lineTo(20 * scale, 20 * scale)
+                }
             }
             FittyIcon.Vibrate -> {
                 path.moveTo(8.5f * scale, 5 * scale)
@@ -218,20 +224,6 @@ internal fun FittyGlyph(icon: FittyIcon) {
                 path.lineTo(19 * scale, 12.5f * scale)
                 path.lineTo(20.5f * scale, 14.5f * scale)
                 path.lineTo(19 * scale, 16 * scale)
-            }
-            FittyIcon.BellOff -> {
-                path.moveTo(18 * scale, 16 * scale)
-                path.lineTo(6 * scale, 16 * scale)
-                path.lineTo(7.5f * scale, 13.5f * scale)
-                path.lineTo(7.5f * scale, 10 * scale)
-                path.cubicTo(7.5f * scale, 7 * scale, 9.5f * scale, 5 * scale, 12 * scale, 5 * scale)
-                path.cubicTo(14.5f * scale, 5 * scale, 16.5f * scale, 7 * scale, 16.5f * scale, 10 * scale)
-                path.lineTo(16.5f * scale, 13.5f * scale)
-                path.close()
-                path.moveTo(10 * scale, 19 * scale)
-                path.cubicTo(10.5f * scale, 20.2f * scale, 13.5f * scale, 20.2f * scale, 14 * scale, 19 * scale)
-                path.moveTo(4 * scale, 4 * scale)
-                path.lineTo(20 * scale, 20 * scale)
             }
         }
         drawPath(path, color, style = stroke)
