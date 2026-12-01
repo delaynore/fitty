@@ -14,18 +14,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +35,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.SetFields
@@ -187,26 +185,20 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
                 confirmingDeletion = false
             }
         }
-        AlertDialog(
-            onDismissRequest = closeConfirmation,
-            title = { Text("Удалить тренировку?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(workout.summary.dayName, style = MaterialTheme.typography.titleMedium)
-                    workout.summary.finishedAtMillis?.let { WorkoutDate(it) }
-                    Text("Все записанные подходы будут удалены из истории.")
-                    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = viewModel::deleteWorkout, enabled = !state.saving) {
-                    Text("Удалить тренировку", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = closeConfirmation, enabled = !state.saving) { Text("Отмена") }
-            },
-        )
+        FittyConfirmationSheet(
+            title = "Удалить тренировку?",
+            confirmLabel = "Удалить тренировку",
+            dismissLabel = "Отмена",
+            onConfirm = viewModel::deleteWorkout,
+            onDismiss = closeConfirmation,
+            destructive = true,
+            busy = state.saving,
+        ) {
+            Text(workout.summary.dayName, style = MaterialTheme.typography.titleMedium)
+            workout.summary.finishedAtMillis?.let { WorkoutDate(it) }
+            Text("Все записанные подходы будут удалены из истории.")
+            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
     }
 }
 
@@ -227,7 +219,6 @@ private fun WorkoutDate(millis: Long) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditSetSheet(
     exerciseName: String,
@@ -246,9 +237,9 @@ private fun EditSetSheet(
     var weight by rememberSaveable { mutableStateOf(original.weight) }
     var measure by rememberSaveable { mutableStateOf(original.measure) }
     val input = original.copy(weight = weight, measure = measure, errors = setErrors)
-    ModalBottomSheet(
-        onDismissRequest = { if (!saving) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    FittyModalSheet(
+        onDismissRequest = onDismiss,
+        dismissible = !saving,
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),

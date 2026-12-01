@@ -10,12 +10,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -24,8 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.domain.ExerciseReplacements
+import com.delaynore.fitty.ui.FittyModalSheet
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExerciseReplacementSheet(
     options: ExerciseReplacements?,
@@ -34,9 +31,9 @@ internal fun ExerciseReplacementSheet(
     onSelect: (CatalogExercise) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = { if (!saving) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    FittyModalSheet(
+        onDismissRequest = onDismiss,
+        dismissible = !saving,
     ) {
         Text(
             "Замена на сегодня",

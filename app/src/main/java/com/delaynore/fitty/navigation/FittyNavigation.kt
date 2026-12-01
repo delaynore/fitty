@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -42,6 +41,7 @@ import com.delaynore.fitty.AppContainer
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.exercises.ExerciseCardContent
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogViewModel
@@ -312,11 +312,13 @@ private fun ProgramEditorDestination(editor: ProgramEditorViewModel, nav: NavHos
     }
     BackHandler(onBack = back)
     if (confirmDiscard) {
-        AlertDialog(
-            onDismissRequest = { confirmDiscard = false },
-            title = { Text("Выйти без сохранения?") },
-            confirmButton = { TextButton(onClick = exit) { Text("Выйти") } },
-            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Продолжить редактирование") } },
+        FittyConfirmationSheet(
+            title = "Выйти без сохранения?",
+            confirmLabel = "Выйти",
+            dismissLabel = "Продолжить редактирование",
+            onConfirm = exit,
+            onDismiss = { confirmDiscard = false },
+            destructive = true,
         )
     }
     ProgramEditorScreen(

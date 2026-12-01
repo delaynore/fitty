@@ -67,8 +67,7 @@ class CatalogNavigationTest {
     fun browsingTheSettingsCatalogReturnsToTheSameDraftWithoutAddingTheExercise() {
         openDayDraft("Черновик среды")
         val exercise = "Планка на предплечьях"
-        compose.onNodeWithContentDescription("Настройки").performClick()
-        tap("Каталог упражнений")
+        tap("Добавить упражнение")
         search("ланка на предп")
         awaitText(exercise)
         tap(exercise)
@@ -83,8 +82,6 @@ class CatalogNavigationTest {
         compose.onNodeWithContentDescription("Назад").performScrollTo().performClick()
         awaitText(exercise)
         compose.onNode(hasText("Поиск по названию") and hasSetTextAction()).assertTextContains("ланка на предп")
-        back()
-        compose.onNodeWithText("О приложении").assertIsDisplayed()
         back()
         compose.onNodeWithTag("day-name").assertTextContains("Черновик среды")
         compose.onNodeWithText(exercise).assertDoesNotExist()

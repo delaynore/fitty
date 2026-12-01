@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.updates.UpdateCheckFailure
 import com.delaynore.fitty.data.updates.UpdateCheckResult
 import com.delaynore.fitty.data.updates.UpdateDownloadFailure
+import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 
@@ -102,13 +102,15 @@ internal fun SettingsContent(
         }
     }
     if (install == UpdateInstallState.Warning) {
-        AlertDialog(
-            onDismissRequest = onDismissWarning,
-            title = { Text("Продолжить обновление?") },
-            text = { Text("Сохранённые программы и записанные подходы останутся. Несохранённый ввод может пропасть.") },
-            confirmButton = { TextButton(onClick = onConfirmDownload) { Text("Продолжить") } },
-            dismissButton = { TextButton(onClick = onDismissWarning) { Text("Назад") } },
-        )
+        FittyConfirmationSheet(
+            title = "Продолжить обновление?",
+            confirmLabel = "Продолжить",
+            dismissLabel = "Назад",
+            onConfirm = onConfirmDownload,
+            onDismiss = onDismissWarning,
+        ) {
+            Text("Сохранённые программы и записанные подходы останутся. Несохранённый ввод может пропасть.")
+        }
     }
 }
 

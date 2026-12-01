@@ -4,16 +4,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,12 +25,15 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.domain.CatalogFilters
 import com.delaynore.fitty.domain.MuscleRole
+import com.delaynore.fitty.ui.FittyModalSheet
 
 internal val CatalogFiltersSaver = listSaver<CatalogFilters, String>(
     save = { filters ->
@@ -50,24 +56,37 @@ internal fun CatalogFiltersDialog(
 ) {
     var draft by rememberSaveable(stateSaver = CatalogFiltersSaver) { mutableStateOf(filters) }
 
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text("Фильтры каталога") },
-        text = {
+    FittyModalSheet(onDismissRequest = onCancel) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Фильтры каталога",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() },
+            )
             CatalogFilterOptions(
                 filters = draft,
                 onMuscleChange = { draft = draft.copy(muscle = it) },
                 onRoleChange = { draft = draft.copy(role = it) },
                 onToggleEquipment = { draft = draft.toggleEquipment(it) },
             )
-        },
-        confirmButton = {
-            TextButton(onClick = { onApply(draft) }) { Text("Применить") }
-        },
-        dismissButton = {
-            TextButton(onClick = { onApply(CatalogFilters()) }) { Text("Сбросить") }
-        },
-    )
+            Button(
+                onClick = { onApply(draft) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text("Применить") }
+            OutlinedButton(
+                onClick = { onApply(CatalogFilters()) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text("Сбросить") }
+        }
+    }
 }
 
 @Composable

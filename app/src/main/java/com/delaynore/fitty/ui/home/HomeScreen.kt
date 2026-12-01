@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -25,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.workouts.InProgressWorkout
+import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.UiEventEffect
@@ -174,23 +174,18 @@ private fun InProgressWorkoutCard(
         }
     }
     if (confirmingCancel) {
-        AlertDialog(
-            onDismissRequest = onDismissCancelWorkout,
-            title = { Text("Отменить тренировку?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${workout.dayName}. Записано подходов: ${workout.setCount}")
-                    Text("Записанные подходы удалятся.")
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { onCancelWorkout(workout.id) },
-                    enabled = !starting,
-                ) { Text("Отменить", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = onDismissCancelWorkout) { Text("Оставить тренировку") } },
-        )
+        FittyConfirmationSheet(
+            title = "Отменить тренировку?",
+            confirmLabel = "Отменить",
+            dismissLabel = "Оставить тренировку",
+            onConfirm = { onCancelWorkout(workout.id) },
+            onDismiss = onDismissCancelWorkout,
+            destructive = true,
+            busy = starting,
+        ) {
+            Text("${workout.dayName}. Записано подходов: ${workout.setCount}")
+            Text("Записанные подходы удалятся.")
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
     }
 }
