@@ -53,8 +53,6 @@ import com.delaynore.fitty.ui.history.WorkoutDetailsScreen
 import com.delaynore.fitty.ui.history.WorkoutDetailsViewModel
 import com.delaynore.fitty.ui.home.HomeScreen
 import com.delaynore.fitty.ui.home.HomeViewModel
-import com.delaynore.fitty.ui.programs.ProgramDetailsScreen
-import com.delaynore.fitty.ui.programs.ProgramDetailsViewModel
 import com.delaynore.fitty.ui.programs.ProgramEditorScreen
 import com.delaynore.fitty.ui.programs.ProgramEditorViewModel
 import com.delaynore.fitty.platform.elapsedRealtime
@@ -74,7 +72,6 @@ internal sealed interface TabRoute
 // Serialization looks up object instances reflectively on the JVM.
 @Serializable internal object HomeRoute : TabRoute
 @Serializable internal object ProgramsRoute
-@Serializable private data class ProgramDetailsRoute(val programId: Long)
 @Serializable private data class ProgramEditorGraph(val programId: Long? = null)
 @Serializable internal object ProgramEditorRoute
 @Serializable private data class DayEditorRoute(val dayId: Long)
@@ -87,7 +84,6 @@ internal sealed interface TabRoute
 @Serializable internal object HistoryRoute : TabRoute
 @Serializable private data class WorkoutDetailsRoute(val workoutId: Long)
 @Serializable internal object SettingsRoute : TabRoute
-@Serializable internal object EditorSettingsRoute
 @Serializable internal object BrowseCatalogRoute
 @Serializable private data class ExerciseCardRoute(val exerciseId: String)
 @Serializable private data class EditExerciseRoute(val exerciseId: String)
@@ -107,8 +103,7 @@ internal fun FittyNavigation(container: AppContainer) {
     val selected = current?.destination
     val back: () -> Unit = { nav.popBackStack() }
     UpdateInstallerEffect(container.updates, container.updateInstaller) {
-        val destination = selected
-        destination?.hasRoute<SettingsRoute>() == true || destination?.hasRoute<EditorSettingsRoute>() == true
+        selected?.hasRoute<SettingsRoute>() == true
     }
 
     Scaffold(
@@ -142,14 +137,9 @@ internal fun FittyNavigation(container: AppContainer) {
                     viewModel = programs,
                     onBack = back,
                     onCreate = { nav.navigate(ProgramEditorGraph()) },
-                    onDetails = { nav.navigate(ProgramDetailsRoute(it)) },
+                    onOpenProgram = { nav.navigate(ProgramEditorGraph(it)) },
                     onSelected = { nav.popBackStack<HomeRoute>(inclusive = false) },
                 )
-            }
-            composable<ProgramDetailsRoute> { entry ->
-                val id = entry.toRoute<ProgramDetailsRoute>().programId
-                val details = viewModel { ProgramDetailsViewModel(id, container.programs) }
-                ProgramDetailsScreen(id, details, back) { nav.navigate(ProgramEditorGraph(it.id)) }
             }
             navigation<ProgramEditorGraph>(startDestination = ProgramEditorRoute) {
                 composable<ProgramEditorRoute> { entry ->
@@ -164,7 +154,6 @@ internal fun FittyNavigation(container: AppContainer) {
                         dayId = dayId,
                         onMissingDay = { nav.popBackStack<ProgramEditorRoute>(inclusive = false) },
                         onBack = back,
-                        onSettings = { nav.navigate(EditorSettingsRoute) },
                         onPickExercise = { replaceId -> nav.navigate(PickExerciseRoute(dayId, replaceId)) },
                     )
                 }
@@ -204,12 +193,6 @@ internal fun FittyNavigation(container: AppContainer) {
                     }
                     ExerciseEditorDestination(exercise, back) {
                         nav.pickExercise(editor, route.dayId, route.replaceId, it)
-                    }
-                }
-                composable<EditorSettingsRoute> { entry ->
-                    val editor = programEditor(nav, entry, container)
-                    SettingsScreen(container.updates, back, { nav.navigate(BrowseCatalogRoute) }) {
-                        container.updates.startUpdate(editor.uiState.value.hasChanges)
                     }
                 }
             }
@@ -340,7 +323,6 @@ private fun ProgramEditorDestination(editor: ProgramEditorViewModel, nav: NavHos
         viewModel = editor,
         onBack = back,
         onEditDay = { nav.navigate(DayEditorRoute(it)) },
-        onSettings = { nav.navigate(EditorSettingsRoute) },
         onSaved = exit,
     )
 }

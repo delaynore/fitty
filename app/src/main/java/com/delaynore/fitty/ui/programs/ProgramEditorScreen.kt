@@ -48,7 +48,6 @@ internal fun ProgramEditorScreen(
     viewModel: ProgramEditorViewModel,
     onBack: () -> Unit,
     onEditDay: (Long) -> Unit,
-    onSettings: () -> Unit,
     onSaved: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -63,7 +62,7 @@ internal fun ProgramEditorScreen(
         }
     }
     ProgramEditorContent(
-        state, onBack, onSettings,
+        state, onBack,
         onNameChange = viewModel::changeName,
         onRemoveDay = viewModel::removeDay,
         onRestoreDay = viewModel::restoreDay,
@@ -77,7 +76,6 @@ internal fun ProgramEditorScreen(
 private fun ProgramEditorContent(
     state: ProgramEditorUiState,
     onBack: () -> Unit,
-    onSettings: () -> Unit,
     onNameChange: (String) -> Unit,
     onRemoveDay: (Long) -> Unit,
     onRestoreDay: (Long) -> Unit,
@@ -91,14 +89,7 @@ private fun ProgramEditorContent(
             PageHeader(
                 if (state.editingExistingProgram) "Редактирование программы" else "Новая программа",
                 onBack,
-            ) {
-                if (state.hasChanges && !state.saving) {
-                    EditorSettingsButton {
-                        focus.clearFocus()
-                        onSettings()
-                    }
-                }
-            }
+            )
             DraftTextField(
                 value = state.name,
                 resetKey = state.draftVersion,
@@ -185,19 +176,11 @@ private fun ProgramEditorContent(
 }
 
 @Composable
-private fun EditorSettingsButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = "Настройки" }) {
-        FittyGlyph(FittyIcon.Settings)
-    }
-}
-
-@Composable
 internal fun TrainingDayEditorScreen(
     viewModel: ProgramEditorViewModel,
     dayId: Long,
     onMissingDay: () -> Unit,
     onBack: () -> Unit,
-    onSettings: () -> Unit,
     onPickExercise: (Long?) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -217,7 +200,6 @@ internal fun TrainingDayEditorScreen(
             day = day,
             showErrors = state.showDayErrors,
             onBack = onBack,
-            onSettings = if (state.hasChanges) onSettings else null,
             onPickExercise = onPickExercise,
             onDayNameChange = viewModel::changeDayName,
             onChangeExercise = viewModel::changeExercise,
@@ -233,7 +215,6 @@ internal fun TrainingDayEditorContent(
     day: TrainingDayDraft,
     showErrors: Boolean,
     onBack: () -> Unit,
-    onSettings: (() -> Unit)?,
     onPickExercise: (Long?) -> Unit,
     onDayNameChange: (String) -> Unit,
     onChangeExercise: (Long, (ExerciseDraft) -> ExerciseDraft) -> Unit,
@@ -249,14 +230,7 @@ internal fun TrainingDayEditorContent(
             modifier = Modifier.weight(1f).onGloballyPositioned { viewport = it }.testTag("day-editor-scroll"),
             scrollState = scrollState,
         ) {
-            PageHeader("Тренировочный день", onBack) {
-                if (onSettings != null) {
-                    EditorSettingsButton {
-                        focus.clearFocus()
-                        onSettings()
-                    }
-                }
-            }
+            PageHeader("Тренировочный день", onBack)
             DraftTextField(
                 value = day.name,
                 resetKey = day.id,

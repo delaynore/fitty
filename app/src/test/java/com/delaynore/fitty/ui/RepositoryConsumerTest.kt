@@ -40,7 +40,6 @@ import com.delaynore.fitty.ui.history.HistoryViewModel
 import com.delaynore.fitty.ui.history.WorkoutDetailsViewModel
 import com.delaynore.fitty.ui.home.HomeViewModel
 import com.delaynore.fitty.ui.home.HomeEvent
-import com.delaynore.fitty.ui.programs.ProgramDetailsViewModel
 import com.delaynore.fitty.ui.programs.ProgramEditorViewModel
 import com.delaynore.fitty.ui.programs.ProgramEditorEvent
 import com.delaynore.fitty.ui.programs.ProgramsViewModel
@@ -187,29 +186,16 @@ class RepositoryConsumerTest {
     }
 
     @Test
-    fun programDetailsFollowTheOpenIdAndSaveReadsTheLatestDraft() = runTest {
+    fun programEditorSaveReadsTheLatestDraftWithoutObservingAllPrograms() = runTest {
         val programs = FakeProgramsRepository()
         val day = TrainingDay(4, "A", listOf(TrainingExercise(8, "Squat", recommendedSets = null, goal = null)))
         val first = TrainingProgram(1, "First", listOf(day))
         val second = TrainingProgram(2, "Second", listOf(day))
         programs.saveProgram(first)
         programs.saveProgram(second)
-        val observed = mutableSetOf<Long>()
         var allProgramsObserved = false
         val repository = object : ProgramsRepository by programs {
             override val allPrograms = programs.allPrograms.onStart { allProgramsObserved = true }
-            override fun observeProgram(id: Long) = programs.observeProgram(id)
-                .onStart { observed.add(id) }
-                .onCompletion { observed.remove(id) }
-        }
-        withViewModel({ ProgramDetailsViewModel(second.id, repository) }) { details ->
-            assertFalse(allProgramsObserved)
-            assertTrue(observed.isEmpty())
-            details.uiState.test {
-                assertNull(awaitItem().details)
-                assertEquals(second, awaitItem().details)
-                assertEquals(setOf(second.id), observed)
-            }
         }
         withViewModel({ ProgramEditorViewModel(repository) { testScheduler.currentTime } }) { editor ->
             runCurrent()
