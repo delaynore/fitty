@@ -47,13 +47,6 @@ internal data class WorkoutPreferences(
 
         fun canIncrementRestSeconds(seconds: Int): Boolean =
             normalizeRestSeconds(seconds) < MAX_REST_SECONDS
-
-        fun formatRestDuration(seconds: Int): String {
-            val normalized = normalizeRestSeconds(seconds)
-            val minutes = normalized / 60
-            val remainder = normalized % 60
-            return "$minutes:${remainder.toString().padStart(2, '0')}"
-        }
     }
 }
 

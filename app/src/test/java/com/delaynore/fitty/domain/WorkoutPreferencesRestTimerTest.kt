@@ -1,5 +1,6 @@
 package com.delaynore.fitty.domain
 
+import com.delaynore.fitty.ui.formatRestDuration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -53,11 +54,11 @@ class WorkoutPreferencesRestTimerTest {
 
     @Test
     fun formatRestDurationRendersMinutesAndPaddedSeconds() {
-        assertEquals("0:15", WorkoutPreferences.formatRestDuration(15))
-        assertEquals("1:00", WorkoutPreferences.formatRestDuration(60))
-        assertEquals("1:30", WorkoutPreferences.formatRestDuration(90))
-        assertEquals("2:00", WorkoutPreferences.formatRestDuration(120))
-        assertEquals("3:00", WorkoutPreferences.formatRestDuration(180))
-        assertEquals("10:00", WorkoutPreferences.formatRestDuration(600))
+        assertEquals("0:15", formatRestDuration(15))
+        assertEquals("1:00", formatRestDuration(60))
+        assertEquals("1:30", formatRestDuration(90))
+        assertEquals("2:00", formatRestDuration(120))
+        assertEquals("3:00", formatRestDuration(180))
+        assertEquals("10:00", formatRestDuration(600))
     }
 }

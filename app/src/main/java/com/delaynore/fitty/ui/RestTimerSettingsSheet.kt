@@ -60,41 +60,27 @@ internal fun RestTimerSettingsSheet(
                 horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilledTonalIconButton(
-                    onClick = { onStepRestSeconds(-1) },
+                RestStepperButton(
+                    symbol = "−",
+                    contentDescription = "Уменьшить на 15 секунд",
                     enabled = canDecrement,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .semantics { contentDescription = "Уменьшить на 15 секунд" },
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                ) {
-                    Text("−", style = MaterialTheme.typography.headlineMedium)
-                }
+                    onClick = { onStepRestSeconds(-1) },
+                )
 
                 Text(
-                    text = WorkoutPreferences.formatRestDuration(normalizedSeconds),
+                    text = formatRestDuration(normalizedSeconds),
                     modifier = Modifier.weight(1f),
                     style = FittyTheme.typography.displayLarge,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center,
                 )
 
-                FilledTonalIconButton(
-                    onClick = { onStepRestSeconds(1) },
+                RestStepperButton(
+                    symbol = "+",
+                    contentDescription = "Увеличить на 15 секунд",
                     enabled = canIncrement,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .semantics { contentDescription = "Увеличить на 15 секунд" },
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                ) {
-                    Text("+", style = MaterialTheme.typography.headlineMedium)
-                }
+                    onClick = { onStepRestSeconds(1) },
+                )
             }
 
             Row(
@@ -134,7 +120,7 @@ internal fun RestTimerSettingsSheet(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = WorkoutPreferences.formatRestDuration(presetSeconds),
+                                text = formatRestDuration(presetSeconds),
                                 style = MaterialTheme.typography.labelLarge,
                             )
                         }
@@ -181,5 +167,27 @@ internal fun RestTimerSettingsSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RestStepperButton(
+    symbol: String,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .size(48.dp)
+            .semantics { this.contentDescription = contentDescription },
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
+        Text(symbol, style = MaterialTheme.typography.headlineMedium)
     }
 }

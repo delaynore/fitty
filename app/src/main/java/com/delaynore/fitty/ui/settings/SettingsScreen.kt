@@ -37,13 +37,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.updates.UpdateCheckFailure
 import com.delaynore.fitty.data.updates.UpdateCheckResult
 import com.delaynore.fitty.data.updates.UpdateDownloadFailure
-import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.RestTimerSettingsSheet
 import com.delaynore.fitty.ui.ScreenColumn
+import com.delaynore.fitty.ui.formatRestDuration
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
@@ -259,7 +259,7 @@ private fun RestTimerTile(
                 }
             }
             Text(
-                text = WorkoutPreferences.formatRestDuration(restSeconds),
+                text = formatRestDuration(restSeconds),
                 style = FittyTheme.typography.displayMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
