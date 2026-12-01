@@ -246,7 +246,13 @@ internal fun FittyNavigation(container: AppContainer) {
                 WorkoutDetailsScreen(id, details, back)
             }
             composable<SettingsRoute> {
-                val settings = viewModel { SettingsViewModel(container.workoutPreferences, container.updates) }
+                val settings = viewModel {
+                    SettingsViewModel(
+                        container.workoutPreferences,
+                        container.updates,
+                        container.timerSignalPlayer,
+                    )
+                }
                 SettingsScreen(
                     viewModel = settings,
                     onBrowseExercises = { nav.navigate(BrowseCatalogRoute) },

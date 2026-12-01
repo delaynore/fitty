@@ -7,13 +7,16 @@ import androidx.room.Room
 import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.updates.GitHubUpdateService
 import com.delaynore.fitty.data.updates.UpdateService
+import com.delaynore.fitty.domain.TimerSignalPlayer
 import com.delaynore.fitty.platform.updates.AndroidUpdateInstaller
 import com.delaynore.fitty.platform.updates.SharedPreferencesUpdateAttemptStore
 import com.delaynore.fitty.platform.updates.UpdateInstaller
+import com.delaynore.fitty.platform.workout.AndroidTimerSignalPlayer
 import com.delaynore.fitty.platform.workout.SetTimerSignals
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutPreferencesStore
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutTimerStore
 import com.delaynore.fitty.platform.workout.playSetTimerCue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 
 open class FittyApplication : Application() {
@@ -42,6 +45,9 @@ open class FittyApplication : Application() {
     }
 
     internal open suspend fun playSetTimerSignal() = playSetTimerCue(this)
+
+    internal open fun createTimerSignalPlayer(scope: CoroutineScope): TimerSignalPlayer =
+        AndroidTimerSignalPlayer(this, scope)
 
     internal open val updateService: UpdateService by lazy { GitHubUpdateService(this) }
     internal val updateAttemptStore by lazy { SharedPreferencesUpdateAttemptStore(this, databaseName) }

@@ -43,7 +43,7 @@ internal class AndroidTimerSignalPlayer(
     private var activeFocusRequest: AudioFocusRequest? = null
     private var releaseJob: Job? = null
 
-    internal fun currentSystemSoundMode(): SystemSoundMode {
+    override fun currentSystemSoundMode(): SystemSoundMode {
         val filter = notificationManager?.currentInterruptionFilter
             ?: NotificationManager.INTERRUPTION_FILTER_ALL
         if (filter != NotificationManager.INTERRUPTION_FILTER_ALL &&

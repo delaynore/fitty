@@ -16,9 +16,13 @@ import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.FakeTimerSignalPlayer
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.OneRmFormula
+import com.delaynore.fitty.domain.SystemSoundMode
+import com.delaynore.fitty.domain.TimerSound
 import com.delaynore.fitty.domain.WorkoutPreferences
+import com.delaynore.fitty.ui.formatTimerSignalSummary
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,13 +33,16 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -62,6 +69,10 @@ class SettingsViewModelTest {
         assertEquals(120, viewModel.uiState.value.restDefaultSeconds)
         assertTrue(viewModel.uiState.value.restAutoStart)
         assertEquals(OneRmFormula.EPLEY, viewModel.uiState.value.oneRmFormula)
+        assertEquals(TimerSound.SOFT_CHIME, viewModel.uiState.value.timerSound)
+        assertTrue(viewModel.uiState.value.timerVibrationEnabled)
+        assertNull(viewModel.uiState.value.previewingSound)
+        assertEquals(SystemSoundMode.NORMAL, viewModel.uiState.value.systemSoundMode)
         assertTrue(viewModel.uiState.value.readinessCheckInEnabled)
         assertTrue(viewModel.uiState.value.loadPromptsEnabled)
         assertEquals(InstalledApp("2.0", 20), viewModel.uiState.value.installedApp)
@@ -175,9 +186,114 @@ class SettingsViewModelTest {
         collectJob.cancel()
     }
 
+    @Test
+    fun selectingTimerSoundPersistsAndPreviewsForSoundDuration() = runTest(testDispatcher) {
+        val store = InMemoryWorkoutPreferencesStore()
+        val player = FakeTimerSignalPlayer()
+        val viewModel = createViewModel(store, this, player)
+        val collectJob = launch { viewModel.uiState.collect {} }
+
+        viewModel.selectTimerSound(TimerSound.GONG)
+        runCurrent()
+
+        assertEquals(TimerSound.GONG, store.preferences.value.timerSound)
+        assertEquals(TimerSound.GONG, viewModel.uiState.value.timerSound)
+        assertEquals(TimerSound.GONG, viewModel.uiState.value.previewingSound)
+        assertEquals(listOf(TimerSound.GONG), player.previewedSounds)
+
+        advanceTimeBy(TimerSound.GONG.durationMillis.toLong() - 1)
+        runCurrent()
+        assertEquals(TimerSound.GONG, viewModel.uiState.value.previewingSound)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertNull(viewModel.uiState.value.previewingSound)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun selectingNoneStopsPreviewWithoutPlayingSound() = runTest(testDispatcher) {
+        val store = InMemoryWorkoutPreferencesStore()
+        val player = FakeTimerSignalPlayer()
+        val viewModel = createViewModel(store, this, player)
+        val collectJob = launch { viewModel.uiState.collect {} }
+
+        viewModel.selectTimerSound(TimerSound.DOUBLE_BEEP)
+        runCurrent()
+        assertEquals(TimerSound.DOUBLE_BEEP, viewModel.uiState.value.previewingSound)
+
+        viewModel.selectTimerSound(TimerSound.NONE)
+        runCurrent()
+
+        assertEquals(TimerSound.NONE, store.preferences.value.timerSound)
+        assertEquals(TimerSound.NONE, viewModel.uiState.value.timerSound)
+        assertNull(viewModel.uiState.value.previewingSound)
+        assertEquals(listOf(TimerSound.DOUBLE_BEEP), player.previewedSounds)
+        assertEquals(1, player.stopCount)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun togglingTimerVibrationRunsTestVibrationOnlyWhenEnabled() = runTest(testDispatcher) {
+        val store = InMemoryWorkoutPreferencesStore()
+        val player = FakeTimerSignalPlayer()
+        val viewModel = createViewModel(store, this, player)
+        val collectJob = launch { viewModel.uiState.collect {} }
+
+        viewModel.setTimerVibrationEnabled(false)
+        runCurrent()
+        assertFalse(store.preferences.value.timerVibrationEnabled)
+        assertFalse(viewModel.uiState.value.timerVibrationEnabled)
+        assertEquals(0, player.testVibrationCount)
+
+        viewModel.setTimerVibrationEnabled(true)
+        runCurrent()
+        assertTrue(store.preferences.value.timerVibrationEnabled)
+        assertTrue(viewModel.uiState.value.timerVibrationEnabled)
+        assertEquals(1, player.testVibrationCount)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun refreshSystemSoundModeAndStopPreviewUpdateUiState() = runTest(testDispatcher) {
+        val store = InMemoryWorkoutPreferencesStore()
+        val player = FakeTimerSignalPlayer(SystemSoundMode.NORMAL)
+        val viewModel = createViewModel(store, this, player)
+        val collectJob = launch { viewModel.uiState.collect {} }
+
+        player.systemSoundMode = SystemSoundMode.VIBRATE
+        viewModel.refreshSystemSoundMode()
+        runCurrent()
+        assertEquals(SystemSoundMode.VIBRATE, viewModel.uiState.value.systemSoundMode)
+
+        viewModel.selectTimerSound(TimerSound.BRIGHT_CHORD)
+        runCurrent()
+        assertEquals(TimerSound.BRIGHT_CHORD, viewModel.uiState.value.previewingSound)
+
+        viewModel.stopTimerSoundPreview()
+        runCurrent()
+        assertNull(viewModel.uiState.value.previewingSound)
+        assertEquals(1, player.stopCount)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun formatTimerSignalSummaryCoversAllModes() {
+        assertEquals("Мягкий звон · вибро", formatTimerSignalSummary(TimerSound.SOFT_CHIME, true))
+        assertEquals("Гонг · вибро", formatTimerSignalSummary(TimerSound.GONG, true))
+        assertEquals("Гонг", formatTimerSignalSummary(TimerSound.GONG, false))
+        assertEquals("Только вибрация", formatTimerSignalSummary(TimerSound.NONE, true))
+        assertEquals("Без сигнала", formatTimerSignalSummary(TimerSound.NONE, false))
+    }
+
     private fun createViewModel(
         store: InMemoryWorkoutPreferencesStore,
         scope: TestScope,
+        timerSignalPlayer: FakeTimerSignalPlayer = FakeTimerSignalPlayer(),
     ): SettingsViewModel {
         val coordinator = UpdateCoordinator(
             installedApp = InstalledApp("2.0", 20),
@@ -187,7 +303,7 @@ class SettingsViewModelTest {
             workouts = StubWorkoutsRepository(),
             scope = scope.backgroundScope,
         )
-        return SettingsViewModel(store, coordinator)
+        return SettingsViewModel(store, coordinator, timerSignalPlayer)
     }
 }
 

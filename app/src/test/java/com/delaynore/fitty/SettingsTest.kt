@@ -35,10 +35,15 @@ import com.delaynore.fitty.platform.updates.UpdateInstaller
 import com.delaynore.fitty.platform.updates.getPackageInfoCompat
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.domain.FakeTimerSignalPlayer
+import com.delaynore.fitty.domain.SystemSoundMode
+import com.delaynore.fitty.domain.TimerSignalPlayer
+import com.delaynore.fitty.domain.TimerSound
 import com.delaynore.fitty.ui.settings.UpdateInstallState
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -178,6 +183,87 @@ class SettingsTest {
     }
 
     @Test
+    fun timerSignalRowAndSheetPreviewSoundsToggleVibrationAndPersistSelection() {
+        val player = FakeTimerSignalPlayer()
+        application.timerSignalPlayerOverride = player
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("Настройки").performClick()
+            compose.onNodeWithText("Сигнал таймеров").assertIsDisplayed()
+            compose.onNodeWithText("Мягкий звон · вибро").assertIsDisplayed()
+
+            compose.onNodeWithText("Сигнал таймеров").performClick()
+            compose.onNodeWithText("Общий сигнал для таймера отдыха и упражнений на время.").assertIsDisplayed()
+            compose.onNode(isSelectable() and hasText("Мягкий звон · по умолчанию")).assertIsSelected()
+
+            // Select Gong: triggers preview, shows playing indicator, updates summary
+            compose.onNode(isSelectable() and hasText("Гонг")).performClick()
+            compose.onNode(isSelectable() and hasText("Гонг")).assertIsSelected()
+            compose.runOnIdle { assertEquals(listOf(TimerSound.GONG), player.previewedSounds) }
+
+            // Toggle vibration off: no test vibration
+            compose.onNodeWithText("Вибрация").assertIsOn().performClick()
+            compose.onNodeWithText("Вибрация").assertIsOff()
+            compose.onNodeWithText("Отключена для обоих таймеров").assertIsDisplayed()
+            compose.runOnIdle { assertEquals(0, player.testVibrationCount) }
+            compose.onNodeWithText("Готово").performClick()
+            compose.onNodeWithText("Гонг").assertIsDisplayed()
+
+            // Re-open, toggle vibration back on: runs test vibration
+            compose.onNodeWithText("Сигнал таймеров").performClick()
+            compose.onNodeWithText("Вибрация").assertIsOff().performClick()
+            compose.onNodeWithText("Вибрация").assertIsOn()
+            compose.onNodeWithText("Короткий виброотклик в 0:00").assertIsDisplayed()
+            compose.runOnIdle { assertEquals(1, player.testVibrationCount) }
+            compose.onNodeWithText("Готово").performClick()
+            compose.onNodeWithText("Гонг · вибро").assertIsDisplayed()
+        }
+
+        application.clearAppContainer()
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("Настройки").performClick()
+            compose.onNodeWithText("Гонг · вибро").assertIsDisplayed()
+
+            // Select NONE with vibration enabled -> "Только вибрация", then disable vibration -> "Без сигнала"
+            compose.onNodeWithText("Сигнал таймеров").performClick()
+            compose.onNode(isSelectable() and hasText("Без звука")).performScrollTo().performClick()
+            compose.onNode(isSelectable() and hasText("Без звука")).assertIsSelected()
+            compose.onNodeWithText("Готово").performScrollTo().performClick()
+            compose.onNodeWithText("Только вибрация").assertIsDisplayed()
+
+            compose.onNodeWithText("Сигнал таймеров").performClick()
+            compose.onNodeWithText("Вибрация").assertIsOn().performClick()
+            compose.onNodeWithText("Готово").performScrollTo().performClick()
+            compose.onNodeWithText("Без сигнала").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun timerSignalSheetShowsSystemSoundModeHintsAndStillPreviewsSound() {
+        val player = FakeTimerSignalPlayer(SystemSoundMode.VIBRATE)
+        application.timerSignalPlayerOverride = player
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("Настройки").performClick()
+            compose.onNodeWithText("Сигнал таймеров").performClick()
+            compose.onNodeWithText(
+                "Телефон в режиме вибрации: предпрослушка играет сразу, но на тренировке звук не сработает.",
+            ).assertIsDisplayed()
+
+            compose.onNode(isSelectable() and hasText("Щелчок")).performClick()
+            compose.runOnIdle { assertEquals(listOf(TimerSound.CLICK), player.previewedSounds) }
+            compose.onNodeWithText("Готово").performScrollTo().performClick()
+
+            player.systemSoundMode = SystemSoundMode.SILENT_OR_DND
+            compose.onNodeWithText("Сигнал таймеров").performClick()
+            compose.onNodeWithText(
+                "Включён беззвучный режим или «Не беспокоить»: на тренировке таймеры будут без звука и вибрации.",
+            ).assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun checkingOnlyStartsOnRequestAndShowsTheNewBuildEvenWhenTheVersionNameMatches() {
         val checkStarted = CompletableDeferred<Long>()
         val result = CompletableDeferred<UpdateCheckResult>()
@@ -207,8 +293,8 @@ class SettingsTest {
                 ),
             )
             compose.awaitText("Доступно обновление")
-            compose.onNodeWithText("Доступно обновление").assertIsDisplayed()
-            compose.onNodeWithText("Версия ${installed.versionName} · сборка $nextBuild").assertIsDisplayed()
+            compose.onNodeWithText("Доступно обновление").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Версия ${installed.versionName} · сборка $nextBuild").performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -226,7 +312,7 @@ class SettingsTest {
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
             findUpdate()
-            compose.onNodeWithText("Обновить").performClick()
+            compose.onNodeWithText("Обновить").performScrollTo().performClick()
             compose.onNodeWithText("Продолжить обновление?").assertDoesNotExist()
             assertInstallerOpened(updates)
         }
@@ -243,7 +329,7 @@ class SettingsTest {
             compose.onNodeWithContentDescription("Назад").performClick()
 
             findUpdate()
-            compose.onNodeWithText("Обновить").performClick()
+            compose.onNodeWithText("Обновить").performScrollTo().performClick()
             compose.awaitText("Продолжить обновление?")
             compose.onNodeWithText("Продолжить обновление?").assertIsDisplayed()
             compose.onNodeWithText("Сохранённые программы и записанные подходы останутся. Несохранённый ввод может пропасть.")
@@ -251,7 +337,7 @@ class SettingsTest {
             compose.onNodeWithText("Назад").performClick()
             compose.runOnIdle { assertFalse(updates.downloadStarted.isCompleted) }
 
-            compose.onNodeWithText("Обновить").performClick()
+            compose.onNodeWithText("Обновить").performScrollTo().performClick()
             compose.awaitText("Продолжить обновление?")
             compose.onNodeWithText("Продолжить").performClick()
             compose.onNodeWithText("Продолжить обновление?").assertDoesNotExist()
@@ -295,7 +381,7 @@ class SettingsTest {
         val updates = offerUpdate { download.await() }
         ActivityScenario.launch(MainActivity::class.java).use {
             findUpdate()
-            compose.onNodeWithText("Обновить").performClick()
+            compose.onNodeWithText("Обновить").performScrollTo().performClick()
             compose.awaitText("Скачиваем обновление…")
             compose.onNodeWithText("Скачиваем обновление…").assertIsDisplayed()
             compose.onNodeWithText("История").performClick()
@@ -317,7 +403,7 @@ class SettingsTest {
         val updates = offerUpdate { download.await() }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             findUpdate()
-            compose.onNodeWithText("Обновить").performClick()
+            compose.onNodeWithText("Обновить").performScrollTo().performClick()
             compose.awaitText("Скачиваем обновление…")
             compose.onNodeWithText("Скачиваем обновление…").assertIsDisplayed()
 
@@ -341,7 +427,7 @@ class SettingsTest {
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             findUpdate()
-            compose.onNodeWithText("Обновить").performClick()
+            compose.onNodeWithText("Обновить").performScrollTo().performClick()
             assertProgress(ProgressBarRangeInfo.Indeterminate)
             val reportProgress = runBlocking { withTimeout(5_000) { progress.await() } }
             compose.runOnIdle { reportProgress(25) }
@@ -389,7 +475,7 @@ class SettingsTest {
 
     private fun findUpdate() {
         compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Проверить обновления").performClick()
+        compose.onNodeWithText("Проверить обновления").performScrollTo().performClick()
     }
 
     private fun awaitReadyToInstall(updates: FakeUpdates) {
@@ -427,9 +513,13 @@ class SettingsTestApplication : FittyApplication() {
     override val databaseName = "settings-test.db"
 
     internal var updateServiceOverride: UpdateService? = null
+    internal var timerSignalPlayerOverride: TimerSignalPlayer? = null
 
     override val updateService: UpdateService
         get() = updateServiceOverride ?: super.updateService
+
+    override fun createTimerSignalPlayer(scope: CoroutineScope): TimerSignalPlayer =
+        timerSignalPlayerOverride ?: super.createTimerSignalPlayer(scope)
 
     override val updateInstaller: UpdateInstaller by lazy {
         object : UpdateInstaller {

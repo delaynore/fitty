@@ -30,6 +30,7 @@ internal fun resolveEffectiveTimerSignal(
 }
 
 internal interface TimerSignalPlayer {
+    fun currentSystemSoundMode(): SystemSoundMode
     fun playTimerSignal(preferences: WorkoutPreferences)
     fun previewSound(sound: TimerSound)
     fun testVibration()

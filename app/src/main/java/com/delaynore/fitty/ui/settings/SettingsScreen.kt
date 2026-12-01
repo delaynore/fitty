@@ -43,6 +43,7 @@ import com.delaynore.fitty.data.updates.UpdateCheckFailure
 import com.delaynore.fitty.data.updates.UpdateCheckResult
 import com.delaynore.fitty.data.updates.UpdateDownloadFailure
 import com.delaynore.fitty.domain.OneRmFormula
+import com.delaynore.fitty.domain.TimerSound
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -50,8 +51,10 @@ import com.delaynore.fitty.ui.OneRmFormulaSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.RestTimerSettingsSheet
 import com.delaynore.fitty.ui.ScreenColumn
+import com.delaynore.fitty.ui.TimerSignalSheet
 import com.delaynore.fitty.ui.displayName
 import com.delaynore.fitty.ui.formatRestDuration
+import com.delaynore.fitty.ui.formatTimerSignalSummary
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
@@ -68,6 +71,10 @@ internal fun SettingsScreen(
         onStepRestSeconds = viewModel::stepRestDefaultSeconds,
         onToggleRestAutoStart = viewModel::setRestAutoStart,
         onSelectOneRmFormula = viewModel::setOneRmFormula,
+        onSelectTimerSound = viewModel::selectTimerSound,
+        onToggleTimerVibration = viewModel::setTimerVibrationEnabled,
+        onOpenTimerSignalSheet = viewModel::refreshSystemSoundMode,
+        onDismissTimerSignalSheet = viewModel::stopTimerSoundPreview,
         onToggleReadinessCheckIn = viewModel::setReadinessCheckInEnabled,
         onToggleLoadPrompts = viewModel::setLoadPromptsEnabled,
         onBrowseExercises = onBrowseExercises,
@@ -87,6 +94,10 @@ internal fun SettingsContent(
     onStepRestSeconds: (Int) -> Unit,
     onToggleRestAutoStart: (Boolean) -> Unit,
     onSelectOneRmFormula: (OneRmFormula) -> Unit,
+    onSelectTimerSound: (TimerSound) -> Unit,
+    onToggleTimerVibration: (Boolean) -> Unit,
+    onOpenTimerSignalSheet: () -> Unit,
+    onDismissTimerSignalSheet: () -> Unit,
     onToggleReadinessCheckIn: (Boolean) -> Unit,
     onToggleLoadPrompts: (Boolean) -> Unit,
     onBrowseExercises: () -> Unit,
@@ -103,6 +114,7 @@ internal fun SettingsContent(
     val install = state.updateInstall
     var showRestTimerSheet by rememberSaveable { mutableStateOf(false) }
     var showOneRmFormulaSheet by rememberSaveable { mutableStateOf(false) }
+    var showTimerSignalSheet by rememberSaveable { mutableStateOf(false) }
 
     ScreenColumn(scrollState = scrollState) {
         PageHeader("Настройки")
@@ -135,6 +147,15 @@ internal fun SettingsContent(
                 shape = MaterialTheme.shapes.large,
             ) {
                 Column(Modifier.fillMaxWidth()) {
+                    TimerSignalRow(
+                        sound = state.timerSound,
+                        vibrationEnabled = state.timerVibrationEnabled,
+                        onClick = {
+                            onOpenTimerSignalSheet()
+                            showTimerSignalSheet = true
+                        },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                     SettingsToggleRow(
                         icon = FittyIcon.Readiness,
                         title = "Опрос о самочувствии",
@@ -231,6 +252,20 @@ internal fun SettingsContent(
             selectedFormula = state.oneRmFormula,
             onSelectFormula = onSelectOneRmFormula,
             onDismiss = { showOneRmFormulaSheet = false },
+        )
+    }
+    if (showTimerSignalSheet) {
+        TimerSignalSheet(
+            selectedSound = state.timerSound,
+            vibrationEnabled = state.timerVibrationEnabled,
+            previewingSound = state.previewingSound,
+            systemSoundMode = state.systemSoundMode,
+            onSelectSound = onSelectTimerSound,
+            onVibrationEnabledChange = onToggleTimerVibration,
+            onDismiss = {
+                onDismissTimerSignalSheet()
+                showTimerSignalSheet = false
+            },
         )
     }
     if (install == UpdateInstallState.Warning) {
@@ -374,14 +409,71 @@ private fun SettingsSection(
 }
 
 @Composable
-private fun SettingsIconTile(icon: FittyIcon) {
+private fun SettingsIconTile(
+    icon: FittyIcon,
+    muted: Boolean = false,
+) {
     Surface(
         modifier = Modifier.size(40.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = MaterialTheme.shapes.small,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            FittyGlyph(icon)
+            val contentColor = if (muted) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                LocalContentColor.current
+            }
+            CompositionLocalProvider(LocalContentColor provides contentColor) {
+                FittyGlyph(icon)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimerSignalRow(
+    sound: TimerSound,
+    vibrationEnabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val active = sound != TimerSound.NONE || vibrationEnabled
+    val icon = when {
+        sound != TimerSound.NONE -> FittyIcon.Bell
+        vibrationEnabled -> FittyIcon.Vibrate
+        else -> FittyIcon.BellOff
+    }
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SettingsIconTile(icon = icon, muted = !active)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Сигнал таймеров",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = formatTimerSignalSummary(sound, vibrationEnabled),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (active) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+            FittyGlyph(FittyIcon.ChevronRight)
         }
     }
 }
