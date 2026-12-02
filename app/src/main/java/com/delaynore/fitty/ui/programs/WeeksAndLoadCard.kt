@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.ui.FittyGlyph
@@ -81,8 +82,8 @@ internal fun WeeksAndLoadCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .heightIn(min = 52.dp)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -97,12 +98,27 @@ internal fun WeeksAndLoadCard(
                             lamps = listOf(LoadLampKind.Heavy, LoadLampKind.PlannedLight),
                         )
                     }
-                    Text(
-                        text = "Чередовать недели",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
+                    Column(
                         modifier = Modifier.weight(1f),
-                    )
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        Text(
+                            text = "Чередовать недели",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (alternatingWeeks) {
+                                "Тяжёлая и лёгкая по проходам"
+                            } else {
+                                "Выкл. · один план на все недели"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = FittyTheme.colors.textDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Switch(
                         checked = alternatingWeeks,
                         onCheckedChange = onAlternatingWeeksChange,
@@ -126,6 +142,17 @@ internal fun WeeksAndLoadCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.loadLight) {
+                                FittyGlyph(FittyIcon.Readiness)
+                            }
+                        }
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp),

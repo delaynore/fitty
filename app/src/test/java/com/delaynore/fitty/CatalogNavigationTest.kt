@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -60,6 +61,7 @@ class CatalogNavigationTest {
         val exercise = "Удержание уголка"
         tap("Добавить упражнение")
         search(exercise)
+        awaitText("Создать «$exercise»")
         tap("Создать «$exercise»")
         compose.onNodeWithTag("exercise-name-input").assertTextContains(exercise)
         compose.onNodeWithTag("exercise-type-field").performClick()
@@ -70,7 +72,7 @@ class CatalogNavigationTest {
         compose.onNodeWithTag("day-name").assertTextContains("День А")
         compose.onNodeWithText("3 × 8").assertIsDisplayed()
         compose.onAllNodesWithText(exercise).assertCountEquals(1)
-        compose.onNode(hasText("Время, с") and hasSetTextAction()).assertExists()
+        compose.onNodeWithTag("recommendation-duration").assertExists()
         tap("Сохранить день")
         compose.onNodeWithTag("program-name").assertTextContains("Силовая")
     }
@@ -501,7 +503,7 @@ class CatalogNavigationTest {
         awaitText("Планка на предплечьях")
         compose.onNodeWithTag("day-name").assertTextContains("День А")
         compose.onNodeWithTag("recommendation-sets").performScrollTo().assertTextContains("3")
-        compose.onNodeWithTag("recommendation-duration").performScrollTo().assertTextContains("")
+        compose.onNodeWithTag("recommendation-duration").performScrollTo().assertTextContains("Без цели")
         compose.onNodeWithContentDescription("Прогрессия для «Планка на предплечьях»").performScrollTo().assertIsOff()
         compose.onNodeWithText("Лёгкая неделя — как тяжёлая").performScrollTo().assertIsDisplayed()
     }
@@ -744,7 +746,7 @@ class CatalogNavigationTest {
             val slot = session.exercises.single()
             container.workouts.removeSetPosition(workoutId, slot, position = 1, isRecorded = true)
         }
-        compose.awaitNode(hasText("Только на сегодняшнюю тренировку · из каталога"))
+        compose.awaitNode(hasTestTag("workout-replace-action"))
         compose.onNodeWithTag("workout-replace-action").performClick()
         awaitText("Замена · на сегодня")
 

@@ -406,43 +406,37 @@ private fun WorkoutReplacementModule(
                                 alpha = if (locked) 0.2f else 0.34f,
                             ),
                         )
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (locked) FittyTheme.colors.textDim else MaterialTheme.colorScheme.primary,
-                                    ),
-                            )
-                            Text(
-                                text = "Замена на сегодня · исходное",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (locked) FittyTheme.colors.textDim else MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                        FullWrapText(
-                            text = original.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.testTag("workout-replace-original-name"),
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (locked) FittyTheme.colors.textDim else MaterialTheme.colorScheme.primary,
+                            ),
+                    )
+                    Text(
+                        text = "Исходное:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (locked) FittyTheme.colors.textDim else MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = original.name,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("workout-replace-original-name"),
+                    )
                     if (locked) {
                         CatalogIcon(
                             glyph = CatalogGlyph.Lock,
-                            size = 16.dp,
+                            size = 14.dp,
                             tint = FittyTheme.colors.textDim,
                             modifier = Modifier.clearAndSetSemantics {},
                         )
@@ -458,9 +452,9 @@ private fun WorkoutReplacementModule(
                         ) {
                             Text(
                                 text = "↺ Вернуть",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
                     }
@@ -473,30 +467,34 @@ private fun WorkoutReplacementModule(
                     modifier = Modifier
                         .fillMaxWidth()
                         .alpha(0.62f)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                         .testTag("workout-replace-locked"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     CatalogIcon(
                         glyph = CatalogGlyph.Lock,
-                        size = 16.dp,
+                        size = 14.dp,
                         tint = FittyTheme.colors.textDim,
                         modifier = Modifier.semantics { contentDescription = "Замена заблокирована" },
                     )
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
                     ) {
                         Text(
                             text = "Заменить упражнение",
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = "Доступно до записи первого подхода",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = FittyTheme.colors.textDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -505,26 +503,24 @@ private fun WorkoutReplacementModule(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(enabled = !saving, role = Role.Button, onClick = onOpenReplacement)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                         .testTag("workout-replace-action"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
+                    Text(
+                        text = "⇄",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = if (original != null) "Выбрать другую замену" else "Заменить упражнение",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = if (original != null) "Выбрать другую замену" else "Заменить упражнение",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "Только на сегодняшнюю тренировку · из каталога",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = FittyTheme.colors.textDim,
-                        )
-                    }
+                    )
                     Box(modifier = Modifier.clearAndSetSemantics {}) {
                         FittyGlyph(FittyIcon.ChevronRight)
                     }
