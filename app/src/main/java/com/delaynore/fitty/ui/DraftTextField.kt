@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalContentColor
@@ -33,7 +34,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.delaynore.fitty.domain.TextLimitStatus
 import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -54,6 +57,7 @@ internal fun DraftTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     dashedBorder: Boolean = false,
     highlightedBorder: Boolean = false,
+    centeredNumeric: Boolean = false,
 ) {
     // The field owns selection and IME composition. Only a new draft resets the buffer.
     var field by remember(resetKey) { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
@@ -61,20 +65,37 @@ internal fun DraftTextField(
     val focused by interactionSource.collectIsFocusedAsState()
     val effectiveMinLines = if (singleLine) 1 else minLines.coerceAtLeast(1)
     val textColor = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDisabled
-    val textStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor)
+    val baseStyle = if (centeredNumeric) {
+        FittyTheme.typography.metric.copy(
+            fontSize = 22.sp,
+            lineHeight = 26.sp,
+            textAlign = TextAlign.Center,
+            color = textColor,
+        )
+    } else {
+        MaterialTheme.typography.bodyLarge.copy(color = textColor)
+    }
     val borderColor = when {
         isError -> MaterialTheme.colorScheme.error
         focused || highlightedBorder -> MaterialTheme.colorScheme.primary
-        dashedBorder -> FittyTheme.colors.outlineStrong
+        dashedBorder -> MaterialTheme.colorScheme.outlineVariant
         else -> MaterialTheme.colorScheme.outlineVariant
     }
-    val containerColor = if (isError) {
-        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.32f)
-    } else {
-        MaterialTheme.colorScheme.background
+    val useDashed = dashedBorder && !focused && !highlightedBorder && !isError
+    val containerColor = when {
+        isError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.32f)
+        focused -> MaterialTheme.colorScheme.surface
+        useDashed -> FittyTheme.colors.suggestionInputBg
+        else -> MaterialTheme.colorScheme.background
     }
     val cursorColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    val useDashed = dashedBorder && !focused && !highlightedBorder && !isError
+    val boxShape = if (centeredNumeric) RoundedCornerShape(14.dp) else MaterialTheme.shapes.small
+    val boxRadiusDp = if (centeredNumeric) 14.dp else 12.dp
+    val boxMinHeight = when {
+        effectiveMinLines > 1 -> (effectiveMinLines * 24 + 14).dp
+        centeredNumeric -> 48.dp
+        else -> 38.dp
+    }
 
     BasicTextField(
         value = field,
@@ -97,7 +118,7 @@ internal fun DraftTextField(
         },
         modifier = modifier,
         enabled = enabled,
-        textStyle = textStyle,
+        textStyle = baseStyle,
         keyboardOptions = keyboardOptions,
         singleLine = singleLine,
         minLines = effectiveMinLines,
@@ -121,14 +142,14 @@ internal fun DraftTextField(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = if (effectiveMinLines > 1) (effectiveMinLines * 24 + 14).dp else 38.dp)
-                        .clip(MaterialTheme.shapes.small)
+                        .heightIn(min = boxMinHeight)
+                        .clip(boxShape)
                         .background(containerColor)
                         .then(
                             if (useDashed) {
                                 Modifier.drawBehind {
                                     val strokeWidth = 1.5.dp.toPx()
-                                    val radius = 12.dp.toPx()
+                                    val radius = boxRadiusDp.toPx()
                                     drawRoundRect(
                                         color = borderColor,
                                         cornerRadius = CornerRadius(radius, radius),
@@ -139,15 +160,19 @@ internal fun DraftTextField(
                                     )
                                 }
                             } else {
-                                Modifier.border(1.5.dp, borderColor, MaterialTheme.shapes.small)
+                                Modifier.border(1.5.dp, borderColor, boxShape)
                             },
                         )
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    contentAlignment = if (effectiveMinLines > 1) Alignment.TopStart else Alignment.CenterStart,
+                        .padding(horizontal = if (centeredNumeric) 6.dp else 12.dp, vertical = 7.dp),
+                    contentAlignment = when {
+                        effectiveMinLines > 1 -> Alignment.TopStart
+                        centeredNumeric -> Alignment.Center
+                        else -> Alignment.CenterStart
+                    },
                 ) {
                     if (field.text.isEmpty() && placeholder != null) {
                         CompositionLocalProvider(
-                            LocalTextStyle provides textStyle.copy(color = FittyTheme.colors.textPlaceholder),
+                            LocalTextStyle provides baseStyle.copy(color = FittyTheme.colors.textPlaceholder),
                             LocalContentColor provides FittyTheme.colors.textPlaceholder,
                         ) {
                             placeholder()

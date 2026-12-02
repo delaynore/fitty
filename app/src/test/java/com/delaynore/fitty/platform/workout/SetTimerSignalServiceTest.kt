@@ -166,17 +166,26 @@ class SetTimerSignalServiceTest {
             assertEquals(R.drawable.ic_notification_fitty, exerciseNotification.smallIcon.resId)
             assertEquals("Планка · подход 2 из 3", exerciseNotification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
             assertEquals("Цель ✓ · +0:05", exerciseNotification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString())
-            assertEquals(listOf("■ Стоп"), exerciseNotification.actions.map { it.title.toString() })
+            assertEquals(R.layout.notification_live_exercise, exerciseNotification.contentView?.layoutId)
+            assertEquals(R.layout.notification_live_exercise, exerciseNotification.bigContentView?.layoutId)
 
             application.setTimerSignals.clearExerciseNotification("ex-1")
             application.nowMillis = 10_000L
             application.setTimerSignals.showRestNotification(
-                LiveRestNotification(workoutId = 42L, deadlineMillis = 100_000L),
+                LiveRestNotification(
+                    workoutId = 42L,
+                    deadlineMillis = 100_000L,
+                    totalDurationMillis = 90_000L,
+                    exerciseName = "Жим лёжа",
+                    setNumber = 2,
+                    totalSets = 3,
+                ),
             )
             val restNotification = service.buildNotification()
             assertEquals("Таймер отдыха", restNotification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
             assertEquals("Отдых · 1:30", restNotification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString())
-            assertEquals(listOf("+30 с", "Сброс"), restNotification.actions.map { it.title.toString() })
+            assertEquals(R.layout.notification_live_rest, restNotification.contentView?.layoutId)
+            assertEquals(R.layout.notification_live_rest, restNotification.bigContentView?.layoutId)
         } finally {
             application.setTimerSignals.cancelWorkout(42L)
             controller.destroy()

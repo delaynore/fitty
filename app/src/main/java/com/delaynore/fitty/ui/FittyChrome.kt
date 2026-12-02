@@ -88,6 +88,7 @@ internal enum class FittyIcon {
     Bell,
     Vibrate,
     BellOff,
+    Hourglass,
 }
 
 @Composable
@@ -150,6 +151,22 @@ internal fun FittyGlyph(icon: FittyIcon) {
                 path.lineTo(15 * scale, 14 * scale)
             }
             FittyIcon.Stop -> drawRect(color, topLeft = Offset(7 * scale, 7 * scale), size = Size(10 * scale, 10 * scale))
+            FittyIcon.Hourglass -> {
+                path.moveTo(6.5f * scale, 3.5f * scale)
+                path.lineTo(17.5f * scale, 3.5f * scale)
+                path.moveTo(6.5f * scale, 20.5f * scale)
+                path.lineTo(17.5f * scale, 20.5f * scale)
+                path.moveTo(8 * scale, 3.5f * scale)
+                path.lineTo(8 * scale, 7.2f * scale)
+                path.lineTo(12 * scale, 12 * scale)
+                path.lineTo(16 * scale, 7.2f * scale)
+                path.lineTo(16 * scale, 3.5f * scale)
+                path.moveTo(8 * scale, 20.5f * scale)
+                path.lineTo(8 * scale, 16.8f * scale)
+                path.lineTo(12 * scale, 12 * scale)
+                path.lineTo(16 * scale, 16.8f * scale)
+                path.lineTo(16 * scale, 20.5f * scale)
+            }
             FittyIcon.ChevronRight -> {
                 path.moveTo(9 * scale, 6 * scale)
                 path.lineTo(15 * scale, 12 * scale)

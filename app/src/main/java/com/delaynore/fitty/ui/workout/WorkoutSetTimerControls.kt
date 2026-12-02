@@ -1,33 +1,44 @@
 package com.delaynore.fitty.ui.workout
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -37,19 +48,25 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
@@ -58,6 +75,8 @@ import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.formatMinSec
+import com.delaynore.fitty.ui.FittyGlyph
+import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.SetFields
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.delay
@@ -78,20 +97,20 @@ internal fun RunningExerciseTimerBanner(
         modifier = modifier
             .fillMaxWidth()
             .testTag("workout-other-exercise-timer-banner"),
-        color = MaterialTheme.colorScheme.primaryContainer,
+        color = FittyTheme.colors.revertBarBg,
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .size(7.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary),
             )
@@ -114,25 +133,30 @@ internal fun RunningExerciseTimerBanner(
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
-            TextButton(
+            Surface(
                 onClick = onJumpToExercise,
                 enabled = enabled,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = CircleShape,
             ) {
-                Text("Открыть")
+                Text(
+                    text = "Открыть",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                )
             }
-            Button(
+            TextButton(
                 onClick = { onStop(timer.token) },
                 enabled = enabled,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             ) {
-                Text("■ Стоп")
+                Text("■ Стоп", color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DurationExerciseWorkspace(
     exercise: WorkoutExercise,
@@ -157,238 +181,372 @@ internal fun DurationExerciseWorkspace(
     val readout = activeTimer?.readout(tickNow)
     var showManualEntry by remember(exercise.id) { mutableStateOf(false) }
 
+    val compactScreen = LocalConfiguration.current.screenWidthDp < 380
+    val dialSize = if (compactScreen) 238.dp else 268.dp
     val primaryColor = MaterialTheme.colorScheme.primary
-    val trackColor = MaterialTheme.colorScheme.outlineVariant
-    val overtimeBg = MaterialTheme.colorScheme.primaryContainer
-    val surfaceColor = MaterialTheme.colorScheme.surface
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val isOvertime = readout?.isOvertime == true
+    val stopBgColor by animateColorAsState(
+        targetValue = if (isOvertime) FittyTheme.colors.overtimeDialBg else MaterialTheme.colorScheme.surfaceContainer,
+        animationSpec = tween(260),
+        label = "duration-stop-bg",
+    )
+
+    val currentSetNumber = exercise.sets.size + 1
+    val plannedSeconds = (exercise.goal as? ExerciseGoal.Duration)?.seconds?.takeIf { it > 0 }
+    val goalSeconds = activeTimer?.goalAtMillis?.let { goalAt ->
+        ((goalAt - activeTimer.startedAtMillis) / 1_000L).toInt().coerceAtLeast(0)
+    } ?: sessionTargetSeconds
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // 280 dp circular Exercise timer dial
-        Box(
+        // Horizontal row of logged set chips + current set chip (.plank-chips)
+        Row(
             modifier = Modifier
-                .size(280.dp)
-                .clip(CircleShape)
-                .background(if (readout?.isOvertime == true) overtimeBg else surfaceColor)
-                .testTag("workout-duration-dial"),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(top = 6.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokePx = 10.dp.toPx()
-                val inset = strokePx / 2f + 4.dp.toPx()
-                val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-                drawArc(
-                    color = trackColor,
-                    startAngle = -90f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                )
-                val progress = readout?.progress ?: 0f
-                if (isRunningForThis && progress > 0f) {
+            exercise.sets.forEachIndexed { idx, set ->
+                val number = idx + 1
+                val seconds = (set.result as? SetResult.Duration)?.seconds ?: 0
+                Surface(
+                    onClick = { onOpenSetEditor(number, set) },
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .height(40.dp)
+                        .testTag("workout-logged-duration-$number")
+                        .semantics { contentDescription = "Изменить подход $number" },
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "$number · ${formatMinSec(seconds)} ✓",
+                            style = FittyTheme.typography.metric.copy(fontSize = 17.sp, lineHeight = 20.sp),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (activePosition != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    shape = CircleShape,
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.height(40.dp),
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "$currentSetNumber · ${if (isRunningForThis) "идёт" else "…"}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Centered stage (.plank-stage)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp, bottom = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "ПОДХОД $currentSetNumber",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                ),
+                color = MaterialTheme.colorScheme.primary,
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            // Inline Session target ("Цель сегодня") ±5 s stepper — visible before Start
+            AnimatedVisibility(
+                visible = !isRunningForThis,
+                enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(200)) + fadeOut(tween(150)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .padding(bottom = 14.dp)
+                        .testTag("workout-session-target-bar"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilledTonalIconButton(
+                        onClick = { onStepSessionTarget(-1) },
+                        enabled = !saving && sessionTargetSeconds != null,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("workout-session-target-minus")
+                            .semantics { contentDescription = "Уменьшить цель на 5 секунд" },
+                    ) {
+                        Text("−", fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Column(
+                        modifier = Modifier.widthIn(min = 132.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "Цель сегодня",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = sessionTargetSeconds?.let(::formatMinSec) ?: "Без цели",
+                            style = if (sessionTargetSeconds != null) {
+                                FittyTheme.typography.metric.copy(fontSize = 28.sp, lineHeight = 30.sp)
+                            } else {
+                                MaterialTheme.typography.titleLarge
+                            },
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("workout-session-target-value"),
+                        )
+                    }
+                    FilledTonalIconButton(
+                        onClick = { onStepSessionTarget(1) },
+                        enabled = !saving && (sessionTargetSeconds == null || sessionTargetSeconds < SESSION_DURATION_MAX_SECONDS),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("workout-session-target-plus")
+                            .semantics { contentDescription = "Увеличить цель на 5 секунд" },
+                    ) {
+                        Text("+", fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+
+            // Circular Exercise timer ring with full-circle inner Start / Stop button (.plank-ring-wrap)
+            Box(
+                modifier = Modifier
+                    .size(dialSize)
+                    .testTag("workout-duration-dial"),
+                contentAlignment = Alignment.Center,
+            ) {
+                val ringSweep = when {
+                    !isRunningForThis -> 360f
+                    readout == null -> 360f
+                    activeTimer.goalAtMillis == null -> (readout.progress.coerceIn(0.05f, 1f)) * 360f
+                    readout.isOvertime -> 360f
+                    else -> ((1f - readout.progress).coerceIn(0.03f, 1f)) * 360f
+                }
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokePx = 10.dp.toPx()
+                    val inset = strokePx / 2f
+                    val arcSize = Size(size.width - strokePx, size.height - strokePx)
+                    drawArc(
+                        color = trackColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    )
                     drawArc(
                         color = primaryColor,
                         startAngle = -90f,
-                        sweepAngle = 360f * progress,
+                        sweepAngle = ringSweep,
                         useCenter = false,
                         topLeft = Offset(inset, inset),
                         size = arcSize,
                         style = Stroke(width = strokePx, cap = StrokeCap.Round),
                     )
                 }
-            }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (readout?.isOvertime == true) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shape = CircleShape,
-                        modifier = Modifier.testTag("workout-duration-overtime-badge"),
-                    ) {
-                        Text(
-                            text = "Цель ✓",
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
-                        )
-                    }
-                } else {
-                    val subtitle = when {
-                        isRunningForThis && timer?.goalAtMillis != null -> "Осталось"
-                        isRunningForThis -> "Идёт время"
-                        sessionTargetSeconds != null -> "Цель сегодня"
-                        else -> "Без цели"
-                    }
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
 
-                val centerText = when {
-                    readout != null -> readout.displayText
-                    sessionTargetSeconds != null -> formatMinSec(sessionTargetSeconds)
-                    else -> "0:00"
-                }
-                Text(
-                    text = centerText,
-                    style = FittyTheme.typography.timer,
-                    color = if (isRunningForThis) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.testTag("workout-duration-readout"),
-                )
-
-                if (activeTimer != null) {
-                    Button(
-                        onClick = { onStopTimer(activeTimer.token) },
-                        enabled = !saving,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
+                if (activeTimer != null && readout != null) {
+                    // Running state: dark inner circle (green-tinted + lime border in overtime)
+                    Box(
                         modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .testTag("workout-duration-stop"),
+                            .fillMaxSize()
+                            .padding(22.dp)
+                            .clip(CircleShape)
+                            .background(stopBgColor)
+                            .then(
+                                if (isOvertime) {
+                                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable(
+                                enabled = !saving,
+                                role = Role.Button,
+                                onClick = { onStopTimer(activeTimer.token) },
+                            )
+                            .testTag("workout-duration-stop")
+                            .semantics { contentDescription = "Остановить таймер" },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text("■ Стоп")
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            if (isOvertime) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.primary,
+                                    shape = CircleShape,
+                                    modifier = Modifier.testTag("workout-duration-overtime-badge"),
+                                ) {
+                                    Text(
+                                        text = "Цель ✓",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = readout.displayText,
+                                style = FittyTheme.typography.timer.copy(
+                                    fontSize = if (compactScreen) 58.sp else 66.sp,
+                                    lineHeight = if (compactScreen) 60.sp else 68.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.testTag("workout-duration-readout"),
+                            )
+                            val subText = when {
+                                activeTimer.goalAtMillis == null -> "счёт вверх"
+                                isOvertime && goalSeconds != null -> "сверх цели ${formatMinSec(goalSeconds)}"
+                                goalSeconds != null -> "осталось из ${formatMinSec(goalSeconds)}"
+                                else -> "идёт время"
+                            }
+                            Text(
+                                text = subText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                                    FittyGlyph(FittyIcon.Stop)
+                                }
+                                Text(
+                                    text = "СТОП",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.6.sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
                     }
                 } else {
+                    // Idle state: big solid lime Start circle (.plank-start-btn)
                     val canStart = !saving && timer == null && activePosition != null
-                    Button(
-                        onClick = { activePosition?.let(onStartTimer) },
-                        enabled = canStart,
-                        shape = CircleShape,
+                    Box(
                         modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .testTag("workout-duration-start"),
+                            .fillMaxSize()
+                            .padding(22.dp)
+                            .alpha(if (canStart) 1f else 0.45f)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable(
+                                enabled = canStart,
+                                role = Role.Button,
+                                onClick = { activePosition?.let(onStartTimer) },
+                            )
+                            .testTag("workout-duration-start")
+                            .semantics { contentDescription = "Старт таймера подхода" },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text("Старт")
-                    }
-                }
-            }
-        }
-
-        // Session target ("Цель сегодня") ±5 s stepper
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.medium,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("workout-session-target-bar"),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Цель сегодня",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = sessionTargetSeconds?.let(::formatMinSec) ?: "Без цели",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.testTag("workout-session-target-value"),
-                    )
-                }
-                val controlsEnabled = !saving && !isRunningForThis
-                FilledTonalIconButton(
-                    onClick = { onStepSessionTarget(-1) },
-                    enabled = controlsEnabled && sessionTargetSeconds != null,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    ),
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("workout-session-target-minus")
-                        .semantics { contentDescription = "Уменьшить цель на 5 секунд" },
-                ) {
-                    Text("−", style = MaterialTheme.typography.titleLarge)
-                }
-                FilledTonalIconButton(
-                    onClick = { onStepSessionTarget(1) },
-                    enabled = controlsEnabled && (sessionTargetSeconds == null || sessionTargetSeconds < SESSION_DURATION_MAX_SECONDS),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    ),
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("workout-session-target-plus")
-                        .semantics { contentDescription = "Увеличить цель на 5 секунд" },
-                ) {
-                    Text("+", style = MaterialTheme.typography.titleLarge)
-                }
-            }
-        }
-
-        // Logged duration chips
-        if (exercise.sets.isNotEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Записанные подходы",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    exercise.sets.forEachIndexed { idx, set ->
-                        val number = idx + 1
-                        val seconds = (set.result as? SetResult.Duration)?.seconds ?: 0
-                        Surface(
-                            onClick = { onOpenSetEditor(number, set) },
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
-                            modifier = Modifier
-                                .testTag("workout-logged-duration-$number")
-                                .semantics { contentDescription = "Изменить подход $number" },
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "#$number · ${formatMinSec(seconds)}",
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                text = "СТАРТ",
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontSize = if (compactScreen) 38.sp else 44.sp,
+                                    lineHeight = if (compactScreen) 42.sp else 48.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = sessionTargetSeconds?.let(::formatMinSec) ?: "Без цели",
+                                style = if (sessionTargetSeconds != null) {
+                                    FittyTheme.typography.metric.copy(fontSize = 22.sp, lineHeight = 24.sp)
+                                } else {
+                                    MaterialTheme.typography.titleMedium
+                                },
+                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f),
+                                modifier = Modifier.testTag("workout-duration-readout"),
                             )
                         }
                     }
                 }
             }
-        }
 
-        // Extra set & manual duration entry
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+            Spacer(Modifier.height(14.dp))
+
+            // Plan tag pill below ring
+            if (plannedSeconds != null) {
+                val planText = if (sessionTargetSeconds != null && sessionTargetSeconds != plannedSeconds) {
+                    "План ${formatMinSec(plannedSeconds)} · цель ${formatMinSec(sessionTargetSeconds)}"
+                } else {
+                    "План ${formatMinSec(plannedSeconds)}"
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = CircleShape,
+                ) {
+                    Text(
+                        text = planText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // Extra set & manual duration entry
             if (activePosition == null) {
                 OutlinedButton(
                     onClick = onAddExtraSet,
                     enabled = !saving,
+                    shape = CircleShape,
                 ) {
-                    Text("Ещё подход")
+                    Text("+ Подход")
                 }
             } else {
                 TextButton(
@@ -396,43 +554,48 @@ internal fun DurationExerciseWorkspace(
                     enabled = !saving && !isRunningForThis,
                     modifier = Modifier.testTag("workout-duration-manual-toggle"),
                 ) {
-                    Text(if (showManualEntry) "Скрыть ручной ввод" else "Ввести вручную")
+                    Text(
+                        text = if (showManualEntry) "Скрыть ручной ввод" else "Ввести вручную",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
-        }
 
-        if (showManualEntry && activePosition != null && !isRunningForThis) {
-            val number = exercise.sets.size + 1
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = MaterialTheme.shapes.medium,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
+            AnimatedVisibility(visible = showManualEntry && activePosition != null && !isRunningForThis) {
+                val number = exercise.sets.size + 1
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(top = 4.dp),
                 ) {
-                    SetFields(
-                        input = manualInput,
-                        onFieldChange = onManualInputChange,
-                        enabled = !saving,
-                        weightModifier = Modifier,
-                        measureModifier = Modifier
-                            .weight(1f)
-                            .testTag("workout-duration-$number")
-                            .semantics { contentDescription = "Время, сек, подход $number" },
-                        showLabels = true,
-                    )
-                    Button(
-                        onClick = { onLogManualSet(activePosition) },
-                        enabled = !saving,
-                        modifier = Modifier.semantics { contentDescription = "Записать подход $number" },
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("✓")
+                        SetFields(
+                            input = manualInput,
+                            onFieldChange = onManualInputChange,
+                            enabled = !saving,
+                            weightModifier = Modifier,
+                            measureModifier = Modifier
+                                .weight(1f)
+                                .testTag("workout-duration-$number")
+                                .semantics { contentDescription = "Время, сек, подход $number" },
+                            showLabels = true,
+                        )
+                        Button(
+                            onClick = { activePosition?.let(onLogManualSet) },
+                            enabled = !saving,
+                            modifier = Modifier.semantics { contentDescription = "Записать подход $number" },
+                        ) {
+                            Text("✓")
+                        }
                     }
                 }
             }
@@ -453,8 +616,7 @@ private fun rememberTimerTick(timer: SetTimer?, nowMillis: () -> Long): Long {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 now = currentNow()
-                val elapsed = timer.elapsedMillis(now)
-                delay(minOf(250L, 1_000L - (elapsed % 1_000L)))
+                delay(50L)
             }
         }
     }

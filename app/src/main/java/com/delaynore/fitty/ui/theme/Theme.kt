@@ -99,6 +99,10 @@ internal data class FittyExtendedColors(
     val guardEditedBorder: Color,
     val guardEditedIcon: Color,
     val guardArmedRowBg: Color,
+    val suggestionInputBg: Color,
+    val quickChipBorder: Color,
+    val overtimeDialBg: Color,
+    val doneCheckTint: Color,
 )
 
 internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
@@ -150,6 +154,10 @@ internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
     guardEditedBorder = GuardEditedBorder,
     guardEditedIcon = GuardEditedIcon,
     guardArmedRowBg = GuardArmedRowBg,
+    suggestionInputBg = SuggestionInputBg,
+    quickChipBorder = QuickChipBorder,
+    overtimeDialBg = OvertimeDialBg,
+    doneCheckTint = DoneCheckTint,
 )
 
 private val LocalFittyExtendedColors = staticCompositionLocalOf { FittyDarkExtendedColors }

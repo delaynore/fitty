@@ -14,11 +14,14 @@ import android.media.ToneGenerator
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -47,9 +50,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-private const val NOTIFICATION_CHANNEL_ID = "set_timer"
+private const val NOTIFICATION_CHANNEL_ID = "workout_live_timers_v2"
 private const val NOTIFICATION_ID = 1
 private const val SIGNAL_MILLIS = 750L
+private const val PROGRESS_REFRESH_MILLIS = 5_000L
 
 internal const val ACTION_STOP_EXERCISE_TIMER = "com.delaynore.fitty.action.STOP_EXERCISE_TIMER"
 internal const val ACTION_REST_PLUS_30 = "com.delaynore.fitty.action.REST_PLUS_30"
@@ -252,17 +256,19 @@ internal class SetTimerSignalService : Service() {
                         break
                     }
                     updateNotificationSafe()
-                    val step = minOf(1_000L, goalAt - now)
+                    val step = minOf(PROGRESS_REFRESH_MILLIS, goalAt - now)
                     delay(step)
                 }
             } finally {
                 releaseWakeLock(wakeLock)
             }
         }
-        // Keep updating notification in overtime or count-up mode without looping the signal
+        // Chronometer ticks every second natively in SystemUI; only refresh progress periodically.
         while (fitty.setTimerSignals.exerciseNotification.value == info) {
-            updateNotificationSafe()
-            delay(1_000L)
+            delay(PROGRESS_REFRESH_MILLIS)
+            if (fitty.setTimerSignals.exerciseNotification.value == info) {
+                updateNotificationSafe()
+            }
         }
     }
 
@@ -278,7 +284,7 @@ internal class SetTimerSignalService : Service() {
                     break
                 }
                 updateNotificationSafe()
-                delay(minOf(1_000L, remaining))
+                delay(minOf(PROGRESS_REFRESH_MILLIS, remaining))
             }
         } catch (failure: CancellationException) {
             cancelled = true
@@ -349,7 +355,10 @@ internal class SetTimerSignalService : Service() {
 
     private fun ensureNotificationChannel() {
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(NOTIFICATION_CHANNEL_ID, "Таймеры тренировки", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(NOTIFICATION_CHANNEL_ID, "Таймеры тренировки", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
@@ -360,13 +369,17 @@ internal class SetTimerSignalService : Service() {
         val exercise = signals.exerciseNotification.value
         val rest = signals.restNotification.value
         val now = fitty.workoutTimerElapsedRealtime()
+        val systemElapsedNow = SystemClock.elapsedRealtime()
 
         val builder = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_fitty)
+            .setColor(ContextCompat.getColor(this, R.color.fitty_primary))
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
         when {
             exercise != null -> {
@@ -399,14 +412,46 @@ internal class SetTimerSignalService : Service() {
                     stopIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
+                val subtitle = formatTimerNotificationTitle(exercise.exerciseName, exercise.setNumber, exercise.totalSets)
+                val remoteViews = RemoteViews(packageName, R.layout.notification_live_exercise).apply {
+                    setTextViewText(R.id.notif_kind_label, "ТАЙМЕР")
+                    setTextViewText(R.id.notif_subtitle, subtitle)
+                    setOnClickPendingIntent(R.id.notif_action_stop, stopPending)
+                    setViewVisibility(R.id.notif_goal_pill, if (readout.isOvertime) View.VISIBLE else View.GONE)
+                    val goalAt = exercise.goalAtMillis
+                    when {
+                        goalAt == null -> {
+                            val base = systemElapsedNow + (exercise.startedAtMillis - now)
+                            setChronometer(R.id.notif_chronometer, base, null, true)
+                            setChronometerCountDown(R.id.notif_chronometer, false)
+                            setProgressBar(R.id.notif_progress, 100, (readout.progress * 100).toInt().coerceIn(5, 100), false)
+                        }
+                        readout.isOvertime -> {
+                            val base = systemElapsedNow + (goalAt - now)
+                            setChronometer(R.id.notif_chronometer, base, "+%s", true)
+                            setChronometerCountDown(R.id.notif_chronometer, false)
+                            setProgressBar(R.id.notif_progress, 100, 100, false)
+                        }
+                        else -> {
+                            val base = systemElapsedNow + (goalAt - now)
+                            setChronometer(R.id.notif_chronometer, base, null, true)
+                            setChronometerCountDown(R.id.notif_chronometer, true)
+                            val remainingPct = ((1f - readout.progress) * 100f).toInt().coerceIn(3, 100)
+                            setProgressBar(R.id.notif_progress, 100, remainingPct, false)
+                        }
+                    }
+                }
                 builder
-                    .setContentTitle(formatTimerNotificationTitle(exercise.exerciseName, exercise.setNumber, exercise.totalSets))
+                    .setContentTitle(subtitle)
                     .setContentText(formatExerciseNotificationText(readout))
                     .setContentIntent(openPending)
-                    .addAction(0, "■ Стоп", stopPending)
+                    .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                    .setCustomContentView(remoteViews)
+                    .setCustomBigContentView(remoteViews)
             }
             rest != null -> {
-                val remainingSec = (((rest.deadlineMillis - now).coerceAtLeast(0L) + 999L) / 1_000L).toInt()
+                val remainingMillis = (rest.deadlineMillis - now).coerceAtLeast(0L)
+                val remainingSec = ((remainingMillis + 999L) / 1_000L).toInt()
                 val openIntent = Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra(EXTRA_WORKOUT_ID, rest.workoutId)
@@ -428,12 +473,32 @@ internal class SetTimerSignalService : Service() {
                     Intent(this, SetTimerSignalService::class.java).setAction(ACTION_REST_RESET),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
+                val restSubtitle = rest.exerciseName?.let { name ->
+                    if (rest.setNumber != null) {
+                        formatTimerNotificationTitle(name, rest.setNumber, rest.totalSets)
+                    } else {
+                        name
+                    }
+                } ?: "Активная тренировка"
+                val total = rest.totalDurationMillis.coerceAtLeast(1_000L)
+                val restPct = ((remainingMillis.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
+                val base = systemElapsedNow + (rest.deadlineMillis - now)
+                val remoteViews = RemoteViews(packageName, R.layout.notification_live_rest).apply {
+                    setTextViewText(R.id.notif_kind_label, "ОТДЫХ")
+                    setChronometer(R.id.notif_chronometer, base, null, true)
+                    setChronometerCountDown(R.id.notif_chronometer, true)
+                    setTextViewText(R.id.notif_subtitle, restSubtitle)
+                    setOnClickPendingIntent(R.id.notif_action_plus30, plus30Pending)
+                    setOnClickPendingIntent(R.id.notif_action_reset, resetPending)
+                    setProgressBar(R.id.notif_progress, 100, restPct, false)
+                }
                 builder
                     .setContentTitle("Таймер отдыха")
                     .setContentText(formatRestNotificationText(remainingSec))
                     .setContentIntent(openPending)
-                    .addAction(0, "+30 с", plus30Pending)
-                    .addAction(0, "Сброс", resetPending)
+                    .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                    .setCustomContentView(remoteViews)
+                    .setCustomBigContentView(remoteViews)
             }
             else -> {
                 val open = PendingIntent.getActivity(

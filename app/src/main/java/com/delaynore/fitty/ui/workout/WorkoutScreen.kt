@@ -9,11 +9,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -21,9 +27,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,11 +42,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
@@ -70,9 +83,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -83,9 +100,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,6 +119,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseCatalogRepository
+import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
@@ -122,6 +147,7 @@ import com.delaynore.fitty.domain.formatDistanceValue
 import com.delaynore.fitty.domain.formatQuickAdjustLabel
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.domain.formatResult
+import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.domain.parseDistanceMeters
 import com.delaynore.fitty.domain.quickAdjustSteps
 import com.delaynore.fitty.domain.toInput
@@ -329,19 +355,20 @@ private fun WorkoutContent(
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentOnExpireRest by rememberUpdatedState(onExpireRest)
-    var remainingRestMillisValue by remember(restDeadlineMillis, remainingRestMillis) {
-        mutableLongStateOf(restDeadlineMillis?.let(remainingRestMillis) ?: 0L)
+    val currentRemainingRestMillis by rememberUpdatedState(remainingRestMillis)
+    var remainingRestMillisValue by remember(restDeadlineMillis) {
+        mutableLongStateOf(restDeadlineMillis?.let(currentRemainingRestMillis) ?: 0L)
     }
-    LaunchedEffect(restDeadlineMillis, lifecycle, remainingRestMillis) {
+    LaunchedEffect(restDeadlineMillis, lifecycle) {
         if (restDeadlineMillis == null) {
             remainingRestMillisValue = 0L
             return@LaunchedEffect
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            remainingRestMillisValue = remainingRestMillis(restDeadlineMillis)
+            remainingRestMillisValue = currentRemainingRestMillis(restDeadlineMillis)
             while (remainingRestMillisValue > 0L) {
-                delay(minOf(remainingRestMillisValue, 100L))
-                remainingRestMillisValue = remainingRestMillis(restDeadlineMillis)
+                delay(minOf(remainingRestMillisValue, 50L))
+                remainingRestMillisValue = currentRemainingRestMillis(restDeadlineMillis)
             }
             currentOnExpireRest(restDeadlineMillis)
         }
@@ -359,7 +386,7 @@ private fun WorkoutContent(
                 remainingRestMillis = remainingRestMillisValue,
                 restTotalDurationMillis = restTotalDurationMillis,
                 restDefaultSeconds = restDefaultSeconds,
-                pulseRestRing = restGuardArmed != null && restGuardArmed.exerciseId == exercise.id,
+                pulseTrigger = restGuardArmed?.takeIf { it.exerciseId == exercise.id }?.armedAtMillis,
                 showRestRing = !hideRestRing,
                 onOpenTechnique = {
                     focus.clearFocus()
@@ -561,7 +588,7 @@ private fun WorkoutHeader(
     remainingRestMillis: Long,
     restTotalDurationMillis: Long,
     restDefaultSeconds: Int,
-    pulseRestRing: Boolean,
+    pulseTrigger: Long?,
     showRestRing: Boolean,
     onOpenTechnique: () -> Unit,
     onStartRest: () -> Unit,
@@ -620,7 +647,7 @@ private fun WorkoutHeader(
                     remainingMillis = remainingRestMillis,
                     totalDurationMillis = restTotalDurationMillis,
                     defaultSeconds = restDefaultSeconds,
-                    pulsing = pulseRestRing,
+                    pulseTrigger = pulseTrigger,
                     onTap = if (remainingRestMillis > 0L) onResetRest else onStartRest,
                     onLongPress = onLongPressRest,
                 )
@@ -636,8 +663,8 @@ private fun AdaptiveExerciseTitle(
 ) {
     val fontSizeSp = when {
         name.length <= 18 -> 26
-        name.length <= 30 -> 22
-        name.length <= 44 -> 19
+        name.length <= 30 -> 21
+        name.length <= 44 -> 18
         else -> 17
     }
     Text(
@@ -645,7 +672,7 @@ private fun AdaptiveExerciseTitle(
         modifier = modifier,
         style = MaterialTheme.typography.displaySmall.copy(
             fontSize = fontSizeSp.sp,
-            lineHeight = (fontSizeSp + 5).sp,
+            lineHeight = (fontSizeSp + 3).sp,
             fontWeight = FontWeight.Bold,
         ),
         color = MaterialTheme.colorScheme.onSurface,
@@ -660,27 +687,33 @@ private fun RestTimerRing(
     remainingMillis: Long,
     totalDurationMillis: Long,
     defaultSeconds: Int,
-    pulsing: Boolean,
+    pulseTrigger: Long?,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val running = remainingMillis > 0L
-    val pulseScale = if (pulsing && running) {
-        val transition = rememberInfiniteTransition(label = "rest-ring-pulse")
-        val animated by transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 1.07f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 520),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "rest-ring-scale",
-        )
-        animated
-    } else {
-        1f
+    val waveProgress = remember { Animatable(0f) }
+    LaunchedEffect(pulseTrigger) {
+        if (pulseTrigger != null && running) {
+            waveProgress.snapTo(0f)
+            waveProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 1_050, easing = FastOutSlowInEasing),
+            )
+        } else {
+            waveProgress.snapTo(0f)
+        }
     }
+    val t = waveProgress.value
+    // Gentle breathe curve: 0 -> 0.34 (+7%), 0.34 -> 0.72 (-0.6%), 0.72 -> 1.0 (0%)
+    val breatheScale = when {
+        t <= 0f || t >= 1f -> 1f
+        t < 0.34f -> 1f + 0.07f * (t / 0.34f)
+        t < 0.72f -> 1.07f - 0.076f * ((t - 0.34f) / 0.38f)
+        else -> 0.994f + 0.006f * ((t - 0.72f) / 0.28f)
+    }
+
     val displaySeconds = if (running) {
         ((remainingMillis + 999L) / 1_000L).toInt()
     } else {
@@ -689,57 +722,90 @@ private fun RestTimerRing(
     val progress = if (running && totalDurationMillis > 0L) {
         (remainingMillis.toFloat() / totalDurationMillis.toFloat()).coerceIn(0f, 1f)
     } else {
-        0f
+        1f
     }
-    val trackColor = MaterialTheme.colorScheme.outlineVariant
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val activeColor = MaterialTheme.colorScheme.primary
-    val bgColor = if (running) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-    val textColor = if (running) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val idleRingColor = MaterialTheme.colorScheme.outlineVariant
+    val textColor = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
 
     Box(
         modifier = modifier
             .size(76.dp)
-            .graphicsLayer {
-                scaleX = pulseScale
-                scaleY = pulseScale
-            }
-            .clip(CircleShape)
-            .background(bgColor)
-            .combinedClickable(
-                role = Role.Button,
-                onClick = onTap,
-                onLongClick = onLongPress,
-            )
-            .testTag("workout-rest-ring")
-            .semantics {
-                contentDescription = if (running) "Сбросить таймер отдыха" else "Запустить таймер отдыха"
+            .drawBehind {
+                if (t > 0f && t < 1f) {
+                    val baseRadius = size.minDimension / 2f - 2.dp.toPx()
+                    // Radial lime glow bloom
+                    val glowAlpha = if (t < 0.32f) (t / 0.32f) * 0.34f else (1f - (t - 0.32f) / 0.68f) * 0.34f
+                    val glowRadius = baseRadius * (0.95f + 0.39f * t)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(activeColor.copy(alpha = glowAlpha), Color.Transparent),
+                            center = center,
+                            radius = glowRadius,
+                        ),
+                        radius = glowRadius,
+                        center = center,
+                    )
+                    // Concentric wave 1
+                    val w1Scale = 1f + 0.44f * t
+                    val w1Alpha = (1f - t) * 0.72f
+                    drawCircle(
+                        color = activeColor.copy(alpha = w1Alpha),
+                        radius = baseRadius * w1Scale,
+                        center = center,
+                        style = Stroke(width = 2.dp.toPx()),
+                    )
+                    // Concentric wave 2 (delayed 20%)
+                    if (t > 0.2f) {
+                        val t2 = ((t - 0.2f) / 0.8f).coerceIn(0f, 1f)
+                        val w2Scale = 1f + 0.44f * t2
+                        val w2Alpha = (1f - t2) * 0.6f
+                        drawCircle(
+                            color = activeColor.copy(alpha = w2Alpha),
+                            radius = baseRadius * w2Scale,
+                            center = center,
+                            style = Stroke(width = 1.5.dp.toPx()),
+                        )
+                    }
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = 4.dp.toPx()
-            val inset = strokePx / 2f
-            val arcSize = Size(size.width - strokePx, size.height - strokePx)
-            drawArc(
-                color = trackColor,
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-            )
-            if (running && progress > 0f) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = breatheScale
+                    scaleY = breatheScale
+                }
+                .clip(CircleShape)
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onTap,
+                    onLongClick = onLongPress,
+                )
+                .testTag("workout-rest-ring")
+                .semantics {
+                    contentDescription = if (running) "Сбросить таймер отдыха" else "Запустить таймер отдыха"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokePx = 6.dp.toPx()
+                val inset = strokePx / 2f + 1.dp.toPx()
+                val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                 drawArc(
-                    color = activeColor,
+                    color = trackColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+                drawArc(
+                    color = if (running) activeColor else idleRingColor,
                     startAngle = -90f,
                     sweepAngle = 360f * progress,
                     useCenter = false,
@@ -748,24 +814,29 @@ private fun RestTimerRing(
                     style = Stroke(width = strokePx, cap = StrokeCap.Round),
                 )
             }
-        }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-        ) {
-            Text(
-                text = formatRestDuration(displaySeconds),
-                style = FittyTheme.typography.metric.copy(fontSize = 20.sp, lineHeight = 22.sp),
-                color = textColor,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Text(
-                text = if (running) "отдых" else "старт",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (running) MaterialTheme.colorScheme.onPrimaryContainer else FittyTheme.colors.textDim,
-                maxLines = 1,
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = if (running) "ОТДЫХ" else "СТАРТ",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.5.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Text(
+                    text = formatRestDuration(displaySeconds),
+                    style = FittyTheme.typography.metric.copy(fontSize = 22.sp, lineHeight = 23.sp),
+                    color = textColor,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }
@@ -1010,9 +1081,19 @@ private fun WorkoutSetList(
 ) {
     val isSingleMeasureTable = exercise.type == ExerciseType.DISTANCE || exercise.type == ExerciseType.REPS
     val compactScreen = LocalConfiguration.current.screenWidthDp < 380
-    val numberColWidth = if (compactScreen) 30.dp else 32.dp
-    val actionColWidth = if (compactScreen) 48.dp else 52.dp
-    val confirmButtonSize = if (compactScreen) 44.dp else 48.dp
+    val numberColWidth = if (compactScreen && isSingleMeasureTable) 30.dp else 32.dp
+    val actionColWidth = when {
+        isSingleMeasureTable && compactScreen -> 48.dp
+        isSingleMeasureTable -> 52.dp
+        else -> 44.dp
+    }
+    val confirmButtonSize = when {
+        isSingleMeasureTable && !compactScreen -> 48.dp
+        else -> 44.dp
+    }
+    val colGap = if (isSingleMeasureTable && !compactScreen) 10.dp else 8.dp
+    val rowPadStart = if (isSingleMeasureTable && compactScreen) 6.dp else 8.dp
+    val rowPadEnd = 6.dp
     val logged = remember(exercise.sets) { exercise.sets.associateBy(LoggedSet::position) }
     val removedPositions = remember(exercise.removedPositions) { exercise.removedPositions.sorted() }
     val lastPosition = maxOf(
@@ -1088,13 +1169,16 @@ private fun WorkoutSetList(
         onSetDistanceUnit = onSetDistanceUnit,
         numberColWidth = numberColWidth,
         actionColWidth = actionColWidth,
+        colGap = colGap,
+        rowPadStart = rowPadStart,
+        rowPadEnd = rowPadEnd,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
     )
     LazyColumn(
         modifier.fillMaxWidth().testTag("workout-sets"),
         state = listState,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         items(rowCount, key = { rowPosition(it, removedPositions) }) { index ->
             val position = rowPosition(index, removedPositions)
@@ -1114,42 +1198,62 @@ private fun WorkoutSetList(
                     val measuring = timer?.let { it.matches(exercise) && it.position == position } == true
                     val rowSuggestion = if (active) suggestionFor(position) else null
                     val armedForRow = restGuardArmed != null && restGuardArmed.position == position
-                    key(rows.resetVersions[position]) {
-                        DraftSetRow(
+                    if (active) {
+                        key(rows.resetVersions[position]) {
+                            DraftSetRow(
+                                number = number,
+                                input = (rows.inputs[position] ?: SetInput(exercise.type, distanceUnit = distanceUnit))
+                                    .copy(distanceUnit = distanceUnit),
+                                suggestion = rowSuggestion,
+                                enabled = !measuring && !saving,
+                                restGuardActive = restGuardActive,
+                                restGuardArmed = armedForRow,
+                                restGuardArmedKey = restGuardArmed?.armedAtMillis,
+                                remainingRestMillis = remainingRestMillis,
+                                distanceUnit = distanceUnit,
+                                numberColWidth = numberColWidth,
+                                actionColWidth = actionColWidth,
+                                confirmButtonSize = confirmButtonSize,
+                                colGap = colGap,
+                                rowPadStart = rowPadStart,
+                                rowPadEnd = rowPadEnd,
+                                onInput = { field, text -> onChangeDraft(position, field, text) },
+                                onQuickAdjust = { delta -> onQuickAdjustMeasure(position, delta) },
+                                onLog = { onLogSet(position) },
+                                firstFieldModifier = Modifier.focusRequester(focusRequester),
+                            )
+                        }
+                        if (advanceFocus && !measuring && !saving) {
+                            LaunchedEffect(position) {
+                                withFrameNanos { }
+                                focusRequester.requestFocus()
+                                onClearFocusRequest()
+                            }
+                        }
+                    } else {
+                        FutureSetRow(
                             number = number,
-                            input = (rows.inputs[position] ?: SetInput(exercise.type, distanceUnit = distanceUnit))
-                                .copy(distanceUnit = distanceUnit),
-                            suggestion = rowSuggestion,
-                            enabled = active && !measuring && !saving,
-                            restGuardActive = active && restGuardActive,
-                            restGuardArmed = armedForRow,
-                            restGuardArmedKey = restGuardArmed?.armedAtMillis,
-                            remainingRestMillis = remainingRestMillis,
+                            exercise = exercise,
                             distanceUnit = distanceUnit,
                             numberColWidth = numberColWidth,
                             actionColWidth = actionColWidth,
-                            confirmButtonSize = confirmButtonSize,
-                            onInput = { field, text -> onChangeDraft(position, field, text) },
-                            onQuickAdjust = { delta -> onQuickAdjustMeasure(position, delta) },
-                            onLog = { onLogSet(position) },
-                            firstFieldModifier = if (active) Modifier.focusRequester(focusRequester) else Modifier,
+                            colGap = colGap,
+                            rowPadStart = rowPadStart,
+                            rowPadEnd = rowPadEnd,
                         )
-                    }
-                    if (active && advanceFocus && !measuring && !saving) {
-                        LaunchedEffect(position) {
-                            withFrameNanos { }
-                            focusRequester.requestFocus()
-                            onClearFocusRequest()
-                        }
                     }
                 } else {
                     LoggedSetRow(
                         number = number,
                         set = loggedSet,
+                        exercise = exercise,
                         distanceUnit = distanceUnit,
                         singleMeasureCentered = isSingleMeasureTable,
                         numberColWidth = numberColWidth,
                         actionColWidth = actionColWidth,
+                        colGap = colGap,
+                        rowPadStart = rowPadStart,
+                        rowPadEnd = rowPadEnd,
                     ) {
                         focus.clearFocus()
                         onOpenSetEditor(number, loggedSet)
@@ -1159,8 +1263,19 @@ private fun WorkoutSetList(
         }
         if (activePosition == null && lastPosition < Int.MAX_VALUE) {
             item {
-                OutlinedButton(onClick = { onAddSetRow(lastPosition) }, enabled = !saving) {
-                    Text("Ещё подход")
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OutlinedButton(
+                        onClick = { onAddSetRow(lastPosition) },
+                        enabled = !saving,
+                        shape = CircleShape,
+                    ) {
+                        Text("+ Подход")
+                    }
                 }
             }
         }
@@ -1278,45 +1393,57 @@ private fun SetHeadings(
     onSetDistanceUnit: (DistanceUnit) -> Unit,
     numberColWidth: Dp,
     actionColWidth: Dp,
+    colGap: Dp,
+    rowPadStart: Dp,
+    rowPadEnd: Dp,
     modifier: Modifier = Modifier,
 ) {
     val isSingleMeasure = type == ExerciseType.DISTANCE || type == ExerciseType.REPS
     ProvideTextStyle(MaterialTheme.typography.labelMedium) {
-        Row(
-            modifier = modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = 34.dp),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            Text(
-                text = "№",
-                modifier = Modifier.width(numberColWidth),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = if (isSingleMeasure) TextAlign.Center else TextAlign.Start,
-            )
-            if (type.hasWeightField) {
-                Text(SET_WEIGHT_LABEL, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = rowPadStart, end = rowPadEnd),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(colGap),
+            ) {
+                Text(
+                    text = "№",
+                    modifier = Modifier.width(numberColWidth),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                if (type.hasWeightField) {
+                    Text(
+                        text = SET_WEIGHT_LABEL,
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                Text(
+                    text = when (type) {
+                        ExerciseType.DISTANCE -> "Дистанция"
+                        ExerciseType.REPS -> "Повторения"
+                        else -> type.measureLabel
+                    },
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Box(modifier = Modifier.width(actionColWidth))
             }
-            Text(
-                text = when (type) {
-                    ExerciseType.DISTANCE -> "Дистанция"
-                    ExerciseType.REPS -> "Повторения"
-                    else -> type.measureLabel
-                },
-                modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = if (isSingleMeasure) TextAlign.Center else TextAlign.Start,
-            )
             if (type == ExerciseType.DISTANCE) {
                 DistanceUnitToggle(
                     selected = distanceUnit,
                     onSelect = onSetDistanceUnit,
-                )
-            } else {
-                Text(
-                    text = "✓",
-                    modifier = Modifier.width(actionColWidth),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.CenterEnd),
                 )
             }
         }
@@ -1327,32 +1454,307 @@ private fun SetHeadings(
 private fun DistanceUnitToggle(
     selected: DistanceUnit,
     onSelect: (DistanceUnit) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(11.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.testTag("workout-distance-unit-toggle"),
+        modifier = modifier.testTag("workout-distance-unit-toggle"),
     ) {
-        Row(modifier = Modifier.padding(2.dp)) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             DistanceUnit.entries.forEach { unit ->
                 val isSelected = unit == selected
                 Surface(
                     onClick = { onSelect(unit) },
-                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    shape = MaterialTheme.shapes.extraSmall,
-                    modifier = Modifier.testTag(
-                        if (unit == DistanceUnit.METERS) "workout-distance-unit-m" else "workout-distance-unit-km",
-                    ),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 26.dp)
+                        .widthIn(min = 36.dp)
+                        .testTag(
+                            if (unit == DistanceUnit.METERS) "workout-distance-unit-m" else "workout-distance-unit-km",
+                        ),
                 ) {
-                    Text(
-                        text = unit.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
+                    Box(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = unit.label.uppercase(),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.4.sp,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+private enum class SetNumberStyle { Done, ActiveEdited, ActiveSuggestion, Future }
+
+@Composable
+private fun SetNumberBadge(
+    number: Int,
+    style: SetNumberStyle,
+    modifier: Modifier = Modifier,
+) {
+    val bgColor = when (style) {
+        SetNumberStyle.Done -> FittyTheme.colors.badgeDone
+        SetNumberStyle.Future -> MaterialTheme.colorScheme.surfaceVariant
+        SetNumberStyle.ActiveEdited, SetNumberStyle.ActiveSuggestion -> Color.Transparent
+    }
+    val borderColor = when (style) {
+        SetNumberStyle.ActiveEdited -> MaterialTheme.colorScheme.primary
+        SetNumberStyle.ActiveSuggestion -> MaterialTheme.colorScheme.outlineVariant
+        SetNumberStyle.Done, SetNumberStyle.Future -> Color.Transparent
+    }
+    val textColor = when (style) {
+        SetNumberStyle.Done, SetNumberStyle.ActiveEdited -> MaterialTheme.colorScheme.primary
+        SetNumberStyle.ActiveSuggestion -> MaterialTheme.colorScheme.onSurfaceVariant
+        SetNumberStyle.Future -> FittyTheme.colors.textDim
+    }
+    Box(
+        modifier = modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(bgColor)
+            .then(
+                if (borderColor != Color.Transparent) {
+                    Modifier.border(1.5.dp, borderColor, CircleShape)
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = number.toString(),
+            style = FittyTheme.typography.metric.copy(fontSize = 15.sp, lineHeight = 16.sp),
+            color = textColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun FutureSetRow(
+    number: Int,
+    exercise: WorkoutExercise,
+    distanceUnit: DistanceUnit,
+    numberColWidth: Dp,
+    actionColWidth: Dp,
+    colGap: Dp,
+    rowPadStart: Dp,
+    rowPadEnd: Dp,
+) {
+    val isSingleMeasure = exercise.type == ExerciseType.DISTANCE || exercise.type == ExerciseType.REPS
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (isSingleMeasure) 0.45f else 0.5f)
+            .padding(start = rowPadStart, end = rowPadEnd, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(colGap),
+    ) {
+        Box(modifier = Modifier.width(numberColWidth), contentAlignment = Alignment.Center) {
+            SetNumberBadge(number = number, style = SetNumberStyle.Future)
+        }
+        if (isSingleMeasure) {
+            val preview = when (val goal = exercise.goal) {
+                is ExerciseGoal.Distance -> "${formatDistanceValue(goal.meters, distanceUnit)} ${distanceUnit.label}"
+                is ExerciseGoal.Repetitions -> {
+                    val min = goal.repetitions
+                    val max = goal.maxRepetitions
+                    if (max != null && max > min) "$min–$max повт." else "$min повт."
+                }
+                else -> "—"
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.background)
+                    .border(1.5.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = preview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FittyTheme.colors.textDim,
+                    maxLines = 1,
+                )
+            }
+        } else {
+            if (exercise.type.hasWeightField) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.background)
+                        .border(1.5.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.background)
+                    .border(1.5.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)),
+            )
+        }
+        Box(modifier = Modifier.width(actionColWidth))
+    }
+}
+
+@Composable
+private fun SingleMeasureCapsuleInput(
+    value: String,
+    placeholderText: String,
+    unitLabel: String,
+    keyboardType: KeyboardType,
+    enabled: Boolean,
+    dashedSuggestion: Boolean,
+    hasValue: Boolean,
+    error: String?,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
+) {
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val localFocusRequester = remember { FocusRequester() }
+    val isError = error != null
+    val useDashed = dashedSuggestion && !focused && !hasValue && !isError
+    val borderColor = when {
+        isError -> MaterialTheme.colorScheme.error
+        focused || hasValue -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+    val containerColor = when {
+        isError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.32f)
+        focused -> MaterialTheme.colorScheme.surface
+        useDashed -> FittyTheme.colors.suggestionInputBg
+        else -> MaterialTheme.colorScheme.background
+    }
+    val textColor = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDisabled
+    val unitColor = if (hasValue || focused) MaterialTheme.colorScheme.onSurfaceVariant else FittyTheme.colors.textPlaceholder
+    val capsuleShape = RoundedCornerShape(14.dp)
+    val valueStyle = FittyTheme.typography.metric.copy(
+        fontSize = 24.sp,
+        lineHeight = 26.sp,
+        color = textColor,
+        textAlign = TextAlign.Center,
+    )
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(capsuleShape)
+                .background(containerColor)
+                .then(
+                    if (useDashed) {
+                        Modifier.drawBehind {
+                            val strokeWidth = 1.5.dp.toPx()
+                            val radius = 14.dp.toPx()
+                            drawRoundRect(
+                                color = borderColor,
+                                cornerRadius = CornerRadius(radius, radius),
+                                style = Stroke(
+                                    width = strokeWidth,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+                                ),
+                            )
+                        }
+                    } else {
+                        Modifier.border(1.5.dp, borderColor, capsuleShape)
+                    },
+                )
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { localFocusRequester.requestFocus() },
+                )
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            ) {
+                BasicTextField(
+                    value = field,
+                    onValueChange = { rawNext ->
+                        val normalized = rawNext.text.normalizeSingleLineInput()
+                        val next = if (normalized == rawNext.text) {
+                            rawNext
+                        } else {
+                            val start = rawNext.selection.start.coerceIn(0, normalized.length)
+                            val end = rawNext.selection.end.coerceIn(0, normalized.length)
+                            rawNext.copy(text = normalized, selection = TextRange(start, end))
+                        }
+                        val changed = next.text != field.text
+                        field = next
+                        if (changed) onValueChange(next.text)
+                    },
+                    enabled = enabled,
+                    singleLine = true,
+                    textStyle = valueStyle,
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
+                    interactionSource = interactionSource,
+                    cursorBrush = SolidColor(if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
+                    modifier = fieldModifier
+                        .focusRequester(localFocusRequester)
+                        .width(IntrinsicSize.Min)
+                        .widthIn(min = 18.dp),
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.Center) {
+                            if (field.text.isEmpty()) {
+                                Text(
+                                    text = placeholderText.ifBlank { "—" },
+                                    style = valueStyle.copy(color = FittyTheme.colors.textPlaceholder),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+                Text(
+                    text = unitLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = unitColor,
+                    maxLines = 1,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+        }
+        if (error != null) {
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
     }
 }
@@ -1371,6 +1773,9 @@ private fun DraftSetRow(
     numberColWidth: Dp,
     actionColWidth: Dp,
     confirmButtonSize: Dp,
+    colGap: Dp,
+    rowPadStart: Dp,
+    rowPadEnd: Dp,
     onInput: (SetInputField, String) -> Unit,
     onQuickAdjust: (Double) -> Unit,
     onLog: () -> Unit,
@@ -1381,84 +1786,93 @@ private fun DraftSetRow(
     val hasManualEdit = input.weight.isNotBlank() || input.measure.isNotBlank()
     val hasUntouchedSuggestion = suggestion != null && !hasManualEdit
 
-    var armedFraction by remember(restGuardArmed, restGuardArmedKey) { mutableFloatStateOf(if (restGuardArmed) 1f else 0f) }
+    // Smooth 60fps countdown fraction via Animatable
+    val armedAnimatable = remember { Animatable(0f) }
     LaunchedEffect(restGuardArmed, restGuardArmedKey) {
         if (!restGuardArmed) {
-            armedFraction = 0f
-            return@LaunchedEffect
-        }
-        val steps = 40
-        val stepDelay = REST_GUARD_ARMED_MILLIS / steps
-        for (step in steps downTo 0) {
-            armedFraction = step.toFloat() / steps.toFloat()
-            if (step > 0) delay(stepDelay)
+            armedAnimatable.snapTo(0f)
+        } else {
+            armedAnimatable.snapTo(1f)
+            armedAnimatable.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = REST_GUARD_ARMED_MILLIS.toInt(),
+                    easing = LinearEasing,
+                ),
+            )
         }
     }
+    val armedFraction = armedAnimatable.value
 
-    val containerModifier = if (restGuardArmed) {
-        Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(FittyTheme.colors.guardArmedRowBg)
-            .border(1.dp, FittyTheme.colors.primaryBorder, MaterialTheme.shapes.medium)
-            .padding(horizontal = 8.dp, vertical = 8.dp)
-    } else {
-        Modifier.fillMaxWidth()
-    }
+    // Zero-jump container: horizontal/vertical padding NEVER changes on arming; only color & inset border animate
+    val armedBgColor by animateColorAsState(
+        targetValue = if (restGuardArmed) FittyTheme.colors.guardArmedRowBg else Color.Transparent,
+        animationSpec = tween(260),
+        label = "armed-row-bg",
+    )
+    val armedBorderColor by animateColorAsState(
+        targetValue = if (restGuardArmed) FittyTheme.colors.primaryBorder else Color.Transparent,
+        animationSpec = tween(260),
+        label = "armed-row-border",
+    )
+    val rowShape = RoundedCornerShape(16.dp)
 
     Column(
-        modifier = containerModifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(armedBgColor)
+            .border(1.5.dp, armedBorderColor, rowShape)
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = rowPadStart, end = rowPadEnd),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(colGap),
         ) {
-            Text(
-                text = number.toString(),
-                modifier = Modifier.width(numberColWidth),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = if (isSingleMeasure) TextAlign.Center else TextAlign.Start,
-            )
+            Box(modifier = Modifier.width(numberColWidth), contentAlignment = Alignment.Center) {
+                SetNumberBadge(
+                    number = number,
+                    style = if (hasManualEdit) SetNumberStyle.ActiveEdited else SetNumberStyle.ActiveSuggestion,
+                )
+            }
             if (isSingleMeasure) {
-                Row(
+                SingleMeasureCapsuleInput(
+                    value = input.measure,
+                    placeholderText = suggestion?.measure.orEmpty(),
+                    unitLabel = if (input.type == ExerciseType.DISTANCE) distanceUnit.label else "повт.",
+                    keyboardType = if (input.type == ExerciseType.DISTANCE) KeyboardType.Decimal else KeyboardType.Number,
+                    enabled = enabled,
+                    dashedSuggestion = hasUntouchedSuggestion,
+                    hasValue = input.measure.isNotBlank(),
+                    error = input.errors?.measure,
+                    onValueChange = { onInput(SetInputField.Measure, it) },
                     modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                ) {
-                    SetFields(
-                        input = input,
-                        onFieldChange = onInput,
-                        enabled = enabled,
-                        weightModifier = Modifier,
-                        measureModifier = Modifier
-                            .weight(1f)
-                            .then(firstFieldModifier)
-                            .testTag("workout-${input.type.measureTag}-$number")
-                            .semantics { contentDescription = "${input.type.measureLabel}, подход $number" },
-                        showLabels = false,
-                        suggestion = suggestion,
-                    )
-                    Text(
-                        text = if (input.type == ExerciseType.DISTANCE) distanceUnit.label else "повт.",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                    fieldModifier = firstFieldModifier
+                        .testTag("workout-${input.type.measureTag}-$number")
+                        .semantics { contentDescription = "${input.type.measureLabel}, подход $number" },
+                )
             } else {
                 SetFields(
                     input = input,
                     onFieldChange = onInput,
                     enabled = enabled,
-                    weightModifier = Modifier.weight(1f).then(firstFieldModifier).testTag("workout-weight-$number")
+                    weightModifier = Modifier
+                        .weight(1f)
+                        .then(firstFieldModifier)
+                        .testTag("workout-weight-$number")
                         .semantics { contentDescription = "Вес, подход $number" },
-                    measureModifier = Modifier.weight(1f)
+                    measureModifier = Modifier
+                        .weight(1f)
                         .then(if (hasWeight) Modifier else firstFieldModifier)
                         .testTag("workout-${input.type.measureTag}-$number")
                         .semantics { contentDescription = "${input.type.measureLabel}, подход $number" },
                     showLabels = false,
                     suggestion = suggestion,
+                    centeredNumeric = true,
                 )
             }
             Box(
@@ -1490,33 +1904,41 @@ private fun DraftSetRow(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(start = rowPadStart, end = rowPadEnd)
                         .testTag("workout-quick-adjust-row-$number"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(colGap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.width(numberColWidth))
                     Row(
                         modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         steps.forEach { delta ->
                             val label = formatQuickAdjustLabel(delta)
                             Surface(
                                 onClick = { onQuickAdjust(delta) },
-                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                color = MaterialTheme.colorScheme.surface,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
-                                shape = MaterialTheme.shapes.small,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, FittyTheme.colors.quickChipBorder),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .height(33.dp)
                                     .testTag("workout-quick-adjust-$label"),
                             ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(vertical = 6.dp),
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = FittyTheme.typography.metric.copy(
+                                            fontSize = 15.sp,
+                                            lineHeight = 16.sp,
+                                            letterSpacing = 0.2.sp,
+                                        ),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1524,31 +1946,62 @@ private fun DraftSetRow(
                 }
             }
         }
-        AnimatedVisibility(visible = restGuardArmed) {
+        AnimatedVisibility(
+            visible = restGuardArmed,
+            enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(200)) + fadeOut(tween(150)),
+        ) {
             val restSeconds = ((remainingRestMillis + 999L) / 1_000L).toInt().coerceAtLeast(0)
-            Column(
+            val primaryColor = MaterialTheme.colorScheme.primary
+            val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(start = 8.dp, end = 8.dp, bottom = 4.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(primaryColor.copy(alpha = 0.08f))
                     .testTag("workout-rest-guard-strip"),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = "Идёт отдых ${formatRestDuration(restSeconds)} — нажмите ✓ ещё раз",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.outlineVariant),
+                        .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides primaryColor) {
+                        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                            FittyGlyph(FittyIcon.Stopwatch)
+                        }
+                    }
+                    Text(
+                        text = buildAnnotatedString {
+                            append("Идёт отдых ")
+                            withStyle(SpanStyle(color = primaryColor, fontWeight = FontWeight.Bold)) {
+                                append(formatRestDuration(restSeconds))
+                            }
+                            append(" — нажмите ")
+                            withStyle(SpanStyle(color = primaryColor, fontWeight = FontWeight.Bold)) {
+                                append("✓")
+                            }
+                            append(" ещё раз")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = onPrimaryContainer,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(armedFraction.coerceIn(0f, 1f))
-                            .height(3.dp)
-                            .background(MaterialTheme.colorScheme.primary),
+                            .height(2.5.dp)
+                            .background(primaryColor),
                     )
                 }
             }
@@ -1576,7 +2029,7 @@ internal fun SetConfirmButton(
         hasUntouchedSuggestion -> "Принять подсказку, подход $number"
         else -> "Записать подход $number"
     }
-    val bgColor = when {
+    val targetBg = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
         restGuardArmed -> MaterialTheme.colorScheme.primary
         restGuardActive && hasManualEdit -> FittyTheme.colors.guardEditedSurface
@@ -1584,88 +2037,142 @@ internal fun SetConfirmButton(
         hasUntouchedSuggestion -> MaterialTheme.colorScheme.primaryContainer
         else -> MaterialTheme.colorScheme.primary
     }
-    val fgColor = when {
+    val targetFg = when {
         !enabled -> FittyTheme.colors.textDisabled
         restGuardArmed -> MaterialTheme.colorScheme.onPrimary
         restGuardActive && hasManualEdit -> FittyTheme.colors.guardEditedIcon
         restGuardActive -> FittyTheme.colors.guardIcon
-        hasUntouchedSuggestion -> MaterialTheme.colorScheme.onPrimaryContainer
+        hasUntouchedSuggestion -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onPrimary
     }
-    val borderColor = when {
-        !enabled -> null
-        restGuardArmed -> null
+    val targetBorder = when {
+        !enabled -> Color.Transparent
+        restGuardArmed -> MaterialTheme.colorScheme.primary
         restGuardActive && hasManualEdit -> FittyTheme.colors.guardEditedBorder
         restGuardActive -> FittyTheme.colors.guardBorder
         hasUntouchedSuggestion -> FittyTheme.colors.primaryBorder
-        else -> null
+        else -> Color.Transparent
     }
+    val bgColor by animateColorAsState(targetBg, tween(240), label = "confirm-bg")
+    val fgColor by animateColorAsState(targetFg, tween(240), label = "confirm-fg")
+    val borderColor by animateColorAsState(targetBorder, tween(240), label = "confirm-border")
+    val buttonScale by animateFloatAsState(
+        targetValue = if (restGuardArmed) 1.04f else 1f,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "confirm-scale",
+    )
     val dashedGuard = enabled && restGuardActive && !restGuardArmed && !hasManualEdit
     val ringColor = MaterialTheme.colorScheme.primary
-    val armedTrackColor = MaterialTheme.colorScheme.primaryContainer
+    val ringTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
 
     Box(
         modifier = modifier
-            .size(buttonSize)
-            .clip(CircleShape)
-            .background(if (restGuardArmed) armedTrackColor else bgColor)
-            .then(
-                when {
-                    dashedGuard && borderColor != null -> Modifier.drawBehind {
-                        val stroke = 1.5.dp.toPx()
-                        drawCircle(
-                            color = borderColor,
-                            radius = size.minDimension / 2f - stroke,
-                            style = Stroke(
-                                width = stroke,
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
-                            ),
-                        )
-                    }
-                    borderColor != null -> Modifier.border(1.5.dp, borderColor, CircleShape)
-                    else -> Modifier
-                },
-            )
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .testTag("workout-log-set-$number")
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (restGuardArmed) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(4.dp)
-                    .clip(CircleShape)
-                    .background(bgColor),
-            )
-            if (armedFraction > 0f) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = 3.dp.toPx()
-                    val inset = stroke / 2f
+            .size(buttonSize + 8.dp)
+            .drawBehind {
+                if (restGuardArmed && armedFraction > 0f) {
+                    val strokePx = 2.6.dp.toPx()
+                    val inset = strokePx / 2f
+                    val arcSize = Size(size.width - strokePx, size.height - strokePx)
+                    drawArc(
+                        color = ringTrackColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    )
                     drawArc(
                         color = ringColor,
                         startAngle = -90f,
                         sweepAngle = 360f * armedFraction.coerceIn(0f, 1f),
                         useCenter = false,
                         topLeft = Offset(inset, inset),
-                        size = Size(size.width - stroke, size.height - stroke),
-                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
                     )
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(buttonSize)
+                .graphicsLayer {
+                    scaleX = buttonScale
+                    scaleY = buttonScale
+                }
+                .clip(CircleShape)
+                .background(bgColor)
+                .then(
+                    when {
+                        dashedGuard -> Modifier.drawBehind {
+                            val stroke = 1.5.dp.toPx()
+                            drawCircle(
+                                color = borderColor,
+                                radius = size.minDimension / 2f - stroke / 2f,
+                                style = Stroke(
+                                    width = stroke,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
+                                ),
+                            )
+                        }
+                        borderColor != Color.Transparent -> Modifier.border(1.5.dp, borderColor, CircleShape)
+                        else -> Modifier
+                    },
+                )
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .testTag("workout-log-set-$number")
+                .semantics { contentDescription = description },
+            contentAlignment = Alignment.Center,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides fgColor) {
+                Crossfade(
+                    targetState = restGuardActive && !restGuardArmed,
+                    animationSpec = tween(180),
+                    label = "confirm-icon",
+                ) { showHourglass ->
+                    if (showHourglass) {
+                        FittyGlyph(FittyIcon.Hourglass)
+                    } else {
+                        FittyGlyph(FittyIcon.Check)
+                    }
                 }
             }
         }
-        CompositionLocalProvider(LocalContentColor provides fgColor) {
-            if (restGuardActive && !restGuardArmed) {
-                Text(
-                    text = "⏳",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = fgColor,
-                )
-            } else {
-                FittyGlyph(FittyIcon.Check)
+    }
+}
+
+private enum class LoggedPlanDeltaTone { Neutral, Plus, Minus }
+
+private data class LoggedPlanBadge(val text: String, val tone: LoggedPlanDeltaTone)
+
+private fun loggedPlanBadgeFor(
+    exercise: WorkoutExercise,
+    result: SetResult,
+    distanceUnit: DistanceUnit,
+): LoggedPlanBadge? {
+    return when (result) {
+        is SetResult.Distance -> {
+            val targetMeters = (exercise.goal as? ExerciseGoal.Distance)?.meters ?: return null
+            val diff = result.meters - targetMeters
+            when {
+                kotlin.math.abs(diff) < 0.01 -> LoggedPlanBadge("= план", LoggedPlanDeltaTone.Neutral)
+                diff > 0.0 -> LoggedPlanBadge("+${formatDistanceValue(diff, distanceUnit)} ${distanceUnit.label}", LoggedPlanDeltaTone.Plus)
+                else -> LoggedPlanBadge("−${formatDistanceValue(-diff, distanceUnit)} ${distanceUnit.label}", LoggedPlanDeltaTone.Minus)
             }
         }
+        is SetResult.Reps -> {
+            val repGoal = exercise.goal as? ExerciseGoal.Repetitions ?: return null
+            val min = repGoal.repetitions
+            val max = repGoal.maxRepetitions ?: min
+            when {
+                result.repetitions > max -> LoggedPlanBadge("+${result.repetitions - max}", LoggedPlanDeltaTone.Plus)
+                result.repetitions >= min -> LoggedPlanBadge("в цели", LoggedPlanDeltaTone.Neutral)
+                else -> LoggedPlanBadge("−${min - result.repetitions}", LoggedPlanDeltaTone.Minus)
+            }
+        }
+        else -> null
     }
 }
 
@@ -1673,50 +2180,118 @@ internal fun SetConfirmButton(
 private fun LoggedSetRow(
     number: Int,
     set: LoggedSet,
+    exercise: WorkoutExercise,
     distanceUnit: DistanceUnit,
     singleMeasureCentered: Boolean,
     numberColWidth: Dp,
     actionColWidth: Dp,
+    colGap: Dp,
+    rowPadStart: Dp,
+    rowPadEnd: Dp,
     onEdit: () -> Unit,
 ) {
     Surface(
         onClick = onEdit,
         color = MaterialTheme.colorScheme.primaryContainer,
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier.semantics { contentDescription = "Изменить подход $number" },
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(start = rowPadStart, end = rowPadEnd, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(colGap),
         ) {
-            Text(
-                text = number.toString(),
-                modifier = Modifier.width(numberColWidth).padding(start = if (singleMeasureCentered) 0.dp else 8.dp),
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                textAlign = if (singleMeasureCentered) TextAlign.Center else TextAlign.Start,
-            )
+            Box(modifier = Modifier.width(numberColWidth), contentAlignment = Alignment.Center) {
+                SetNumberBadge(number = number, style = SetNumberStyle.Done)
+            }
             val input = set.result.toInput(distanceUnit)
             if (singleMeasureCentered) {
-                val formatted = when (val r = set.result) {
-                    is SetResult.Distance -> "${formatDistanceValue(r.meters, distanceUnit)} ${distanceUnit.label}"
-                    is SetResult.Reps -> "${r.repetitions} повт."
-                    else -> input.measure
+                val (numText, unitText) = when (val r = set.result) {
+                    is SetResult.Distance -> formatDistanceValue(r.meters, distanceUnit) to distanceUnit.label
+                    is SetResult.Reps -> r.repetitions.toString() to "повт."
+                    else -> input.measure to ""
+                }
+                val badge = loggedPlanBadgeFor(exercise, set.result, distanceUnit)
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        modifier = Modifier.testTag("workout-logged-${input.type.measureTag}-$number"),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = numText,
+                            style = FittyTheme.typography.metric.copy(fontSize = 24.sp, lineHeight = 25.sp),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                        )
+                        if (unitText.isNotEmpty()) {
+                            Text(
+                                text = unitText,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                modifier = Modifier.padding(bottom = 2.dp),
+                            )
+                        }
+                    }
+                    if (badge != null) {
+                        val pillBg = when (badge.tone) {
+                            LoggedPlanDeltaTone.Plus -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            LoggedPlanDeltaTone.Minus -> FittyTheme.colors.amber.copy(alpha = 0.16f)
+                            LoggedPlanDeltaTone.Neutral -> MaterialTheme.colorScheme.background.copy(alpha = 0.28f)
+                        }
+                        val pillFg = when (badge.tone) {
+                            LoggedPlanDeltaTone.Plus -> MaterialTheme.colorScheme.primary
+                            LoggedPlanDeltaTone.Minus -> FittyTheme.colors.amber
+                            LoggedPlanDeltaTone.Neutral -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f)
+                        }
+                        Surface(
+                            color = pillBg,
+                            contentColor = pillFg,
+                            shape = CircleShape,
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        ) {
+                            Text(
+                                text = badge.text,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (set.result is SetResult.WeightAndReps) {
+                    Text(
+                        text = input.weight,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("workout-logged-weight-$number"),
+                        style = FittyTheme.typography.metric.copy(fontSize = 22.sp, lineHeight = 24.sp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
                 }
                 Text(
-                    text = formatted,
+                    text = input.measure,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("workout-logged-${input.type.measureTag}-$number"),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = FittyTheme.typography.metric.copy(fontSize = 22.sp, lineHeight = 24.sp),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
                 )
-            } else {
-                if (set.result is SetResult.WeightAndReps) {
-                    Text(input.weight, Modifier.weight(1f).testTag("workout-logged-weight-$number"), color = MaterialTheme.colorScheme.onSurface)
-                }
-                Text(input.measure, Modifier.weight(1f).testTag("workout-logged-${input.type.measureTag}-$number"), color = MaterialTheme.colorScheme.onSurface)
             }
             Box(
                 modifier = Modifier.width(actionColWidth),
@@ -1724,12 +2299,12 @@ private fun LoggedSetRow(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(FittyTheme.colors.badgeDone),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onPrimaryContainer) {
+                    CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.doneCheckTint) {
                         FittyGlyph(FittyIcon.Check)
                     }
                 }

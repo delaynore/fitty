@@ -142,6 +142,10 @@ internal data class LiveExerciseNotification(
 internal data class LiveRestNotification(
     val workoutId: Long,
     val deadlineMillis: Long,
+    val totalDurationMillis: Long = 90_000L,
+    val exerciseName: String? = null,
+    val setNumber: Int? = null,
+    val totalSets: Int? = null,
 )
 
 internal interface SetTimerSignalScheduler {

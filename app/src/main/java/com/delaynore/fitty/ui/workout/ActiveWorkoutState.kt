@@ -259,7 +259,13 @@ internal class ActiveWorkoutState(
             setTimer = timer,
         )
         if (restoredRest != null && timer == null) {
-            setTimerSignals.showRestNotification(LiveRestNotification(id, restoredRest.deadlineMillis))
+            setTimerSignals.showRestNotification(
+                LiveRestNotification(
+                    workoutId = id,
+                    deadlineMillis = restoredRest.deadlineMillis,
+                    totalDurationMillis = restoredRest.totalDurationMillis,
+                ),
+            )
         }
         sessionJob = scope.launch {
             refreshFirstSetSuggestions(id)
@@ -334,7 +340,18 @@ internal class ActiveWorkoutState(
                 ),
             )
         }
-        setTimerSignals.showRestNotification(LiveRestNotification(id, deadline))
+        val ownerExercise = state.value.session?.exercises?.firstOrNull { it.id == ownerExerciseId }
+            ?: state.value.session?.exercises?.getOrNull(state.value.exerciseIndex)
+        setTimerSignals.showRestNotification(
+            LiveRestNotification(
+                workoutId = id,
+                deadlineMillis = deadline,
+                totalDurationMillis = durationMillis,
+                exerciseName = ownerExercise?.name,
+                setNumber = ownerExercise?.sets?.size?.takeIf { it > 0 },
+                totalSets = ownerExercise?.recommendedSets,
+            ),
+        )
     }
 
     fun adjustRestTimer(deltaSeconds: Int) {
@@ -368,7 +385,18 @@ internal class ActiveWorkoutState(
                 ),
             )
         }
-        setTimerSignals.showRestNotification(LiveRestNotification(id, newDeadline))
+        val ownerExercise = current.session?.exercises?.firstOrNull { it.id == current.restOwnerExerciseId }
+            ?: current.session?.exercises?.getOrNull(current.exerciseIndex)
+        setTimerSignals.showRestNotification(
+            LiveRestNotification(
+                workoutId = id,
+                deadlineMillis = newDeadline,
+                totalDurationMillis = newTotal,
+                exerciseName = ownerExercise?.name,
+                setNumber = ownerExercise?.sets?.size?.takeIf { it > 0 },
+                totalSets = ownerExercise?.recommendedSets,
+            ),
+        )
     }
 
     fun setRestDefaultSeconds(seconds: Int) {

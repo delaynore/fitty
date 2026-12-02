@@ -76,7 +76,7 @@ internal val ExerciseTypeDistanceBg = Color(0xFF2A2316)
 internal val ExerciseTypeDistanceFg = SemanticAmber
 internal val SemanticBodyweight = Color(0xFF8CE8C2)
 
-// Rest-timer soft guard tokens
+// Rest-timer soft guard & active workout surface tokens
 internal val GuardSurface = Color(0xFF181E18)
 internal val GuardBorder = Color(0xFF435042)
 internal val GuardIcon = Color(0xFFA3B1A0)
@@ -84,3 +84,7 @@ internal val GuardEditedSurface = Color(0xFF232E1E)
 internal val GuardEditedBorder = Color(0xFF86A844)
 internal val GuardEditedIcon = Color(0xFFDCF2B0)
 internal val GuardArmedRowBg = Color(0xFF161E14)
+internal val SuggestionInputBg = Color(0xFF0F130F)
+internal val QuickChipBorder = Color(0xFF2B342A)
+internal val OvertimeDialBg = Color(0xFF1E2C16)
+internal val DoneCheckTint = Color(0xFF9AD43D)

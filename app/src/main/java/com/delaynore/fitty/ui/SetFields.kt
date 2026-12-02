@@ -47,6 +47,7 @@ internal fun SetFields(
     showLabels: Boolean,
     keepDraftBuffer: Boolean = true,
     suggestion: SetInput? = null,
+    centeredNumeric: Boolean = false,
 ) {
     if (input.type.hasWeightField) {
         val suggestedWeight = suggestion?.weight?.takeIf { it.isNotBlank() }
@@ -56,13 +57,14 @@ internal fun SetFields(
             onValueChange = { onFieldChange(SetInputField.Weight, it) },
             enabled = enabled,
             label = if (showLabels) ({ Text(SET_WEIGHT_LABEL) }) else null,
-            placeholder = suggestedWeight?.let { { Text(it) } },
+            placeholder = (suggestedWeight ?: if (centeredNumeric) "—" else null)?.let { { Text(it) } },
             error = input.errors?.weight,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
             modifier = weightModifier,
             keepDraftBuffer = keepDraftBuffer,
             dashedBorder = weightUntouched,
-            highlightedBorder = input.weight.isNotBlank() && suggestion != null,
+            highlightedBorder = input.weight.isNotBlank(),
+            centeredNumeric = centeredNumeric,
         )
     }
     val suggestedMeasure = suggestion?.measure?.takeIf { it.isNotBlank() }
@@ -72,7 +74,7 @@ internal fun SetFields(
         onValueChange = { onFieldChange(SetInputField.Measure, it) },
         enabled = enabled,
         label = if (showLabels) ({ Text(input.type.measureLabel) }) else null,
-        placeholder = suggestedMeasure?.let { { Text(it) } },
+        placeholder = (suggestedMeasure ?: if (centeredNumeric) "—" else null)?.let { { Text(it) } },
         error = input.errors?.measure,
         keyboardOptions = KeyboardOptions(
             keyboardType = if (input.type == ExerciseType.DISTANCE) KeyboardType.Decimal else KeyboardType.Number,
@@ -81,7 +83,8 @@ internal fun SetFields(
         modifier = measureModifier,
         keepDraftBuffer = keepDraftBuffer,
         dashedBorder = measureUntouched,
-        highlightedBorder = input.measure.isNotBlank() && suggestion != null,
+        highlightedBorder = input.measure.isNotBlank(),
+        centeredNumeric = centeredNumeric,
     )
 }
 
@@ -98,6 +101,7 @@ private fun SetField(
     keepDraftBuffer: Boolean,
     dashedBorder: Boolean = false,
     highlightedBorder: Boolean = false,
+    centeredNumeric: Boolean = false,
 ) {
     val supportingText: @Composable (() -> Unit)? = error?.let { { Text(it) } }
     if (keepDraftBuffer) {
@@ -114,6 +118,7 @@ private fun SetField(
             keyboardOptions = keyboardOptions,
             dashedBorder = dashedBorder,
             highlightedBorder = highlightedBorder,
+            centeredNumeric = centeredNumeric,
         )
     } else {
         OutlinedTextField(
