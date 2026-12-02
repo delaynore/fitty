@@ -1,0 +1,215 @@
+package com.delaynore.fitty.ui.exercises
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.exercises.TechniqueDifficulty
+import com.delaynore.fitty.ui.theme.FittyTheme
+
+@Composable
+internal fun ExerciseTypeBadge(
+    type: ExerciseType,
+    modifier: Modifier = Modifier,
+    size: Dp = 38.dp,
+    cornerRadius: Dp = 12.dp,
+) {
+    val colors = FittyTheme.colors
+    val bg: Color
+    val fg: Color
+    when (type) {
+        ExerciseType.WEIGHT_AND_REPS -> {
+            bg = colors.exerciseTypeWeightBg
+            fg = colors.exerciseTypeWeightFg
+        }
+        ExerciseType.REPS -> {
+            bg = colors.exerciseTypeRepsBg
+            fg = colors.exerciseTypeRepsFg
+        }
+        ExerciseType.DURATION -> {
+            bg = colors.exerciseTypeDurationBg
+            fg = colors.exerciseTypeDurationFg
+        }
+        ExerciseType.DISTANCE -> {
+            bg = colors.exerciseTypeDistanceBg
+            fg = colors.exerciseTypeDistanceFg
+        }
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(bg)
+            .clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(size * 0.55f)) {
+            val s = this.size.width / 24f
+            val stroke = Stroke(width = 2f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            when (type) {
+                ExerciseType.WEIGHT_AND_REPS -> {
+                    // Dumbbell
+                    drawLine(fg, Offset(6 * s, 12 * s), Offset(18 * s, 12 * s), stroke.width, StrokeCap.Round)
+                    drawRoundRect(fg, Offset(3.5f * s, 7.5f * s), Size(2.8f * s, 9f * s), CornerRadius(1.2f * s))
+                    drawRoundRect(fg, Offset(17.7f * s, 7.5f * s), Size(2.8f * s, 9f * s), CornerRadius(1.2f * s))
+                    drawRoundRect(fg, Offset(1.5f * s, 9.5f * s), Size(2f * s, 5f * s), CornerRadius(1f * s))
+                    drawRoundRect(fg, Offset(20.5f * s, 9.5f * s), Size(2f * s, 5f * s), CornerRadius(1f * s))
+                }
+                ExerciseType.REPS -> {
+                    // Repeat arrows
+                    val path = Path().apply {
+                        moveTo(17 * s, 4 * s)
+                        lineTo(20 * s, 7 * s)
+                        lineTo(17 * s, 10 * s)
+                        moveTo(4 * s, 11 * s)
+                        lineTo(4 * s, 9 * s)
+                        cubicTo(4 * s, 7.5f * s, 5.2f * s, 7 * s, 7 * s, 7 * s)
+                        lineTo(20 * s, 7 * s)
+
+                        moveTo(7 * s, 20 * s)
+                        lineTo(4 * s, 17 * s)
+                        lineTo(7 * s, 14 * s)
+                        moveTo(20 * s, 13 * s)
+                        lineTo(20 * s, 15 * s)
+                        cubicTo(20 * s, 16.5f * s, 18.8f * s, 17 * s, 17 * s, 17 * s)
+                        lineTo(4 * s, 17 * s)
+                    }
+                    drawPath(path, fg, style = stroke)
+                }
+                ExerciseType.DURATION -> {
+                    // Stopwatch
+                    drawCircle(fg, radius = 7.5f * s, center = Offset(12 * s, 13.5f * s), style = stroke)
+                    val path = Path().apply {
+                        moveTo(10 * s, 3 * s)
+                        lineTo(14 * s, 3 * s)
+                        moveTo(12 * s, 3 * s)
+                        lineTo(12 * s, 6 * s)
+                        moveTo(12 * s, 10 * s)
+                        lineTo(12 * s, 14 * s)
+                        lineTo(15 * s, 14 * s)
+                    }
+                    drawPath(path, fg, style = stroke)
+                }
+                ExerciseType.DISTANCE -> {
+                    // Route / path
+                    drawCircle(fg, radius = 2.5f * s, center = Offset(6 * s, 18 * s), style = stroke)
+                    drawCircle(fg, radius = 2.5f * s, center = Offset(18 * s, 6 * s), style = stroke)
+                    val path = Path().apply {
+                        moveTo(8.5f * s, 18 * s)
+                        lineTo(14 * s, 18 * s)
+                        cubicTo(16.5f * s, 18 * s, 16.5f * s, 12 * s, 14 * s, 12 * s)
+                        lineTo(10 * s, 12 * s)
+                        cubicTo(7.5f * s, 12 * s, 7.5f * s, 6 * s, 10 * s, 6 * s)
+                        lineTo(15.5f * s, 6 * s)
+                    }
+                    drawPath(path, fg, style = stroke)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DifficultyBars(
+    difficulty: TechniqueDifficulty,
+    modifier: Modifier = Modifier,
+) {
+    val filledCount = difficulty.ordinal + 1
+    val activeColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = MaterialTheme.colorScheme.outlineVariant
+    Row(
+        modifier = modifier.semantics { contentDescription = "Сложность: ${difficulty.label}" },
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        val heights = listOf(6.dp, 10.dp, 14.dp)
+        heights.forEachIndexed { index, barHeight ->
+            Box(
+                modifier = Modifier
+                    .size(width = 3.dp, height = barHeight)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(if (index < filledCount) activeColor else inactiveColor),
+            )
+        }
+    }
+}
+
+internal enum class CatalogGlyph {
+    Search,
+    Filter,
+    Close,
+    Plus,
+    ChevronDown,
+    ChevronUp,
+}
+
+@Composable
+internal fun CatalogIcon(
+    glyph: CatalogGlyph,
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp,
+    tint: Color = LocalContentColor.current,
+) {
+    Canvas(modifier.size(size)) {
+        val s = this.size.width / 24f
+        val stroke = Stroke(width = 2f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (glyph) {
+            CatalogGlyph.Search -> {
+                drawCircle(tint, radius = 7f * s, center = Offset(10.5f * s, 10.5f * s), style = stroke)
+                drawLine(tint, Offset(16 * s, 16 * s), Offset(21 * s, 21 * s), stroke.width, StrokeCap.Round)
+            }
+            CatalogGlyph.Filter -> {
+                drawLine(tint, Offset(4 * s, 7 * s), Offset(20 * s, 7 * s), stroke.width, StrokeCap.Round)
+                drawLine(tint, Offset(7 * s, 12 * s), Offset(17 * s, 12 * s), stroke.width, StrokeCap.Round)
+                drawLine(tint, Offset(10 * s, 17 * s), Offset(14 * s, 17 * s), stroke.width, StrokeCap.Round)
+            }
+            CatalogGlyph.Close -> {
+                drawLine(tint, Offset(6 * s, 6 * s), Offset(18 * s, 18 * s), stroke.width, StrokeCap.Round)
+                drawLine(tint, Offset(18 * s, 6 * s), Offset(6 * s, 18 * s), stroke.width, StrokeCap.Round)
+            }
+            CatalogGlyph.Plus -> {
+                drawLine(tint, Offset(12 * s, 5 * s), Offset(12 * s, 19 * s), stroke.width, StrokeCap.Round)
+                drawLine(tint, Offset(5 * s, 12 * s), Offset(19 * s, 12 * s), stroke.width, StrokeCap.Round)
+            }
+            CatalogGlyph.ChevronDown -> {
+                val path = Path().apply {
+                    moveTo(6 * s, 9 * s)
+                    lineTo(12 * s, 15 * s)
+                    lineTo(18 * s, 9 * s)
+                }
+                drawPath(path, tint, style = stroke)
+            }
+            CatalogGlyph.ChevronUp -> {
+                val path = Path().apply {
+                    moveTo(6 * s, 15 * s)
+                    lineTo(12 * s, 9 * s)
+                    lineTo(18 * s, 15 * s)
+                }
+                drawPath(path, tint, style = stroke)
+            }
+        }
+    }
+}

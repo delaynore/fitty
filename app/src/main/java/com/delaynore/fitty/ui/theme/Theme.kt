@@ -76,6 +76,18 @@ internal data class FittyExtendedColors(
     val warnBorder: Color,
     val downContainer: Color,
     val onDownContainer: Color,
+    val exerciseTypeWeightBg: Color,
+    val exerciseTypeWeightFg: Color,
+    val exerciseTypeRepsBg: Color,
+    val exerciseTypeRepsFg: Color,
+    val exerciseTypeDurationBg: Color,
+    val exerciseTypeDurationFg: Color,
+    val exerciseTypeDistanceBg: Color,
+    val exerciseTypeDistanceFg: Color,
+    val bodyweight: Color,
+    val surfaceHairline: Color,
+    val surfaceSlider: Color,
+    val surfaceSliderBorder: Color,
 )
 
 internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
@@ -104,6 +116,18 @@ internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
     warnBorder = SemanticWarnBorder,
     downContainer = SemanticDownContainer,
     onDownContainer = SemanticOnDownContainer,
+    exerciseTypeWeightBg = ExerciseTypeWeightBg,
+    exerciseTypeWeightFg = ExerciseTypeWeightFg,
+    exerciseTypeRepsBg = ExerciseTypeRepsBg,
+    exerciseTypeRepsFg = ExerciseTypeRepsFg,
+    exerciseTypeDurationBg = ExerciseTypeDurationBg,
+    exerciseTypeDurationFg = ExerciseTypeDurationFg,
+    exerciseTypeDistanceBg = ExerciseTypeDistanceBg,
+    exerciseTypeDistanceFg = ExerciseTypeDistanceFg,
+    bodyweight = SemanticBodyweight,
+    surfaceHairline = BrandSurfaceHairline,
+    surfaceSlider = BrandSurfaceSlider,
+    surfaceSliderBorder = BrandSurfaceSliderBorder,
 )
 
 private val LocalFittyExtendedColors = staticCompositionLocalOf { FittyDarkExtendedColors }

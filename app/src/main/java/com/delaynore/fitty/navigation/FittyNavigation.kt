@@ -48,6 +48,7 @@ import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.exercises.ExerciseCardContent
+import com.delaynore.fitty.ui.exercises.ExerciseCatalogMode
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogViewModel
 import com.delaynore.fitty.ui.exercises.ExerciseEditorScreen
@@ -189,12 +190,22 @@ internal fun FittyNavigation(container: AppContainer) {
                 composable<PickExerciseRoute> { entry ->
                     val (dayId, replaceId) = entry.toRoute<PickExerciseRoute>()
                     val editor = programEditor(nav, entry, container)
+                    val editorState by editor.uiState.collectAsStateWithLifecycle()
+                    val inDayExerciseIds = remember(editorState.days, dayId) {
+                        editorState.days
+                            .find { it.id == dayId }
+                            ?.exercises
+                            ?.mapNotNull { it.catalogExerciseId }
+                            ?.toSet()
+                            .orEmpty()
+                    }
                     val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
                     val select: (CatalogExercise) -> Unit = { nav.pickExercise(editor, dayId, replaceId, it) }
                     ExerciseCatalogScreen(
                         viewModel = catalog,
                         onBack = back,
                         onOpenExercise = { nav.navigate(PickExerciseCardRoute(dayId, replaceId, it)) },
+                        mode = ExerciseCatalogMode.DayPick(inDayExerciseIds = inDayExerciseIds),
                         onSelect = select.takeIf { replaceId == null },
                         onCreate = { nav.navigate(CreateExerciseRoute(dayId, it, replaceId)) },
                     )

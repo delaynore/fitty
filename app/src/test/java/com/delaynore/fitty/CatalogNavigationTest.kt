@@ -47,7 +47,7 @@ class CatalogNavigationTest {
         val exercise = "Удержание уголка"
         tap("Добавить упражнение")
         search(exercise)
-        tap("Создать упражнение")
+        tap("Создать «$exercise»")
         compose.onNode(hasText("Название упражнения") and hasSetTextAction()).assertTextContains(exercise)
         tap("Время")
         tap("Сохранить упражнение")
@@ -79,10 +79,56 @@ class CatalogNavigationTest {
 
         compose.onNodeWithContentDescription("Назад").performScrollTo().performClick()
         awaitText(exercise)
-        compose.onNode(hasText("Поиск по названию") and hasSetTextAction()).assertTextContains("ланка на предп")
+        compose.onNodeWithTag("catalog-search-input").assertTextContains("ланка на предп")
         back()
         compose.onNodeWithTag("day-name").assertTextContains("Черновик среды")
         compose.onNodeWithText(exercise).assertDoesNotExist()
+    }
+
+    @Test
+    fun settingsCatalogPreservesSearchAndFiltersAcrossCardAndResetsOnExit() {
+        awaitText("Настройки")
+        tap("Настройки")
+        awaitText("Каталог упражнений")
+        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+
+        search("гантелей жим")
+        awaitText("Жим гантелей лёжа")
+        compose.onNodeWithContentDescription("Фильтры").performClick()
+        compose.onNodeWithTag("filter-difficulty-label-INTERMEDIATE").performClick()
+        compose.onNodeWithTag("filter-sheet-apply").performClick()
+        compose.onNodeWithContentDescription("Фильтры (1)").assertIsDisplayed()
+
+        tap("Жим гантелей лёжа")
+        awaitText("Тип записи")
+        back()
+
+        awaitText("Жим гантелей лёжа")
+        compose.onNodeWithTag("catalog-search-input").assertTextContains("гантелей жим")
+        compose.onNodeWithContentDescription("Фильтры (1)").assertIsDisplayed()
+
+        back()
+        awaitText("Каталог упражнений")
+        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Фильтры").assertIsDisplayed()
+        compose.onNodeWithTag("catalog-search-input").assertTextContains("")
+    }
+
+    @Test
+    fun dayPickShowsNonBlockingInDayBadgeAndAllowsAddingAgain() {
+        openDayDraft("День ног")
+        val exercise = "Жим штанги лёжа"
+        tap("Добавить упражнение")
+        search(exercise)
+        awaitText(exercise)
+        compose.onNodeWithContentDescription("Добавить $exercise").performClick()
+
+        compose.onNodeWithText("Добавить упражнение").performScrollTo().performClick()
+        search(exercise)
+        awaitText(exercise)
+        compose.onNodeWithText("В дне").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Добавить $exercise").performClick()
+        compose.onNodeWithTag("day-name").assertTextContains("День ног")
     }
 
     private fun openDayDraft(name: String) {
@@ -94,7 +140,7 @@ class CatalogNavigationTest {
     }
 
     private fun search(query: String) {
-        compose.onNode(hasText("Поиск по названию") and hasSetTextAction()).performTextReplacement(query)
+        compose.onNodeWithTag("catalog-search-input").performTextReplacement(query)
     }
 
     private fun tap(text: String) = compose.onNodeWithText(text).performClick()

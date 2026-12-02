@@ -57,3 +57,17 @@ internal val SemanticWarnBorder = Color(0xFF594A22)
 
 internal val SemanticDownContainer = Color(0xFF25221D)
 internal val SemanticOnDownContainer = Color(0xFFD7B98E)
+
+// Exercise catalog v2 tokens
+internal val ExerciseTypeWeightBg = Color(0xFF263119)
+internal val ExerciseTypeWeightFg = BrandPrimary
+internal val ExerciseTypeRepsBg = Color(0xFF1B2922)
+internal val ExerciseTypeRepsFg = Color(0xFF7EE2B8)
+internal val ExerciseTypeDurationBg = Color(0xFF162632)
+internal val ExerciseTypeDurationFg = SemanticLoadLight
+internal val ExerciseTypeDistanceBg = Color(0xFF2A2316)
+internal val ExerciseTypeDistanceFg = SemanticAmber
+internal val SemanticBodyweight = Color(0xFF8CE8C2)
+internal val BrandSurfaceHairline = Color(0xFF222B22)
+internal val BrandSurfaceSlider = Color(0xFF101510)
+internal val BrandSurfaceSliderBorder = Color(0xFF263025)
