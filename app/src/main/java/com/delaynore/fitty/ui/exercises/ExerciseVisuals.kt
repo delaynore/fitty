@@ -164,6 +164,11 @@ internal enum class CatalogGlyph {
     Plus,
     ChevronDown,
     ChevronUp,
+    Edit,
+    MoreVert,
+    Muscles,
+    Equipment,
+    Difficulty,
 }
 
 @Composable
@@ -209,6 +214,51 @@ internal fun CatalogIcon(
                     lineTo(18 * s, 15 * s)
                 }
                 drawPath(path, tint, style = stroke)
+            }
+            CatalogGlyph.Edit -> {
+                val path = Path().apply {
+                    moveTo(4 * s, 20 * s)
+                    lineTo(8.5f * s, 19 * s)
+                    lineTo(19.5f * s, 8 * s)
+                    lineTo(16 * s, 4.5f * s)
+                    lineTo(5 * s, 15.5f * s)
+                    close()
+                }
+                drawPath(path, tint, style = stroke)
+                drawLine(tint, Offset(13.5f * s, 7 * s), Offset(17 * s, 10.5f * s), stroke.width, StrokeCap.Round)
+            }
+            CatalogGlyph.MoreVert -> {
+                drawCircle(tint, radius = 1.6f * s, center = Offset(12 * s, 6 * s))
+                drawCircle(tint, radius = 1.6f * s, center = Offset(12 * s, 12 * s))
+                drawCircle(tint, radius = 1.6f * s, center = Offset(12 * s, 18 * s))
+            }
+            CatalogGlyph.Muscles -> {
+                drawCircle(tint, radius = 8f * s, center = Offset(12 * s, 12 * s), style = stroke)
+                drawCircle(tint, radius = 3.5f * s, center = Offset(12 * s, 12 * s), style = stroke)
+                drawCircle(tint, radius = 1.2f * s, center = Offset(12 * s, 12 * s))
+            }
+            CatalogGlyph.Equipment -> {
+                drawRoundRect(
+                    tint,
+                    topLeft = Offset(4 * s, 9 * s),
+                    size = Size(16 * s, 10 * s),
+                    cornerRadius = CornerRadius(2.5f * s),
+                    style = stroke,
+                )
+                val handle = Path().apply {
+                    moveTo(9 * s, 9 * s)
+                    lineTo(9 * s, 6.5f * s)
+                    cubicTo(9 * s, 5.5f * s, 10 * s, 5 * s, 11 * s, 5 * s)
+                    lineTo(13 * s, 5 * s)
+                    cubicTo(14 * s, 5 * s, 15 * s, 5.5f * s, 15 * s, 6.5f * s)
+                    lineTo(15 * s, 9 * s)
+                }
+                drawPath(handle, tint, style = stroke)
+            }
+            CatalogGlyph.Difficulty -> {
+                drawLine(tint, Offset(6 * s, 19 * s), Offset(6 * s, 14 * s), stroke.width * 1.2f, StrokeCap.Round)
+                drawLine(tint, Offset(12 * s, 19 * s), Offset(12 * s, 10 * s), stroke.width * 1.2f, StrokeCap.Round)
+                drawLine(tint, Offset(18 * s, 19 * s), Offset(18 * s, 6 * s), stroke.width * 1.2f, StrokeCap.Round)
             }
         }
     }

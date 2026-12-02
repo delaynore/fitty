@@ -1,0 +1,636 @@
+package com.delaynore.fitty.ui.exercises
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.data.exercises.Equipment
+import com.delaynore.fitty.data.exercises.ExerciseProgramUsage
+import com.delaynore.fitty.data.exercises.MuscleGroup
+import com.delaynore.fitty.ui.AnchoredMenuAction
+import com.delaynore.fitty.ui.FittyAnchoredMenu
+import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.FittySheetContent
+import com.delaynore.fitty.ui.FullWrapText
+import com.delaynore.fitty.ui.PageHeader
+import com.delaynore.fitty.ui.UiEventEffect
+import com.delaynore.fitty.ui.theme.FittyTheme
+
+internal sealed interface ExerciseCardMode {
+    data object SettingsBrowse : ExerciseCardMode
+    data class DayPick(val alreadyInDay: Boolean = false) : ExerciseCardMode
+    data class DayReplace(val alreadyInDay: Boolean = false) : ExerciseCardMode
+}
+
+@Composable
+internal fun ExerciseCardScreen(
+    viewModel: ExerciseCardViewModel,
+    mode: ExerciseCardMode,
+    onBack: () -> Unit,
+    onSelect: ((CatalogExercise) -> Unit)? = null,
+    onEdit: ((CatalogExercise) -> Unit)? = null,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var exited by remember { mutableStateOf(false) }
+    val exitOnce: () -> Unit = {
+        if (!exited) {
+            exited = true
+            onBack()
+        }
+    }
+
+    UiEventEffect(state.pendingEvent, viewModel::consumeEvent) { event ->
+        if (event is ExerciseCardEvent.Deleted) exitOnce()
+    }
+
+    LaunchedEffect(state.loaded, state.exercise == null, state.pendingEvent == null) {
+        if (state.loaded && state.exercise == null && state.pendingEvent == null) {
+            exitOnce()
+        }
+    }
+
+    val exercise = state.exercise
+    if (exercise == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+
+    ExerciseCardContent(
+        exercise = exercise,
+        mode = mode,
+        deleteSheet = state.deleteSheet,
+        usageError = state.usageError,
+        onBack = exitOnce,
+        onSelect = onSelect?.let { select -> { select(exercise) } },
+        onEdit = onEdit?.takeIf { mode is ExerciseCardMode.SettingsBrowse && exercise.isCustom }?.let { edit ->
+            { edit(exercise) }
+        },
+        onRequestDelete = viewModel::requestDelete,
+        onConfirmDelete = viewModel::confirmDelete,
+        onDismissDeleteSheet = viewModel::dismissDeleteSheet,
+    )
+}
+
+@Composable
+internal fun ExerciseCardContent(
+    exercise: CatalogExercise,
+    mode: ExerciseCardMode,
+    deleteSheet: ExerciseDeleteSheet? = null,
+    usageError: Boolean = false,
+    onBack: () -> Unit,
+    onSelect: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
+    onRequestDelete: () -> Unit = {},
+    onConfirmDelete: () -> Unit = {},
+    onDismissDeleteSheet: () -> Unit = {},
+) {
+    val showCustomActions = mode is ExerciseCardMode.SettingsBrowse && exercise.isCustom
+    val alreadyInDay = when (mode) {
+        ExerciseCardMode.SettingsBrowse -> false
+        is ExerciseCardMode.DayPick -> mode.alreadyInDay
+        is ExerciseCardMode.DayReplace -> mode.alreadyInDay
+    }
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(top = 14.dp, bottom = 6.dp),
+        ) {
+            PageHeader(
+                title = "Упражнение",
+                onBack = onBack,
+                actions = if (showCustomActions) {
+                    {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { onEdit?.invoke() },
+                                modifier = Modifier
+                                    .semantics { contentDescription = "Редактировать" }
+                                    .testTag("exercise-card-edit"),
+                            ) {
+                                CatalogIcon(
+                                    glyph = CatalogGlyph.Edit,
+                                    size = 20.dp,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { menuExpanded = true },
+                                    modifier = Modifier
+                                        .semantics { contentDescription = "Ещё" }
+                                        .testTag("exercise-card-more"),
+                                ) {
+                                    CatalogIcon(
+                                        glyph = CatalogGlyph.MoreVert,
+                                        size = 20.dp,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                FittyAnchoredMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                    actions = listOf(
+                                        AnchoredMenuAction(
+                                            label = "Редактировать",
+                                            onClick = { onEdit?.invoke() },
+                                        ),
+                                        AnchoredMenuAction(
+                                            label = "Удалить",
+                                            destructive = true,
+                                            onClick = onRequestDelete,
+                                        ),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(top = 6.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CardQuietBadge(
+                        text = if (exercise.isCustom) "Своё упражнение" else "Встроенное",
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (alreadyInDay) {
+                        CardQuietBadge(
+                            text = "Уже в дне",
+                            containerColor = FittyTheme.colors.badgeDone,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+                FullWrapText(
+                    text = exercise.name,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.testTag("exercise-card-title"),
+                )
+            }
+
+            if (usageError) {
+                Text(
+                    text = "Не удалось проверить использование упражнения. Попробуйте ещё раз.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            ExercisePassportCard(exercise = exercise)
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Техника выполнения",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Box(modifier = Modifier.padding(16.dp)) {
+                        val technique = exercise.technique?.trim()?.takeIf(String::isNotEmpty)
+                        if (technique != null) {
+                            FullWrapText(
+                                text = technique,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        } else {
+                            Text(
+                                text = "Описание техники не указано.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = FittyTheme.colors.textDim,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (onSelect != null && mode !is ExerciseCardMode.SettingsBrowse) {
+            val ctaLabel = when (mode) {
+                is ExerciseCardMode.DayPick ->
+                    if (mode.alreadyInDay) "+ Добавить ещё раз в день" else "+ Добавить в день"
+                is ExerciseCardMode.DayReplace -> "⇄ Выбрать для замены"
+                ExerciseCardMode.SettingsBrowse -> ""
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .navigationBarsPadding(),
+            ) {
+                HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                ) {
+                    Button(
+                        onClick = onSelect,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("exercise-card-cta"),
+                    ) {
+                        Text(ctaLabel)
+                    }
+                }
+            }
+        }
+    }
+
+    when (deleteSheet) {
+        is ExerciseDeleteSheet.Blocked -> BlockedDeleteSheet(
+            exerciseName = exercise.name,
+            usages = deleteSheet.usages,
+            onDismiss = onDismissDeleteSheet,
+        )
+        is ExerciseDeleteSheet.Confirm -> ConfirmDeleteSheet(
+            exercise = exercise,
+            deleting = deleteSheet.deleting,
+            failed = deleteSheet.failed,
+            onConfirm = onConfirmDelete,
+            onDismiss = onDismissDeleteSheet,
+        )
+        null -> Unit
+    }
+}
+
+@Composable
+private fun ExercisePassportCard(exercise: CatalogExercise) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("exercise-passport-card"),
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // 1. Тип записи
+            PassportRow(
+                icon = {
+                    ExerciseTypeBadge(
+                        type = exercise.type,
+                        size = 34.dp,
+                        cornerRadius = 10.dp,
+                    )
+                },
+                label = "Тип записи",
+            ) {
+                FullWrapText(
+                    text = exercise.type.label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            HorizontalDivider(color = FittyTheme.colors.surfaceDivider)
+
+            // 2. Мышцы
+            PassportRow(
+                icon = { PassportIconTile(CatalogGlyph.Muscles) },
+                label = "Мышцы",
+            ) {
+                val orderedAssisting = MuscleGroup.entries.filter { it in exercise.assistingMuscles }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    when {
+                        exercise.primaryMuscle != null -> {
+                            FullWrapText(
+                                text = exercise.primaryMuscle.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                        orderedAssisting.isEmpty() -> {
+                            Text(
+                                text = "Не указаны",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = FittyTheme.colors.textDim,
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = "Основная не указана",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = FittyTheme.colors.textDim,
+                            )
+                        }
+                    }
+                    if (orderedAssisting.isNotEmpty()) {
+                        val assistingLabels = orderedAssisting.joinToString(", ") { it.label }
+                        FullWrapText(
+                            text = "Вспомогательные: $assistingLabels",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = FittyTheme.colors.surfaceDivider)
+
+            // 3. Инвентарь
+            PassportRow(
+                icon = { PassportIconTile(CatalogGlyph.Equipment) },
+                label = "Инвентарь",
+            ) {
+                when {
+                    Equipment.NONE in exercise.equipment -> {
+                        Text(
+                            text = Equipment.NONE.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = FittyTheme.colors.bodyweight,
+                        )
+                    }
+                    exercise.equipment.isNotEmpty() -> {
+                        val labels = Equipment.entries
+                            .filter { it in exercise.equipment }
+                            .joinToString(", ") { it.label }
+                        FullWrapText(
+                            text = labels,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = "Не указан",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = FittyTheme.colors.textDim,
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = FittyTheme.colors.surfaceDivider)
+
+            // 4. Сложность техники
+            PassportRow(
+                icon = { PassportIconTile(CatalogGlyph.Difficulty) },
+                label = "Сложность техники",
+            ) {
+                val difficulty = exercise.difficulty
+                if (difficulty != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DifficultyBars(difficulty = difficulty)
+                        Text(
+                            text = difficulty.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Не указана",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = FittyTheme.colors.textDim,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PassportRow(
+    icon: @Composable () -> Unit,
+    label: String,
+    value: @Composable () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        icon()
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = FittyTheme.colors.textDim,
+            )
+            value()
+        }
+    }
+}
+
+@Composable
+private fun PassportIconTile(glyph: CatalogGlyph) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        CatalogIcon(
+            glyph = glyph,
+            size = 18.dp,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun CardQuietBadge(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(containerColor)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = contentColor,
+        )
+    }
+}
+
+@Composable
+private fun BlockedDeleteSheet(
+    exerciseName: String,
+    usages: List<ExerciseProgramUsage>,
+    onDismiss: () -> Unit,
+) {
+    FittyModalSheet(onDismissRequest = onDismiss) {
+        FittySheetContent(title = "Нельзя удалить") {
+            FullWrapText(
+                text = "Упражнение «$exerciseName» используется в программах. Сначала замените или удалите его из этих дней:",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.medium,
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    usages.forEachIndexed { index, usage ->
+                        if (index > 0) {
+                            HorizontalDivider(color = FittyTheme.colors.surfaceDivider)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            FullWrapText(
+                                text = usage.programName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            FullWrapText(
+                                text = usage.dayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Понятно")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfirmDeleteSheet(
+    exercise: CatalogExercise,
+    deleting: Boolean,
+    failed: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    FittyConfirmationSheet(
+        title = "Удалить упражнение?",
+        confirmLabel = "Удалить упражнение",
+        dismissLabel = "Отмена",
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        destructive = true,
+        busy = deleting,
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.medium,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                FullWrapText(
+                    text = exercise.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                val subtitle = listOfNotNull(
+                    exercise.type.label,
+                    exercise.primaryMuscle?.label,
+                ).joinToString(" · ")
+                FullWrapText(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            text = "Упражнение исчезнет из каталога навсегда без отмены. Записи в истории тренировок сохранятся.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (failed) {
+            Text(
+                text = "Не удалось удалить упражнение. Попробуйте ещё раз.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}

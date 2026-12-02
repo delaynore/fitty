@@ -69,5 +69,6 @@ internal val ExerciseTypeDistanceBg = Color(0xFF2A2316)
 internal val ExerciseTypeDistanceFg = SemanticAmber
 internal val SemanticBodyweight = Color(0xFF8CE8C2)
 internal val BrandSurfaceHairline = Color(0xFF222B22)
+internal val BrandSurfaceDivider = Color(0xFF202720)
 internal val BrandSurfaceSlider = Color(0xFF101510)
 internal val BrandSurfaceSliderBorder = Color(0xFF263025)

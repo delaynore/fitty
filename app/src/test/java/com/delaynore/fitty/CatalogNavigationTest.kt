@@ -14,7 +14,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.programs.TrainingDay
+import com.delaynore.fitty.data.programs.TrainingExercise
+import com.delaynore.fitty.data.programs.TrainingProgram
+import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.SetResult
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,13 +81,14 @@ class CatalogNavigationTest {
         tap(exercise)
 
         awaitText("Время")
-        compose.onNodeWithText("Без инвентаря").assertIsDisplayed()
-        compose.onNodeWithText("Мышцы живота").assertIsDisplayed()
-        compose.onNodeWithText("Ягодицы, плечи").assertIsDisplayed()
+        compose.onNodeWithText("Встроенное").assertIsDisplayed()
+        compose.onNodeWithText("Без инвентаря").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Мышцы живота").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Вспомогательные: Ягодицы, Плечи").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Начальный").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Поставь локти под плечи.", substring = true).performScrollTo().assertIsDisplayed()
 
-        compose.onNodeWithContentDescription("Назад").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Назад").performClick()
         awaitText(exercise)
         compose.onNodeWithTag("catalog-search-input").assertTextContains("ланка на предп")
         back()
@@ -130,6 +141,144 @@ class CatalogNavigationTest {
         compose.onNodeWithContentDescription("Добавить $exercise").performClick()
         compose.onNodeWithTag("day-name").assertTextContains("День ног")
     }
+
+    @Test
+    fun dayPickCardAddsExerciseAndShowsAlreadyInDayStateOnSecondVisit() {
+        openDayDraft("День груди")
+        val exercise = "Жим штанги лёжа"
+        tap("Добавить упражнение")
+        search("штанги лёжа")
+        awaitText(exercise)
+        tap(exercise)
+
+        awaitText("+ Добавить в день")
+        compose.onNodeWithText("Уже в дне").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Редактировать").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Ещё").assertDoesNotExist()
+        tap("+ Добавить в день")
+
+        awaitText(exercise)
+        compose.onNodeWithTag("day-name").assertTextContains("День груди")
+        compose.onNodeWithText(exercise).assertIsDisplayed()
+
+        compose.onNodeWithText("Добавить упражнение").performScrollTo().performClick()
+        search("штанги лёжа")
+        awaitText(exercise)
+        tap(exercise)
+
+        awaitText("+ Добавить ещё раз в день")
+        compose.onNodeWithText("Уже в дне").assertIsDisplayed()
+        tap("+ Добавить ещё раз в день")
+        compose.awaitNode(hasText("День груди"))
+        compose.onNodeWithTag("day-name").assertTextContains("День груди")
+    }
+
+    @Test
+    fun settingsCustomExerciseDeleteBlocksWhileUsedAndDeletesWhenUnusedPreservingFiltersAndWorkouts() {
+        val app = ApplicationProvider.getApplicationContext<FittyApplication>()
+        val container = app.appContainer(null)
+        val customName = "Своя тяга блока"
+        val (customId, historyWorkoutId, activeWorkoutId, savedProgram) = runBlocking {
+            val created = container.catalog.create(customName, ExerciseType.WEIGHT_AND_REPS)
+            container.programs.saveProgram(
+                TrainingProgram(
+                    id = 0,
+                    name = "Силовая",
+                    days = listOf(
+                        TrainingDay(
+                            id = 0,
+                            name = "День спины",
+                            exercises = listOf(
+                                TrainingExercise(
+                                    id = 0,
+                                    name = created.name,
+                                    recommendedSets = 3,
+                                    goal = null,
+                                    catalogExerciseId = created.id,
+                                    type = created.type,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val program = requireNotNull(container.programs.homeProgram.first())
+            val dayId = program.days.single().id
+            val historyId = requireNotNull(container.workouts.startWorkout(dayId))
+            val historyWorkout = requireNotNull(container.workouts.observeWorkout(historyId).first())
+            container.workouts.logSet(
+                historyId,
+                historyWorkout.exercises.single(),
+                LoggedSet(1, SetResult.WeightAndReps(45.0, 10)),
+            )
+            container.workouts.finishWorkout(historyId)
+            val activeId = requireNotNull(container.workouts.startWorkout(dayId))
+            Quad(created.id, historyId, activeId, program)
+        }
+
+        awaitText("Настройки")
+        tap("Настройки")
+        awaitText("Каталог упражнений")
+        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+
+        compose.onNodeWithTag("chip-custom-only").performClick()
+        search("тяга")
+        awaitText(customName)
+        tap(customName)
+
+        awaitText("Своё упражнение")
+        compose.onNodeWithContentDescription("Редактировать").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Ещё").performClick()
+        tap("Удалить")
+
+        awaitText("Нельзя удалить")
+        compose.onNodeWithText("Силовая").assertIsDisplayed()
+        compose.onNodeWithText("День спины").assertIsDisplayed()
+        tap("Понятно")
+        awaitText("Своё упражнение")
+
+        runBlocking {
+            val replacement = container.catalog.allExercises.first().first { !it.isCustom }
+            container.programs.saveProgram(
+                savedProgram.copy(
+                    days = listOf(
+                        savedProgram.days.single().copy(
+                            exercises = listOf(
+                                TrainingExercise(
+                                    id = 0,
+                                    name = replacement.name,
+                                    recommendedSets = 3,
+                                    goal = null,
+                                    catalogExerciseId = replacement.id,
+                                    type = replacement.type,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        compose.onNodeWithContentDescription("Ещё").performClick()
+        tap("Удалить")
+        awaitText("Удалить упражнение?")
+        tap("Удалить упражнение")
+
+        awaitText("Каталог упражнений")
+        compose.onNodeWithTag("catalog-search-input").assertTextContains("тяга")
+        compose.onNodeWithTag("chip-custom-only-active").assertIsDisplayed()
+        compose.onNodeWithText(customName).assertDoesNotExist()
+
+        runBlocking {
+            assertFalse(container.catalog.allExercises.first().any { it.id == customId })
+            val historyWorkout = requireNotNull(container.workouts.observeWorkout(historyWorkoutId).first())
+            assertEquals(customName, historyWorkout.exercises.single().name)
+            val activeWorkout = requireNotNull(container.workouts.observeWorkout(activeWorkoutId).first())
+            assertEquals(customName, activeWorkout.exercises.single().name)
+        }
+    }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     private fun openDayDraft(name: String) {
         awaitText("Создать программу")

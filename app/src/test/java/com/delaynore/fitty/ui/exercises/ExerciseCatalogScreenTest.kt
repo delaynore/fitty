@@ -220,7 +220,8 @@ class ExerciseCatalogScreenTest {
         val catalog = FakeExerciseCatalogRepository()
         val benchPress = BuiltInExercises.all.single { it.id == "dumbbell-bench-press" }
         val plank = BuiltInExercises.all.single { it.id == "plank" }
-        catalog.allExercises.value = listOf(benchPress, plank)
+        val exercises = listOf(benchPress, plank)
+        catalog.allExercises.value = exercises
 
         compose.setContent {
             FittyTheme {
@@ -239,11 +240,11 @@ class ExerciseCatalogScreenTest {
                     }
                     composable("card/{id}") { entry ->
                         val id = entry.arguments?.getString("id")
-                        val exercise = catalog.allExercises.value.first { it.id == id }
+                        val exercise = exercises.first { it.id == id }
                         ExerciseCardContent(
                             exercise = exercise,
+                            mode = ExerciseCardMode.SettingsBrowse,
                             onBack = { nav.popBackStack() },
-                            selectionLabel = "",
                         )
                     }
                 }

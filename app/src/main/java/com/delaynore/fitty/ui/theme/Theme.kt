@@ -86,6 +86,7 @@ internal data class FittyExtendedColors(
     val exerciseTypeDistanceFg: Color,
     val bodyweight: Color,
     val surfaceHairline: Color,
+    val surfaceDivider: Color,
     val surfaceSlider: Color,
     val surfaceSliderBorder: Color,
 )
@@ -126,6 +127,7 @@ internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
     exerciseTypeDistanceFg = ExerciseTypeDistanceFg,
     bodyweight = SemanticBodyweight,
     surfaceHairline = BrandSurfaceHairline,
+    surfaceDivider = BrandSurfaceDivider,
     surfaceSlider = BrandSurfaceSlider,
     surfaceSliderBorder = BrandSurfaceSliderBorder,
 )

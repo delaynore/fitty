@@ -69,7 +69,6 @@ import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
-import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 internal sealed interface ExerciseCatalogMode {
@@ -833,46 +832,3 @@ private fun compactEquipmentText(equipment: Set<Equipment>): String? {
 
 private fun abbreviateQuery(query: String, maxChars: Int = 24): String =
     if (query.graphemeCount() > maxChars) "${query.capGraphemes(maxChars).trimEnd()}…" else query
-
-@Composable
-internal fun ExerciseCardContent(
-    exercise: CatalogExercise,
-    onBack: () -> Unit,
-    selectionLabel: String,
-    onSelect: (() -> Unit)? = null,
-    onEdit: (() -> Unit)? = null,
-) {
-    ScreenColumn {
-        PageHeader(exercise.name, onBack)
-        if (onSelect != null) {
-            Button(onClick = onSelect) { Text(selectionLabel) }
-        }
-        if (onEdit != null) {
-            OutlinedButton(onClick = onEdit) { Text("Редактировать сведения") }
-        }
-        ExerciseAttribute("Тип записи", exercise.type.label)
-        ExerciseAttribute(
-            "Оборудование",
-            exercise.equipment.joinToString(", ") { it.label.lowercase() }
-                .replaceFirstChar { it.uppercase() }
-                .ifEmpty { "Не указано" },
-        )
-        ExerciseAttribute("Основная группа мышц", exercise.primaryMuscle?.label ?: "Не указана")
-        ExerciseAttribute(
-            "Вспомогательные группы мышц",
-            exercise.assistingMuscles.joinToString(", ") { it.label.lowercase() }
-                .replaceFirstChar { it.uppercase() }
-                .ifEmpty { "Нет" },
-        )
-        ExerciseAttribute("Сложность техники", exercise.difficulty?.label ?: "Не указана")
-        exercise.technique?.let { ExerciseAttribute("Техника выполнения", it) }
-    }
-}
-
-@Composable
-private fun ExerciseAttribute(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyLarge)
-    }
-}

@@ -47,7 +47,9 @@ import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyConfirmationSheet
-import com.delaynore.fitty.ui.exercises.ExerciseCardContent
+import com.delaynore.fitty.ui.exercises.ExerciseCardMode
+import com.delaynore.fitty.ui.exercises.ExerciseCardScreen
+import com.delaynore.fitty.ui.exercises.ExerciseCardViewModel
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogMode
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogViewModel
@@ -213,10 +215,25 @@ internal fun FittyNavigation(container: AppContainer) {
                 composable<PickExerciseCardRoute> { entry ->
                     val (dayId, replaceId, exerciseId) = entry.toRoute<PickExerciseCardRoute>()
                     val editor = programEditor(nav, entry, container)
-                    val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
-                    CatalogCard(catalog, exerciseId, back, replacing = replaceId != null, onSelect = {
-                        nav.pickExercise(editor, dayId, replaceId, it)
-                    })
+                    val editorState by editor.uiState.collectAsStateWithLifecycle()
+                    val alreadyInDay = remember(editorState.days, dayId, exerciseId) {
+                        editorState.days
+                            .find { it.id == dayId }
+                            ?.exercises
+                            ?.any { it.catalogExerciseId == exerciseId } == true
+                    }
+                    val card = viewModel { ExerciseCardViewModel(exerciseId, container.catalog) }
+                    val mode = if (replaceId != null) {
+                        ExerciseCardMode.DayReplace(alreadyInDay = alreadyInDay)
+                    } else {
+                        ExerciseCardMode.DayPick(alreadyInDay = alreadyInDay)
+                    }
+                    ExerciseCardScreen(
+                        viewModel = card,
+                        mode = mode,
+                        onBack = back,
+                        onSelect = { nav.pickExercise(editor, dayId, replaceId, it) },
+                    )
                 }
                 composable<CreateExerciseRoute> { entry ->
                     val route = entry.toRoute<CreateExerciseRoute>()
@@ -276,8 +293,13 @@ internal fun FittyNavigation(container: AppContainer) {
             }
             composable<ExerciseCardRoute> { entry ->
                 val id = entry.toRoute<ExerciseCardRoute>().exerciseId
-                val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
-                CatalogCard(catalog, id, back, onEdit = { nav.navigate(EditExerciseRoute(it.id)) })
+                val card = viewModel { ExerciseCardViewModel(id, container.catalog) }
+                ExerciseCardScreen(
+                    viewModel = card,
+                    mode = ExerciseCardMode.SettingsBrowse,
+                    onBack = back,
+                    onEdit = { nav.navigate(EditExerciseRoute(it.id)) },
+                )
             }
             composable<EditExerciseRoute> { entry ->
                 val id = entry.toRoute<EditExerciseRoute>().exerciseId
@@ -394,34 +416,6 @@ private fun ExerciseEditorDestination(
         if (event is ExerciseEditorEvent.Saved) onSaved(event.exercise)
     }
     ExerciseEditorScreen(editor, back)
-}
-
-@Composable
-private fun CatalogCard(
-    catalog: ExerciseCatalogViewModel,
-    id: String,
-    onBack: () -> Unit,
-    replacing: Boolean = false,
-    onSelect: ((CatalogExercise) -> Unit)? = null,
-    onEdit: ((CatalogExercise) -> Unit)? = null,
-) {
-    val state by catalog.uiState.collectAsStateWithLifecycle()
-    val exercises = state.exercises
-    val exercise = exercises?.find { it.id == id }
-    LaunchedEffect(exercises != null, exercise != null) {
-        if (exercises != null && exercise == null) onBack()
-    }
-    if (exercise == null) {
-        CircularProgressIndicator()
-        return
-    }
-    ExerciseCardContent(
-        exercise,
-        onBack = onBack,
-        selectionLabel = if (replacing) "Заменить упражнение" else "Добавить упражнение",
-        onSelect = onSelect?.let { { it(exercise) } },
-        onEdit = onEdit?.takeIf { exercise.isCustom }?.let { { it(exercise) } },
-    )
 }
 
 @Composable

@@ -30,4 +30,7 @@ internal interface CustomExerciseDao {
 
     @Update
     suspend fun update(exercise: CustomExerciseEntity)
+
+    @Query("DELETE FROM custom_exercises WHERE id = :id")
+    suspend fun deleteById(id: String): Int
 }
