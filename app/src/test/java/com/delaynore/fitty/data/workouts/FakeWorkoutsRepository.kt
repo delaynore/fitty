@@ -148,7 +148,12 @@ internal class FakeWorkoutsRepository(
 
     override suspend fun finishWorkout(sessionId: Long): Boolean {
         val session = sessions.value[sessionId] ?: return false
-        sessions.value += sessionId to session.copy(summary = session.summary.copy(finishedAtMillis = 1L))
+        val withSets = session.exercises.filter { it.sets.isNotEmpty() }
+        if (withSets.isEmpty()) return false
+        sessions.value += sessionId to session.copy(
+            summary = session.summary.copy(finishedAtMillis = nextSetId++),
+            exercises = withSets,
+        )
         return true
     }
 

@@ -93,6 +93,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.data.exercises.ExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
@@ -137,6 +139,7 @@ internal fun WorkoutScreen(
     onBack: () -> Unit,
     onOpenReplacement: (Long) -> Unit = {},
     onFinished: () -> Unit,
+    catalog: ExerciseCatalogRepository? = null,
 ) {
     LaunchedEffect(activeWorkout, id) { activeWorkout.open(id) }
     val context = LocalContext.current
@@ -157,6 +160,7 @@ internal fun WorkoutScreen(
         }
     }
     val state by activeWorkout.uiState.collectAsStateWithLifecycle()
+    val catalogExercises = catalog?.allExercises?.collectAsStateWithLifecycle(emptyList())?.value.orEmpty()
     val current = state.takeIf { it.sessionId == id } ?: WorkoutUiState()
     BackHandler(enabled = current.saving) {}
     val workout = current.session
@@ -169,13 +173,22 @@ internal fun WorkoutScreen(
         }
     }
     UiEventEffect(current.pendingEvent, activeWorkout::consumeEvent) { event ->
-        if (event is WorkoutEvent.Finished && event.sessionId == id) onFinished()
+        when (event) {
+            is WorkoutEvent.Finished -> if (event.sessionId == id) onFinished()
+            is WorkoutEvent.Cancelled -> if (event.sessionId == id) onBack()
+        }
     }
     val exercise = workout?.exercises?.getOrNull(current.exerciseIndex)
+    val catalogExercise = remember(catalogExercises, exercise?.catalogExerciseId) {
+        val cid = exercise?.catalogExerciseId ?: return@remember null
+        catalogExercises.firstOrNull { it.id == cid }
+    }
     WorkoutContent(
         workout = workout,
         exercise = exercise,
+        catalogExercise = catalogExercise,
         exerciseIndex = current.exerciseIndex,
+        finishCheck = current.evaluateFinish(),
         rows = exercise?.let { current.rows(it.id) } ?: WorkoutRowDrafts(),
         timer = current.setTimer,
         savedPosition = current.savedPosition,
@@ -221,6 +234,7 @@ internal fun WorkoutScreen(
         onRestoreRow = { activeWorkout.restoreRow(id, it) },
         onSelectExercise = activeWorkout::selectExercise,
         onFinish = { activeWorkout.finish(id) },
+        onCancelWorkout = { activeWorkout.cancel(id) },
         onChangeSetEdit = activeWorkout::changeSetEdit,
         onCloseSetEditor = activeWorkout::closeSetEditor,
         onSaveSetEdit = { activeWorkout.saveSetEdit(id) },
@@ -234,7 +248,9 @@ internal fun WorkoutScreen(
 private fun WorkoutContent(
     workout: WorkoutSession?,
     exercise: WorkoutExercise?,
+    catalogExercise: CatalogExercise?,
     exerciseIndex: Int,
+    finishCheck: WorkoutFinishCheck,
     rows: WorkoutRowDrafts,
     timer: SetTimer?,
     savedPosition: Int?,
@@ -274,6 +290,7 @@ private fun WorkoutContent(
     onRestoreRow: (RemovedWorkoutRow) -> Unit,
     onSelectExercise: (Int) -> Unit,
     onFinish: () -> Unit,
+    onCancelWorkout: () -> Unit,
     onChangeSetEdit: (SetInputField, String) -> Unit,
     onCloseSetEditor: () -> Unit,
     onSaveSetEdit: () -> Unit,
@@ -282,9 +299,21 @@ private fun WorkoutContent(
     onRevertReplacement: (Long) -> Unit,
 ) {
     var showExercises by remember { mutableStateOf(false) }
+    var showTechnique by remember { mutableStateOf(false) }
     var showRestSettings by remember { mutableStateOf(false) }
-    var confirmFinish by remember { mutableStateOf(false) }
+    var showFinishZero by remember { mutableStateOf(false) }
+    var pendingFinishWarning by remember { mutableStateOf<WorkoutFinishCheck.NeedsWarning?>(null) }
+    var showCancelConfirm by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
+    val triggerFinish: () -> Unit = {
+        focus.clearFocus()
+        showExercises = false
+        when (finishCheck) {
+            WorkoutFinishCheck.ZeroSets -> showFinishZero = true
+            is WorkoutFinishCheck.NeedsWarning -> pendingFinishWarning = finishCheck
+            WorkoutFinishCheck.Ready -> onFinish()
+        }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentOnExpireRest by rememberUpdatedState(onExpireRest)
     var remainingRestMillisValue by remember(restDeadlineMillis, remainingRestMillis) {
@@ -319,6 +348,10 @@ private fun WorkoutContent(
                 restDefaultSeconds = restDefaultSeconds,
                 pulseRestRing = restGuardArmed != null && restGuardArmed.exerciseId == exercise.id,
                 showRestRing = !hideRestRing,
+                onOpenTechnique = {
+                    focus.clearFocus()
+                    showTechnique = true
+                },
                 onStartRest = onStartRest,
                 onResetRest = onResetRest,
                 onLongPressRest = {
@@ -327,21 +360,6 @@ private fun WorkoutContent(
                 },
                 onBack = onBack,
             )
-            if (catalogId != null || exercise.originalExercise != null) {
-                WorkoutReplacementModule(
-                    exercise = exercise,
-                    saving = saving,
-                    onOpenReplacement = {
-                        focus.clearFocus()
-                        onOpenReplacement(exercise.id)
-                    },
-                    onRevertReplacement = {
-                        focus.clearFocus()
-                        onRevertReplacement(exercise.id)
-                    },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                )
-            }
             key(workout.summary.id, exercise.id, catalogId) {
                 val measuredIndex = workout.exercises.indexOfFirst { current -> timer?.matches(current) == true }
                 val measuredExercise = workout.exercises.getOrNull(measuredIndex)
@@ -385,7 +403,7 @@ private fun WorkoutContent(
             ExerciseControls(
                 index = exerciseIndex,
                 lastIndex = workout.exercises.lastIndex,
-                canFinish = workout.exercises.any { it.sets.isNotEmpty() },
+                hasLoggedSets = workout.exercises.any { it.sets.isNotEmpty() },
                 saving = saving,
                 onSelect = {
                     focus.clearFocus()
@@ -395,31 +413,105 @@ private fun WorkoutContent(
                     focus.clearFocus()
                     showExercises = true
                 },
-                onFinish = {
+                onZeroSetsFinishTap = {
                     focus.clearFocus()
-                    confirmFinish = true
+                    showFinishZero = true
                 },
+                onHoldFinishComplete = triggerFinish,
             )
             if (showExercises) {
-                AllExercises(workout, onDismiss = { showExercises = false }) { index ->
-                    onSelectExercise(index)
-                    showExercises = false
-                }
+                val measuredIndex = workout.exercises.indexOfFirst { current -> timer?.matches(current) == true }
+                val measuredExercise = workout.exercises.getOrNull(measuredIndex)
+                AllExercisesSheet(
+                    workout = workout,
+                    currentIndex = exerciseIndex,
+                    runningTimer = timer,
+                    runningTimerExercise = measuredExercise,
+                    runningTimerIndex = measuredIndex,
+                    nowMillis = setTimerNowMillis,
+                    saving = saving,
+                    onDismiss = { showExercises = false },
+                    onSelectExercise = { index ->
+                        onSelectExercise(index)
+                        showExercises = false
+                    },
+                    onStopTimer = onStopSetTimer,
+                    onRequestCancel = {
+                        showExercises = false
+                        showCancelConfirm = true
+                    },
+                    onZeroSetsFinishTap = {
+                        showExercises = false
+                        showFinishZero = true
+                    },
+                    onHoldFinishComplete = triggerFinish,
+                )
             }
-            if (confirmFinish) {
-                val setCount = workout.exercises.sumOf { it.sets.size }
-                FittyConfirmationSheet(
-                    title = "Завершить тренировку?",
-                    confirmLabel = "Завершить тренировку",
-                    dismissLabel = "Продолжить",
-                    onConfirm = onFinish,
-                    onDismiss = { confirmFinish = false },
-                    confirmEnabled = setCount > 0,
-                    busy = saving,
-                ) {
-                    Text("${workout.summary.dayName}\nЗаписано подходов: $setCount")
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
+            if (showTechnique) {
+                ExerciseTechniqueSheet(
+                    exercise = exercise,
+                    exerciseIndex = exerciseIndex,
+                    exerciseCount = workout.exercises.size,
+                    catalogExercise = catalogExercise,
+                    saving = saving,
+                    onDismiss = { showTechnique = false },
+                    onOpenReplacement = {
+                        showTechnique = false
+                        onOpenReplacement(exercise.id)
+                    },
+                    onRevertReplacement = {
+                        onRevertReplacement(exercise.id)
+                    },
+                    replacementModule = {
+                        WorkoutReplacementModule(
+                            exercise = exercise,
+                            saving = saving,
+                            onOpenReplacement = {
+                                showTechnique = false
+                                onOpenReplacement(exercise.id)
+                            },
+                            onRevertReplacement = {
+                                onRevertReplacement(exercise.id)
+                            },
+                        )
+                    },
+                )
+            }
+            if (showFinishZero) {
+                FinishZeroSetsSheet(
+                    saving = saving,
+                    onReturnToWorkout = { showFinishZero = false },
+                    onRequestCancelWorkout = {
+                        showFinishZero = false
+                        showCancelConfirm = true
+                    },
+                )
+            }
+            pendingFinishWarning?.let { warning ->
+                FinishWarningSheet(
+                    warning = warning,
+                    saving = saving,
+                    error = error,
+                    onReturnToWorkout = { pendingFinishWarning = null },
+                    onConfirmFinish = {
+                        pendingFinishWarning = null
+                        onFinish()
+                    },
+                )
+            }
+            if (showCancelConfirm) {
+                CancelWorkoutSheet(
+                    dayName = workout.summary.dayName,
+                    loggedSetCount = workout.exercises.sumOf { it.sets.size },
+                    hasActiveTimer = timer != null || remainingRestMillisValue > 0L,
+                    saving = saving,
+                    error = error,
+                    onDismiss = { showCancelConfirm = false },
+                    onConfirmCancel = {
+                        showCancelConfirm = false
+                        onCancelWorkout()
+                    },
+                )
             }
             if (showRestSettings) {
                 RestTimerSettingsSheet(
@@ -472,6 +564,7 @@ private fun WorkoutHeader(
     restDefaultSeconds: Int,
     pulseRestRing: Boolean,
     showRestRing: Boolean,
+    onOpenTechnique: () -> Unit,
     onStartRest: () -> Unit,
     onResetRest: () -> Unit,
     onLongPressRest: () -> Unit,
@@ -500,7 +593,12 @@ private fun WorkoutHeader(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(role = Role.Button, onClick = onOpenTechnique)
+                    .testTag("workout-exercise-title")
+                    .semantics { contentDescription = "Карточка техники: ${exercise.name}" },
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 AdaptiveExerciseTitle(name = exercise.name)
@@ -1121,12 +1219,14 @@ private fun UndoRemovedRows(rows: List<RemovedWorkoutRow>, saving: Boolean, onRe
 private fun ExerciseControls(
     index: Int,
     lastIndex: Int,
-    canFinish: Boolean,
+    hasLoggedSets: Boolean,
     saving: Boolean,
     onSelect: (Int) -> Unit,
     onShowExercises: () -> Unit,
-    onFinish: () -> Unit,
+    onZeroSetsFinishTap: () -> Unit,
+    onHoldFinishComplete: () -> Unit,
 ) {
+    val isLast = index == lastIndex
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1135,45 +1235,38 @@ private fun ExerciseControls(
         FilledTonalIconButton(
             enabled = index > 0 && !saving,
             onClick = { onSelect(index - 1) },
-            modifier = Modifier.semantics { contentDescription = "Предыдущее упражнение" },
+            modifier = Modifier
+                .size(48.dp)
+                .semantics { contentDescription = "Предыдущее упражнение" },
         ) { FittyGlyph(FittyIcon.Back) }
-        OutlinedButton(onClick = onShowExercises, modifier = Modifier.weight(1f), enabled = !saving) {
-            Text("Все упражнения")
+        OutlinedButton(
+            onClick = onShowExercises,
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("workout-plan-button"),
+            shape = CircleShape,
+            enabled = !saving,
+        ) {
+            Text("≡ План", maxLines = 1, softWrap = false)
         }
-        if (index == lastIndex) {
-            Button(onClick = onFinish, enabled = canFinish && !saving) { Text("Завершить") }
+        if (isLast) {
+            HoldToFinishButton(
+                hasLoggedSets = hasLoggedSets,
+                enabled = !saving,
+                onZeroSetsTap = onZeroSetsFinishTap,
+                onHoldComplete = onHoldFinishComplete,
+                modifier = Modifier.weight(1.15f),
+            )
         } else {
             FilledTonalIconButton(
                 enabled = !saving,
                 onClick = { onSelect(index + 1) },
-                modifier = Modifier.semantics { contentDescription = "Следующее упражнение" },
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { contentDescription = "Следующее упражнение" },
             ) {
                 Row(Modifier.rotate(180f)) { FittyGlyph(FittyIcon.Back) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AllExercises(workout: WorkoutSession, onDismiss: () -> Unit, onSelect: (Int) -> Unit) {
-    FittyModalSheet(onDismissRequest = onDismiss) {
-        Text("Все упражнения", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
-        LazyColumn(Modifier.heightIn(max = 420.dp), contentPadding = PaddingValues(20.dp)) {
-            itemsIndexed(workout.exercises, key = { _, exercise -> exercise.id }) { index, exercise ->
-                Surface(
-                    onClick = { onSelect(index) },
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        ListTitleText(
-                            "${index + 1}. ${exercise.name}",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text("Записано подходов: ${exercise.sets.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
             }
         }
     }

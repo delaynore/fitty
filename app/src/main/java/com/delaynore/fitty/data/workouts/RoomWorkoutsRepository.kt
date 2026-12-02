@@ -252,7 +252,9 @@ internal class RoomWorkoutsRepository(
         } }
 
     override suspend fun finishWorkout(sessionId: Long): Boolean = runStorageOperation { database.withTransaction {
-        workouts.hasLoggedSets(sessionId) && workouts.finishWorkout(sessionId, nowMillis()) == 1
+        if (!workouts.hasLoggedSets(sessionId)) return@withTransaction false
+        workouts.deleteExercisesWithoutLoggedSets(sessionId)
+        workouts.finishWorkout(sessionId, nowMillis()) == 1
     } }
 
     override suspend fun cancelWorkout(sessionId: Long): Boolean = runStorageOperation { workouts.cancelWorkout(sessionId) == 1 }

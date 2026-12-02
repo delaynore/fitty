@@ -602,6 +602,55 @@ class WorkoutTimingTest {
         assertEquals(listOf(SetResult.Distance(1_300.0)), workout.uiState.value.session!!.exercises[0].sets.map { it.result })
     }
 
+    @Test
+    fun evaluateFinishDistinguishesZeroSetsWarningAndCleanFinishAndCancelClearsTimers() = runTest {
+        val store = FakeTimerStore()
+        val signals = RecordingSignals()
+        val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restAutoStart = false))
+        val (workout, id) = openWorkout(secondExercise = true, signals = signals, bootCount = 7, timerStore = store, preferencesStore = prefs)
+
+        // 0 sets -> ZeroSets
+        assertEquals(WorkoutFinishCheck.ZeroSets, workout.uiState.value.evaluateFinish())
+
+        // Log set 1 on ex1, leave ex2 with 0 sets -> Ready
+        val ex1 = workout.uiState.value.session!!.exercises[0]
+        workout.changeDraft(ex1, 1, SetInputField.Measure, "30")
+        workout.logSet(id, ex1, 1)
+        runCurrent()
+        assertEquals(WorkoutFinishCheck.Ready, workout.uiState.value.evaluateFinish())
+
+        // Manual draft on ex1 row 2 -> NeedsWarning
+        workout.changeDraft(workout.uiState.value.session!!.exercises[0], 2, SetInputField.Measure, "25")
+        val warnDraft = workout.uiState.value.evaluateFinish() as WorkoutFinishCheck.NeedsWarning
+        assertEquals(1, warnDraft.loggedSetCount)
+        assertEquals(1, warnDraft.completedExerciseCount)
+        assertEquals(listOf("Plank"), warnDraft.manualDraftExerciseNames)
+        assertNull(warnDraft.runningTimerExerciseName)
+
+        // Clear draft, start Exercise timer -> NeedsWarning with runningTimerExerciseName
+        workout.changeDraft(workout.uiState.value.session!!.exercises[0], 2, SetInputField.Measure, "")
+        workout.startSetTimer(id, ex1.id, 2)
+        val warnTimer = workout.uiState.value.evaluateFinish() as WorkoutFinishCheck.NeedsWarning
+        assertEquals("Plank", warnTimer.runningTimerExerciseName)
+
+        // Finish atomically omits 0-set ex2 and clears timers
+        workout.finish(id)
+        runCurrent()
+        assertEquals(WorkoutEvent.Finished(id), workout.uiState.value.pendingEvent)
+        assertNull(store.snapshot.setTimer)
+        assertNull(store.snapshot.restTimer)
+        assertNull(store.snapshot.sessionState)
+
+        // Cancel deletes session and clears timers
+        val (workout2, id2) = openWorkout(bootCount = 7, timerStore = store, preferencesStore = prefs)
+        workout2.startRestTimer()
+        workout2.cancel(id2)
+        runCurrent()
+        assertEquals(WorkoutEvent.Cancelled(id2), workout2.uiState.value.pendingEvent)
+        assertNull(store.snapshot.restTimer)
+        assertNull(store.snapshot.sessionState)
+    }
+
     private suspend fun TestScope.openWorkout(
         goal: ExerciseGoal.Duration? = null,
         sets: List<LoggedSet> = emptyList(),

@@ -183,6 +183,9 @@ internal interface WorkoutDao {
     @Query("SELECT EXISTS(SELECT 1 FROM logged_sets JOIN workout_exercises ON logged_sets.exerciseId = workout_exercises.id WHERE workout_exercises.sessionId = :sessionId)")
     suspend fun hasLoggedSets(sessionId: Long): Boolean
 
+    @Query("DELETE FROM workout_exercises WHERE sessionId = :sessionId AND NOT EXISTS (SELECT 1 FROM logged_sets WHERE logged_sets.exerciseId = workout_exercises.id)")
+    suspend fun deleteExercisesWithoutLoggedSets(sessionId: Long): Int
+
     @Query("UPDATE workout_sessions SET finishedAtMillis = :finishedAtMillis WHERE id = :sessionId AND finishedAtMillis IS NULL")
     suspend fun finishWorkout(sessionId: Long, finishedAtMillis: Long): Int
 

@@ -1,7 +1,9 @@
 package com.delaynore.fitty
 
 import android.provider.Settings
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -83,8 +85,7 @@ class WorkoutTimerScreenTest {
 
                 compose.onNodeWithContentDescription("Запустить таймер отдыха").performClick()
                 compose.awaitText("2:00")
-                tap("Завершить")
-                tap("Завершить тренировку")
+                compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
                 compose.awaitText("47 с")
                 tap("47 с")
                 compose.onNodeWithTag("history-set-duration").performTextReplacement("49")
@@ -102,22 +103,26 @@ class WorkoutTimerScreenTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             startWorkout()
             tap("Старт")
-            compose.awaitText("Стоп")
+            compose.awaitText("■ Стоп")
             application.workoutTimeMillis = 10_999L
             compose.awaitText("0:00")
-            tap("Стоп")
-            awaitLogged(1, "0")
-            tap("Завершить")
-            tap("Завершить тренировку")
-            compose.awaitText("0 с")
-            tap("0 с")
-            compose.onNodeWithTag("history-set-duration").performTextReplacement("0")
+            tap("■ Стоп")
+            compose.onNodeWithTag("workout-logged-duration-1", useUnmergedTree = true).assertDoesNotExist()
+            // Start again and stop at 1s -> logs 0:01
+            tap("Старт")
+            application.workoutTimeMillis = 12_000L
+            tap("■ Стоп")
+            awaitLogged(1, "0:01")
+            compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.awaitText("1 с")
+            tap("1 с")
+            compose.onNodeWithTag("history-set-duration").performTextReplacement("2")
 
             tap("Сохранить")
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose.onAllNodes(hasTestTag("history-set-duration")).fetchSemanticsNodes().isEmpty()
             }
-            compose.awaitText("0 с")
+            compose.awaitText("2 с")
         }
         assertPersistedHistoryDuration(0)
     }

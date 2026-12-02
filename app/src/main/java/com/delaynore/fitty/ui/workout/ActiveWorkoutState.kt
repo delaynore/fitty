@@ -151,9 +151,44 @@ internal data class WorkoutUiState(
     }
 
     fun hasManualDraft(): Boolean = manualDraftExercises().isNotEmpty()
+
+    fun evaluateFinish(): WorkoutFinishCheck {
+        val exercises = session?.exercises.orEmpty()
+        val loggedSetCount = exercises.sumOf { it.sets.size }
+        if (loggedSetCount == 0) return WorkoutFinishCheck.ZeroSets
+        val completedExerciseCount = exercises.count { it.sets.isNotEmpty() }
+        val runningTimerExerciseName = setTimer?.let { timer ->
+            exercises.firstOrNull(timer::matches)?.name
+        }
+        val manualDraftNames = manualDraftExercises().map { it.name }
+        return if (runningTimerExerciseName != null || manualDraftNames.isNotEmpty()) {
+            WorkoutFinishCheck.NeedsWarning(
+                loggedSetCount = loggedSetCount,
+                completedExerciseCount = completedExerciseCount,
+                runningTimerExerciseName = runningTimerExerciseName,
+                manualDraftExerciseNames = manualDraftNames,
+            )
+        } else {
+            WorkoutFinishCheck.Ready
+        }
+    }
 }
 
-internal sealed interface WorkoutEvent { data class Finished(val sessionId: Long) : WorkoutEvent }
+internal sealed interface WorkoutFinishCheck {
+    data object ZeroSets : WorkoutFinishCheck
+    data object Ready : WorkoutFinishCheck
+    data class NeedsWarning(
+        val loggedSetCount: Int,
+        val completedExerciseCount: Int,
+        val runningTimerExerciseName: String?,
+        val manualDraftExerciseNames: List<String>,
+    ) : WorkoutFinishCheck
+}
+
+internal sealed interface WorkoutEvent {
+    data class Finished(val sessionId: Long) : WorkoutEvent
+    data class Cancelled(val sessionId: Long) : WorkoutEvent
+}
 
 internal class ActiveWorkoutState(
     private val workouts: WorkoutsRepository,
@@ -808,6 +843,20 @@ internal class ActiveWorkoutState(
                 WorkoutUiState(
                     sessionId = sessionId,
                     pendingEvent = WorkoutEvent.Finished(sessionId),
+                ),
+            )
+            true
+        }
+    }
+
+    fun cancel(sessionId: Long) {
+        save("Не удалось отменить тренировку") {
+            if (!workouts.cancelWorkout(sessionId)) return@save false
+            clear(
+                sessionId,
+                WorkoutUiState(
+                    sessionId = sessionId,
+                    pendingEvent = WorkoutEvent.Cancelled(sessionId),
                 ),
             )
             true

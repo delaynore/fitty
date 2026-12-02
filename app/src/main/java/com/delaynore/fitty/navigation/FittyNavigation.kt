@@ -325,14 +325,16 @@ internal fun FittyNavigation(
                     activeWorkout = container.activeWorkout,
                     onBack = back,
                     onOpenReplacement = { exerciseId -> nav.navigate(WorkoutReplaceRoute(id, exerciseId)) },
-                ) {
-                    if (nav.currentBackStackEntry == entry) {
-                        nav.popBackStack()
-                        nav.selectTab(HistoryRoute)
-                        nav.popBackStack<HistoryRoute>(inclusive = false)
-                        nav.navigate(WorkoutDetailsRoute(id))
-                    }
-                }
+                    onFinished = {
+                        if (nav.currentBackStackEntry == entry) {
+                            nav.popBackStack()
+                            nav.selectTab(HistoryRoute)
+                            nav.popBackStack<HistoryRoute>(inclusive = false)
+                            nav.navigate(WorkoutDetailsRoute(id))
+                        }
+                    },
+                    catalog = container.catalog,
+                )
             }
             composable<WorkoutReplaceRoute> { entry ->
                 val (workoutId, exerciseId) = entry.toRoute<WorkoutReplaceRoute>()

@@ -1,7 +1,9 @@
 package com.delaynore.fitty
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
@@ -579,6 +581,8 @@ class CatalogNavigationTest {
         awaitText("Продолжить тренировку")
         tap("Продолжить тренировку")
         awaitText("Жим штанги лёжа")
+        compose.onNodeWithTag("workout-exercise-title").performClick()
+        compose.awaitNode(hasTestTag("workout-replace-action"))
         compose.onNodeWithTag("workout-replace-action").performClick()
 
         awaitText("Замена · на сегодня")
@@ -616,9 +620,11 @@ class CatalogNavigationTest {
         compose.onNodeWithText("Только на сегодняшнюю тренировку · план программы не изменится").assertIsDisplayed()
         tap("⇄ Заменить упражнение")
 
-        // Collapses to WorkoutRoute with new exercise and temporary replacement status
+        // Collapses to WorkoutRoute with new exercise and temporary replacement status inside technique sheet
         awaitText("Отжимания")
         compose.onNodeWithText("3 × 8–12").assertIsDisplayed()
+        compose.onNodeWithTag("workout-exercise-title").performClick()
+        compose.awaitNode(hasTestTag("workout-replace-original-name"))
         compose.onNodeWithTag("workout-replace-original-name").assertTextContains("Жим штанги лёжа")
         compose.onNodeWithTag("workout-revert-action").assertIsDisplayed()
         compose.onNodeWithText("Выбрать другую замену").assertIsDisplayed()
@@ -632,10 +638,12 @@ class CatalogNavigationTest {
 
         awaitText("Жим штанги лёжа")
         compose.onNodeWithText("3 × 8–12").assertIsDisplayed()
+        compose.onNodeWithTag("workout-exercise-title").performClick()
+        compose.awaitNode(hasTestTag("workout-replace-action"))
         compose.onNodeWithTag("workout-revert-action").assertDoesNotExist()
         compose.onNodeWithText("Заменить упражнение").assertIsDisplayed()
 
-        // Quick swap via right ⇄ strip, then revert directly via "↺ Вернуть" on WorkoutScreen
+        // Quick swap via right ⇄ strip, then revert directly via "↺ Вернуть" inside technique sheet
         compose.onNodeWithTag("workout-replace-action").performClick()
         awaitText("Замена · на сегодня")
         search("Отжимания")
@@ -643,6 +651,8 @@ class CatalogNavigationTest {
         compose.onNodeWithContentDescription("Заменить на Отжимания").performClick()
 
         awaitText("Отжимания")
+        compose.onNodeWithTag("workout-exercise-title").performClick()
+        compose.awaitNode(hasTestTag("workout-revert-action"))
         compose.onNodeWithTag("workout-revert-action").performClick()
         awaitText("Жим штанги лёжа")
         compose.onNodeWithTag("workout-revert-action").assertDoesNotExist()
@@ -682,6 +692,8 @@ class CatalogNavigationTest {
         awaitText("Продолжить тренировку")
         tap("Продолжить тренировку")
         awaitText("Бег")
+        compose.onNodeWithTag("workout-exercise-title").performClick()
+        compose.awaitNode(hasTestTag("workout-replace-action"))
         compose.onNodeWithTag("workout-replace-action").performClick()
 
         awaitText("Замена · на сегодня")
@@ -692,6 +704,8 @@ class CatalogNavigationTest {
         compose.onNodeWithTag("workout-replace-empty-back").performClick()
 
         awaitText("Бег")
+        compose.onNodeWithTag("workout-exercise-title").performClick()
+        compose.awaitNode(hasTestTag("workout-replace-action"))
         compose.onNodeWithTag("workout-replace-action").assertIsDisplayed()
     }
 
@@ -730,11 +744,12 @@ class CatalogNavigationTest {
         tap("Продолжить тренировку")
         awaitText("Жим штанги лёжа")
 
-        // Log 1st set -> replacement module stays visible, locked with 🔒 and caption
+        // Log 1st set -> replacement module stays visible inside technique sheet, locked with 🔒 and caption
         compose.onNodeWithTag("workout-weight-1").performTextReplacement("60")
         compose.onNodeWithTag("workout-repetitions-1").performTextReplacement("8")
         compose.onNodeWithContentDescription("Записать подход 1").performClick()
 
+        compose.onNodeWithTag("workout-exercise-title").performClick()
         compose.awaitNode(hasText("Доступно до записи первого подхода"))
         compose.onNodeWithTag("workout-replace-locked").assertIsDisplayed()
         compose.onNodeWithContentDescription("Замена заблокирована").assertIsDisplayed()
@@ -761,14 +776,15 @@ class CatalogNavigationTest {
         compose.onNodeWithTag("workout-repetitions-1").performTextReplacement("10")
         compose.onNodeWithContentDescription("Записать подход 1").performClick()
 
+        compose.onNodeWithTag("workout-exercise-title").performClick()
         compose.awaitNode(hasText("Доступно до записи первого подхода"))
         compose.onNodeWithTag("workout-replace-locked").assertIsDisplayed()
         compose.onNodeWithTag("workout-replace-original-name").assertTextContains("Жим штанги лёжа")
         compose.onNodeWithTag("workout-revert-action").assertDoesNotExist()
 
-        // Finish workout -> Workout history records the actually performed exercise
-        tap("Завершить")
-        tap("Завершить тренировку")
+        // Dismiss technique sheet and finish workout -> Workout history records the actually performed exercise
+        compose.onNodeWithTag("workout-technique-sheet").performSemanticsAction(SemanticsActions.Dismiss)
+        compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
         awaitText("24 кг × 10")
         compose.onNodeWithText("Жим гантелей лёжа").assertIsDisplayed()
     }
