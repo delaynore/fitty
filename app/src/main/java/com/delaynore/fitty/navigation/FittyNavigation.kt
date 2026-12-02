@@ -316,7 +316,7 @@ private fun programEditor(
 ): ProgramEditorViewModel {
     val parent = remember(entry) { nav.getBackStackEntry<ProgramEditorGraph>() }
     val editor = viewModel<ProgramEditorViewModel>(viewModelStoreOwner = parent) {
-        ProgramEditorViewModel(container.programs, ::elapsedRealtime)
+        ProgramEditorViewModel(container.programs, ::elapsedRealtime, container.workouts)
     }
     LaunchedEffect(entry) {
         if (editor.uiState.value.editing) return@LaunchedEffect
@@ -352,9 +352,12 @@ private fun ProgramEditorDestination(editor: ProgramEditorViewModel, nav: NavHos
     if (confirmDiscard) {
         FittyConfirmationSheet(
             title = "Выйти без сохранения?",
-            confirmLabel = "Выйти",
-            dismissLabel = "Продолжить редактирование",
-            onConfirm = exit,
+            confirmLabel = "Выйти без сохранения",
+            dismissLabel = "Остаться в редакторе",
+            onConfirm = {
+                editor.dismissDayUndo()
+                exit()
+            },
             onDismiss = { confirmDiscard = false },
             destructive = true,
         )

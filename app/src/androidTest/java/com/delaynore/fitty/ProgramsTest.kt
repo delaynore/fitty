@@ -46,10 +46,10 @@ class ProgramsTest {
             compose.awaitText("Мой день")
             pressBack()
             compose.awaitText("Выйти без сохранения?")
-            tap("Продолжить редактирование")
+            tap("Остаться в редакторе")
             compose.awaitText("Мой день")
             pressBack()
-            tap("Выйти")
+            tap("Выйти без сохранения")
             compose.awaitText("Создать программу")
         }
     }
