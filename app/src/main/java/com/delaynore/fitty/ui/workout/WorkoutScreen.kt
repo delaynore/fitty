@@ -196,6 +196,8 @@ internal fun WorkoutScreen(
         error = current.error,
         pendingRemovals = current.pendingRemovals,
         editingSet = current.editingSet,
+        finishWarning = current.finishWarning,
+        cancelConfirmOpen = current.cancelConfirmOpen,
         restDeadlineMillis = current.restDeadlineMillis,
         restTotalDurationMillis = current.restTotalDurationMillis,
         restOwnerExerciseId = current.restOwnerExerciseId,
@@ -228,11 +230,18 @@ internal fun WorkoutScreen(
         onStopSetTimer = activeWorkout::stopSetTimer,
         onDeleteRow = { current, position, number, logged -> activeWorkout.deleteRow(id, current, position, number, logged) },
         onChangeDraft = activeWorkout::changeDraft,
-        onLogSet = { current, position -> activeWorkout.logSet(id, current, position) },
+        onLogSet = { currentExercise, position ->
+            if (current.restAutoStart) requestNotificationPermissionIfNeeded()
+            activeWorkout.logSet(id, currentExercise, position)
+        },
         onOpenSetEditor = activeWorkout::openSetEditor,
         onAddSetRow = activeWorkout::addSetRow,
         onRestoreRow = { activeWorkout.restoreRow(id, it) },
         onSelectExercise = activeWorkout::selectExercise,
+        onOpenFinishWarning = activeWorkout::openFinishWarning,
+        onDismissFinishWarning = activeWorkout::dismissFinishWarning,
+        onOpenCancelConfirm = activeWorkout::openCancelConfirm,
+        onDismissCancelConfirm = activeWorkout::dismissCancelConfirm,
         onFinish = { activeWorkout.finish(id) },
         onCancelWorkout = { activeWorkout.cancel(id) },
         onChangeSetEdit = activeWorkout::changeSetEdit,
@@ -258,6 +267,8 @@ private fun WorkoutContent(
     error: String?,
     pendingRemovals: List<RemovedWorkoutRow>,
     editingSet: WorkoutSetEdit?,
+    finishWarning: WorkoutFinishCheck.NeedsWarning?,
+    cancelConfirmOpen: Boolean,
     restDeadlineMillis: Long?,
     restTotalDurationMillis: Long,
     restOwnerExerciseId: Long?,
@@ -289,6 +300,10 @@ private fun WorkoutContent(
     onAddSetRow: (Long, Int) -> Unit,
     onRestoreRow: (RemovedWorkoutRow) -> Unit,
     onSelectExercise: (Int) -> Unit,
+    onOpenFinishWarning: (WorkoutFinishCheck.NeedsWarning) -> Unit,
+    onDismissFinishWarning: () -> Unit,
+    onOpenCancelConfirm: () -> Unit,
+    onDismissCancelConfirm: () -> Unit,
     onFinish: () -> Unit,
     onCancelWorkout: () -> Unit,
     onChangeSetEdit: (SetInputField, String) -> Unit,
@@ -302,15 +317,13 @@ private fun WorkoutContent(
     var showTechnique by remember { mutableStateOf(false) }
     var showRestSettings by remember { mutableStateOf(false) }
     var showFinishZero by remember { mutableStateOf(false) }
-    var pendingFinishWarning by remember { mutableStateOf<WorkoutFinishCheck.NeedsWarning?>(null) }
-    var showCancelConfirm by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val triggerFinish: () -> Unit = {
         focus.clearFocus()
         showExercises = false
         when (finishCheck) {
             WorkoutFinishCheck.ZeroSets -> showFinishZero = true
-            is WorkoutFinishCheck.NeedsWarning -> pendingFinishWarning = finishCheck
+            is WorkoutFinishCheck.NeedsWarning -> onOpenFinishWarning(finishCheck)
             WorkoutFinishCheck.Ready -> onFinish()
         }
     }
@@ -438,7 +451,7 @@ private fun WorkoutContent(
                     onStopTimer = onStopSetTimer,
                     onRequestCancel = {
                         showExercises = false
-                        showCancelConfirm = true
+                        onOpenCancelConfirm()
                     },
                     onZeroSetsFinishTap = {
                         showExercises = false
@@ -453,15 +466,7 @@ private fun WorkoutContent(
                     exerciseIndex = exerciseIndex,
                     exerciseCount = workout.exercises.size,
                     catalogExercise = catalogExercise,
-                    saving = saving,
                     onDismiss = { showTechnique = false },
-                    onOpenReplacement = {
-                        showTechnique = false
-                        onOpenReplacement(exercise.id)
-                    },
-                    onRevertReplacement = {
-                        onRevertReplacement(exercise.id)
-                    },
                     replacementModule = {
                         WorkoutReplacementModule(
                             exercise = exercise,
@@ -483,34 +488,28 @@ private fun WorkoutContent(
                     onReturnToWorkout = { showFinishZero = false },
                     onRequestCancelWorkout = {
                         showFinishZero = false
-                        showCancelConfirm = true
+                        onOpenCancelConfirm()
                     },
                 )
             }
-            pendingFinishWarning?.let { warning ->
+            finishWarning?.let { warning ->
                 FinishWarningSheet(
                     warning = warning,
                     saving = saving,
                     error = error,
-                    onReturnToWorkout = { pendingFinishWarning = null },
-                    onConfirmFinish = {
-                        pendingFinishWarning = null
-                        onFinish()
-                    },
+                    onReturnToWorkout = onDismissFinishWarning,
+                    onConfirmFinish = onFinish,
                 )
             }
-            if (showCancelConfirm) {
+            if (cancelConfirmOpen) {
                 CancelWorkoutSheet(
                     dayName = workout.summary.dayName,
                     loggedSetCount = workout.exercises.sumOf { it.sets.size },
                     hasActiveTimer = timer != null || remainingRestMillisValue > 0L,
                     saving = saving,
                     error = error,
-                    onDismiss = { showCancelConfirm = false },
-                    onConfirmCancel = {
-                        showCancelConfirm = false
-                        onCancelWorkout()
-                    },
+                    onDismiss = onDismissCancelConfirm,
+                    onConfirmCancel = onCancelWorkout,
                 )
             }
             if (showRestSettings) {
@@ -1603,12 +1602,13 @@ internal fun SetConfirmButton(
     }
     val dashedGuard = enabled && restGuardActive && !restGuardArmed && !hasManualEdit
     val ringColor = MaterialTheme.colorScheme.primary
+    val armedTrackColor = MaterialTheme.colorScheme.primaryContainer
 
     Box(
         modifier = modifier
             .size(buttonSize)
             .clip(CircleShape)
-            .background(bgColor)
+            .background(if (restGuardArmed) armedTrackColor else bgColor)
             .then(
                 when {
                     dashedGuard && borderColor != null -> Modifier.drawBehind {
@@ -1631,19 +1631,28 @@ internal fun SetConfirmButton(
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        if (restGuardArmed && armedFraction > 0f) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val stroke = 3.dp.toPx()
-                val inset = stroke / 2f
-                drawArc(
-                    color = ringColor,
-                    startAngle = -90f,
-                    sweepAngle = 360f * armedFraction.coerceIn(0f, 1f),
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = Size(size.width - stroke, size.height - stroke),
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                )
+        if (restGuardArmed) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(4.dp)
+                    .clip(CircleShape)
+                    .background(bgColor),
+            )
+            if (armedFraction > 0f) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val stroke = 3.dp.toPx()
+                    val inset = stroke / 2f
+                    drawArc(
+                        color = ringColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f * armedFraction.coerceIn(0f, 1f),
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                }
             }
         }
         CompositionLocalProvider(LocalContentColor provides fgColor) {

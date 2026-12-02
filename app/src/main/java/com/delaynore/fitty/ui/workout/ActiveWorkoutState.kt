@@ -99,6 +99,8 @@ internal data class WorkoutUiState(
     val saving: Boolean = false,
     val error: String? = null,
     val editingSet: WorkoutSetEdit? = null,
+    val finishWarning: WorkoutFinishCheck.NeedsWarning? = null,
+    val cancelConfirmOpen: Boolean = false,
     val restDeadlineMillis: Long? = null,
     val restTotalDurationMillis: Long = REST_DURATION_MILLIS,
     val restOwnerExerciseId: Long? = null,
@@ -210,6 +212,7 @@ internal class ActiveWorkoutState(
     val uiState = state.asStateFlow()
     private var sessionJob: Job? = null
     private var restGuardJob: Job? = null
+    private var pendingFocusExerciseId: Long? = null
     private var nextEditVersion = 0L
 
     init {
@@ -255,6 +258,9 @@ internal class ActiveWorkoutState(
             sessionDurationTargets = restoredSession?.durationTargets.orEmpty(),
             setTimer = timer,
         )
+        if (restoredRest != null && timer == null) {
+            setTimerSignals.showRestNotification(LiveRestNotification(id, restoredRest.deadlineMillis))
+        }
         sessionJob = scope.launch {
             refreshFirstSetSuggestions(id)
             workouts.observeWorkout(id).collect { workout ->
@@ -273,8 +279,13 @@ internal class ActiveWorkoutState(
 
     private fun showSession(workout: WorkoutSession?) {
         val current = state.value
+        val focusedIndex = pendingFocusExerciseId?.let { targetId ->
+            workout?.exercises?.indexOfFirst { it.id == targetId }?.takeIf { it >= 0 }
+        }
+        if (focusedIndex != null) pendingFocusExerciseId = null
+        val rawIndex = focusedIndex ?: current.exerciseIndex
         val clampedIndex = if (workout != null && workout.exercises.isNotEmpty()) {
-            current.exerciseIndex.coerceIn(0, workout.exercises.lastIndex)
+            rawIndex.coerceIn(0, workout.exercises.lastIndex)
         } else {
             0
         }
@@ -517,6 +528,20 @@ internal class ActiveWorkoutState(
             if (timer.stoppedAtMillis == null) discardSetTimer() else clearSetTimer()
         } else {
             scheduleFutureCue(timer)
+            if (timer.stoppedAtMillis == null) {
+                setTimerSignals.showExerciseNotification(
+                    LiveExerciseNotification(
+                        token = timer.token,
+                        workoutId = id,
+                        exerciseId = exercise.id,
+                        exerciseName = exercise.name,
+                        setNumber = exercise.sets.size + 1,
+                        totalSets = exercise.recommendedSets,
+                        startedAtMillis = timer.startedAtMillis,
+                        goalAtMillis = timer.goalAtMillis,
+                    ),
+                )
+            }
         }
     }
 
@@ -542,9 +567,16 @@ internal class ActiveWorkoutState(
     }
 
     fun focusExerciseById(workoutId: Long, exerciseId: Long) {
-        val workout = state.value.session?.takeIf { it.summary.id == workoutId } ?: return
+        val workout = state.value.session?.takeIf { it.summary.id == workoutId }
+        if (workout == null) {
+            pendingFocusExerciseId = exerciseId
+            return
+        }
         val index = workout.exercises.indexOfFirst { it.id == exerciseId }
-        if (index >= 0) selectExercise(index)
+        if (index >= 0) {
+            pendingFocusExerciseId = null
+            selectExercise(index)
+        }
     }
 
     private fun restoreRestTimer(id: Long): SavedRestTimer? {
@@ -800,10 +832,31 @@ internal class ActiveWorkoutState(
 
     fun openSetEditor(exercise: WorkoutExercise, number: Int, set: LoggedSet) {
         if (state.value.saving) return
-        val edit = WorkoutSetEdit(exercise.id, exercise.name, number, set.position, set.result.toInput(), nextEditVersion++)
+        val unit = state.value.distanceUnitFor(exercise)
+        val edit = WorkoutSetEdit(exercise.id, exercise.name, number, set.position, set.result.toInput(unit), nextEditVersion++)
         state.update {
             it.copy(error = null, editingSet = edit)
         }
+    }
+
+    fun openFinishWarning(warning: WorkoutFinishCheck.NeedsWarning) {
+        if (state.value.saving) return
+        state.update { it.copy(finishWarning = warning, error = null) }
+    }
+
+    fun dismissFinishWarning() {
+        if (state.value.saving) return
+        state.update { it.copy(finishWarning = null, error = null) }
+    }
+
+    fun openCancelConfirm() {
+        if (state.value.saving) return
+        state.update { it.copy(cancelConfirmOpen = true, error = null) }
+    }
+
+    fun dismissCancelConfirm() {
+        if (state.value.saving) return
+        state.update { it.copy(cancelConfirmOpen = false, error = null) }
     }
 
     fun changeSetEdit(field: SetInputField, text: String) {

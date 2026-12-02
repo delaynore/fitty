@@ -497,10 +497,7 @@ internal fun AllExercisesSheet(
 ) {
     val totalExercises = workout.exercises.size
     val totalSets = workout.exercises.sumOf { it.sets.size }
-    val completedExercises = workout.exercises.count { ex ->
-        val planned = ex.recommendedSets
-        if (planned != null && planned > 0) ex.sets.size >= planned else ex.sets.isNotEmpty()
-    }
+    val completedExercises = workout.exercises.count(::isExerciseDone)
 
     FittyModalSheet(onDismissRequest = onDismiss) {
         Column(
@@ -533,8 +530,7 @@ internal fun AllExercisesSheet(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 workout.exercises.forEachIndexed { idx, ex ->
-                    val planned = ex.recommendedSets
-                    val isDone = if (planned != null && planned > 0) ex.sets.size >= planned else ex.sets.isNotEmpty()
+                    val isDone = isExerciseDone(ex)
                     val isCurrent = idx == currentIndex
                     val color = when {
                         isDone -> MaterialTheme.colorScheme.primary
@@ -570,7 +566,7 @@ internal fun AllExercisesSheet(
             ) {
                 itemsIndexed(workout.exercises, key = { _, ex -> ex.id }) { idx, ex ->
                     val planned = ex.recommendedSets
-                    val isDone = if (planned != null && planned > 0) ex.sets.size >= planned else ex.sets.isNotEmpty()
+                    val isDone = isExerciseDone(ex)
                     val isCurrent = idx == currentIndex
                     val counterText = if (planned != null && planned > 0) {
                         "${ex.sets.size}/$planned"
@@ -679,6 +675,11 @@ internal fun AllExercisesSheet(
     }
 }
 
+private fun isExerciseDone(exercise: WorkoutExercise): Boolean {
+    val planned = exercise.recommendedSets
+    return if (planned != null && planned > 0) exercise.sets.size >= planned else exercise.sets.isNotEmpty()
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ExerciseTechniqueSheet(
@@ -686,10 +687,7 @@ internal fun ExerciseTechniqueSheet(
     exerciseIndex: Int,
     exerciseCount: Int,
     catalogExercise: CatalogExercise?,
-    saving: Boolean,
     onDismiss: () -> Unit,
-    onOpenReplacement: () -> Unit,
-    onRevertReplacement: () -> Unit,
     replacementModule: @Composable () -> Unit,
 ) {
     val planText = formatRecommendation(exercise.recommendedSets, exercise.goal)

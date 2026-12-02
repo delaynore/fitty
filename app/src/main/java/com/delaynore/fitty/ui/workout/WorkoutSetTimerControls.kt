@@ -151,9 +151,10 @@ internal fun DurationExerciseWorkspace(
     onAddExtraSet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isRunningForThis = timer?.matches(exercise) == true
-    val tickNow = rememberTimerTick(timer?.takeIf { isRunningForThis }, nowMillis)
-    val readout = if (isRunningForThis && timer != null) timer.readout(tickNow) else null
+    val activeTimer = timer?.takeIf { it.matches(exercise) }
+    val isRunningForThis = activeTimer != null
+    val tickNow = rememberTimerTick(activeTimer, nowMillis)
+    val readout = activeTimer?.readout(tickNow)
     var showManualEntry by remember(exercise.id) { mutableStateOf(false) }
 
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -247,9 +248,9 @@ internal fun DurationExerciseWorkspace(
                     modifier = Modifier.testTag("workout-duration-readout"),
                 )
 
-                if (isRunningForThis && timer != null) {
+                if (activeTimer != null) {
                     Button(
-                        onClick = { onStopTimer(timer.token) },
+                        onClick = { onStopTimer(activeTimer.token) },
                         enabled = !saving,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(

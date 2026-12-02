@@ -77,10 +77,14 @@ internal class SetTimerSignals(private val context: Context) : SetTimerSignalSch
     }
 
     override fun cancel(token: String) {
-        val signal = request.value
-        if (signal?.token == token) request.compareAndSet(signal, null)
+        clearPendingSignal(token)
         val live = exerciseLive.value
         if (live?.token == token) exerciseLive.compareAndSet(live, null)
+    }
+
+    fun clearPendingSignal(token: String) {
+        val signal = request.value
+        if (signal?.token == token) request.compareAndSet(signal, null)
     }
 
     override fun cancelWorkout(workoutId: Long) {
@@ -242,7 +246,7 @@ internal class SetTimerSignalService : Service() {
                     val now = fitty.workoutTimerElapsedRealtime()
                     if (now >= goalAt) {
                         signalled = true
-                        if (signal != null) fitty.setTimerSignals.cancel(signal.token)
+                        if (signal != null) fitty.setTimerSignals.clearPendingSignal(signal.token)
                         fitty.playSetTimerSignal()
                         updateNotificationSafe()
                         break
