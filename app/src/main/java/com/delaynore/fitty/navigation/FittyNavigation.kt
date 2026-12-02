@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -116,8 +117,17 @@ private val bottomTabs = listOf(
     BottomTab(SettingsRoute, "Настройки", FittyIcon.Settings),
 )
 
+internal data class WorkoutDeepLink(
+    val workoutId: Long,
+    val exerciseId: Long? = null,
+)
+
 @Composable
-internal fun FittyNavigation(container: AppContainer) {
+internal fun FittyNavigation(
+    container: AppContainer,
+    deepLink: WorkoutDeepLink? = null,
+    onConsumeDeepLink: (WorkoutDeepLink) -> Unit = {},
+) {
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
     val selected = current?.destination
@@ -128,6 +138,23 @@ internal fun FittyNavigation(container: AppContainer) {
     val scope = rememberCoroutineScope()
     UpdateInstallerEffect(container.updates, container.updateInstaller) {
         selected?.hasRoute<SettingsRoute>() == true
+    }
+
+    val currentOnConsumeDeepLink by rememberUpdatedState(onConsumeDeepLink)
+    val graphReady = selected != null
+    LaunchedEffect(deepLink, graphReady) {
+        val link = deepLink ?: return@LaunchedEffect
+        if (!graphReady) return@LaunchedEffect
+        container.activeWorkout.open(link.workoutId)
+        link.exerciseId?.let { container.activeWorkout.focusExerciseById(link.workoutId, it) }
+        val alreadyOnWorkout = nav.currentBackStackEntry?.destination?.hasRoute<WorkoutRoute>() == true
+        if (!alreadyOnWorkout) {
+            nav.navigate(WorkoutRoute(link.workoutId)) {
+                popUpTo<HomeRoute> { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+        currentOnConsumeDeepLink(link)
     }
 
     Scaffold(
@@ -302,14 +329,16 @@ internal fun FittyNavigation(container: AppContainer) {
                     activeWorkout = container.activeWorkout,
                     onBack = back,
                     onOpenReplacement = { exerciseId -> nav.navigate(WorkoutReplaceRoute(id, exerciseId)) },
-                ) {
-                    if (nav.currentBackStackEntry == entry) {
-                        nav.popBackStack()
-                        nav.selectTab(HistoryRoute)
-                        nav.popBackStack<HistoryRoute>(inclusive = false)
-                        nav.navigate(WorkoutDetailsRoute(id))
-                    }
-                }
+                    onFinished = {
+                        if (nav.currentBackStackEntry == entry) {
+                            nav.popBackStack()
+                            nav.selectTab(HistoryRoute)
+                            nav.popBackStack<HistoryRoute>(inclusive = false)
+                            nav.navigate(WorkoutDetailsRoute(id))
+                        }
+                    },
+                    catalog = container.catalog,
+                )
             }
             composable<WorkoutReplaceRoute> { entry ->
                 val (workoutId, exerciseId) = entry.toRoute<WorkoutReplaceRoute>()

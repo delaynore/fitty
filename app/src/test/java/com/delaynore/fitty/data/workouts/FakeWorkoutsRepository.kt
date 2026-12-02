@@ -2,6 +2,7 @@ package com.delaynore.fitty.data.workouts
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
+import com.delaynore.fitty.domain.resolveFirstSetSuggestions
 import com.delaynore.fitty.domain.transferWorkoutGoal
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -28,6 +29,14 @@ internal class FakeWorkoutsRepository(
     override val history = sessions.map { saved -> saved.values.map { it.summary }.filter { it.finishedAtMillis != null } }
     override fun observeWorkout(id: Long) = sessions.map { it[id] }
     override suspend fun hasInProgressWorkout() = activeSession() != null
+
+    override suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> {
+        val current = sessions.value[sessionId] ?: return emptyMap()
+        val completed = sessions.value.values
+            .filter { it.summary.finishedAtMillis != null }
+            .sortedWith(compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }.thenByDescending { it.summary.id })
+        return resolveFirstSetSuggestions(current, completed)
+    }
 
     override suspend fun startWorkout(dayId: Long): Long? {
         activeSession()?.let { return it.summary.id }
@@ -114,7 +123,12 @@ internal class FakeWorkoutsRepository(
 
     override suspend fun finishWorkout(sessionId: Long): Boolean {
         val session = sessions.value[sessionId] ?: return false
-        sessions.value += sessionId to session.copy(summary = session.summary.copy(finishedAtMillis = 1L))
+        val withSets = session.exercises.filter { it.sets.isNotEmpty() }
+        if (withSets.isEmpty()) return false
+        sessions.value += sessionId to session.copy(
+            summary = session.summary.copy(finishedAtMillis = nextSetId++),
+            exercises = withSets,
+        )
         return true
     }
 

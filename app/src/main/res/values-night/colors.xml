@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="notif_title">#F0F3EA</color>
+    <color name="notif_subtitle">#B6C1B3</color>
+    <color name="notif_accent">#C5FA55</color>
+    <color name="notif_btn_primary_bg">#C5FA55</color>
+    <color name="notif_btn_primary_fg">#1A2506</color>
+    <color name="notif_btn_tonal_bg">#303E1B</color>
+    <color name="notif_btn_tonal_stroke">#4A6128</color>
+    <color name="notif_btn_tonal_fg">#DDFF98</color>
+    <color name="notif_btn_outline_stroke">#4B5849</color>
+    <color name="notif_btn_outline_fg">#F0F3EA</color>
+    <color name="notif_goal_pill_bg">#303E1B</color>
+    <color name="notif_goal_pill_fg">#C5FA55</color>
+</resources>

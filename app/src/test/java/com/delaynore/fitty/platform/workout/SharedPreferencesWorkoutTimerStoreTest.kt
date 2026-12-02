@@ -3,6 +3,7 @@ package com.delaynore.fitty.platform.workout
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.domain.SavedRestTimer
+import com.delaynore.fitty.domain.SavedSessionState
 import com.delaynore.fitty.domain.SavedSetTimer
 import com.delaynore.fitty.domain.WorkoutTimersSnapshot
 import org.junit.Assert.assertEquals
@@ -17,8 +18,13 @@ class SharedPreferencesWorkoutTimerStoreTest {
     @Test
     fun snapshotRoundTripsAndDatabaseNamesAreIsolated() {
         val snapshot = WorkoutTimersSnapshot(
-            SavedRestTimer(11, 12_000, 3),
-            SavedSetTimer("token", 11, 22, "plank", 2, 1_000, 5_000, 2_000, 3),
+            restTimer = SavedRestTimer(11, 12_000, 3, totalDurationMillis = 90_000L, ownerExerciseId = 22L),
+            setTimer = SavedSetTimer("token", 11, 22, "plank", 2, 1_000, 5_000, 2_000, 3),
+            sessionState = SavedSessionState(
+                workoutId = 11,
+                activeExerciseIndex = 2,
+                durationTargets = mapOf(22L to 45, 23L to null),
+            ),
         )
         SharedPreferencesWorkoutTimerStore(context, "first.db").save(snapshot)
 

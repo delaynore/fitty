@@ -9,7 +9,11 @@ import com.delaynore.fitty.data.updates.UpdateDownloadFailure
 import com.delaynore.fitty.data.updates.UpdateDownloadResult
 import com.delaynore.fitty.data.updates.UpdateService
 import com.delaynore.fitty.data.updates.UpdateSessionManager
+import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
+import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
@@ -121,7 +125,13 @@ class UpdateCoordinatorTest {
 
     @Test
     fun anInProgressWorkoutRequiresConfirmation() = runTest {
-        val session = WorkoutSession(WorkoutSummary(0, "Strength", "A", null), emptyList())
+        val exercise = WorkoutExercise(
+            id = 1,
+            name = "Bench",
+            sets = listOf(LoggedSet(1, SetResult.Reps(8))),
+            type = ExerciseType.REPS,
+        )
+        val session = WorkoutSession(WorkoutSummary(0, "Strength", "A", null), listOf(exercise))
         val workouts = FakeWorkoutsRepository(mapOf(1L to session))
         val updates = FakeUpdates()
         val coordinator = UpdateCoordinator(

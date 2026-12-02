@@ -8,12 +8,14 @@ import com.delaynore.fitty.data.exercises.restoreGoal
 import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.local.LoggedSetEntity
 import com.delaynore.fitty.data.local.RemovedSetPositionEntity
+import com.delaynore.fitty.data.local.StoredWorkout
 import com.delaynore.fitty.data.local.WorkoutExerciseEntity
 import com.delaynore.fitty.data.local.WorkoutSessionEntity
 import com.delaynore.fitty.data.local.goal
 import com.delaynore.fitty.data.local.orderedExercises
 import com.delaynore.fitty.data.local.runStorageOperation
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
+import com.delaynore.fitty.domain.resolveFirstSetSuggestions
 import com.delaynore.fitty.domain.transferWorkoutGoal
 import kotlinx.coroutines.flow.map
 
@@ -32,27 +34,12 @@ internal class RoomWorkoutsRepository(
 
     override suspend fun hasInProgressWorkout(): Boolean = runStorageOperation { workouts.inProgressWorkoutId() != null }
 
-    override fun observeWorkout(id: Long) = workouts.observeWorkout(id).map { stored ->
-        stored?.let {
-            WorkoutSession(
-                summary = it.session.toSummary(),
-                exercises = it.exercises.sortedBy { exercise -> exercise.exercise.position }.map { exercise ->
-                    WorkoutExercise(
-                        id = exercise.exercise.id,
-                        name = exercise.exercise.name,
-                        sets = exercise.sets.sortedBy { set -> set.position }
-                            .map { set -> set.toLoggedSet(exercise.exercise.type) },
-                        recommendedSets = exercise.exercise.recommendedSets,
-                        goal = exercise.exercise.goal,
-                        removedPositions = exercise.removedPositions.toSet(),
-                        catalogExerciseId = exercise.exercise.catalogExerciseId,
-                        type = exercise.exercise.type,
-                        hasEverLoggedSet = exercise.exercise.hasEverLoggedSet,
-                        originalExercise = exercise.exercise.originalExercise,
-                    )
-                },
-            )
-        }
+    override fun observeWorkout(id: Long) = workouts.observeWorkout(id).map { it?.toWorkoutSession() }
+
+    override suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> = runStorageOperation {
+        val current = workouts.workoutSnapshot(sessionId)?.toWorkoutSession() ?: return@runStorageOperation emptyMap()
+        val completed = workouts.completedWorkouts().map { it.toWorkoutSession() }
+        resolveFirstSetSuggestions(current, completed)
     }
 
     override suspend fun startWorkout(dayId: Long): Long? = runStorageOperation { database.withTransaction {
@@ -210,7 +197,9 @@ internal class RoomWorkoutsRepository(
         } }
 
     override suspend fun finishWorkout(sessionId: Long): Boolean = runStorageOperation { database.withTransaction {
-        workouts.hasLoggedSets(sessionId) && workouts.finishWorkout(sessionId, nowMillis()) == 1
+        if (!workouts.hasLoggedSets(sessionId)) return@withTransaction false
+        workouts.deleteExercisesWithoutLoggedSets(sessionId)
+        workouts.finishWorkout(sessionId, nowMillis()) == 1
     } }
 
     override suspend fun cancelWorkout(sessionId: Long): Boolean = runStorageOperation { workouts.cancelWorkout(sessionId) == 1 }
@@ -284,6 +273,25 @@ internal class RoomWorkoutsRepository(
         recommendedRepetitionsMax = (goal as? ExerciseGoal.Repetitions)?.maxRepetitions,
         recommendedDurationSeconds = (goal as? ExerciseGoal.Duration)?.seconds,
         recommendedDistanceMeters = (goal as? ExerciseGoal.Distance)?.meters,
+    )
+
+    private fun StoredWorkout.toWorkoutSession() = WorkoutSession(
+        summary = session.toSummary(),
+        exercises = exercises.sortedBy { exercise -> exercise.exercise.position }.map { exercise ->
+            WorkoutExercise(
+                id = exercise.exercise.id,
+                name = exercise.exercise.name,
+                sets = exercise.sets.sortedBy { set -> set.position }
+                    .map { set -> set.toLoggedSet(exercise.exercise.type) },
+                recommendedSets = exercise.exercise.recommendedSets,
+                goal = exercise.exercise.goal,
+                removedPositions = exercise.removedPositions.toSet(),
+                catalogExerciseId = exercise.exercise.catalogExerciseId,
+                type = exercise.exercise.type,
+                hasEverLoggedSet = exercise.exercise.hasEverLoggedSet,
+                originalExercise = exercise.exercise.originalExercise,
+            )
+        },
     )
 
     private fun WorkoutSessionEntity.toSummary() = WorkoutSummary(id, programName, dayName, finishedAtMillis, programId)

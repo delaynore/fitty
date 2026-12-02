@@ -1,11 +1,13 @@
 package com.delaynore.fitty
 
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.closeSoftKeyboard
@@ -57,11 +59,12 @@ class WorkoutSmokeTest {
 
             ActivityScenario.launch(MainActivity::class.java).use {
                 compose.createAndStartWorkout()
-                compose.onNodeWithText("Завершить").assertIsNotEnabled()
+                compose.onNodeWithTag("workout-finish-button").performClick()
+                compose.awaitText("Нет записанных подходов")
+                compose.onNodeWithText("Вернуться к тренировке").performClick()
                 compose.logSet(1, "60,5", "8")
                 closeSoftKeyboard()
-                compose.onNodeWithText("Завершить").performClick()
-                compose.onNodeWithText("Завершить тренировку").performClick()
+                compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
                 compose.awaitText("60,5 кг × 8")
             }
 

@@ -4,7 +4,9 @@ import android.content.Intent
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -352,9 +354,10 @@ class SettingsTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitLoggedSet()
             compose.onNodeWithText("Продолжить тренировку").performClick()
-            compose.awaitText("Завершить")
-            compose.onNodeWithText("Завершить").performClick()
-            compose.onNodeWithText("Завершить тренировку").performClick()
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(androidx.compose.ui.test.hasTestTag("workout-finish-button")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
             compose.awaitText("60 кг × 6")
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
@@ -372,7 +375,9 @@ class SettingsTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitLoggedSet()
             compose.onNodeWithText("Продолжить тренировку").performClick()
-            compose.awaitText("Завершить")
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(androidx.compose.ui.test.hasTestTag("workout-finish-button")).fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithContentDescription("Назад").performClick()
 
             findUpdate()

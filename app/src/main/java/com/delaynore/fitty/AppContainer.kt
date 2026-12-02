@@ -44,12 +44,13 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
     }
 
     val activeWorkout = ActiveWorkoutState(
-        workouts,
-        Settings.Global.getInt(application.contentResolver, Settings.Global.BOOT_COUNT, -1),
-        application::workoutTimerElapsedRealtime,
-        application.setTimerSignals,
-        scope,
-        SharedPreferencesWorkoutTimerStore(application, application.databaseName),
+        workouts = workouts,
+        bootCount = Settings.Global.getInt(application.contentResolver, Settings.Global.BOOT_COUNT, -1),
+        timerClock = application::workoutTimerElapsedRealtime,
+        setTimerSignals = application.setTimerSignals,
+        scope = scope,
+        timerStore = SharedPreferencesWorkoutTimerStore(application, application.databaseName),
+        preferencesStore = workoutPreferences,
     )
 
     fun saveState() = Bundle().apply {
