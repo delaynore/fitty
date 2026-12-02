@@ -10,9 +10,21 @@ internal data class WorkoutSummary(
     val programName: String,
     val dayName: String,
     val finishedAtMillis: Long?,
-)
+    val programId: Long? = null,
+) {
+    fun matchesProgram(programId: Long, programName: String): Boolean =
+        matchesProgramIdentity(this.programId, this.programName, programId, programName)
+}
 
 internal data class LoggedSet(val position: Int, val result: SetResult, val id: Long = 0)
+
+internal data class OriginalWorkoutExercise(
+    val catalogExerciseId: String?,
+    val name: String,
+    val type: ExerciseType,
+    val recommendedSets: Int? = null,
+    val goal: ExerciseGoal? = null,
+)
 
 internal data class WorkoutExercise(
     val id: Long,
@@ -24,26 +36,44 @@ internal data class WorkoutExercise(
     val catalogExerciseId: String? = null,
     val type: ExerciseType = ExerciseType.WEIGHT_AND_REPS,
     val hasEverLoggedSet: Boolean = false,
+    val originalExercise: OriginalWorkoutExercise? = null,
 )
 
 internal data class RemovedWorkoutSet(val set: LoggedSet?)
 
 internal data class WorkoutSession(val summary: WorkoutSummary, val exercises: List<WorkoutExercise>)
 
-internal data class InProgressWorkout(val id: Long, val dayName: String, val setCount: Int)
+internal data class InProgressWorkout(
+    val id: Long,
+    val dayName: String,
+    val setCount: Int,
+    val programId: Long? = null,
+    val programName: String = "",
+) {
+    fun matchesProgram(programId: Long, programName: String): Boolean =
+        matchesProgramIdentity(this.programId, this.programName, programId, programName)
+}
+
+private fun matchesProgramIdentity(
+    recordedProgramId: Long?,
+    recordedProgramName: String,
+    programId: Long,
+    programName: String,
+): Boolean = if (recordedProgramId != null) recordedProgramId == programId else recordedProgramName == programName
 
 internal interface WorkoutsRepository {
     val inProgressWorkout: Flow<InProgressWorkout?>
     val history: Flow<List<WorkoutSummary>>
     suspend fun hasInProgressWorkout(): Boolean
     fun observeWorkout(id: Long): Flow<WorkoutSession?>
+    suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> = emptyMap()
     suspend fun startWorkout(dayId: Long): Long?
     suspend fun replaceExercise(
         sessionId: Long,
         exerciseId: Long,
-        sourceCatalogId: String,
         replacement: CatalogExercise,
     ): Boolean
+    suspend fun revertWorkoutExercise(sessionId: Long, exerciseId: Long): Boolean
     suspend fun logSet(sessionId: Long, expectedExercise: WorkoutExercise, set: LoggedSet): Boolean
     suspend fun updateInProgressSet(sessionId: Long, exerciseId: Long, set: LoggedSet): Boolean
     suspend fun removeSetPosition(

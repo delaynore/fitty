@@ -46,24 +46,35 @@ internal fun SetFields(
     measureModifier: Modifier,
     showLabels: Boolean,
     keepDraftBuffer: Boolean = true,
+    suggestion: SetInput? = null,
+    centeredNumeric: Boolean = false,
 ) {
     if (input.type.hasWeightField) {
+        val suggestedWeight = suggestion?.weight?.takeIf { it.isNotBlank() }
+        val weightUntouched = input.weight.isBlank() && suggestedWeight != null
         SetField(
             value = input.weight,
             onValueChange = { onFieldChange(SetInputField.Weight, it) },
             enabled = enabled,
             label = if (showLabels) ({ Text(SET_WEIGHT_LABEL) }) else null,
+            placeholder = (suggestedWeight ?: if (centeredNumeric) "—" else null)?.let { { Text(it) } },
             error = input.errors?.weight,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
             modifier = weightModifier,
             keepDraftBuffer = keepDraftBuffer,
+            dashedBorder = weightUntouched,
+            highlightedBorder = input.weight.isNotBlank(),
+            centeredNumeric = centeredNumeric,
         )
     }
+    val suggestedMeasure = suggestion?.measure?.takeIf { it.isNotBlank() }
+    val measureUntouched = input.measure.isBlank() && suggestedMeasure != null
     SetField(
         value = input.measure,
         onValueChange = { onFieldChange(SetInputField.Measure, it) },
         enabled = enabled,
-        label = if (showLabels) ({ Text(input.type.measureLabel) }) else null,
+        label = if (showLabels) ({ Text(input.type.measureLabel(input.distanceUnit)) }) else null,
+        placeholder = (suggestedMeasure ?: if (centeredNumeric) "—" else null)?.let { { Text(it) } },
         error = input.errors?.measure,
         keyboardOptions = KeyboardOptions(
             keyboardType = if (input.type == ExerciseType.DISTANCE) KeyboardType.Decimal else KeyboardType.Number,
@@ -71,6 +82,9 @@ internal fun SetFields(
         ),
         modifier = measureModifier,
         keepDraftBuffer = keepDraftBuffer,
+        dashedBorder = measureUntouched,
+        highlightedBorder = input.measure.isNotBlank(),
+        centeredNumeric = centeredNumeric,
     )
 }
 
@@ -80,21 +94,44 @@ private fun SetField(
     onValueChange: (String) -> Unit,
     enabled: Boolean,
     label: @Composable (() -> Unit)?,
+    placeholder: @Composable (() -> Unit)?,
     error: String?,
     keyboardOptions: KeyboardOptions,
     modifier: Modifier,
     keepDraftBuffer: Boolean,
+    dashedBorder: Boolean = false,
+    highlightedBorder: Boolean = false,
+    centeredNumeric: Boolean = false,
 ) {
     val supportingText: @Composable (() -> Unit)? = error?.let { { Text(it) } }
     if (keepDraftBuffer) {
         DraftTextField(
-            value, onValueChange, modifier, enabled = enabled, label = label, singleLine = true,
-            isError = error != null, supportingText = supportingText, keyboardOptions = keyboardOptions,
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            enabled = enabled,
+            label = label,
+            placeholder = placeholder,
+            singleLine = true,
+            isError = error != null,
+            supportingText = supportingText,
+            keyboardOptions = keyboardOptions,
+            dashedBorder = dashedBorder,
+            highlightedBorder = highlightedBorder,
+            centeredNumeric = centeredNumeric,
         )
     } else {
         OutlinedTextField(
-            value, onValueChange, modifier, enabled = enabled, label = label, singleLine = true,
-            isError = error != null, supportingText = supportingText, keyboardOptions = keyboardOptions,
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            enabled = enabled,
+            label = label,
+            placeholder = placeholder,
+            singleLine = true,
+            isError = error != null,
+            supportingText = supportingText,
+            keyboardOptions = keyboardOptions,
         )
     }
 }

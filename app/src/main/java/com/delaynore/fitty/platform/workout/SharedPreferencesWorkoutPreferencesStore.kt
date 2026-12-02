@@ -1,0 +1,74 @@
+package com.delaynore.fitty.platform.workout
+
+import android.content.Context
+import com.delaynore.fitty.domain.OneRmFormula
+import com.delaynore.fitty.domain.TimerSound
+import com.delaynore.fitty.domain.WorkoutPreferences
+import com.delaynore.fitty.domain.WorkoutPreferencesStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal class SharedPreferencesWorkoutPreferencesStore(
+    context: Context,
+    databaseName: String,
+) : WorkoutPreferencesStore {
+    private val sharedPreferences = context.getSharedPreferences(fileName(databaseName), Context.MODE_PRIVATE)
+    private val state = MutableStateFlow(read())
+
+    override val preferences: StateFlow<WorkoutPreferences> = state.asStateFlow()
+
+    override fun update(transform: (WorkoutPreferences) -> WorkoutPreferences) {
+        val next = transform(state.value).normalized()
+        sharedPreferences.edit()
+            .putInt(KEY_REST_DEFAULT_SECONDS, next.restDefaultSeconds)
+            .putBoolean(KEY_REST_AUTO_START, next.restAutoStart)
+            .putString(KEY_ONE_RM_FORMULA, next.oneRmFormula.name)
+            .putString(KEY_TIMER_SOUND, next.timerSound.name)
+            .putBoolean(KEY_TIMER_VIBRATION_ENABLED, next.timerVibrationEnabled)
+            .putBoolean(KEY_READINESS_CHECK_IN_ENABLED, next.readinessCheckInEnabled)
+            .putBoolean(KEY_LOAD_PROMPTS_ENABLED, next.loadPromptsEnabled)
+            .apply()
+        state.value = next
+    }
+
+    private fun read(): WorkoutPreferences {
+        val defaults = WorkoutPreferences()
+        return WorkoutPreferences(
+            restDefaultSeconds = readInt(KEY_REST_DEFAULT_SECONDS, defaults.restDefaultSeconds),
+            restAutoStart = readBoolean(KEY_REST_AUTO_START, defaults.restAutoStart),
+            oneRmFormula = readEnum(KEY_ONE_RM_FORMULA, defaults.oneRmFormula),
+            timerSound = readEnum(KEY_TIMER_SOUND, defaults.timerSound),
+            timerVibrationEnabled = readBoolean(KEY_TIMER_VIBRATION_ENABLED, defaults.timerVibrationEnabled),
+            readinessCheckInEnabled = readBoolean(KEY_READINESS_CHECK_IN_ENABLED, defaults.readinessCheckInEnabled),
+            loadPromptsEnabled = readBoolean(KEY_LOAD_PROMPTS_ENABLED, defaults.loadPromptsEnabled),
+        ).normalized()
+    }
+
+    private fun readInt(key: String, defaultValue: Int): Int =
+        runCatching { sharedPreferences.getInt(key, defaultValue) }.getOrDefault(defaultValue)
+
+    private fun readBoolean(key: String, defaultValue: Boolean): Boolean =
+        runCatching { sharedPreferences.getBoolean(key, defaultValue) }.getOrDefault(defaultValue)
+
+    private inline fun <reified T : Enum<T>> readEnum(key: String, defaultValue: T): T =
+        runCatching {
+            val raw = sharedPreferences.getString(key, null) ?: return defaultValue
+            enumValueOf<T>(raw)
+        }.getOrDefault(defaultValue)
+
+    companion object {
+        private const val KEY_REST_DEFAULT_SECONDS = "workout.restDefaultSeconds"
+        private const val KEY_REST_AUTO_START = "workout.restAutoStart"
+        private const val KEY_ONE_RM_FORMULA = "workout.oneRmFormula"
+        private const val KEY_TIMER_SOUND = "workout.timerSound"
+        private const val KEY_TIMER_VIBRATION_ENABLED = "workout.timerVibrationEnabled"
+        private const val KEY_READINESS_CHECK_IN_ENABLED = "workout.readinessCheckInEnabled"
+        private const val KEY_LOAD_PROMPTS_ENABLED = "workout.loadPromptsEnabled"
+
+        private fun fileName(databaseName: String) = "$databaseName.preferences"
+
+        fun clear(context: Context, databaseName: String) =
+            context.deleteSharedPreferences(fileName(databaseName))
+    }
+}

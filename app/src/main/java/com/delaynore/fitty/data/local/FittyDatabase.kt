@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RemovedSetPositionEntity::class,
         CustomExerciseEntity::class,
     ],
-    version = 8,
+    version = 10,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -27,6 +27,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 5, to = 6, spec = PreserveLegacySetTypes::class),
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8, spec = PreserveWorkoutReplacementLocks::class),
+        AutoMigration(from = 8, to = 9, spec = SetDefaultProgressionByExerciseType::class),
+        AutoMigration(from = 9, to = 10),
     ],
 )
 internal abstract class FittyDatabase : RoomDatabase() {
@@ -54,6 +56,17 @@ internal class PreserveWorkoutReplacementLocks : AutoMigrationSpec {
             """
             UPDATE workout_exercises SET hasEverLoggedSet = 1
             WHERE EXISTS(SELECT 1 FROM logged_sets WHERE exerciseId = workout_exercises.id)
+            """.trimIndent(),
+        )
+    }
+}
+
+internal class SetDefaultProgressionByExerciseType : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            UPDATE training_exercises SET progressionEnabled = 0
+            WHERE type IN ('DURATION', 'DISTANCE')
             """.trimIndent(),
         )
     }

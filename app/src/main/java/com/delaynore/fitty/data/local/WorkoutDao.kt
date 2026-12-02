@@ -23,6 +23,7 @@ internal data class WorkoutSessionEntity(
     val startedAtMillis: Long,
     val finishedAtMillis: Long? = null,
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val programId: Long? = null,
 )
 
 @Entity(
@@ -47,6 +48,15 @@ internal data class WorkoutExerciseEntity(
     val recommendedDistanceMeters: Double? = null,
     @ColumnInfo(defaultValue = "0") val hasEverLoggedSet: Boolean = false,
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val recommendedRepetitionsMax: Int? = null,
+    val originalCatalogExerciseId: String? = null,
+    val originalName: String? = null,
+    val originalType: ExerciseType? = null,
+    val originalRecommendedSets: Int? = null,
+    val originalRecommendedRepetitions: Int? = null,
+    val originalRecommendedRepetitionsMax: Int? = null,
+    val originalRecommendedDurationSeconds: Int? = null,
+    val originalRecommendedDistanceMeters: Double? = null,
 )
 
 @Entity(
@@ -94,14 +104,20 @@ internal data class StoredWorkout(
     val exercises: List<StoredWorkoutExercise>,
 )
 
-internal data class StoredInProgressWorkout(val id: Long, val dayName: String, val setCount: Int)
+internal data class StoredInProgressWorkout(
+    val id: Long,
+    val dayName: String,
+    val setCount: Int,
+    val programId: Long?,
+    val programName: String,
+)
 
 internal data class StoredCompletedSet(@Embedded val set: LoggedSetEntity, val type: ExerciseType)
 
 @Dao
 internal interface WorkoutDao {
     @Query("""
-        SELECT workout_sessions.id, dayName, (
+        SELECT workout_sessions.id, dayName, programId, programName, (
             SELECT COUNT(*) FROM logged_sets
             JOIN workout_exercises ON logged_sets.exerciseId = workout_exercises.id
             WHERE workout_exercises.sessionId = workout_sessions.id
@@ -119,6 +135,14 @@ internal interface WorkoutDao {
     @Transaction
     @Query("SELECT * FROM workout_sessions WHERE id = :id")
     fun observeWorkout(id: Long): Flow<StoredWorkout?>
+
+    @Transaction
+    @Query("SELECT * FROM workout_sessions WHERE id = :id")
+    suspend fun workoutSnapshot(id: Long): StoredWorkout?
+
+    @Transaction
+    @Query("SELECT * FROM workout_sessions WHERE finishedAtMillis IS NOT NULL ORDER BY finishedAtMillis DESC, id DESC")
+    suspend fun completedWorkouts(): List<StoredWorkout>
 
     @Insert suspend fun insertSession(session: WorkoutSessionEntity): Long
     @Insert suspend fun insertExercises(exercises: List<WorkoutExerciseEntity>)
@@ -153,8 +177,14 @@ internal interface WorkoutDao {
     @Query("DELETE FROM logged_sets WHERE id = :id")
     suspend fun deleteInProgressSet(id: Long): Int
 
+    @Query("SELECT EXISTS(SELECT 1 FROM logged_sets WHERE exerciseId = :exerciseId)")
+    suspend fun hasLoggedSetsForExercise(exerciseId: Long): Boolean
+
     @Query("SELECT EXISTS(SELECT 1 FROM logged_sets JOIN workout_exercises ON logged_sets.exerciseId = workout_exercises.id WHERE workout_exercises.sessionId = :sessionId)")
     suspend fun hasLoggedSets(sessionId: Long): Boolean
+
+    @Query("DELETE FROM workout_exercises WHERE sessionId = :sessionId AND NOT EXISTS (SELECT 1 FROM logged_sets WHERE logged_sets.exerciseId = workout_exercises.id)")
+    suspend fun deleteExercisesWithoutLoggedSets(sessionId: Long): Int
 
     @Query("UPDATE workout_sessions SET finishedAtMillis = :finishedAtMillis WHERE id = :sessionId AND finishedAtMillis IS NULL")
     suspend fun finishWorkout(sessionId: Long, finishedAtMillis: Long): Int
@@ -191,4 +221,30 @@ internal interface WorkoutDao {
 
     @Query("DELETE FROM workout_sessions WHERE id = :sessionId AND finishedAtMillis IS NOT NULL")
     suspend fun deleteCompletedWorkout(sessionId: Long): Int
+
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM workout_exercises
+            JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
+            WHERE workout_sessions.finishedAtMillis IS NULL
+              AND (workout_exercises.catalogExerciseId = :exerciseId
+                OR workout_exercises.originalCatalogExerciseId = :exerciseId)
+        )
+        """,
+    )
+    suspend fun isExerciseUsedInActiveWorkout(exerciseId: String): Boolean
+
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM workout_exercises
+            JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
+            WHERE workout_sessions.finishedAtMillis IS NOT NULL
+              AND (workout_exercises.catalogExerciseId = :exerciseId
+                OR workout_exercises.originalCatalogExerciseId = :exerciseId)
+        )
+        """,
+    )
+    suspend fun isExerciseUsedInHistory(exerciseId: String): Boolean
 }

@@ -14,12 +14,14 @@ import com.delaynore.fitty.data.exercises.RoomExerciseCatalogRepository
 import com.delaynore.fitty.data.programs.RoomProgramsRepository
 import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.domain.LightWeekRule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -41,12 +43,12 @@ class FittyDatabaseMigrationTest {
 
     @Test
     @MigrationTest
-    fun migratesEveryVersionFromOneToEightAndPreservesWorkoutData() = runBlocking {
+    fun migratesEveryVersionFromOneToTenAndPreservesWorkoutData() = runBlocking {
         helper.createDatabase(databaseName, 1).let { database ->
             try { insertVersionOneRecords(database) } finally { database.close() }
         }
 
-        for (targetVersion in 2..8) {
+        for (targetVersion in 2..10) {
             helper.runMigrationsAndValidate(databaseName, targetVersion, true, *migrations)
         }
 
@@ -78,6 +80,8 @@ class FittyDatabaseMigrationTest {
             assertTrue(active.exercises.last().sets.isEmpty())
             assertEquals(listOf(ExerciseType.WEIGHT_AND_REPS, ExerciseType.WEIGHT_AND_REPS), active.exercises.map { it.type })
             assertEquals(listOf(true, false), active.exercises.map { it.hasEverLoggedSet })
+            assertEquals(listOf(null, null), active.exercises.map { it.originalExercise })
+            assertNull(completed.exercises.single().originalExercise)
             assertEquals(1, database.rowCount("training_programs"))
             assertEquals(1, database.rowCount("training_days"))
             assertEquals(2, database.rowCount("training_exercises"))
@@ -135,9 +139,133 @@ class FittyDatabaseMigrationTest {
             assertTrue(workout.exercises[0].hasEverLoggedSet)
             assertFalse(workout.exercises[1].hasEverLoggedSet)
             val replacement = CatalogExercise("replacement", "Replacement", ExerciseType.WEIGHT_AND_REPS)
-            assertFalse(workouts.replaceExercise(1, 10, "bench", replacement))
-            assertTrue(workouts.replaceExercise(1, 11, "press", replacement))
+            assertFalse(workouts.replaceExercise(1, 10, replacement))
+            assertTrue(workouts.replaceExercise(1, 11, replacement))
             assertNotNull(RoomExerciseCatalogRepository(database).allExercises.first().find { it.id == "custom:mypress" })
+        }
+    }
+
+    @Test
+    @MigrationTest
+    fun migrationEightToNinePreservesDataAndSetsProgressionDefaultsByType() = runBlocking {
+        helper.createDatabase(databaseName, 8).let { database ->
+            try {
+                database.execSQL("INSERT INTO training_programs (name, id) VALUES ('Strength', 1)")
+                database.execSQL("INSERT INTO training_days (programId, name, id) VALUES (1, 'Day A', 10)")
+                database.execSQL("INSERT INTO training_days (programId, name, id) VALUES (1, 'Day B', 11)")
+                database.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, recommendedSets, recommendedRepetitions, id, position, type) " +
+                        "VALUES (10, 'Bench', 3, 8, 100, 0, 'WEIGHT_AND_REPS')",
+                )
+                database.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, recommendedSets, recommendedRepetitions, id, position, type) " +
+                        "VALUES (10, 'Pull-up', 3, 10, 101, 1, 'REPS')",
+                )
+                database.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, recommendedSets, recommendedDurationSeconds, id, position, type) " +
+                        "VALUES (11, 'Plank', 2, 45, 102, 0, 'DURATION')",
+                )
+                database.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, recommendedSets, recommendedDistanceMeters, id, position, type) " +
+                        "VALUES (11, 'Run', 1, 1000.0, 103, 1, 'DISTANCE')",
+                )
+                database.execSQL("INSERT INTO home_program (programId, id) VALUES (1, 0)")
+                insertSession(database, id = 200, finishedAtMillis = 2_000)
+                insertSession(database, id = 201)
+            } finally { database.close() }
+        }
+
+        helper.runMigrationsAndValidate(databaseName, 9, true, *migrations)
+
+        withOpenDatabase { database ->
+            val programs = RoomProgramsRepository(database)
+            val program = requireNotNull(programs.homeProgram.first())
+            assertEquals("Strength", program.name)
+            assertFalse(program.alternatingWeeks)
+            assertEquals(LightWeekRule.EASIER_SETS, program.lightWeekRule)
+            assertEquals(listOf("Day A", "Day B"), program.days.map { it.name })
+            val allExercises = program.days.flatMap { it.exercises }
+            assertEquals(listOf(true, true, false, false), allExercises.map { it.progressionEnabled })
+            assertEquals(listOf(false, false, false, false), allExercises.map { it.lightManualOverride })
+
+            val workouts = RoomWorkoutsRepository(database)
+            val completed = workouts.history.first().single()
+            assertEquals(200L, completed.id)
+            assertNull(completed.programId)
+            assertTrue(completed.matchesProgram(1L, "Strength"))
+
+            val active = requireNotNull(workouts.inProgressWorkout.first())
+            assertEquals(201L, active.id)
+            assertNull(active.programId)
+            assertEquals("Strength", active.programName)
+            assertTrue(active.matchesProgram(1L, "Strength"))
+        }
+    }
+
+    @Test
+    @MigrationTest
+    fun migrationNineToTenPreservesDataAndInitializesReplacementColumns() = runBlocking {
+        helper.createDatabase(databaseName, 9).let { database ->
+            try {
+                database.execSQL("INSERT INTO training_programs (name, id) VALUES ('Strength', 1)")
+                database.execSQL("INSERT INTO training_days (programId, name, id) VALUES (1, 'Day A', 10)")
+                database.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, recommendedSets, recommendedRepetitions, recommendedRepetitionsMax, catalogExerciseId, type, id) " +
+                        "VALUES (10, 'Bench', 3, 8, 12, 'barbell-bench-press', 'WEIGHT_AND_REPS', 100)",
+                )
+                database.execSQL("INSERT INTO home_program (programId, id) VALUES (1, 0)")
+                database.execSQL(
+                    "INSERT INTO workout_sessions (programName, dayName, startedAtMillis, finishedAtMillis, id, programId) " +
+                        "VALUES ('Strength', 'Day A', 1000, 2000, 200, 1)",
+                )
+                database.execSQL(
+                    "INSERT INTO workout_sessions (programName, dayName, startedAtMillis, finishedAtMillis, id, programId) " +
+                        "VALUES ('Strength', 'Day A', 3000, NULL, 201, 1)",
+                )
+                database.execSQL(
+                    "INSERT INTO workout_exercises (sessionId, position, name, recommendedSets, recommendedRepetitions, catalogExerciseId, type, hasEverLoggedSet, id) " +
+                        "VALUES (200, 0, 'Bench', 3, 8, 'barbell-bench-press', 'WEIGHT_AND_REPS', 1, 300)",
+                )
+                database.execSQL(
+                    "INSERT INTO workout_exercises (sessionId, position, name, recommendedSets, recommendedRepetitions, catalogExerciseId, type, hasEverLoggedSet, id) " +
+                        "VALUES (201, 0, 'Bench', 3, 8, 'barbell-bench-press', 'WEIGHT_AND_REPS', 0, 301)",
+                )
+                database.execSQL("INSERT INTO logged_sets (exerciseId, position, weightKg, repetitions, id) VALUES (300, 1, 80, 5, 400)")
+            } finally { database.close() }
+        }
+
+        helper.runMigrationsAndValidate(databaseName, 10, true, *migrations)
+
+        withOpenDatabase { database ->
+            val programs = RoomProgramsRepository(database)
+            val program = requireNotNull(programs.homeProgram.first())
+            assertEquals("Strength", program.name)
+            assertEquals("Bench", program.days.single().exercises.single().name)
+
+            val workouts = RoomWorkoutsRepository(database)
+            val completed = requireNotNull(workouts.observeWorkout(200).first())
+            assertEquals(SetResult.WeightAndReps(80.0, 5), completed.exercises.single().sets.single().result)
+            assertNull(completed.exercises.single().originalExercise)
+
+            val active = requireNotNull(workouts.observeWorkout(201).first())
+            assertEquals("Bench", active.exercises.single().name)
+            assertNull(active.exercises.single().originalExercise)
+
+            database.openHelper.readableDatabase.query(
+                """
+                SELECT recommendedRepetitionsMax, originalCatalogExerciseId, originalName, originalType,
+                       originalRecommendedSets, originalRecommendedRepetitions, originalRecommendedRepetitionsMax,
+                       originalRecommendedDurationSeconds, originalRecommendedDistanceMeters
+                FROM workout_exercises
+                """.trimIndent(),
+            ).use { cursor ->
+                assertEquals(2, cursor.count)
+                while (cursor.moveToNext()) {
+                    for (column in 0 until cursor.columnCount) {
+                        assertTrue("Expected column $column to be NULL", cursor.isNull(column))
+                    }
+                }
+            }
         }
     }
 
@@ -146,6 +274,7 @@ class FittyDatabaseMigrationTest {
             mapOf(
                 PreserveLegacySetTypes::class to PreserveLegacySetTypes(),
                 PreserveWorkoutReplacementLocks::class to PreserveWorkoutReplacementLocks(),
+                SetDefaultProgressionByExerciseType::class to SetDefaultProgressionByExerciseType(),
             ),
         ).toTypedArray()
 

@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
+import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.data.exercises.ExerciseGoal
+import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.programs.RoomProgramsRepository
 import com.delaynore.fitty.data.programs.TrainingDay
@@ -113,7 +116,7 @@ class InProgressWorkoutRoomTest {
         assertTrue(workouts.logSet(id, exercise(id), LoggedSet(1, SetResult.WeightAndReps(60.0, 6))))
 
         reopen()
-        assertEquals(InProgressWorkout(id, "День А", 1), workouts.inProgressWorkout.first())
+        assertEquals(InProgressWorkout(id, "День А", 1, 1L, "Силовая"), workouts.inProgressWorkout.first())
         assertTrue(workouts.cancelWorkout(id))
 
         reopen()
@@ -122,8 +125,145 @@ class InProgressWorkoutRoomTest {
         assertEquals(emptyList<WorkoutSummary>(), workouts.history.first())
         val nextId = requireNotNull(workouts.startWorkout(dayId))
         assertNotEquals(id, nextId)
-        assertEquals(InProgressWorkout(nextId, "День А", 0), workouts.inProgressWorkout.first())
+        assertEquals(InProgressWorkout(nextId, "День А", 0, 1L, "Силовая"), workouts.inProgressWorkout.first())
         assertEquals(emptyList<LoggedSet>(), exercise(nextId).sets)
+    }
+
+    @Test
+    fun replaceAllowedAfterDeletingOnlyLoggedSetAndEnforcesTypeCompatibility() = runBlocking {
+        val programs = RoomProgramsRepository(database)
+        val rangeGoal = ExerciseGoal.Repetitions(8, 12)
+        val durationGoal = ExerciseGoal.Duration(60)
+        val distanceGoal = ExerciseGoal.Distance(1000.0)
+        programs.saveProgram(
+            TrainingProgram(
+                0,
+                "Микс",
+                listOf(
+                    TrainingDay(
+                        0,
+                        "День Б",
+                        listOf(
+                            TrainingExercise(0, "Жим штанги лёжа", 3, rangeGoal, "barbell-bench-press", ExerciseType.WEIGHT_AND_REPS),
+                            TrainingExercise(0, "Планка", 2, durationGoal, "plank", ExerciseType.DURATION),
+                            TrainingExercise(0, "Бег", 1, distanceGoal, "run", ExerciseType.DISTANCE),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val mixDayId = programs.allPrograms.first().last().days.single().id
+        val id = requireNotNull(workouts.startWorkout(mixDayId))
+        val initial = requireNotNull(workouts.observeWorkout(id).first()).exercises
+        assertEquals(rangeGoal, initial[0].goal)
+
+        val pushup = CatalogExercise("push-up", "Отжимания", ExerciseType.REPS)
+        val dumbbellBench = CatalogExercise("dumbbell-bench-press", "Жим гантелей лёжа", ExerciseType.WEIGHT_AND_REPS)
+        val sidePlank = CatalogExercise("side-plank", "Боковая планка", ExerciseType.DURATION)
+        val rowing = CatalogExercise("rowing", "Гребля", ExerciseType.DISTANCE)
+
+        // Log set #1 -> replacement must be rejected while >= 1 logged set exists.
+        assertTrue(workouts.logSet(id, initial[0], LoggedSet(1, SetResult.WeightAndReps(60.0, 10))))
+        assertFalse(workouts.replaceExercise(id, initial[0].id, pushup))
+
+        // Delete set #1 -> 0 current logged sets -> compatible replacements succeed & preserve goals.
+        val withSet = requireNotNull(workouts.observeWorkout(id).first()).exercises[0]
+        requireNotNull(workouts.removeSetPosition(id, withSet, position = 1, isRecorded = true))
+
+        // Incompatible types are rejected.
+        assertFalse(workouts.replaceExercise(id, initial[0].id, sidePlank))
+        assertFalse(workouts.replaceExercise(id, initial[0].id, rowing))
+        assertFalse(workouts.replaceExercise(id, initial[1].id, pushup))
+        assertFalse(workouts.replaceExercise(id, initial[2].id, sidePlank))
+
+        // Compatible types succeed: WEIGHT_AND_REPS -> REPS -> WEIGHT_AND_REPS, DURATION -> DURATION, DISTANCE -> DISTANCE.
+        assertTrue(workouts.replaceExercise(id, initial[0].id, pushup))
+        reopen()
+        val afterPushup = requireNotNull(workouts.observeWorkout(id).first()).exercises[0]
+        assertEquals(pushup.id, afterPushup.catalogExerciseId)
+        assertEquals(ExerciseType.REPS, afterPushup.type)
+        assertEquals(rangeGoal, afterPushup.goal)
+        assertEquals(emptySet<Int>(), afterPushup.removedPositions)
+
+        assertTrue(workouts.replaceExercise(id, initial[0].id, dumbbellBench))
+        assertTrue(workouts.replaceExercise(id, initial[1].id, sidePlank))
+        assertTrue(workouts.replaceExercise(id, initial[2].id, rowing))
+
+        reopen()
+        val updated = requireNotNull(workouts.observeWorkout(id).first()).exercises
+        assertEquals(dumbbellBench.id, updated[0].catalogExerciseId)
+        assertEquals(ExerciseType.WEIGHT_AND_REPS, updated[0].type)
+        assertEquals(rangeGoal, updated[0].goal)
+        assertEquals(sidePlank.id, updated[1].catalogExerciseId)
+        assertEquals(durationGoal, updated[1].goal)
+        assertEquals(rowing.id, updated[2].catalogExerciseId)
+        assertEquals(distanceGoal, updated[2].goal)
+    }
+
+    @Test
+    fun doubleReplaceKeepsOriginalAndRevertRestores() = runBlocking {
+        val programs = RoomProgramsRepository(database)
+        val rangeGoal = ExerciseGoal.Repetitions(6, 10)
+        programs.saveProgram(
+            TrainingProgram(
+                0,
+                "Силовая",
+                listOf(
+                    TrainingDay(
+                        0,
+                        "День В",
+                        listOf(
+                            TrainingExercise(0, "Жим штанги лёжа", 4, rangeGoal, "barbell-bench-press", ExerciseType.WEIGHT_AND_REPS),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val customDayId = programs.allPrograms.first().last().days.single().id
+        val id = requireNotNull(workouts.startWorkout(customDayId))
+        val original = exercise(id)
+        assertNull(original.originalExercise)
+        assertFalse(workouts.revertWorkoutExercise(id, original.id))
+
+        val pushup = CatalogExercise("push-up", "Отжимания", ExerciseType.REPS)
+        val dumbbellBench = CatalogExercise("dumbbell-bench-press", "Жим гантелей лёжа", ExerciseType.WEIGHT_AND_REPS)
+
+        assertTrue(workouts.replaceExercise(id, original.id, pushup))
+        assertTrue(workouts.replaceExercise(id, original.id, dumbbellBench))
+
+        reopen()
+        val twiceReplaced = exercise(id)
+        assertEquals(dumbbellBench.id, twiceReplaced.catalogExerciseId)
+        assertEquals(dumbbellBench.name, twiceReplaced.name)
+        assertEquals(
+            OriginalWorkoutExercise(
+                catalogExerciseId = "barbell-bench-press",
+                name = "Жим штанги лёжа",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                recommendedSets = 4,
+                goal = rangeGoal,
+            ),
+            twiceReplaced.originalExercise,
+        )
+
+        // With >= 1 logged set, revert must be rejected.
+        assertTrue(workouts.logSet(id, twiceReplaced, LoggedSet(1, SetResult.WeightAndReps(25.0, 8))))
+        assertFalse(workouts.revertWorkoutExercise(id, twiceReplaced.id))
+
+        // Delete the logged set and also mark an empty position removed, then revert.
+        val withSet = exercise(id)
+        requireNotNull(workouts.removeSetPosition(id, withSet, position = 1, isRecorded = true))
+        assertTrue(workouts.revertWorkoutExercise(id, twiceReplaced.id))
+
+        reopen()
+        val reverted = exercise(id)
+        assertEquals("barbell-bench-press", reverted.catalogExerciseId)
+        assertEquals("Жим штанги лёжа", reverted.name)
+        assertEquals(ExerciseType.WEIGHT_AND_REPS, reverted.type)
+        assertEquals(4, reverted.recommendedSets)
+        assertEquals(rangeGoal, reverted.goal)
+        assertNull(reverted.originalExercise)
+        assertEquals(emptySet<Int>(), reverted.removedPositions)
     }
 
     private suspend fun exercise(id: Long): WorkoutExercise =

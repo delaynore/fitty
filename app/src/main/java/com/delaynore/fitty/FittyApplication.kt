@@ -7,17 +7,24 @@ import androidx.room.Room
 import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.updates.GitHubUpdateService
 import com.delaynore.fitty.data.updates.UpdateService
+import com.delaynore.fitty.domain.TimerSignalPlayer
 import com.delaynore.fitty.platform.updates.AndroidUpdateInstaller
 import com.delaynore.fitty.platform.updates.SharedPreferencesUpdateAttemptStore
 import com.delaynore.fitty.platform.updates.UpdateInstaller
+import com.delaynore.fitty.platform.workout.AndroidTimerSignalPlayer
 import com.delaynore.fitty.platform.workout.SetTimerSignals
+import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutPreferencesStore
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutTimerStore
-import com.delaynore.fitty.platform.workout.playSetTimerCue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 
 open class FittyApplication : Application() {
     internal open val databaseName = DATABASE_NAME
 
+    private val signalScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var fallbackTimerSignalPlayer: TimerSignalPlayer? = null
     private var container: AppContainer? = null
 
     internal fun appContainer(restoredState: Bundle?): AppContainer =
@@ -26,11 +33,22 @@ open class FittyApplication : Application() {
     private var room: FittyDatabase? = null
 
     internal val database: FittyDatabase
-        get() = room ?: Room.databaseBuilder(this, FittyDatabase::class.java, databaseName).build().also { room = it }
+        get() = room ?: buildDatabase().also { room = it }
+
+    internal open fun buildDatabase(): FittyDatabase =
+        Room.databaseBuilder(this, FittyDatabase::class.java, databaseName).build()
 
     internal open fun workoutTimerElapsedRealtime(): Long = SystemClock.elapsedRealtime()
 
-    internal val setTimerSignals by lazy { SetTimerSignals(this) }
+    internal val setTimerSignals by lazy {
+        SetTimerSignals(
+            context = this,
+            fallbackScope = signalScope,
+            nowMillis = ::workoutTimerElapsedRealtime,
+            awaitDeadline = ::awaitSetTimerDeadline,
+            playSignal = ::playSetTimerSignal,
+        )
+    }
 
     internal open suspend fun awaitSetTimerDeadline(deadlineMillis: Long) {
         var remainingMillis = deadlineMillis - workoutTimerElapsedRealtime()
@@ -40,13 +58,28 @@ open class FittyApplication : Application() {
         }
     }
 
-    internal open suspend fun playSetTimerSignal() = playSetTimerCue(this)
+    internal open suspend fun playSetTimerSignal() {
+        val currentContainer = container
+        if (currentContainer != null) {
+            currentContainer.timerSignalPlayer.playTimerSignal(currentContainer.workoutPreferences.preferences.value)
+        } else {
+            val prefs = SharedPreferencesWorkoutPreferencesStore(this, databaseName).preferences.value
+            val player = fallbackTimerSignalPlayer ?: createTimerSignalPlayer(signalScope).also {
+                fallbackTimerSignalPlayer = it
+            }
+            player.playTimerSignal(prefs)
+        }
+    }
+
+    internal open fun createTimerSignalPlayer(scope: CoroutineScope): TimerSignalPlayer =
+        AndroidTimerSignalPlayer(this, scope)
 
     internal open val updateService: UpdateService by lazy { GitHubUpdateService(this) }
     internal val updateAttemptStore by lazy { SharedPreferencesUpdateAttemptStore(this, databaseName) }
     internal open val updateInstaller: UpdateInstaller by lazy { AndroidUpdateInstaller(this, updateAttemptStore) }
 
     internal fun clearAppContainer() {
+        fallbackTimerSignalPlayer?.stop()
         container?.close()
         container = null
     }
@@ -60,6 +93,7 @@ open class FittyApplication : Application() {
     internal fun deleteDatabase() {
         closeDatabase()
         SharedPreferencesUpdateAttemptStore.clear(this, databaseName)
+        SharedPreferencesWorkoutPreferencesStore.clear(this, databaseName)
         SharedPreferencesWorkoutTimerStore.clear(this, databaseName)
         deleteDatabase(databaseName)
     }

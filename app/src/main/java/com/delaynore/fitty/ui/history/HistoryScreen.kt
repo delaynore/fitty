@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.history
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,22 +11,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +38,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.FullWrapText
+import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.SetFields
@@ -56,12 +59,17 @@ private val HistoryDateFormat = DateTimeFormatter.ofPattern("d MMMM uuuu", Local
 private val HistoryTimeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.forLanguageTag("ru"))
 
 @Composable
-internal fun HistoryScreen(viewModel: HistoryViewModel, onOpen: (Long) -> Unit) {
+internal fun HistoryScreen(
+    viewModel: HistoryViewModel,
+    listState: LazyListState = rememberLazyListState(),
+    onOpen: (Long) -> Unit,
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val state = uiState.history
 
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = listState,
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -76,14 +84,20 @@ internal fun HistoryScreen(viewModel: HistoryViewModel, onOpen: (Long) -> Unit) 
                 Card(
                     onClick = { onOpen(workout.id) },
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         workout.finishedAtMillis?.let {
                             WorkoutDate(it)
                         }
-                        Text(workout.dayName, style = MaterialTheme.typography.titleLarge)
-                        Text(workout.programName, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ListTitleText(
+                            workout.dayName,
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        ListTitleText(
+                            workout.programName,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -94,6 +108,7 @@ internal fun HistoryScreen(viewModel: HistoryViewModel, onOpen: (Long) -> Unit) 
 @Composable
 internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    BackHandler(enabled = state.saving) {}
     val details = state.details.takeIf { state.workoutId == id }
     var confirmingDeletion by rememberSaveable(id) { mutableStateOf(false) }
     val workout = details?.workout?.takeIf { it.summary.id == id }
@@ -117,9 +132,9 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
             workout.summary.finishedAtMillis?.let { WorkoutDate(it) }
             Text(workout.summary.programName, color = MaterialTheme.colorScheme.onSurfaceVariant)
             workout.exercises.forEach { exercise ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                        Text(
+                        FullWrapText(
                             exercise.name,
                             Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.titleLarge,
@@ -187,26 +202,20 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
                 confirmingDeletion = false
             }
         }
-        AlertDialog(
-            onDismissRequest = closeConfirmation,
-            title = { Text("Удалить тренировку?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(workout.summary.dayName, style = MaterialTheme.typography.titleMedium)
-                    workout.summary.finishedAtMillis?.let { WorkoutDate(it) }
-                    Text("Все записанные подходы будут удалены из истории.")
-                    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = viewModel::deleteWorkout, enabled = !state.saving) {
-                    Text("Удалить тренировку", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = closeConfirmation, enabled = !state.saving) { Text("Отмена") }
-            },
-        )
+        FittyConfirmationSheet(
+            title = "Удалить тренировку?",
+            confirmLabel = "Удалить тренировку",
+            dismissLabel = "Отмена",
+            onConfirm = viewModel::deleteWorkout,
+            onDismiss = closeConfirmation,
+            destructive = true,
+            busy = state.saving,
+        ) {
+            Text(workout.summary.dayName, style = MaterialTheme.typography.titleMedium)
+            workout.summary.finishedAtMillis?.let { WorkoutDate(it) }
+            Text("Все записанные подходы будут удалены из истории.")
+            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
     }
 }
 
@@ -227,7 +236,6 @@ private fun WorkoutDate(millis: Long) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditSetSheet(
     exerciseName: String,
@@ -246,9 +254,9 @@ private fun EditSetSheet(
     var weight by rememberSaveable { mutableStateOf(original.weight) }
     var measure by rememberSaveable { mutableStateOf(original.measure) }
     val input = original.copy(weight = weight, measure = measure, errors = setErrors)
-    ModalBottomSheet(
-        onDismissRequest = { if (!saving) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    FittyModalSheet(
+        onDismissRequest = onDismiss,
+        dismissible = !saving,
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),

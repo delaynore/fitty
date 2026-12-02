@@ -39,7 +39,7 @@ internal sealed interface UpdateInstallState {
     val canCheckForUpdates: Boolean get() = canStartAnotherUpdate || this is PermissionDenied
 }
 
-internal data class SettingsUiState(
+internal data class UpdateUiState(
     val installedApp: InstalledApp,
     val updateCheck: UpdateCheckState = UpdateCheckState.Idle,
     val updateInstall: UpdateInstallState = UpdateInstallState.Idle,
@@ -56,7 +56,7 @@ internal class UpdateCoordinator(
     pendingPermissionVersionCode: Long? = null,
 ) {
     private val pendingPermissionApk = pendingPermissionPath?.let(::File)
-    private val state = MutableStateFlow(SettingsUiState(installedApp, updateInstall =
+    private val state = MutableStateFlow(UpdateUiState(installedApp, updateInstall =
         if (pendingPermissionApk != null && pendingPermissionVersionCode != null)
             UpdateInstallState.RequestingPermission(pendingPermissionApk, pendingPermissionVersionCode)
         else UpdateInstallState.Idle))
@@ -76,13 +76,13 @@ internal class UpdateCoordinator(
         scope.launch { state.update { it.copy(updateCheck = UpdateCheckState.Checked(updateService.checkForUpdate(it.installedApp.versionCode))) } }
     }
 
-    fun startUpdate(hasUnsavedInput: Boolean) {
+    fun startUpdate() {
         val update = availableUpdate() ?: return
         if (!state.value.updateInstall.canStartAnotherUpdate) return
         setInstall(UpdateInstallState.CheckingWorkout)
         scope.launch {
             try {
-                if (hasUnsavedInput || workouts.hasInProgressWorkout()) setInstall(UpdateInstallState.Warning) else download(update)
+                if (workouts.hasInProgressWorkout()) setInstall(UpdateInstallState.Warning) else download(update)
             } catch (_: StorageException) { setInstall(UpdateInstallState.WorkoutCheckFailed) }
         }
     }

@@ -1,6 +1,9 @@
 package com.delaynore.fitty.data.workouts
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
+import com.delaynore.fitty.domain.resolveFirstSetSuggestions
+import com.delaynore.fitty.domain.transferWorkoutGoal
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
@@ -14,12 +17,26 @@ internal class FakeWorkoutsRepository(
 
     override val inProgressWorkout = sessions.map { saved ->
         saved.values.firstOrNull { it.summary.finishedAtMillis == null }?.let {
-            InProgressWorkout(it.summary.id, it.summary.dayName, it.exercises.sumOf { exercise -> exercise.sets.size })
+            InProgressWorkout(
+                id = it.summary.id,
+                dayName = it.summary.dayName,
+                setCount = it.exercises.sumOf { exercise -> exercise.sets.size },
+                programId = it.summary.programId,
+                programName = it.summary.programName,
+            )
         }
     }
     override val history = sessions.map { saved -> saved.values.map { it.summary }.filter { it.finishedAtMillis != null } }
     override fun observeWorkout(id: Long) = sessions.map { it[id] }
     override suspend fun hasInProgressWorkout() = activeSession() != null
+
+    override suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> {
+        val current = sessions.value[sessionId] ?: return emptyMap()
+        val completed = sessions.value.values
+            .filter { it.summary.finishedAtMillis != null }
+            .sortedWith(compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }.thenByDescending { it.summary.id })
+        return resolveFirstSetSuggestions(current, completed)
+    }
 
     override suspend fun startWorkout(dayId: Long): Long? {
         activeSession()?.let { return it.summary.id }
@@ -36,16 +53,48 @@ internal class FakeWorkoutsRepository(
         return true
     }
 
-    override suspend fun replaceExercise(sessionId: Long, exerciseId: Long, sourceCatalogId: String, replacement: CatalogExercise) =
-        editExercise(sessionId, exerciseId) { exercise ->
+    override suspend fun replaceExercise(sessionId: Long, exerciseId: Long, replacement: CatalogExercise): Boolean {
+        val session = sessions.value[sessionId]?.takeIf { it.summary.finishedAtMillis == null } ?: return false
+        val current = session.exercises.find { it.id == exerciseId } ?: return false
+        if (current.sets.isNotEmpty() || !replacement.isEligibleWorkoutReplacementFor(current.type, current.catalogExerciseId)) {
+            return false
+        }
+        return editExercise(sessionId, exerciseId) { exercise ->
+            val original = exercise.originalExercise ?: OriginalWorkoutExercise(
+                catalogExerciseId = exercise.catalogExerciseId,
+                name = exercise.name,
+                type = exercise.type,
+                recommendedSets = exercise.recommendedSets,
+                goal = exercise.goal,
+            )
             exercise.copy(
                 name = replacement.name,
                 catalogExerciseId = replacement.id,
                 type = replacement.type,
-                goal = exercise.goal.takeIf { exercise.type == replacement.type },
+                goal = transferWorkoutGoal(exercise.goal, exercise.type, replacement.type),
                 removedPositions = emptySet(),
+                originalExercise = original,
             )
         }
+    }
+
+    override suspend fun revertWorkoutExercise(sessionId: Long, exerciseId: Long): Boolean {
+        val session = sessions.value[sessionId]?.takeIf { it.summary.finishedAtMillis == null } ?: return false
+        val current = session.exercises.find { it.id == exerciseId } ?: return false
+        val original = current.originalExercise ?: return false
+        if (current.sets.isNotEmpty()) return false
+        return editExercise(sessionId, exerciseId) { exercise ->
+            exercise.copy(
+                name = original.name,
+                catalogExerciseId = original.catalogExerciseId,
+                type = original.type,
+                recommendedSets = original.recommendedSets,
+                goal = original.goal,
+                removedPositions = emptySet(),
+                originalExercise = null,
+            )
+        }
+    }
 
     override suspend fun logSet(sessionId: Long, expectedExercise: WorkoutExercise, set: LoggedSet) =
         editExercise(sessionId, expectedExercise.id) { it.copy(sets = it.sets + set.copy(id = nextSetId++), hasEverLoggedSet = true) }
@@ -74,7 +123,12 @@ internal class FakeWorkoutsRepository(
 
     override suspend fun finishWorkout(sessionId: Long): Boolean {
         val session = sessions.value[sessionId] ?: return false
-        sessions.value += sessionId to session.copy(summary = session.summary.copy(finishedAtMillis = 1L))
+        val withSets = session.exercises.filter { it.sets.isNotEmpty() }
+        if (withSets.isEmpty()) return false
+        sessions.value += sessionId to session.copy(
+            summary = session.summary.copy(finishedAtMillis = nextSetId++),
+            exercises = withSets,
+        )
         return true
     }
 

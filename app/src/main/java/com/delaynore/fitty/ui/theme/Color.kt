@@ -1,0 +1,90 @@
+package com.delaynore.fitty.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Brand and surface palette
+internal val BrandBackground = Color(0xFF0B0E0B)
+internal val BrandSurface = Color(0xFF141914)
+internal val BrandSurfaceElevated = Color(0xFF1C231C)
+internal val BrandSurfaceControl = Color(0xFF252D24)
+internal val BrandSurfaceHairline = Color(0xFF222B22)
+internal val BrandSurfaceDivider = Color(0xFF202720)
+internal val BrandSurfaceSlider = Color(0xFF101510)
+internal val BrandSurfaceSliderBorder = Color(0xFF263025)
+internal val BrandOutline = Color(0xFF343E33)
+internal val BrandOutlineStrong = Color(0xFF4B5849)
+internal val BrandOutlineDim = Color(0xFF81907D)
+
+internal val BrandPrimary = Color(0xFFC5FA55)
+internal val BrandOnPrimary = Color(0xFF1A2506)
+internal val BrandPrimaryContainer = Color(0xFF303E1B)
+internal val BrandPrimaryBorder = Color(0xFF4A6128)
+internal val BrandOnPrimaryContainer = Color(0xFFDDFF98)
+internal val BrandBadgeDone = Color(0xFF1F2B0D)
+internal val BrandLockChipBg = Color(0xFF172013)
+internal val BrandLockChipBorder = Color(0xFF3F5227)
+internal val BrandRevertBarBg = Color(0xFF1A2414)
+
+internal val BrandText = Color(0xFFF0F3EA)
+internal val BrandTextMuted = Color(0xFFB6C1B3)
+internal val BrandInverseSurface = Color(0xFFF0F3EA)
+internal val BrandInverseOnSurface = Color(0xFF0B0E0B)
+internal val BrandScrim = Color(0xCC0B0E0B)
+
+// Domain semantic colors
+internal val SemanticTextDim = Color(0xFF81907D)
+internal val SemanticTextPlaceholder = Color(0xFF728070)
+internal val SemanticTextDisabled = Color(0xFF5A665A)
+
+internal val SemanticError = Color(0xFFFFB4AB)
+internal val SemanticOnError = Color(0xFF361C1A)
+internal val SemanticErrorContainer = Color(0xFF361C1A)
+internal val SemanticOnErrorContainer = Color(0xFFFFB4AB)
+internal val SemanticErrorBorder = Color(0xFF6E3631)
+
+internal val SemanticLoadHeavy = Color(0xFFF59E42)
+internal val SemanticLoadLight = Color(0xFF5CC8FA)
+internal val SemanticLoadLightContainer = Color(0xFF132531)
+internal val SemanticLoadLightBorder = Color(0xFF2A526B)
+internal val SemanticOnLoadLightContainer = Color(0xFFBFE9FF)
+
+internal val SemanticLoadEase = Color(0xFFC09BFF)
+internal val SemanticLoadEaseContainer = Color(0xFF221933)
+internal val SemanticLoadEaseBorder = Color(0xFF55407D)
+internal val SemanticOnLoadEaseContainer = Color(0xFFE5D6FF)
+
+internal val SemanticAmber = Color(0xFFF5C469)
+internal val SemanticAmberContainer = Color(0xFF2B2416)
+internal val SemanticAmberBorder = Color(0xFF554524)
+internal val SemanticOnAmberContainer = Color(0xFFFFE0A3)
+
+internal val SemanticWarn = Color(0xFFF7D16B)
+internal val SemanticWarnContainer = Color(0xFF2C2514)
+internal val SemanticWarnBorder = Color(0xFF594A22)
+
+internal val SemanticDownContainer = Color(0xFF25221D)
+internal val SemanticOnDownContainer = Color(0xFFD7B98E)
+
+// Exercise catalog semantic tokens
+internal val ExerciseTypeWeightBg = Color(0xFF263119)
+internal val ExerciseTypeWeightFg = BrandPrimary
+internal val ExerciseTypeRepsBg = Color(0xFF1B2922)
+internal val ExerciseTypeRepsFg = Color(0xFF7EE2B8)
+internal val ExerciseTypeDurationBg = Color(0xFF162632)
+internal val ExerciseTypeDurationFg = SemanticLoadLight
+internal val ExerciseTypeDistanceBg = Color(0xFF2A2316)
+internal val ExerciseTypeDistanceFg = SemanticAmber
+internal val SemanticBodyweight = Color(0xFF8CE8C2)
+
+// Rest-timer soft guard & active workout surface tokens
+internal val GuardSurface = Color(0xFF181E18)
+internal val GuardBorder = Color(0xFF435042)
+internal val GuardIcon = Color(0xFFA3B1A0)
+internal val GuardEditedSurface = Color(0xFF232E1E)
+internal val GuardEditedBorder = Color(0xFF86A844)
+internal val GuardEditedIcon = Color(0xFFDCF2B0)
+internal val GuardArmedRowBg = Color(0xFF161E14)
+internal val SuggestionInputBg = Color(0xFF0F130F)
+internal val QuickChipBorder = Color(0xFF2B342A)
+internal val OvertimeDialBg = Color(0xFF1E2C16)
+internal val DoneCheckTint = Color(0xFF9AD43D)

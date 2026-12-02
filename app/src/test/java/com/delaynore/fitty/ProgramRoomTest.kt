@@ -16,6 +16,7 @@ import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.ui.programs.ProgramEditorViewModel
 import com.delaynore.fitty.ui.programs.ProgramEditorEvent
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,9 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -90,7 +93,7 @@ class ProgramRoomTest {
         val reloaded = requireNotNull(programs.observeProgram(saved.id).first())
         editor.openEditor(reloaded)
         editor.openDay(dayId)
-        val reopenedDay = requireNotNull(editor.uiState.value.editingDay)
+        val reopenedDay = requireNotNull(editor.uiState.first { it.editingDay != null }.editingDay)
         assertEquals(listOf("Pulldown", "Bench press"), reopenedDay.exercises.map { it.name })
         assertEquals("3", reopenedDay.exercises.first().sets)
         assertEquals(ExerciseGoal.Repetitions(10), reopenedDay.exercises.first().goal)
@@ -112,10 +115,13 @@ class ProgramRoomTest {
         val program = requireNotNull(programs.homeProgram.first())
         val day = program.days.single()
         val recordedId = requireNotNull(workouts.startWorkout(day.id))
-        val press = requireNotNull(workouts.observeWorkout(recordedId).first()).exercises.first()
+        val recordedExercises = requireNotNull(workouts.observeWorkout(recordedId).first()).exercises
+        val press = recordedExercises.first()
+        val recordedFly = recordedExercises.last()
         val loggedResult = SetResult.WeightAndReps(60.0, 6)
         assertTrue(workouts.logSet(recordedId, press, LoggedSet(1, loggedResult)))
         assertTrue(workouts.logSet(recordedId, press, LoggedSet(2, loggedResult)))
+        assertTrue(workouts.logSet(recordedId, recordedFly, LoggedSet(1, loggedResult)))
         assertTrue(workouts.finishWorkout(recordedId))
         val inProgressId = requireNotNull(workouts.startWorkout(day.id))
         val inProgress = requireNotNull(workouts.observeWorkout(inProgressId).first())
@@ -124,7 +130,10 @@ class ProgramRoomTest {
         editor.openEditor(program)
         editor.openDay(day.id)
         editor.selectExercise(card, exerciseId)
-        assertEquals(ExerciseGoal.Repetitions(8), editor.uiState.value.editingDay?.exercises?.first()?.goal)
+        assertEquals(
+            ExerciseGoal.Repetitions(8),
+            editor.uiState.first { it.editingDay?.exercises?.first()?.catalogExerciseId == card.id }.editingDay?.exercises?.first()?.goal,
+        )
         editor.changeExercise(exerciseId) { it.copy(sets = "4", target = "5") }
         editor.deleteExercise(day.exercises.last().id)
         save(editor)
@@ -148,6 +157,134 @@ class ProgramRoomTest {
         assertEquals(ExerciseGoal.Repetitions(8), history.exercises.first().goal)
     }
 
+    @Test
+    fun reorderedAndRenamedDaysKeepTheirIdsAndRestoreOrderAfterReopen() = withRoom {
+        val dayA = TrainingDay(0, "Push", listOf(TrainingExercise(0, "Bench", 3, ExerciseGoal.Repetitions(8))))
+        val dayB = TrainingDay(0, "Pull", listOf(TrainingExercise(0, "Row", 3, ExerciseGoal.Repetitions(10))))
+        val dayC = TrainingDay(0, "Legs", listOf(TrainingExercise(0, "Squat", 4, ExerciseGoal.Repetitions(6))))
+        programs.saveProgram(TrainingProgram(0, "PPL", listOf(dayA, dayB, dayC)))
+        val saved = requireNotNull(programs.homeProgram.first())
+        val originalIds = saved.days.associate { it.name to it.id }
+
+        val reordered = listOf(
+            saved.days[2].copy(name = "Lower body"),
+            saved.days[0],
+            saved.days[1],
+        )
+        programs.saveProgram(saved.copy(days = reordered))
+
+        reopen()
+        val reloaded = requireNotNull(programs.observeProgram(saved.id).first())
+        assertEquals(listOf("Lower body", "Push", "Pull"), reloaded.days.map { it.name })
+        assertEquals(
+            listOf(originalIds["Legs"], originalIds["Push"], originalIds["Pull"]),
+            reloaded.days.map { it.id },
+        )
+        val selection = programs.allPrograms.first().single()
+        assertEquals(listOf("Lower body", "Push", "Pull"), selection.days.map { it.name })
+    }
+
+    @Test
+    fun savesAlternatingWeeksLightRuleRepRangeProgressionAndManualLightGoal() = withRoom {
+        val exercise = TrainingExercise(
+            id = 0,
+            name = "Bench press",
+            recommendedSets = 4,
+            goal = ExerciseGoal.Repetitions(8, 12),
+            type = ExerciseType.WEIGHT_AND_REPS,
+            progressionEnabled = false,
+            lightManualOverride = true,
+            lightRecommendedSets = 3,
+            lightGoal = ExerciseGoal.Repetitions(6, 10),
+        )
+        programs.saveProgram(
+            TrainingProgram(
+                id = 0,
+                name = "Heavy / Light",
+                days = listOf(TrainingDay(0, "Upper", listOf(exercise))),
+                alternatingWeeks = true,
+                lightWeekRule = LightWeekRule.FEWER_SETS,
+            ),
+        )
+
+        reopen()
+        val reloaded = requireNotNull(programs.homeProgram.first())
+        assertTrue(reloaded.alternatingWeeks)
+        assertEquals(LightWeekRule.FEWER_SETS, reloaded.lightWeekRule)
+        val savedExercise = reloaded.days.single().exercises.single()
+        assertEquals(4, savedExercise.recommendedSets)
+        assertEquals(ExerciseGoal.Repetitions(8, 12), savedExercise.goal)
+        assertFalse(savedExercise.progressionEnabled)
+        assertTrue(savedExercise.lightManualOverride)
+        assertEquals(3, savedExercise.lightRecommendedSets)
+        assertEquals(ExerciseGoal.Repetitions(6, 10), savedExercise.lightGoal)
+
+        val selection = programs.allPrograms.first().single()
+        assertTrue(selection.alternatingWeeks)
+        assertEquals(LightWeekRule.FEWER_SETS, selection.lightWeekRule)
+        assertEquals(ExerciseGoal.Repetitions(8, 12), selection.days.single().exercises.single().goal)
+    }
+
+    @Test
+    fun deletingActiveProgramPromotesNextAndPreservesWorkoutHistoryAndActiveSession() = withRoom {
+        val day1 = TrainingDay(0, "Day 1", listOf(TrainingExercise(0, "Bench", 3, ExerciseGoal.Repetitions(8))))
+        val day2 = TrainingDay(0, "Day 2", listOf(TrainingExercise(0, "Squat", 3, ExerciseGoal.Repetitions(5))))
+        programs.saveProgram(TrainingProgram(0, "First", listOf(day1)))
+        assertEquals("First", programs.homeProgram.first()?.name)
+        programs.saveProgram(TrainingProgram(0, "Second", listOf(day2)))
+        assertEquals("First", programs.homeProgram.first()?.name)
+
+        val first = requireNotNull(programs.homeProgram.first())
+        val firstDay = first.days.single()
+        val completedId = requireNotNull(workouts.startWorkout(firstDay.id))
+        val exercise = requireNotNull(workouts.observeWorkout(completedId).first()).exercises.single()
+        assertTrue(workouts.logSet(completedId, exercise, LoggedSet(1, SetResult.WeightAndReps(60.0, 8))))
+        assertTrue(workouts.finishWorkout(completedId))
+        val activeId = requireNotNull(workouts.startWorkout(firstDay.id))
+
+        programs.deleteProgram(first.id)
+
+        reopen()
+        assertEquals(listOf("Second"), programs.allPrograms.first().map { it.name })
+        assertEquals("Second", programs.homeProgram.first()?.name)
+        assertEquals(listOf(completedId), workouts.history.first().map { it.id })
+        assertEquals(activeId, workouts.inProgressWorkout.first()?.id)
+
+        val secondId = requireNotNull(programs.homeProgram.first()).id
+        programs.deleteProgram(secondId)
+        assertNull(programs.homeProgram.first())
+        assertTrue(programs.allPrograms.first().isEmpty())
+    }
+
+    @Test
+    fun workoutSessionLinksToProgramByIdEvenAfterProgramRename() = withRoom {
+        val day = TrainingDay(0, "Full body", listOf(TrainingExercise(0, "Squat", 3, ExerciseGoal.Repetitions(8))))
+        programs.saveProgram(TrainingProgram(0, "Old Name", listOf(day)))
+        val saved = requireNotNull(programs.homeProgram.first())
+        val dayId = saved.days.single().id
+
+        val completedId = requireNotNull(workouts.startWorkout(dayId))
+        val exercise = requireNotNull(workouts.observeWorkout(completedId).first()).exercises.single()
+        assertTrue(workouts.logSet(completedId, exercise, LoggedSet(1, SetResult.WeightAndReps(80.0, 8))))
+        assertTrue(workouts.finishWorkout(completedId))
+        val activeId = requireNotNull(workouts.startWorkout(dayId))
+
+        programs.saveProgram(saved.copy(name = "New Name"))
+
+        reopen()
+        val inProgress = requireNotNull(workouts.inProgressWorkout.first())
+        assertEquals(activeId, inProgress.id)
+        assertEquals(saved.id, inProgress.programId)
+        assertEquals("Old Name", inProgress.programName)
+        assertTrue(inProgress.matchesProgram(saved.id, "New Name"))
+        assertFalse(inProgress.matchesProgram(saved.id + 1, "Old Name"))
+
+        val summary = workouts.history.first().single()
+        assertEquals(saved.id, summary.programId)
+        assertTrue(summary.matchesProgram(saved.id, "New Name"))
+        assertFalse(summary.matchesProgram(saved.id + 1, "Old Name"))
+    }
+
     private fun withRoom(verify: suspend () -> Unit) = runBlocking {
         withTimeout(5_000) { verify() }
     }
@@ -160,7 +297,7 @@ class ProgramRoomTest {
             .build()
         programs = RoomProgramsRepository(database)
         workouts = RoomWorkoutsRepository(database)
-        editor = ProgramEditorViewModel(programs) { 0L }
+        editor = ProgramEditorViewModel(programs, { 0L }, workouts)
     }
 
     private suspend fun save(editor: ProgramEditorViewModel) {

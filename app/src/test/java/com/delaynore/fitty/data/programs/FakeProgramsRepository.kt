@@ -10,7 +10,16 @@ internal class FakeProgramsRepository : ProgramsRepository {
 
     override val homeProgram = combine(programs, selectedId) { saved, id -> saved[id] }
     override val allPrograms = combine(programs, selectedId) { saved, id ->
-        saved.values.map { ProgramSelection(it.id, it.name, it.id == id) }
+        saved.values.map {
+            ProgramSelection(
+                id = it.id,
+                name = it.name,
+                selected = it.id == id,
+                days = it.days,
+                alternatingWeeks = it.alternatingWeeks,
+                lightWeekRule = it.lightWeekRule,
+            )
+        }
     }
 
     override fun observeProgram(id: Long) = programs.map { it[id] }
@@ -21,8 +30,17 @@ internal class FakeProgramsRepository : ProgramsRepository {
     }
 
     override suspend fun saveProgram(program: TrainingProgram) {
+        val hadNoPrograms = programs.value.isEmpty()
         val id = program.id.takeIf { it > 0 } ?: ((programs.value.keys.maxOrNull() ?: 0L) + 1)
         programs.value += id to program.copy(id = id)
-        if (selectedId.value == null) selectedId.value = id
+        if (hadNoPrograms) selectedId.value = id
+    }
+
+    override suspend fun deleteProgram(id: Long) {
+        val wasSelected = selectedId.value == id
+        programs.value -= id
+        if (wasSelected) {
+            selectedId.value = programs.value.keys.minOrNull()
+        }
     }
 }
