@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="fitty_primary">#C5FA55</color>
+    <color name="notif_title">#1B241A</color>
+    <color name="notif_subtitle">#4D5A4B</color>
+    <color name="notif_accent">#3D6900</color>
+    <color name="notif_btn_primary_bg">#C5FA55</color>
+    <color name="notif_btn_primary_fg">#1A2506</color>
+    <color name="notif_btn_tonal_bg">#E6F5C4</color>
+    <color name="notif_btn_tonal_stroke">#A8D654</color>
+    <color name="notif_btn_tonal_fg">#284500</color>
+    <color name="notif_btn_outline_stroke">#9AA898</color>
+    <color name="notif_btn_outline_fg">#1B241A</color>
+    <color name="notif_goal_pill_bg">#E6F5C4</color>
+    <color name="notif_goal_pill_fg">#284500</color>
 </resources>

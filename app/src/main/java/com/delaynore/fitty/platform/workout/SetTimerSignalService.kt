@@ -413,46 +413,51 @@ internal class SetTimerSignalService : Service() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
                 val subtitle = formatTimerNotificationTitle(exercise.exerciseName, exercise.setNumber, exercise.totalSets)
-                val remoteViews = RemoteViews(packageName, R.layout.notification_live_exercise).apply {
-                    setInt(
-                        R.id.notif_root,
-                        "setBackgroundResource",
-                        if (readout.isOvertime) R.drawable.bg_notif_card_overtime else R.drawable.bg_notif_card,
-                    )
-                    setTextViewText(R.id.notif_kind_label, "ТАЙМЕР")
-                    setTextViewText(R.id.notif_subtitle, subtitle)
-                    setOnClickPendingIntent(R.id.notif_action_stop, stopPending)
-                    setViewVisibility(R.id.notif_goal_pill, if (readout.isOvertime) View.VISIBLE else View.GONE)
-                    val goalAt = exercise.goalAtMillis
-                    when {
-                        goalAt == null -> {
-                            val base = systemElapsedNow + (exercise.startedAtMillis - now)
-                            setChronometer(R.id.notif_chronometer, base, null, true)
-                            setChronometerCountDown(R.id.notif_chronometer, false)
-                            setProgressBar(R.id.notif_progress, 100, (readout.progress * 100).toInt().coerceIn(5, 100), false)
-                        }
-                        readout.isOvertime -> {
-                            val base = systemElapsedNow + (goalAt - now)
-                            setChronometer(R.id.notif_chronometer, base, "+%s", true)
-                            setChronometerCountDown(R.id.notif_chronometer, false)
-                            setProgressBar(R.id.notif_progress, 100, 100, false)
-                        }
-                        else -> {
-                            val base = systemElapsedNow + (goalAt - now)
-                            setChronometer(R.id.notif_chronometer, base, null, true)
-                            setChronometerCountDown(R.id.notif_chronometer, true)
-                            val remainingPct = ((1f - readout.progress) * 100f).toInt().coerceIn(3, 100)
-                            setProgressBar(R.id.notif_progress, 100, remainingPct, false)
+                val bindExerciseViews: (Int, Boolean) -> RemoteViews = { layoutId, includeProgress ->
+                    RemoteViews(packageName, layoutId).apply {
+                        setTextViewText(R.id.notif_kind_label, "ТАЙМЕР")
+                        setTextViewText(R.id.notif_subtitle, subtitle)
+                        setOnClickPendingIntent(R.id.notif_action_stop, stopPending)
+                        setViewVisibility(R.id.notif_goal_pill, if (readout.isOvertime) View.VISIBLE else View.GONE)
+                        val goalAt = exercise.goalAtMillis
+                        when {
+                            goalAt == null -> {
+                                val base = systemElapsedNow + (exercise.startedAtMillis - now)
+                                setChronometer(R.id.notif_chronometer, base, null, true)
+                                setChronometerCountDown(R.id.notif_chronometer, false)
+                                if (includeProgress) {
+                                    setProgressBar(R.id.notif_progress, 100, (readout.progress * 100).toInt().coerceIn(5, 100), false)
+                                }
+                            }
+                            readout.isOvertime -> {
+                                val base = systemElapsedNow + (goalAt - now)
+                                setChronometer(R.id.notif_chronometer, base, "+%s", true)
+                                setChronometerCountDown(R.id.notif_chronometer, false)
+                                if (includeProgress) {
+                                    setProgressBar(R.id.notif_progress, 100, 100, false)
+                                }
+                            }
+                            else -> {
+                                val base = systemElapsedNow + (goalAt - now)
+                                setChronometer(R.id.notif_chronometer, base, null, true)
+                                setChronometerCountDown(R.id.notif_chronometer, true)
+                                if (includeProgress) {
+                                    val remainingPct = ((1f - readout.progress) * 100f).toInt().coerceIn(3, 100)
+                                    setProgressBar(R.id.notif_progress, 100, remainingPct, false)
+                                }
+                            }
                         }
                     }
                 }
+                val collapsedViews = bindExerciseViews(R.layout.notification_live_exercise_collapsed, false)
+                val expandedViews = bindExerciseViews(R.layout.notification_live_exercise, true)
                 builder
                     .setContentTitle(subtitle)
                     .setContentText(formatExerciseNotificationText(readout))
                     .setContentIntent(openPending)
                     .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-                    .setCustomContentView(remoteViews)
-                    .setCustomBigContentView(remoteViews)
+                    .setCustomContentView(collapsedViews)
+                    .setCustomBigContentView(expandedViews)
             }
             rest != null -> {
                 val remainingMillis = (rest.deadlineMillis - now).coerceAtLeast(0L)
@@ -488,22 +493,28 @@ internal class SetTimerSignalService : Service() {
                 val total = rest.totalDurationMillis.coerceAtLeast(1_000L)
                 val restPct = ((remainingMillis.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
                 val base = systemElapsedNow + (rest.deadlineMillis - now)
-                val remoteViews = RemoteViews(packageName, R.layout.notification_live_rest).apply {
-                    setTextViewText(R.id.notif_kind_label, "ОТДЫХ")
-                    setChronometer(R.id.notif_chronometer, base, null, true)
-                    setChronometerCountDown(R.id.notif_chronometer, true)
-                    setTextViewText(R.id.notif_subtitle, restSubtitle)
-                    setOnClickPendingIntent(R.id.notif_action_plus30, plus30Pending)
-                    setOnClickPendingIntent(R.id.notif_action_reset, resetPending)
-                    setProgressBar(R.id.notif_progress, 100, restPct, false)
+                val bindRestViews: (Int, Boolean) -> RemoteViews = { layoutId, includeProgress ->
+                    RemoteViews(packageName, layoutId).apply {
+                        setTextViewText(R.id.notif_kind_label, "ОТДЫХ")
+                        setChronometer(R.id.notif_chronometer, base, null, true)
+                        setChronometerCountDown(R.id.notif_chronometer, true)
+                        setTextViewText(R.id.notif_subtitle, restSubtitle)
+                        setOnClickPendingIntent(R.id.notif_action_plus30, plus30Pending)
+                        setOnClickPendingIntent(R.id.notif_action_reset, resetPending)
+                        if (includeProgress) {
+                            setProgressBar(R.id.notif_progress, 100, restPct, false)
+                        }
+                    }
                 }
+                val collapsedViews = bindRestViews(R.layout.notification_live_rest_collapsed, false)
+                val expandedViews = bindRestViews(R.layout.notification_live_rest, true)
                 builder
                     .setContentTitle("Таймер отдыха")
                     .setContentText(formatRestNotificationText(remainingSec))
                     .setContentIntent(openPending)
                     .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-                    .setCustomContentView(remoteViews)
-                    .setCustomBigContentView(remoteViews)
+                    .setCustomContentView(collapsedViews)
+                    .setCustomBigContentView(expandedViews)
             }
             else -> {
                 val open = PendingIntent.getActivity(

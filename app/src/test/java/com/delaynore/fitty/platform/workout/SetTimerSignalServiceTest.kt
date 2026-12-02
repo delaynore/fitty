@@ -166,7 +166,7 @@ class SetTimerSignalServiceTest {
             assertEquals(R.drawable.ic_notification_fitty, exerciseNotification.smallIcon.resId)
             assertEquals("Планка · подход 2 из 3", exerciseNotification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
             assertEquals("Цель ✓ · +0:05", exerciseNotification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString())
-            assertEquals(R.layout.notification_live_exercise, exerciseNotification.contentView?.layoutId)
+            assertEquals(R.layout.notification_live_exercise_collapsed, exerciseNotification.contentView?.layoutId)
             assertEquals(R.layout.notification_live_exercise, exerciseNotification.bigContentView?.layoutId)
 
             application.setTimerSignals.clearExerciseNotification("ex-1")
@@ -184,7 +184,7 @@ class SetTimerSignalServiceTest {
             val restNotification = service.buildNotification()
             assertEquals("Таймер отдыха", restNotification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
             assertEquals("Отдых · 1:30", restNotification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString())
-            assertEquals(R.layout.notification_live_rest, restNotification.contentView?.layoutId)
+            assertEquals(R.layout.notification_live_rest_collapsed, restNotification.contentView?.layoutId)
             assertEquals(R.layout.notification_live_rest, restNotification.bigContentView?.layoutId)
         } finally {
             application.setTimerSignals.cancelWorkout(42L)

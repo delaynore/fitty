@@ -617,7 +617,9 @@ private fun WorkoutHeader(
             }
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 76.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -645,15 +647,20 @@ private fun WorkoutHeader(
                     }
                 }
             }
-            if (showRestRing) {
-                RestTimerRing(
-                    remainingMillis = remainingRestMillis,
-                    totalDurationMillis = restTotalDurationMillis,
-                    defaultSeconds = restDefaultSeconds,
-                    pulseTrigger = pulseTrigger,
-                    onTap = if (remainingRestMillis > 0L) onResetRest else onStartRest,
-                    onLongPress = onLongPressRest,
-                )
+            Box(
+                modifier = Modifier.size(76.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (showRestRing) {
+                    RestTimerRing(
+                        remainingMillis = remainingRestMillis,
+                        totalDurationMillis = restTotalDurationMillis,
+                        defaultSeconds = restDefaultSeconds,
+                        pulseTrigger = pulseTrigger,
+                        onTap = if (remainingRestMillis > 0L) onResetRest else onStartRest,
+                        onLongPress = onLongPressRest,
+                    )
+                }
             }
         }
     }
@@ -1134,13 +1141,15 @@ private fun WorkoutSetList(
         )
     }
     if (exercise.type == ExerciseType.DURATION) {
-        val manualPosition = activePosition
+        val durationActivePosition = activePosition
+            ?: if (exercise.sets.isEmpty() && lastPosition < Int.MAX_VALUE) lastPosition + 1 else null
+        val manualPosition = durationActivePosition
         val manualInput = manualPosition?.let { rows.inputs[it] } ?: SetInput(ExerciseType.DURATION)
         DurationExerciseWorkspace(
             exercise = exercise,
             timer = timer,
             sessionTargetSeconds = sessionDurationTargetSeconds,
-            activePosition = activePosition,
+            activePosition = durationActivePosition,
             manualInput = manualInput,
             saving = saving,
             nowMillis = setTimerNowMillis,
@@ -1733,53 +1742,69 @@ private fun SingleMeasureCapsuleInput(
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
+            val measureText = field.text.ifEmpty { placeholderText.ifBlank { "—" } }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
             ) {
-                BasicTextField(
-                    value = field,
-                    onValueChange = { rawNext ->
-                        val normalized = rawNext.text.normalizeSingleLineInput()
-                        val next = if (normalized == rawNext.text) {
-                            rawNext
-                        } else {
-                            val start = rawNext.selection.start.coerceIn(0, normalized.length)
-                            val end = rawNext.selection.end.coerceIn(0, normalized.length)
-                            rawNext.copy(text = normalized, selection = TextRange(start, end))
-                        }
-                        val changed = next.text != field.text
-                        field = next
-                        if (changed) onValueChange(next.text)
-                    },
-                    enabled = enabled,
-                    singleLine = true,
-                    textStyle = valueStyle,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
-                    interactionSource = interactionSource,
-                    cursorBrush = SolidColor(if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
-                    modifier = fieldModifier
-                        .focusRequester(localFocusRequester)
+                Box(
+                    modifier = Modifier
                         .height(32.dp)
-                        .width(IntrinsicSize.Min)
-                        .widthIn(min = 18.dp),
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier.height(32.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (field.text.isEmpty()) {
-                                Text(
-                                    text = placeholderText.ifBlank { "—" },
-                                    style = valueStyle.copy(color = FittyTheme.colors.textPlaceholder),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
+                        .widthIn(min = 24.dp, max = 160.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // Invisible sizing text so BasicTextField expands dynamically for 3+ digits without clipping.
+                    Text(
+                        text = measureText,
+                        style = valueStyle,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .alpha(0f)
+                            .padding(horizontal = 4.dp),
+                    )
+                    BasicTextField(
+                        value = field,
+                        onValueChange = { rawNext ->
+                            val normalized = rawNext.text.normalizeSingleLineInput()
+                            val next = if (normalized == rawNext.text) {
+                                rawNext
+                            } else {
+                                val start = rawNext.selection.start.coerceIn(0, normalized.length)
+                                val end = rawNext.selection.end.coerceIn(0, normalized.length)
+                                rawNext.copy(text = normalized, selection = TextRange(start, end))
                             }
-                            innerTextField()
-                        }
-                    },
-                )
+                            val changed = next.text != field.text
+                            field = next
+                            if (changed) onValueChange(next.text)
+                        },
+                        enabled = enabled,
+                        singleLine = true,
+                        textStyle = valueStyle,
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
+                        interactionSource = interactionSource,
+                        cursorBrush = SolidColor(if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
+                        modifier = fieldModifier
+                            .focusRequester(localFocusRequester)
+                            .matchParentSize(),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (field.text.isEmpty()) {
+                                    Text(
+                                        text = placeholderText.ifBlank { "—" },
+                                        style = valueStyle.copy(color = FittyTheme.colors.textPlaceholder),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                    )
+                }
                 Text(
                     text = unitLabel,
                     style = MaterialTheme.typography.labelLarge.copy(
