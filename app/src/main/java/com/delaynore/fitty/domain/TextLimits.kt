@@ -93,3 +93,12 @@ internal fun validateTechnique(technique: String?): String? =
     } else {
         null
     }
+
+internal fun formatCopyDayName(sourceName: String): String {
+    val suffix = " (копия)"
+    val trimmed = sourceName.trim()
+    if (trimmed.isEmpty()) return "Копия дня"
+    val maxBaseGraphemes = (DAY_NAME_MAX_GRAPHEMES - suffix.graphemeCount()).coerceAtLeast(1)
+    val base = trimmed.capGraphemes(maxBaseGraphemes).trimEnd()
+    return "$base$suffix"
+}

@@ -32,11 +32,24 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -55,17 +68,75 @@ import com.delaynore.fitty.domain.LightWeekHint
 import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.MIN_DURATION_SECONDS
 import com.delaynore.fitty.domain.formatAutoDistance
-import com.delaynore.fitty.domain.formatDecimal
 import com.delaynore.fitty.domain.formatRecommendation
-import com.delaynore.fitty.ui.DragHandleZone
-import com.delaynore.fitty.ui.DragReorderState
+import com.delaynore.fitty.ui.DragReorderColumn
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.ListTitleText
-import com.delaynore.fitty.ui.dragReorderItem
+import com.delaynore.fitty.ui.LoadLamp
+import com.delaynore.fitty.ui.LoadLampKind
 import com.delaynore.fitty.ui.measureLabel
 import com.delaynore.fitty.ui.measureTag
-import com.delaynore.fitty.ui.rememberDragReorderState
 import com.delaynore.fitty.ui.theme.FittyTheme
+
+private class LightFieldSyncState(
+    var lastSnapshot: Triple<String, String, String>,
+    var version: Int = 0,
+)
+
+private data class TargetBlockStyle(
+    val headerLabel: String?,
+    val lampKind: LoadLampKind?,
+    val badgeLabel: String?,
+    val borderColor: Color,
+    val dashedBorder: Boolean,
+    val containerColor: Color,
+    val showResetChip: Boolean,
+    val hintText: String? = null,
+)
+
+private data class TargetSideDraft(
+    val type: ExerciseType,
+    val resetKey: Any,
+    val sets: String,
+    val target: String,
+    val targetMax: String,
+    val repsMode: RepsTargetMode,
+    val distanceUnit: DistanceDisplayUnit,
+    val validation: ExerciseTargetValidation,
+    val isHeavy: Boolean,
+)
+
+private data class TargetSideCallbacks(
+    val onSetsChange: (String) -> Unit,
+    val onTargetChange: (String) -> Unit,
+    val onTargetMaxChange: (String) -> Unit,
+    val onProgrammaticTargetChange: (String) -> Unit,
+    val onRepsModeChange: (RepsTargetMode) -> Unit,
+    val onApply8To12Preset: () -> Unit,
+    val onDistanceUnitChange: (DistanceDisplayUnit) -> Unit,
+    val onReset: () -> Unit = {},
+)
+
+private fun Modifier.dashedBorder(
+    width: Dp,
+    color: Color,
+    cornerRadius: Dp,
+): Modifier = drawWithContent {
+    drawContent()
+    val strokePx = width.toPx()
+    val inset = strokePx / 2f
+    val radius = cornerRadius.toPx()
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(inset, inset),
+        size = Size(size.width - strokePx, size.height - strokePx),
+        cornerRadius = CornerRadius(radius, radius),
+        style = Stroke(
+            width = strokePx,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+        ),
+    )
+}
 
 @Composable
 internal fun DayExercisesEditor(
@@ -74,66 +145,90 @@ internal fun DayExercisesEditor(
     alternatingWeeks: Boolean = false,
     lightWeekRule: LightWeekRule = LightWeekRule.EASIER_SETS,
     showErrors: Boolean,
+    scrollToExpandedTrigger: Int = 0,
     scrollState: ScrollState,
     viewport: () -> LayoutCoordinates?,
     onToggleExpanded: (Long) -> Unit,
     onCollapseExpanded: () -> Unit,
     onPickExercise: (Long?) -> Unit,
     onChange: (Long, (ExerciseDraft) -> ExerciseDraft) -> Unit,
+    onChangeLightDistanceUnit: (Long, DistanceDisplayUnit) -> Unit = { _, _ -> },
     onResetLightToRule: (Long) -> Unit = {},
     onEnableManualLight: (Long) -> Unit = {},
     onDelete: (Long) -> Unit,
     onMove: (Long, Int) -> Unit,
 ) {
     val focus = LocalFocusManager.current
-    val reorderState = rememberDragReorderState()
+    val itemTops = remember { mutableStateMapOf<Long, Int>() }
+    var listTopInScroll by remember { mutableIntStateOf(0) }
+    var previousExerciseCount by remember { mutableIntStateOf(day.exercises.size) }
 
-    LaunchedEffect(expandedExerciseId, day.exercises.size) {
-        if (expandedExerciseId != null && day.exercises.lastOrNull()?.id == expandedExerciseId) {
+    LaunchedEffect(expandedExerciseId, scrollToExpandedTrigger, day.exercises.size) {
+        val addedExercise = day.exercises.size > previousExerciseCount
+        previousExerciseCount = day.exercises.size
+        val id = expandedExerciseId ?: return@LaunchedEffect
+        val shouldScrollForValidation = scrollToExpandedTrigger > 0 && showErrors
+        val shouldScrollForNewItem = addedExercise && day.exercises.lastOrNull()?.id == id
+        if (!shouldScrollForValidation && !shouldScrollForNewItem) return@LaunchedEffect
+        val target = itemTops[id]?.let { top -> (listTopInScroll + top).coerceIn(0, scrollState.maxValue) }
+        if (target != null) {
+            scrollState.animateScrollTo(target)
+        } else if (shouldScrollForNewItem) {
             scrollState.animateScrollTo(scrollState.maxValue)
         }
     }
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val handleWidth = if (maxWidth <= 360.dp) 38.dp else 42.dp
-        val exerciseIds = day.exercises.map { it.id }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            day.exercises.forEachIndexed { index, exercise ->
-                key(exercise.id) {
-                    ExerciseEditorCard(
-                        exercise = exercise,
-                        index = index,
-                        exerciseCount = day.exercises.size,
-                        exerciseIds = exerciseIds,
-                        handleWidth = handleWidth,
-                        expanded = expandedExerciseId == exercise.id,
-                        alternatingWeeks = alternatingWeeks,
-                        lightWeekRule = lightWeekRule,
-                        showErrors = showErrors,
-                        reorderState = reorderState,
-                        onToggle = {
-                            focus.clearFocus()
-                            onToggleExpanded(exercise.id)
-                        },
-                        onDragStart = {
-                            focus.clearFocus()
-                            onCollapseExpanded()
-                        },
-                        onChange = { change -> onChange(exercise.id, change) },
-                        onResetLightToRule = { onResetLightToRule(exercise.id) },
-                        onEnableManualLight = { onEnableManualLight(exercise.id) },
-                        onReplace = {
-                            focus.clearFocus()
-                            onPickExercise(exercise.id)
-                        },
-                        onDelete = {
-                            focus.clearFocus()
-                            onDelete(exercise.id)
-                        },
-                        onMove = onMove,
-                    )
-                }
+            DragReorderColumn(
+                items = day.exercises,
+                itemId = ExerciseDraft::id,
+                itemLabel = ExerciseDraft::name,
+                scrollState = scrollState,
+                viewport = viewport,
+                spacing = 10.dp,
+                enabled = true,
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    val vp = viewport()
+                    if (coords.isAttached && vp?.isAttached == true) {
+                        listTopInScroll = (vp.localPositionOf(coords, Offset.Zero).y + scrollState.value).toInt()
+                    }
+                },
+                onDragStart = {
+                    focus.clearFocus()
+                    onCollapseExpanded()
+                },
+                onMove = onMove,
+            ) { exercise, _, isDragging, handle, itemModifier ->
+                ExerciseEditorCard(
+                    exercise = exercise,
+                    handleWidth = handleWidth,
+                    expanded = expandedExerciseId == exercise.id,
+                    isDragging = isDragging,
+                    alternatingWeeks = alternatingWeeks,
+                    lightWeekRule = lightWeekRule,
+                    showErrors = showErrors,
+                    handle = handle,
+                    modifier = itemModifier.onPlaced { itemTops[exercise.id] = it.positionInParent().y.toInt() },
+                    onToggle = {
+                        focus.clearFocus()
+                        onToggleExpanded(exercise.id)
+                    },
+                    onChange = { change -> onChange(exercise.id, change) },
+                    onChangeLightDistanceUnit = { unit -> onChangeLightDistanceUnit(exercise.id, unit) },
+                    onResetLightToRule = { onResetLightToRule(exercise.id) },
+                    onEnableManualLight = { onEnableManualLight(exercise.id) },
+                    onReplace = {
+                        focus.clearFocus()
+                        onPickExercise(exercise.id)
+                    },
+                    onDelete = {
+                        focus.clearFocus()
+                        onDelete(exercise.id)
+                    },
+                )
             }
 
             OutlinedButton(
@@ -150,25 +245,35 @@ internal fun DayExercisesEditor(
 @Composable
 private fun ExerciseEditorCard(
     exercise: ExerciseDraft,
-    index: Int,
-    exerciseCount: Int,
-    exerciseIds: List<Long>,
     handleWidth: Dp,
     expanded: Boolean,
+    isDragging: Boolean,
     alternatingWeeks: Boolean,
     lightWeekRule: LightWeekRule,
     showErrors: Boolean,
-    reorderState: DragReorderState,
+    handle: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
     onToggle: () -> Unit,
-    onDragStart: () -> Unit,
     onChange: ((ExerciseDraft) -> ExerciseDraft) -> Unit,
+    onChangeLightDistanceUnit: (DistanceDisplayUnit) -> Unit,
     onResetLightToRule: () -> Unit,
     onEnableManualLight: () -> Unit,
     onReplace: () -> Unit,
     onDelete: () -> Unit,
-    onMove: (Long, Int) -> Unit,
 ) {
-    val isDragging = reorderState.draggingId == exercise.id
+    var heavyResetTick by remember(exercise.id, exercise.type) { mutableIntStateOf(0) }
+    var lightResetTick by remember(exercise.id, exercise.type) { mutableIntStateOf(0) }
+    val lightSnapshot = Triple(exercise.lightSets, exercise.lightTarget, exercise.lightTargetMax)
+    val lightAutoSync = remember(exercise.id, exercise.type) { LightFieldSyncState(lightSnapshot) }
+    if (!exercise.lightManualOverride && lightSnapshot != lightAutoSync.lastSnapshot) {
+        lightAutoSync.lastSnapshot = lightSnapshot
+        lightAutoSync.version += 1
+    } else if (exercise.lightManualOverride) {
+        lightAutoSync.lastSnapshot = lightSnapshot
+    }
+    val heavyResetKey = Triple(exercise.id, exercise.type, heavyResetTick)
+    val lightResetKey = Triple(exercise.id, exercise.type, lightAutoSync.version + lightResetTick)
+
     val invalid = showErrors && !exercise.valid
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
@@ -189,27 +294,17 @@ private fun ExerciseEditorCard(
         shape = MaterialTheme.shapes.medium,
         color = containerColor,
         border = border,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .testTag("exercise-card-${exercise.id}")
-            .dragReorderItem(exercise.id, reorderState),
+            .testTag("exercise-card-${exercise.id}"),
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DragHandleZone(
-                    id = exercise.id,
-                    index = index,
-                    itemCount = exerciseCount,
-                    orderedIds = exerciseIds,
-                    itemLabel = exercise.name,
-                    enabled = exerciseCount > 1,
-                    reorderState = reorderState,
-                    onDragStart = onDragStart,
-                    onMove = onMove,
-                    modifier = Modifier
+                handle(
+                    Modifier
                         .width(handleWidth)
                         .fillMaxHeight()
                         .heightIn(min = 56.dp),
@@ -264,7 +359,6 @@ private fun ExerciseEditorCard(
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        // Fixed 44dp Progression row
                         Row(
                             modifier = Modifier.fillMaxWidth().height(44.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -286,52 +380,64 @@ private fun ExerciseEditorCard(
                             )
                         }
 
-                        // Heavy week target block
                         TargetWeekBlock(
-                            headerLabel = if (alternatingWeeks) "🟠 Тяжёлая неделя" else null,
-                            badgeLabel = null,
-                            borderColor = MaterialTheme.colorScheme.outlineVariant,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            showResetChip = false,
-                            onReset = {},
-                            type = exercise.type,
-                            resetKey = exercise.id,
-                            sets = exercise.sets,
-                            target = exercise.target,
-                            targetMax = exercise.targetMax,
-                            repsMode = exercise.repsMode,
-                            distanceUnit = exercise.distanceUnit,
-                            validation = exercise.heavyValidation,
+                            style = TargetBlockStyle(
+                                headerLabel = if (alternatingWeeks) "Тяжёлая неделя" else null,
+                                lampKind = if (alternatingWeeks) LoadLampKind.Heavy else null,
+                                badgeLabel = null,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                dashedBorder = false,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                showResetChip = false,
+                            ),
+                            side = TargetSideDraft(
+                                type = exercise.type,
+                                resetKey = heavyResetKey,
+                                sets = exercise.sets,
+                                target = exercise.target,
+                                targetMax = exercise.targetMax,
+                                repsMode = exercise.repsMode,
+                                distanceUnit = exercise.distanceUnit,
+                                validation = exercise.heavyValidation,
+                                isHeavy = true,
+                            ),
                             showErrors = showErrors,
-                            isHeavy = true,
-                            onSetsChange = { v -> onChange { it.copy(sets = v) } },
-                            onTargetChange = { v -> onChange { it.copy(target = v) } },
-                            onTargetMaxChange = { v -> onChange { it.copy(targetMax = v) } },
-                            onRepsModeChange = { mode ->
-                                onChange {
-                                    when (mode) {
-                                        RepsTargetMode.NONE -> it.copy(repsMode = mode, target = "", targetMax = "")
-                                        RepsTargetMode.EXACT -> it.copy(repsMode = mode, targetMax = "")
-                                        RepsTargetMode.RANGE -> it.copy(repsMode = mode)
+                            callbacks = TargetSideCallbacks(
+                                onSetsChange = { v -> onChange { it.copy(sets = v) } },
+                                onTargetChange = { v -> onChange { it.copy(target = v) } },
+                                onTargetMaxChange = { v -> onChange { it.copy(targetMax = v) } },
+                                onProgrammaticTargetChange = { v ->
+                                    heavyResetTick += 1
+                                    onChange { it.copy(target = v) }
+                                },
+                                onRepsModeChange = { mode ->
+                                    heavyResetTick += 1
+                                    onChange {
+                                        when (mode) {
+                                            RepsTargetMode.NONE -> it.copy(repsMode = mode, target = "", targetMax = "")
+                                            RepsTargetMode.EXACT -> it.copy(repsMode = mode, targetMax = "")
+                                            RepsTargetMode.RANGE -> it.copy(repsMode = mode)
+                                        }
                                     }
-                                }
-                            },
-                            onApply8To12Preset = {
-                                onChange {
-                                    it.copy(repsMode = RepsTargetMode.RANGE, target = "8", targetMax = "12")
-                                }
-                            },
-                            onDistanceUnitChange = { unit -> onChange { it.copy(distanceUnit = unit) } },
+                                },
+                                onApply8To12Preset = {
+                                    heavyResetTick += 1
+                                    onChange {
+                                        it.copy(repsMode = RepsTargetMode.RANGE, target = "8", targetMax = "12")
+                                    }
+                                },
+                                onDistanceUnitChange = { unit -> onChange { it.copy(distanceUnit = unit) } },
+                            ),
                         )
 
-                        // Light week block (only when alternatingWeeks is enabled)
                         if (alternatingWeeks) {
                             if (!exercise.progressionEnabled && !exercise.lightManualOverride) {
                                 Surface(
                                     shape = MaterialTheme.shapes.small,
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    border = BorderStroke(1.dp, FittyTheme.colors.loadLightBorder),
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .dashedBorder(1.dp, FittyTheme.colors.loadLightBorder, 12.dp),
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -347,7 +453,10 @@ private fun ExerciseEditorCard(
                                             modifier = Modifier.weight(1f),
                                         )
                                         TextButton(
-                                            onClick = onEnableManualLight,
+                                            onClick = {
+                                                lightResetTick += 1
+                                                onEnableManualLight()
+                                            },
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                         ) {
                                             Text("Задать вручную", style = MaterialTheme.typography.labelMedium)
@@ -358,96 +467,112 @@ private fun ExerciseEditorCard(
                                 Surface(
                                     shape = MaterialTheme.shapes.small,
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    border = BorderStroke(1.dp, FittyTheme.colors.loadLightBorder),
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .dashedBorder(1.dp, FittyTheme.colors.loadLightBorder, 12.dp),
                                 ) {
-                                    Text(
-                                        text = "🔵 Лёгкая неделя: авторасчёт на паузе — исправь тяжёлую цель.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    Row(
                                         modifier = Modifier.padding(12.dp),
-                                    )
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        LoadLamp(LoadLampKind.PlannedLight)
+                                        Text(
+                                            text = "Лёгкая неделя: авторасчёт на паузе — исправь тяжёлую цель.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             } else {
                                 TargetWeekBlock(
-                                    headerLabel = "🔵 Лёгкая неделя",
-                                    badgeLabel = if (exercise.lightManualOverride) "ручн." else "АВТО",
-                                    borderColor = if (exercise.lightManualOverride) {
-                                        FittyTheme.colors.loadLight
-                                    } else {
-                                        FittyTheme.colors.loadLightBorder
-                                    },
-                                    containerColor = FittyTheme.colors.loadLightContainer,
-                                    showResetChip = exercise.lightManualOverride && lightWeekRule != LightWeekRule.MANUAL,
-                                    onReset = onResetLightToRule,
-                                    hintText = exercise.lightHint?.let { hint ->
-                                        when (hint) {
-                                            LightWeekHint.LOWER_WEIGHT_BY_FEEL -> "Снизь вес по ощущениям"
-                                            LightWeekHint.EASIER_BY_FEEL -> "Выполни легче по ощущениям"
-                                        }
-                                    },
-                                    type = exercise.type,
-                                    resetKey = exercise.id * 31 + (if (exercise.lightManualOverride) 1 else 0),
-                                    sets = exercise.lightSets,
-                                    target = exercise.lightTarget,
-                                    targetMax = exercise.lightTargetMax,
-                                    repsMode = exercise.lightRepsMode,
-                                    distanceUnit = exercise.lightDistanceUnit,
-                                    validation = exercise.lightValidation,
+                                    style = TargetBlockStyle(
+                                        headerLabel = "Лёгкая неделя",
+                                        lampKind = LoadLampKind.PlannedLight,
+                                        badgeLabel = if (exercise.lightManualOverride) "ручн." else "АВТО",
+                                        borderColor = if (exercise.lightManualOverride) {
+                                            FittyTheme.colors.loadLight
+                                        } else {
+                                            FittyTheme.colors.loadLightBorder
+                                        },
+                                        dashedBorder = !exercise.lightManualOverride,
+                                        containerColor = FittyTheme.colors.loadLightContainer,
+                                        showResetChip = exercise.lightManualOverride && lightWeekRule != LightWeekRule.MANUAL,
+                                        hintText = exercise.lightHint?.let { hint ->
+                                            when (hint) {
+                                                LightWeekHint.LOWER_WEIGHT_BY_FEEL -> "Снизь вес по ощущениям"
+                                                LightWeekHint.EASIER_BY_FEEL -> "Выполни легче по ощущениям"
+                                            }
+                                        },
+                                    ),
+                                    side = TargetSideDraft(
+                                        type = exercise.type,
+                                        resetKey = lightResetKey,
+                                        sets = exercise.lightSets,
+                                        target = exercise.lightTarget,
+                                        targetMax = exercise.lightTargetMax,
+                                        repsMode = exercise.lightRepsMode,
+                                        distanceUnit = exercise.lightDistanceUnit,
+                                        validation = exercise.lightValidation,
+                                        isHeavy = false,
+                                    ),
                                     showErrors = showErrors,
-                                    isHeavy = false,
-                                    onSetsChange = { v ->
-                                        onChange { it.copy(lightManualOverride = true, lightSets = v) }
-                                    },
-                                    onTargetChange = { v ->
-                                        onChange { it.copy(lightManualOverride = true, lightTarget = v) }
-                                    },
-                                    onTargetMaxChange = { v ->
-                                        onChange { it.copy(lightManualOverride = true, lightTargetMax = v) }
-                                    },
-                                    onRepsModeChange = { mode ->
-                                        onChange {
-                                            when (mode) {
-                                                RepsTargetMode.NONE -> it.copy(
+                                    callbacks = TargetSideCallbacks(
+                                        onSetsChange = { v ->
+                                            onChange { it.copy(lightManualOverride = true, lightSets = v) }
+                                        },
+                                        onTargetChange = { v ->
+                                            onChange { it.copy(lightManualOverride = true, lightTarget = v) }
+                                        },
+                                        onTargetMaxChange = { v ->
+                                            onChange { it.copy(lightManualOverride = true, lightTargetMax = v) }
+                                        },
+                                        onProgrammaticTargetChange = { v ->
+                                            lightResetTick += 1
+                                            onChange { it.copy(lightManualOverride = true, lightTarget = v) }
+                                        },
+                                        onRepsModeChange = { mode ->
+                                            lightResetTick += 1
+                                            onChange {
+                                                when (mode) {
+                                                    RepsTargetMode.NONE -> it.copy(
+                                                        lightManualOverride = true,
+                                                        lightRepsMode = mode,
+                                                        lightTarget = "",
+                                                        lightTargetMax = "",
+                                                    )
+                                                    RepsTargetMode.EXACT -> it.copy(
+                                                        lightManualOverride = true,
+                                                        lightRepsMode = mode,
+                                                        lightTargetMax = "",
+                                                    )
+                                                    RepsTargetMode.RANGE -> it.copy(
+                                                        lightManualOverride = true,
+                                                        lightRepsMode = mode,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onApply8To12Preset = {
+                                            lightResetTick += 1
+                                            onChange {
+                                                it.copy(
                                                     lightManualOverride = true,
-                                                    lightRepsMode = mode,
-                                                    lightTarget = "",
-                                                    lightTargetMax = "",
-                                                )
-                                                RepsTargetMode.EXACT -> it.copy(
-                                                    lightManualOverride = true,
-                                                    lightRepsMode = mode,
-                                                    lightTargetMax = "",
-                                                )
-                                                RepsTargetMode.RANGE -> it.copy(
-                                                    lightManualOverride = true,
-                                                    lightRepsMode = mode,
+                                                    lightRepsMode = RepsTargetMode.RANGE,
+                                                    lightTarget = "8",
+                                                    lightTargetMax = "12",
                                                 )
                                             }
-                                        }
-                                    },
-                                    onApply8To12Preset = {
-                                        onChange {
-                                            it.copy(
-                                                lightManualOverride = true,
-                                                lightRepsMode = RepsTargetMode.RANGE,
-                                                lightTarget = "8",
-                                                lightTargetMax = "12",
-                                            )
-                                        }
-                                    },
-                                    onDistanceUnitChange = { unit ->
-                                        // Changing display unit on light side does NOT set lightManualOverride
-                                        onChange { ex ->
-                                            val formatted = (ex.effectiveLightGoal as? ExerciseGoal.Distance)?.let { d ->
-                                                when (unit) {
-                                                    DistanceDisplayUnit.METERS -> formatDecimal(d.meters)
-                                                    DistanceDisplayUnit.KILOMETERS -> formatDecimal(d.meters / 1000.0)
-                                                }
-                                            } ?: ex.lightTarget
-                                            ex.copy(lightDistanceUnit = unit, lightTarget = formatted)
-                                        }
-                                    },
+                                        },
+                                        onDistanceUnitChange = { unit ->
+                                            lightResetTick += 1
+                                            onChangeLightDistanceUnit(unit)
+                                        },
+                                        onReset = {
+                                            lightResetTick += 1
+                                            onResetLightToRule()
+                                        },
+                                    ),
                                 )
                             }
                         }
@@ -534,10 +659,60 @@ private fun ExerciseSummaryRow(
         } else {
             val lightGoalText = formatLightSummary(exercise)
             val suffix = if (exercise.lightManualOverride) " · ручн." else ""
+            SummaryLoadPill(
+                lampKind = LoadLampKind.Heavy,
+                text = heavyText ?: "Без цели",
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                borderColor = MaterialTheme.colorScheme.outlineVariant,
+                dashed = false,
+            )
             Text(
-                text = "🟠 ${heavyText ?: "Без цели"} → 🔵 ${lightGoalText ?: "Без цели"}$suffix",
-                style = MaterialTheme.typography.bodySmall,
+                text = "→",
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SummaryLoadPill(
+                lampKind = LoadLampKind.PlannedLight,
+                text = "${lightGoalText ?: "Без цели"}$suffix",
+                containerColor = FittyTheme.colors.loadLightContainer,
+                contentColor = FittyTheme.colors.onLoadLightContainer,
+                borderColor = if (exercise.lightManualOverride) {
+                    FittyTheme.colors.loadLight
+                } else {
+                    FittyTheme.colors.loadLightBorder
+                },
+                dashed = !exercise.lightManualOverride,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryLoadPill(
+    lampKind: LoadLampKind,
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    borderColor: Color,
+    dashed: Boolean,
+) {
+    Surface(
+        shape = CircleShape,
+        color = containerColor,
+        border = if (dashed) null else BorderStroke(1.dp, borderColor),
+        modifier = if (dashed) Modifier.dashedBorder(1.dp, borderColor, 12.dp) else Modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            LoadLamp(lampKind)
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -557,41 +732,27 @@ private fun formatLightSummary(exercise: ExerciseDraft): String? {
 
 @Composable
 private fun TargetWeekBlock(
-    headerLabel: String?,
-    badgeLabel: String?,
-    borderColor: androidx.compose.ui.graphics.Color,
-    containerColor: androidx.compose.ui.graphics.Color,
-    showResetChip: Boolean,
-    onReset: () -> Unit,
-    hintText: String? = null,
-    type: ExerciseType,
-    resetKey: Any,
-    sets: String,
-    target: String,
-    targetMax: String,
-    repsMode: RepsTargetMode,
-    distanceUnit: DistanceDisplayUnit,
-    validation: ExerciseTargetValidation,
+    style: TargetBlockStyle,
+    side: TargetSideDraft,
     showErrors: Boolean,
-    isHeavy: Boolean,
-    onSetsChange: (String) -> Unit,
-    onTargetChange: (String) -> Unit,
-    onTargetMaxChange: (String) -> Unit,
-    onRepsModeChange: (RepsTargetMode) -> Unit,
-    onApply8To12Preset: () -> Unit,
-    onDistanceUnitChange: (DistanceDisplayUnit) -> Unit,
+    callbacks: TargetSideCallbacks,
 ) {
+    val surfaceModifier = Modifier
+        .fillMaxWidth()
+        .then(
+            if (style.dashedBorder) Modifier.dashedBorder(1.dp, style.borderColor, 12.dp) else Modifier,
+        )
     Surface(
         shape = MaterialTheme.shapes.small,
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier.fillMaxWidth(),
+        color = style.containerColor,
+        border = if (style.dashedBorder) null else BorderStroke(1.dp, style.borderColor),
+        modifier = surfaceModifier,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (headerLabel != null) {
+            if (style.headerLabel != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -601,19 +762,20 @@ private fun TargetWeekBlock(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        style.lampKind?.let { LoadLamp(it) }
                         Text(
-                            text = headerLabel,
+                            text = style.headerLabel,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        if (badgeLabel != null) {
+                        if (style.badgeLabel != null) {
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, borderColor),
+                                border = BorderStroke(1.dp, style.borderColor),
                             ) {
                                 Text(
-                                    text = badgeLabel,
+                                    text = style.badgeLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -621,9 +783,9 @@ private fun TargetWeekBlock(
                             }
                         }
                     }
-                    if (showResetChip) {
+                    if (style.showResetChip) {
                         TextButton(
-                            onClick = onReset,
+                            onClick = callbacks.onReset,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         ) {
                             Text("↺ Сбросить к правилу", style = MaterialTheme.typography.labelSmall)
@@ -632,8 +794,10 @@ private fun TargetWeekBlock(
                 }
             }
 
-            if (type == ExerciseType.WEIGHT_AND_REPS || type == ExerciseType.REPS) {
-                val is8To12Active = repsMode == RepsTargetMode.RANGE && target.trim() == "8" && targetMax.trim() == "12"
+            if (side.type == ExerciseType.WEIGHT_AND_REPS || side.type == ExerciseType.REPS) {
+                val is8To12Active = side.repsMode == RepsTargetMode.RANGE &&
+                    side.target.trim() == "8" &&
+                    side.targetMax.trim() == "12"
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -643,25 +807,28 @@ private fun TargetWeekBlock(
                         modifier = Modifier.weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        ModeChip("Точно", repsMode == RepsTargetMode.EXACT, Modifier.weight(1f)) {
-                            onRepsModeChange(RepsTargetMode.EXACT)
+                        ModeChip("Точно", side.repsMode == RepsTargetMode.EXACT, Modifier.weight(1f)) {
+                            callbacks.onRepsModeChange(RepsTargetMode.EXACT)
                         }
-                        ModeChip("Диапазон", repsMode == RepsTargetMode.RANGE, Modifier.weight(1f)) {
-                            onRepsModeChange(RepsTargetMode.RANGE)
+                        ModeChip("Диапазон", side.repsMode == RepsTargetMode.RANGE, Modifier.weight(1f)) {
+                            callbacks.onRepsModeChange(RepsTargetMode.RANGE)
                         }
-                        ModeChip("Без цели", repsMode == RepsTargetMode.NONE, Modifier.weight(1f)) {
-                            onRepsModeChange(RepsTargetMode.NONE)
+                        ModeChip("Без цели", side.repsMode == RepsTargetMode.NONE, Modifier.weight(1f)) {
+                            callbacks.onRepsModeChange(RepsTargetMode.NONE)
                         }
                     }
                     Surface(
-                        onClick = onApply8To12Preset,
+                        onClick = callbacks.onApply8To12Preset,
                         shape = CircleShape,
                         color = if (is8To12Active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
                         border = BorderStroke(
                             1.dp,
                             if (is8To12Active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                         ),
-                        modifier = Modifier.width(56.dp).height(32.dp),
+                        modifier = Modifier
+                            .width(56.dp)
+                            .height(32.dp)
+                            .testTag(if (side.isHeavy) "preset-8-12-heavy" else "preset-8-12-light"),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
@@ -675,66 +842,96 @@ private fun TargetWeekBlock(
                 }
             }
 
+            if (side.type == ExerciseType.DURATION) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ModeChip(
+                        label = "Без цели",
+                        selected = side.target.isBlank(),
+                        modifier = Modifier.testTag(
+                            if (side.isHeavy) "duration-none-heavy" else "duration-none-light",
+                        ),
+                    ) {
+                        callbacks.onProgrammaticTargetChange("")
+                    }
+                }
+            }
+
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .testTag(if (side.isHeavy) "target-input-row-heavy" else "target-input-row-light"),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DraftTextField(
-                    value = sets,
-                    resetKey = resetKey,
-                    onValueChange = onSetsChange,
+                    value = side.sets,
+                    resetKey = side.resetKey,
+                    onValueChange = callbacks.onSetsChange,
                     label = { Text("Подходы") },
                     singleLine = true,
-                    isError = !validation.sets.isValid,
+                    isError = !side.validation.sets.isValid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
                         .weight(0.9f)
-                        .then(if (isHeavy) Modifier.testTag("recommendation-sets") else Modifier),
+                        .testTag(if (side.isHeavy) "recommendation-sets" else "light-sets"),
                 )
 
-                when (type) {
+                when (side.type) {
                     ExerciseType.WEIGHT_AND_REPS, ExerciseType.REPS -> {
-                        when (repsMode) {
+                        when (side.repsMode) {
                             RepsTargetMode.EXACT -> {
                                 DraftTextField(
-                                    value = target,
-                                    resetKey = resetKey,
-                                    onValueChange = onTargetChange,
-                                    label = { Text(type.measureLabel) },
+                                    value = side.target,
+                                    resetKey = side.resetKey,
+                                    onValueChange = callbacks.onTargetChange,
+                                    label = { Text(side.type.measureLabel) },
                                     singleLine = true,
-                                    isError = !validation.goal.isValid,
+                                    isError = !side.validation.goal.isValid,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier
                                         .weight(1.1f)
-                                        .then(if (isHeavy) Modifier.testTag("recommendation-${type.measureTag}") else Modifier),
+                                        .testTag(
+                                            if (side.isHeavy) "recommendation-${side.type.measureTag}" else "light-target",
+                                        ),
                                 )
                             }
                             RepsTargetMode.RANGE -> {
                                 DraftTextField(
-                                    value = target,
-                                    resetKey = resetKey,
-                                    onValueChange = onTargetChange,
+                                    value = side.target,
+                                    resetKey = side.resetKey,
+                                    onValueChange = callbacks.onTargetChange,
                                     label = { Text("От") },
                                     singleLine = true,
-                                    isError = !validation.goal.isValid,
+                                    isError = !side.validation.goal.isValid,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(0.55f),
+                                    modifier = Modifier
+                                        .weight(0.55f)
+                                        .testTag(if (side.isHeavy) "heavy-range-min" else "light-range-min"),
                                 )
                                 DraftTextField(
-                                    value = targetMax,
-                                    resetKey = resetKey,
-                                    onValueChange = onTargetMaxChange,
+                                    value = side.targetMax,
+                                    resetKey = side.resetKey,
+                                    onValueChange = callbacks.onTargetMaxChange,
                                     label = { Text("До") },
                                     singleLine = true,
-                                    isError = !validation.goal.isValid,
+                                    isError = !side.validation.goal.isValid,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(0.55f),
+                                    modifier = Modifier
+                                        .weight(0.55f)
+                                        .testTag(if (side.isHeavy) "heavy-range-max" else "light-range-max"),
                                 )
                             }
                             RepsTargetMode.NONE -> {
                                 Box(
-                                    modifier = Modifier.weight(1.1f).height(38.dp),
+                                    modifier = Modifier
+                                        .weight(1.1f)
+                                        .fillMaxHeight()
+                                        .heightIn(min = 38.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
                                     Text(
@@ -747,71 +944,103 @@ private fun TargetWeekBlock(
                         }
                     }
                     ExerciseType.DURATION -> {
-                        val currentSec = target.trim().toIntOrNull() ?: 0
+                        val currentSec = side.target.trim().toIntOrNull() ?: 0
                         TextButton(
                             onClick = {
-                                val next = (currentSec - DURATION_STEP_SECONDS).coerceAtLeast(MIN_DURATION_SECONDS)
-                                onTargetChange(next.toString())
+                                val next = if (currentSec <= MIN_DURATION_SECONDS) {
+                                    ""
+                                } else {
+                                    (currentSec - DURATION_STEP_SECONDS).toString()
+                                }
+                                callbacks.onProgrammaticTargetChange(next)
                             },
                             contentPadding = PaddingValues(horizontal = 6.dp),
+                            modifier = Modifier.testTag(
+                                if (side.isHeavy) "duration-minus-heavy" else "duration-minus-light",
+                            ),
                         ) { Text("−5с") }
                         DraftTextField(
-                            value = target,
-                            resetKey = resetKey,
-                            onValueChange = onTargetChange,
-                            label = { Text(type.measureLabel) },
+                            value = side.target,
+                            resetKey = side.resetKey,
+                            onValueChange = callbacks.onTargetChange,
+                            label = { Text(side.type.measureLabel) },
                             singleLine = true,
-                            isError = !validation.goal.isValid,
+                            isError = !side.validation.goal.isValid,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier
                                 .weight(1f)
-                                .then(if (isHeavy) Modifier.testTag("recommendation-${type.measureTag}") else Modifier),
+                                .testTag(
+                                    if (side.isHeavy) "recommendation-${side.type.measureTag}" else "light-target",
+                                ),
                         )
                         TextButton(
                             onClick = {
-                                val next = if (currentSec < MIN_DURATION_SECONDS) MIN_DURATION_SECONDS else currentSec + DURATION_STEP_SECONDS
-                                onTargetChange(next.toString())
+                                val next = if (currentSec < MIN_DURATION_SECONDS) {
+                                    MIN_DURATION_SECONDS
+                                } else {
+                                    currentSec + DURATION_STEP_SECONDS
+                                }
+                                callbacks.onProgrammaticTargetChange(next.toString())
                             },
                             contentPadding = PaddingValues(horizontal = 6.dp),
+                            modifier = Modifier.testTag(
+                                if (side.isHeavy) "duration-plus-heavy" else "duration-plus-light",
+                            ),
                         ) { Text("+5с") }
                     }
                     ExerciseType.DISTANCE -> {
                         DraftTextField(
-                            value = target,
-                            resetKey = resetKey,
-                            onValueChange = onTargetChange,
+                            value = side.target,
+                            resetKey = side.resetKey,
+                            onValueChange = callbacks.onTargetChange,
                             label = {
-                                Text(if (distanceUnit == DistanceDisplayUnit.METERS) "Дистанция, м" else "Дистанция, км")
+                                Text(
+                                    if (side.distanceUnit == DistanceDisplayUnit.METERS) "Дистанция, м" else "Дистанция, км",
+                                )
                             },
                             singleLine = true,
-                            isError = !validation.goal.isValid,
+                            isError = !side.validation.goal.isValid,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier
                                 .weight(1f)
-                                .then(if (isHeavy) Modifier.testTag("recommendation-${type.measureTag}") else Modifier),
+                                .testTag(
+                                    if (side.isHeavy) "recommendation-${side.type.measureTag}" else "light-target",
+                                ),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ModeChip("м", distanceUnit == DistanceDisplayUnit.METERS) {
-                                onDistanceUnitChange(DistanceDisplayUnit.METERS)
+                            ModeChip(
+                                label = "м",
+                                selected = side.distanceUnit == DistanceDisplayUnit.METERS,
+                                modifier = Modifier.testTag(
+                                    if (side.isHeavy) "distance-unit-m-heavy" else "distance-unit-m-light",
+                                ),
+                            ) {
+                                callbacks.onDistanceUnitChange(DistanceDisplayUnit.METERS)
                             }
-                            ModeChip("км", distanceUnit == DistanceDisplayUnit.KILOMETERS) {
-                                onDistanceUnitChange(DistanceDisplayUnit.KILOMETERS)
+                            ModeChip(
+                                label = "км",
+                                selected = side.distanceUnit == DistanceDisplayUnit.KILOMETERS,
+                                modifier = Modifier.testTag(
+                                    if (side.isHeavy) "distance-unit-km-heavy" else "distance-unit-km-light",
+                                ),
+                            ) {
+                                callbacks.onDistanceUnitChange(DistanceDisplayUnit.KILOMETERS)
                             }
                         }
                     }
                 }
             }
 
-            if (hintText != null) {
+            if (style.hintText != null) {
                 Text(
-                    text = hintText,
+                    text = style.hintText,
                     style = MaterialTheme.typography.bodySmall,
                     color = FittyTheme.colors.onLoadLightContainer,
                 )
             }
 
-            val errorMessage = (validation.sets.error ?: validation.goal.error)?.message()
-            if (errorMessage != null && (showErrors || !validation.isValid)) {
+            val errorMessage = (side.validation.sets.error ?: side.validation.goal.error)?.message()
+            if (errorMessage != null && (showErrors || !side.validation.isValid)) {
                 Surface(
                     shape = MaterialTheme.shapes.extraSmall,
                     color = MaterialTheme.colorScheme.errorContainer,

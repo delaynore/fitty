@@ -1,6 +1,8 @@
 package com.delaynore.fitty.ui.programs
 
+import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
+import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
@@ -9,9 +11,12 @@ import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.DAY_NAME_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.trimmedGraphemeCount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
@@ -60,22 +65,26 @@ class ProgramEditorV2Test {
         )
         workouts.startWorkout(10L)
         val viewModel = ProgramEditorViewModel(programs, { 0L }, workouts)
-        runCurrent()
+        backgroundScope.launch { viewModel.uiState.collect() }
 
         viewModel.openEditor(TrainingProgram(1L, "Силовая", emptyList()))
+        runCurrent()
         assertTrue(viewModel.uiState.value.hasRunningWorkout)
 
         viewModel.openEditor(TrainingProgram(2L, "Другая", emptyList()))
+        runCurrent()
         assertFalse(viewModel.uiState.value.hasRunningWorkout)
 
         viewModel.openEditor(null)
+        runCurrent()
         assertFalse(viewModel.uiState.value.hasRunningWorkout)
     }
 
     @Test
     fun moveDayReordersDaysWhilePreservingIds() = runTest(dispatcher) {
         val programs = FakeProgramsRepository()
-        val viewModel = ProgramEditorViewModel(programs, { 0L })
+        val viewModel = ProgramEditorViewModel(programs, { 0L }, FakeWorkoutsRepository())
+        backgroundScope.launch { viewModel.uiState.collect() }
         viewModel.openEditor(
             TrainingProgram(
                 id = 1L,
@@ -89,6 +98,7 @@ class ProgramEditorV2Test {
         )
 
         viewModel.moveDay(13L, 0)
+        runCurrent()
         assertEquals(listOf(13L, 11L, 12L), viewModel.uiState.value.days.map { it.id })
         assertTrue(viewModel.uiState.value.hasChanges)
     }
@@ -96,7 +106,8 @@ class ProgramEditorV2Test {
     @Test
     fun duplicateDayTrimsTo40GraphemesDiscardsUneditedAndKeepsEdited() = runTest(dispatcher) {
         val programs = FakeProgramsRepository()
-        val viewModel = ProgramEditorViewModel(programs, { 0L })
+        val viewModel = ProgramEditorViewModel(programs, { 0L }, FakeWorkoutsRepository())
+        backgroundScope.launch { viewModel.uiState.collect() }
         val longName = "Д".repeat(40)
         viewModel.openEditor(
             TrainingProgram(
@@ -122,6 +133,7 @@ class ProgramEditorV2Test {
         )
 
         viewModel.duplicateDay(11L)
+        runCurrent()
         val copyState = viewModel.uiState.value
         assertTrue(copyState.isCopyDaySession)
         val copied = requireNotNull(copyState.editingDay)
@@ -132,15 +144,15 @@ class ProgramEditorV2Test {
         assertNotEquals(101L, copied.exercises.single().id)
         assertTrue(copied.exercises.single().lightManualOverride)
 
-        // Leave without edits -> silently discarded, hasChanges remains false
         viewModel.leaveDayEditor()
+        runCurrent()
         assertEquals(1, viewModel.uiState.value.days.size)
         assertFalse(viewModel.uiState.value.hasChanges)
 
-        // Duplicate again, edit name, leave -> kept at end of list
         viewModel.duplicateDay(11L)
         viewModel.changeDayName("Ноги 2")
         viewModel.leaveDayEditor()
+        runCurrent()
         assertEquals(2, viewModel.uiState.value.days.size)
         assertEquals("Ноги 2", viewModel.uiState.value.days.last().name)
         assertTrue(viewModel.uiState.value.hasChanges)
@@ -149,14 +161,17 @@ class ProgramEditorV2Test {
     @Test
     fun emptyNewDayIsDiscardedOnBackWithoutMarkingChanges() = runTest(dispatcher) {
         val programs = FakeProgramsRepository()
-        val viewModel = ProgramEditorViewModel(programs, { 0L })
+        val viewModel = ProgramEditorViewModel(programs, { 0L }, FakeWorkoutsRepository())
+        backgroundScope.launch { viewModel.uiState.collect() }
         viewModel.openEditor(
             TrainingProgram(id = 1L, name = "Сплит", days = listOf(TrainingDay(11L, "День 1", emptyList()))),
         )
 
         viewModel.addDay()
+        runCurrent()
         assertEquals(2, viewModel.uiState.value.days.size)
         viewModel.leaveDayEditor()
+        runCurrent()
         assertEquals(1, viewModel.uiState.value.days.size)
         assertFalse(viewModel.uiState.value.hasChanges)
     }
@@ -165,7 +180,8 @@ class ProgramEditorV2Test {
     fun removeDayUndoRestoresExactPositionAndClearsHasChanges() = runTest(dispatcher) {
         var now = 1_000L
         val programs = FakeProgramsRepository()
-        val viewModel = ProgramEditorViewModel(programs, { now })
+        val viewModel = ProgramEditorViewModel(programs, { now }, FakeWorkoutsRepository())
+        backgroundScope.launch { viewModel.uiState.collect() }
         viewModel.openEditor(
             TrainingProgram(
                 id = 1L,
@@ -179,17 +195,18 @@ class ProgramEditorV2Test {
         )
 
         viewModel.removeDay(12L)
+        runCurrent()
         assertEquals(listOf(11L, 13L), viewModel.uiState.value.days.map { it.id })
         assertTrue(viewModel.uiState.value.hasChanges)
         assertEquals(12L, viewModel.uiState.value.pendingDayUndo?.day?.id)
 
         now += 1_000L
         viewModel.restoreDay(12L)
+        runCurrent()
         assertEquals(listOf(11L, 12L, 13L), viewModel.uiState.value.days.map { it.id })
         assertNull(viewModel.uiState.value.pendingDayUndo)
         assertFalse(viewModel.uiState.value.hasChanges)
 
-        // Removing again and letting 3s elapse finalizes deletion
         viewModel.removeDay(12L)
         advanceTimeBy(3_100L)
         runCurrent()
@@ -201,7 +218,8 @@ class ProgramEditorV2Test {
     fun addReplaceAndUndoDeleteExerciseInDayEditor() = runTest(dispatcher) {
         var now = 1_000L
         val programs = FakeProgramsRepository()
-        val viewModel = ProgramEditorViewModel(programs, { now })
+        val viewModel = ProgramEditorViewModel(programs, { now }, FakeWorkoutsRepository())
+        backgroundScope.launch { viewModel.uiState.collect() }
         viewModel.openEditor(
             TrainingProgram(
                 id = 1L,
@@ -224,37 +242,39 @@ class ProgramEditorV2Test {
             ),
         )
         viewModel.openDay(11L)
+        runCurrent()
         assertNull(viewModel.uiState.value.expandedExerciseId)
 
-        // Add exercise -> appended and auto-expanded
-        val squat = com.delaynore.fitty.data.exercises.CatalogExercise(
+        val squat = CatalogExercise(
             id = "squat",
             name = "Присед",
-            type = com.delaynore.fitty.data.exercises.ExerciseType.WEIGHT_AND_REPS,
+            type = ExerciseType.WEIGHT_AND_REPS,
         )
         viewModel.selectExercise(squat, replaceId = null)
+        runCurrent()
         val addedId = viewModel.uiState.value.editingDay!!.exercises.last().id
         assertEquals(addedId, viewModel.uiState.value.expandedExerciseId)
 
-        // Replace any catalog exercise with different type clears incompatible goal
-        val plank = com.delaynore.fitty.data.exercises.CatalogExercise(
+        val plank = CatalogExercise(
             id = "plank",
             name = "Планка",
-            type = com.delaynore.fitty.data.exercises.ExerciseType.DURATION,
+            type = ExerciseType.DURATION,
         )
         viewModel.selectExercise(plank, replaceId = 101L)
+        runCurrent()
         val replaced = viewModel.uiState.value.editingDay!!.exercises.first()
         assertEquals("Планка", replaced.name)
         assertEquals("", replaced.target)
         assertFalse(replaced.progressionEnabled)
 
-        // Delete exercise -> instant delete + 3s undo restores exact index
         viewModel.deleteExercise(101L)
+        runCurrent()
         assertEquals(1, viewModel.uiState.value.editingDay!!.exercises.size)
         assertEquals(101L, viewModel.uiState.value.pendingExerciseUndo?.exercise?.id)
 
         now += 1_000L
         viewModel.restoreExercise()
+        runCurrent()
         assertEquals(listOf(101L, addedId), viewModel.uiState.value.editingDay!!.exercises.map { it.id })
         assertNull(viewModel.uiState.value.pendingExerciseUndo)
     }
@@ -262,13 +282,14 @@ class ProgramEditorV2Test {
     @Test
     fun pairedHeavyLightTargetsAutoRecalculateManualOverrideAndReset() = runTest(dispatcher) {
         val programs = FakeProgramsRepository()
-        val viewModel = ProgramEditorViewModel(programs, { 0L })
+        val viewModel = ProgramEditorViewModel(programs, { 0L }, FakeWorkoutsRepository())
+        backgroundScope.launch { viewModel.uiState.collect() }
         viewModel.openEditor(
             TrainingProgram(
                 id = 1L,
                 name = "Сплит",
                 alternatingWeeks = true,
-                lightWeekRule = com.delaynore.fitty.domain.LightWeekRule.EASIER_SETS,
+                lightWeekRule = LightWeekRule.EASIER_SETS,
                 days = listOf(
                     TrainingDay(
                         id = 11L,
@@ -286,11 +307,11 @@ class ProgramEditorV2Test {
             ),
         )
         viewModel.openDay(11L)
+        runCurrent()
         val initial = viewModel.uiState.value.editingDay!!.exercises.single()
         assertEquals(3, initial.effectiveLightSets)
         assertEquals(ExerciseGoal.Repetitions(6, 10), initial.effectiveLightGoal)
 
-        // Manual override preserved across rule change
         viewModel.changeExercise(101L) {
             it.copy(
                 lightManualOverride = true,
@@ -300,13 +321,14 @@ class ProgramEditorV2Test {
                 lightTargetMax = "11",
             )
         }
-        viewModel.changeLightWeekRule(com.delaynore.fitty.domain.LightWeekRule.FEWER_SETS)
+        viewModel.changeLightWeekRule(LightWeekRule.FEWER_SETS)
+        runCurrent()
         val overridden = viewModel.uiState.value.editingDay!!.exercises.single()
         assertTrue(overridden.lightManualOverride)
         assertEquals(ExerciseGoal.Repetitions(7, 11), overridden.effectiveLightGoal)
 
-        // Reset to program rule recalculates with FEWER_SETS (2 x 8-12)
         viewModel.resetExerciseLightToRule(101L)
+        runCurrent()
         val reset = viewModel.uiState.value.editingDay!!.exercises.single()
         assertFalse(reset.lightManualOverride)
         assertEquals(2, reset.effectiveLightSets)
@@ -316,7 +338,8 @@ class ProgramEditorV2Test {
     @Test
     fun invalidCollapsedExerciseAutoExpandsOnFinishDay() = runTest(dispatcher) {
         val programs = FakeProgramsRepository()
-        val viewModel = ProgramEditorViewModel(programs, { 0L })
+        val viewModel = ProgramEditorViewModel(programs, { 0L }, FakeWorkoutsRepository())
+        backgroundScope.launch { viewModel.uiState.collect() }
         viewModel.openEditor(
             TrainingProgram(
                 id = 1L,
@@ -335,15 +358,16 @@ class ProgramEditorV2Test {
             ),
         )
         viewModel.openDay(11L)
-        // Make second exercise invalid (min >= max) and collapse
         viewModel.changeExercise(102L) {
             it.copy(repsMode = RepsTargetMode.RANGE, target = "12", targetMax = "8")
         }
         viewModel.collapseExercise()
+        runCurrent()
         assertNull(viewModel.uiState.value.expandedExerciseId)
         assertTrue(viewModel.uiState.value.editingDay!!.exercises[1].lightAutoPaused)
 
         viewModel.finishDay()
+        runCurrent()
         assertTrue(viewModel.uiState.value.showDayErrors)
         assertEquals(102L, viewModel.uiState.value.expandedExerciseId)
     }

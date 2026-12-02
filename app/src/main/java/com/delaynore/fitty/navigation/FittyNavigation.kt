@@ -319,7 +319,7 @@ private fun programEditor(
         ProgramEditorViewModel(container.programs, ::elapsedRealtime, container.workouts)
     }
     LaunchedEffect(entry) {
-        if (editor.uiState.value.editing) return@LaunchedEffect
+        if (editor.isEditing) return@LaunchedEffect
         val id = parent.toRoute<ProgramEditorGraph>().programId
         val wasOpened = parent.savedStateHandle.get<Boolean>(EDITOR_OPENED) == true
         val program = if (id == null || wasOpened) null else container.programs.observeProgram(id).first()

@@ -93,7 +93,7 @@ class ProgramRoomTest {
         val reloaded = requireNotNull(programs.observeProgram(saved.id).first())
         editor.openEditor(reloaded)
         editor.openDay(dayId)
-        val reopenedDay = requireNotNull(editor.uiState.value.editingDay)
+        val reopenedDay = requireNotNull(editor.uiState.first { it.editingDay != null }.editingDay)
         assertEquals(listOf("Pulldown", "Bench press"), reopenedDay.exercises.map { it.name })
         assertEquals("3", reopenedDay.exercises.first().sets)
         assertEquals(ExerciseGoal.Repetitions(10), reopenedDay.exercises.first().goal)
@@ -127,7 +127,10 @@ class ProgramRoomTest {
         editor.openEditor(program)
         editor.openDay(day.id)
         editor.selectExercise(card, exerciseId)
-        assertEquals(ExerciseGoal.Repetitions(8), editor.uiState.value.editingDay?.exercises?.first()?.goal)
+        assertEquals(
+            ExerciseGoal.Repetitions(8),
+            editor.uiState.first { it.editingDay?.exercises?.first()?.catalogExerciseId == card.id }.editingDay?.exercises?.first()?.goal,
+        )
         editor.changeExercise(exerciseId) { it.copy(sets = "4", target = "5") }
         editor.deleteExercise(day.exercises.last().id)
         save(editor)
@@ -291,7 +294,7 @@ class ProgramRoomTest {
             .build()
         programs = RoomProgramsRepository(database)
         workouts = RoomWorkoutsRepository(database)
-        editor = ProgramEditorViewModel(programs) { 0L }
+        editor = ProgramEditorViewModel(programs, { 0L }, workouts)
     }
 
     private suspend fun save(editor: ProgramEditorViewModel) {

@@ -14,6 +14,7 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
+import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.ui.exercises.ExerciseEditorScreen
 import com.delaynore.fitty.ui.exercises.ExerciseEditorViewModel
 import com.delaynore.fitty.ui.programs.ProgramEditorScreen
@@ -36,7 +37,7 @@ class TextLimitsUiTest {
     @Test
     fun programNameShowsCounterAtEightyPercentNormalizesNewlinesAndBlocksSaveOnOverflow() {
         val programs = FakeProgramsRepository()
-        val editor = ProgramEditorViewModel(programs) { 0L }
+        val editor = ProgramEditorViewModel(programs, { 0L }, FakeWorkoutsRepository())
         editor.openEditor(null)
         var saved = false
 

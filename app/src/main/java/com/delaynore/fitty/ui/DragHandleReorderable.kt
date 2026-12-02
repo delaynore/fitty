@@ -1,169 +1,281 @@
 package com.delaynore.fitty.ui
 
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-internal class DragReorderState {
-    var draggingId by mutableStateOf<Long?>(null)
-        private set
-    var dragOffsetY by mutableFloatStateOf(0f)
-        private set
-    private val itemHeights = mutableStateMapOf<Long, Int>()
-    private var draggingIndex by mutableIntStateOf(-1)
+private const val ReorderDurationMillis = 180
+private const val AutoScrollIntervalMillis = 16L
+private val AutoScrollEdge = 48.dp
+private val AutoScrollStep = 12.dp
 
-    fun updateHeight(id: Long, heightPx: Int) {
-        if (heightPx > 0) itemHeights[id] = heightPx
-    }
-
-    fun onDragStart(id: Long, index: Int) {
-        draggingId = id
-        draggingIndex = index
-        dragOffsetY = 0f
-    }
-
-    fun onDragBy(
-        id: Long,
-        deltaY: Float,
-        orderedIds: List<Long>,
-        onMove: (Long, Int) -> Unit,
-    ) {
-        if (draggingId != id) return
-        dragOffsetY += deltaY
-        val currentIndex = orderedIds.indexOf(id)
-        if (currentIndex == -1) return
-        draggingIndex = currentIndex
-
-        if (dragOffsetY > 0f && currentIndex < orderedIds.lastIndex) {
-            val nextId = orderedIds[currentIndex + 1]
-            val threshold = (itemHeights[nextId] ?: 120) * 0.55f
-            if (dragOffsetY >= threshold) {
-                onMove(id, currentIndex + 1)
-                dragOffsetY -= (itemHeights[nextId] ?: 120).toFloat()
-                draggingIndex = currentIndex + 1
-            }
-        } else if (dragOffsetY < 0f && currentIndex > 0) {
-            val prevId = orderedIds[currentIndex - 1]
-            val threshold = (itemHeights[prevId] ?: 120) * 0.55f
-            if (dragOffsetY <= -threshold) {
-                onMove(id, currentIndex - 1)
-                dragOffsetY += (itemHeights[prevId] ?: 120).toFloat()
-                draggingIndex = currentIndex - 1
-            }
-        }
-    }
-
-    fun onDragEnd() {
-        draggingId = null
-        draggingIndex = -1
-        dragOffsetY = 0f
-    }
-}
-
-@Composable
-internal fun rememberDragReorderState(): DragReorderState = remember { DragReorderState() }
-
-internal fun Modifier.dragReorderItem(
-    id: Long,
-    reorderState: DragReorderState,
-): Modifier {
-    val isDragging = reorderState.draggingId == id
-    return this
-        .onSizeChanged { reorderState.updateHeight(id, it.height) }
-        .zIndex(if (isDragging) 1f else 0f)
-        .graphicsLayer {
-            if (isDragging) {
-                translationY = reorderState.dragOffsetY
-                scaleX = 1.015f
-                scaleY = 1.015f
-            }
-        }
-}
-
-@Composable
-internal fun DragHandleZone(
-    id: Long,
+private class ActiveDrag(
+    val id: Long,
+    val initialHeight: Int,
+    startTop: Float,
     index: Int,
-    itemCount: Int,
-    orderedIds: List<Long>,
-    itemLabel: String,
-    enabled: Boolean,
-    reorderState: DragReorderState,
-    onDragStart: () -> Unit = {},
-    onMove: (Long, Int) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val currentIndex by rememberUpdatedState(index)
-    val currentIds by rememberUpdatedState(orderedIds)
+    var top by mutableFloatStateOf(startTop)
+    var pointerY by mutableFloatStateOf(Float.NaN)
+    var destination by mutableIntStateOf(index)
+    var moving by mutableStateOf(true)
+}
+
+@Composable
+internal fun <T> DragReorderColumn(
+    items: List<T>,
+    itemId: (T) -> Long,
+    itemLabel: (T) -> String,
+    scrollState: ScrollState,
+    viewport: () -> LayoutCoordinates?,
+    spacing: Dp,
+    enabled: Boolean,
+    onMove: (Long, Int) -> Unit,
+    onDragStart: () -> Unit = {},
+    modifier: Modifier = Modifier,
+    itemContent: @Composable (
+        item: T,
+        index: Int,
+        isDragging: Boolean,
+        handle: @Composable (Modifier) -> Unit,
+        itemModifier: Modifier,
+    ) -> Unit,
+) {
+    val heights = remember { mutableStateMapOf<Long, Int>() }
+    var drag by remember { mutableStateOf<ActiveDrag?>(null) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val spacingPx = with(density) { spacing.roundToPx() }
+    val edgePx = with(density) { AutoScrollEdge.toPx() }
+    val stepPx = with(density) { AutoScrollStep.toPx() }
+
+    val ids = items.map(itemId)
+    val baseTops = rowTops(ids, heights, spacingPx)
+    val moving = drag?.takeIf { it.moving }
+    val previewIds = if (moving == null) ids else ids.withMove(moving.id, moving.destination)
+    val previewTops = rowTops(previewIds, heights, spacingPx)
+
+    val currentViewport by rememberUpdatedState(viewport)
     val currentOnMove by rememberUpdatedState(onMove)
     val currentOnDragStart by rememberUpdatedState(onDragStart)
 
-    val a11yActions = buildList {
-        if (enabled && index > 0) {
-            add(
-                CustomAccessibilityAction("Переместить выше") {
-                    currentOnMove(id, currentIndex - 1)
-                    true
-                },
-            )
-        }
-        if (enabled && index < itemCount - 1) {
-            add(
-                CustomAccessibilityAction("Переместить ниже") {
-                    currentOnMove(id, currentIndex + 1)
-                    true
-                },
-            )
+    val startDrag by rememberUpdatedState<(Long) -> Unit> { id ->
+        if (enabled && drag == null && ids.size > 1 && ids.all { it in heights }) {
+            currentOnDragStart()
+            val height = heights[id] ?: return@rememberUpdatedState
+            drag = ActiveDrag(id, height, baseTops[id] ?: 0f, ids.indexOf(id))
         }
     }
 
-    Box(
-        modifier = modifier
-            .semantics {
-                contentDescription = "Переместить «$itemLabel»"
-                customActions = a11yActions
+    val moveDrag by rememberUpdatedState<(Long, Float) -> Unit> { id, delta ->
+        drag?.takeIf { it.moving && it.id == id }?.let { current ->
+            val currentHeight = heights[id] ?: current.initialHeight
+            val listHeight = ids.sumOf { heights[it] ?: 0 } + spacingPx * (ids.size - 1)
+            val maxTop = (listHeight - currentHeight).coerceAtLeast(0).toFloat()
+            current.top = (current.top + delta).coerceIn(0f, maxTop)
+            val source = ids.indexOf(id)
+            if (source == -1) return@let
+            var destination = source
+            ids.forEachIndexed { index, neighbor ->
+                val neighborHeight = heights[neighbor] ?: 0
+                val midpoint = (baseTops[neighbor] ?: 0f) + neighborHeight / 2f
+                if (index < source && current.top < midpoint) destination--
+                if (index > source && current.top + currentHeight > midpoint) destination++
             }
-            .pointerInput(id, enabled) {
-                if (!enabled) return@pointerInput
-                detectDragGestures(
-                    onDragStart = {
-                        currentOnDragStart()
-                        reorderState.onDragStart(id, currentIndex)
-                    },
-                    onDragEnd = { reorderState.onDragEnd() },
-                    onDragCancel = { reorderState.onDragEnd() },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        reorderState.onDragBy(id, dragAmount.y, currentIds, currentOnMove)
-                    },
-                )
-            },
-        contentAlignment = Alignment.Center,
+            current.destination = destination.coerceIn(0, ids.lastIndex)
+        }
+    }
+
+    val finishDrag by rememberUpdatedState<(Long, Boolean) -> Unit> { id, commit ->
+        drag?.takeIf { it.moving && it.id == id }?.let { current ->
+            val targetTop = if (commit) {
+                rowTops(ids.withMove(id, current.destination), heights, spacingPx)[id] ?: 0f
+            } else {
+                baseTops[id] ?: 0f
+            }
+            val source = ids.indexOf(id)
+            current.moving = false
+            if (commit && source != -1 && current.destination != source) {
+                currentOnMove(current.id, current.destination)
+            }
+            scope.launch {
+                animate(current.top, targetTop, animationSpec = tween(ReorderDurationMillis)) { position, _ ->
+                    current.top = position
+                }
+                drag = null
+            }
+        }
+    }
+
+    LaunchedEffect(moving, scrollState, edgePx, stepPx) {
+        val current = moving ?: return@LaunchedEffect
+        while (current.moving) {
+            delay(AutoScrollIntervalMillis)
+            val edgeSize = minOf(edgePx, scrollState.viewportSize / 2f)
+            val y = current.pointerY
+            if (edgeSize <= 0f || y.isNaN()) continue
+            val direction = when {
+                y < edgeSize && scrollState.canScrollBackward -> (y / edgeSize - 1f).coerceAtLeast(-1f)
+                y > scrollState.viewportSize - edgeSize && scrollState.canScrollForward ->
+                    (1f - (scrollState.viewportSize - y) / edgeSize).coerceAtMost(1f)
+                else -> 0f
+            }
+            if (direction != 0f) {
+                val scrolled = scrollState.scrollBy(stepPx * direction)
+                moveDrag(current.id, scrolled)
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(spacing),
     ) {
-        Text(
-            text = "⠿",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        items.forEachIndexed { index, item ->
+            val id = itemId(item)
+            key(id) {
+                val label = itemLabel(item)
+                val lifted = drag?.takeIf { it.id == id }
+                val baseTop = baseTops[id] ?: 0f
+                val animatedTop by animateFloatAsState(
+                    targetValue = previewTops[id] ?: baseTop,
+                    animationSpec = tween(ReorderDurationMillis),
+                    label = "reorder-item-position",
+                )
+                var handleCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                val canReorder = enabled && ids.size > 1
+                val a11yActions = buildList {
+                    if (canReorder && index > 0) {
+                        add(
+                            CustomAccessibilityAction("Переместить выше") {
+                                currentOnMove(id, index - 1)
+                                true
+                            },
+                        )
+                    }
+                    if (canReorder && index < ids.lastIndex) {
+                        add(
+                            CustomAccessibilityAction("Переместить ниже") {
+                                currentOnMove(id, index + 1)
+                                true
+                            },
+                        )
+                    }
+                }
+                val itemModifier = Modifier
+                    .onSizeChanged { if (it.height > 0) heights[id] = it.height }
+                    .zIndex(if (lifted != null) 1f else 0f)
+                    .graphicsLayer {
+                        translationY = when {
+                            lifted != null -> lifted.top - baseTop
+                            drag != null -> animatedTop - baseTop
+                            else -> 0f
+                        }
+                        if (lifted != null) {
+                            scaleX = 1.015f
+                            scaleY = 1.015f
+                        }
+                    }
+
+                itemContent(
+                    item,
+                    index,
+                    lifted != null,
+                    { handleModifier ->
+                        Box(
+                            modifier = handleModifier
+                                .onGloballyPositioned { handleCoordinates = it }
+                                .semantics {
+                                    contentDescription = "Переместить «$label»"
+                                    customActions = a11yActions
+                                }
+                                .pointerInput(id, canReorder) {
+                                    if (!canReorder) return@pointerInput
+                                    detectVerticalDragGestures(
+                                        onDragStart = { startDrag(id) },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            val handleLayout = handleCoordinates
+                                            val viewportLayout = currentViewport()
+                                            val current = drag
+                                            if (
+                                                current?.id == id &&
+                                                handleLayout?.isAttached == true &&
+                                                viewportLayout?.isAttached == true
+                                            ) {
+                                                current.pointerY = viewportLayout
+                                                    .localPositionOf(handleLayout, change.position)
+                                                    .y
+                                            }
+                                            moveDrag(id, dragAmount)
+                                        },
+                                        onDragEnd = { finishDrag(id, true) },
+                                        onDragCancel = { finishDrag(id, false) },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "⠿",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    itemModifier,
+                )
+            }
+        }
+    }
+}
+
+private fun List<Long>.withMove(id: Long, destination: Int): List<Long> = toMutableList().apply {
+    if (remove(id)) add(destination.coerceIn(0, size), id)
+}
+
+private fun rowTops(ids: List<Long>, heights: Map<Long, Int>, spacing: Int): Map<Long, Float> {
+    var top = 0f
+    return ids.associateWith { id ->
+        val current = top
+        top += (heights[id] ?: 0) + spacing
+        current
     }
 }

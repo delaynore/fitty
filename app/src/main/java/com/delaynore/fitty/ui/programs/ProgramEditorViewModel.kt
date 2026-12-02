@@ -21,9 +21,9 @@ import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.TargetValidationError
 import com.delaynore.fitty.domain.TargetValidationResult
 import com.delaynore.fitty.domain.autoDistanceDisplayUnit
-import com.delaynore.fitty.domain.calculateLightTarget
+import com.delaynore.fitty.domain.calculateLightTargetFromValidated
+import com.delaynore.fitty.domain.formatCopyDayName
 import com.delaynore.fitty.domain.formatDecimal
-import com.delaynore.fitty.domain.inputText
 import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.domain.trimmedGraphemeCount
 import com.delaynore.fitty.domain.validateDayName
@@ -36,10 +36,11 @@ import com.delaynore.fitty.domain.validateSets
 import com.delaynore.fitty.ui.UNDO_SNACKBAR_DURATION_MS
 import com.delaynore.fitty.ui.consumePendingEvent
 import com.delaynore.fitty.ui.launchPersistenceSave
-import java.text.BreakIterator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -98,14 +99,11 @@ internal data class ExerciseDraft(
 
     fun withRecalculatedLight(rule: LightWeekRule): ExerciseDraft {
         if (lightManualOverride) return this
-        val heavy = heavyValidation
-        val result = calculateLightTarget(
+        val result = calculateLightTargetFromValidated(
             type = type,
-            heavySets = heavy.sets.value,
-            heavyGoal = heavy.goal.value,
+            heavy = heavyValidation,
             rule = rule,
             progressionEnabled = progressionEnabled,
-            heavyValid = heavy.isValid,
         )
         return when (result) {
             is LightTargetResult.Computed -> {
@@ -137,6 +135,8 @@ internal data class ExerciseDraft(
             lightSets = "",
             lightTarget = "",
             lightTargetMax = "",
+            lightRepsMode = RepsTargetMode.EXACT,
+            lightDistanceUnit = DistanceDisplayUnit.METERS,
             lightHint = null,
             lightAutoPaused = false,
         )
@@ -258,17 +258,13 @@ internal data class ProgramEditorUiState(
     val pendingExerciseUndo: PendingExerciseUndo? = null,
     val editingDayId: Long? = null,
     val expandedExerciseId: Long? = null,
-    val isNewDaySession: Boolean = false,
     val isCopyDaySession: Boolean = false,
-    val copyDayInitialDraft: TrainingDayDraft? = null,
     val saving: Boolean = false,
     val error: String? = null,
     val showProgramErrors: Boolean = false,
     val showDayErrors: Boolean = false,
     val pendingEvent: ProgramEditorEvent? = null,
 ) {
-    val visibleDays get() = days
-    val removedDays get() = listOfNotNull(pendingDayUndo?.day)
     val editingDay get() = days.find { it.id == editingDayId }
     val manualLightOverridesCount: Int
         get() = days.sumOf { it.manualLightOverridesCount }
@@ -289,28 +285,18 @@ internal sealed interface ProgramEditorEvent {
 internal class ProgramEditorViewModel(
     private val programs: ProgramsRepository,
     private val clock: () -> Long,
-    private val workouts: WorkoutsRepository?,
+    private val workouts: WorkoutsRepository,
 ) : ViewModel() {
-    constructor(programs: ProgramsRepository, clock: () -> Long) : this(programs, clock, null)
-
     private val state = MutableStateFlow(ProgramEditorUiState())
-    val uiState = state.asStateFlow()
+    val isEditing: Boolean get() = state.value.editing
+    val uiState = combine(state, workouts.inProgressWorkout) { local, running ->
+        local.copy(hasRunningWorkout = local.matchesRunningWorkout(running))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProgramEditorUiState())
+
     private var nextDraftId = -1L
     private var nextUndoToken = 1L
-    private var latestInProgress: InProgressWorkout? = null
-
-    init {
-        if (workouts != null) {
-            viewModelScope.launch {
-                workouts.inProgressWorkout.collect { running ->
-                    latestInProgress = running
-                    state.update { current ->
-                        current.copy(hasRunningWorkout = current.matchesRunningWorkout(running))
-                    }
-                }
-            }
-        }
-    }
+    private var isNewDaySession = false
+    private var copyDayInitialDraft: TrainingDayDraft? = null
 
     fun openEditor(program: TrainingProgram? = null) {
         val name = program?.name.orEmpty()
@@ -346,6 +332,8 @@ internal class ProgramEditorViewModel(
             })
         }
         val programId = program?.id ?: 0L
+        isNewDaySession = false
+        copyDayInitialDraft = null
         state.update {
             it.copy(
                 draftVersion = it.draftVersion + 1,
@@ -359,14 +347,11 @@ internal class ProgramEditorViewModel(
                 initialDays = days,
                 initialAlternatingWeeks = alternatingWeeks,
                 initialLightWeekRule = lightWeekRule,
-                hasRunningWorkout = programId > 0 && latestInProgress?.matchesProgram(programId, name) == true,
                 pendingDayUndo = null,
                 pendingExerciseUndo = null,
                 editingDayId = null,
                 expandedExerciseId = null,
-                isNewDaySession = false,
                 isCopyDaySession = false,
-                copyDayInitialDraft = null,
                 error = null,
                 showProgramErrors = false,
                 showDayErrors = false,
@@ -424,15 +409,15 @@ internal class ProgramEditorViewModel(
 
     fun addDay() {
         val day = TrainingDayDraft(nextDraftId--, "", emptyList())
+        isNewDaySession = true
+        copyDayInitialDraft = null
         state.update {
             it.copy(
                 days = it.days + day,
                 pendingDayUndo = null,
                 editingDayId = day.id,
                 expandedExerciseId = null,
-                isNewDaySession = true,
                 isCopyDaySession = false,
-                copyDayInitialDraft = null,
                 showDayErrors = false,
                 error = null,
                 pendingEvent = ProgramEditorEvent.OpenDay(day.id),
@@ -447,15 +432,15 @@ internal class ProgramEditorViewModel(
             name = formatCopyDayName(source.name),
             exercises = source.exercises.map { it.copy(id = nextDraftId--) },
         )
+        isNewDaySession = false
+        copyDayInitialDraft = copy
         state.update {
             it.copy(
                 days = it.days + copy,
                 pendingDayUndo = null,
                 editingDayId = copy.id,
                 expandedExerciseId = null,
-                isNewDaySession = false,
                 isCopyDaySession = true,
-                copyDayInitialDraft = copy,
                 showDayErrors = false,
                 error = null,
                 pendingEvent = ProgramEditorEvent.OpenDay(copy.id),
@@ -464,6 +449,8 @@ internal class ProgramEditorViewModel(
     }
 
     fun openDay(id: Long) {
+        isNewDaySession = false
+        copyDayInitialDraft = null
         state.update {
             it.withEditingDay(id).copy(
                 pendingDayUndo = null,
@@ -473,6 +460,8 @@ internal class ProgramEditorViewModel(
     }
 
     fun selectEditingDay(id: Long) {
+        isNewDaySession = false
+        copyDayInitialDraft = null
         state.update { it.withEditingDay(id) }
     }
 
@@ -480,9 +469,7 @@ internal class ProgramEditorViewModel(
         editingDayId = id,
         expandedExerciseId = null,
         pendingExerciseUndo = null,
-        isNewDaySession = false,
         isCopyDaySession = false,
-        copyDayInitialDraft = null,
         showDayErrors = false,
         error = null,
     )
@@ -498,12 +485,16 @@ internal class ProgramEditorViewModel(
     }
 
     fun leaveDayEditor() {
+        val wasNewDay = isNewDaySession
+        val initialCopy = copyDayInitialDraft
+        isNewDaySession = false
+        copyDayInitialDraft = null
         state.update { current ->
             val day = current.editingDay
             val shouldDiscard = when {
                 day == null -> false
-                current.isCopyDaySession && day == current.copyDayInitialDraft -> true
-                current.isNewDaySession && day.name.isBlank() && day.exercises.isEmpty() -> true
+                current.isCopyDaySession && day == initialCopy -> true
+                wasNewDay && day.name.isBlank() && day.exercises.isEmpty() -> true
                 else -> false
             }
             current.copy(
@@ -511,9 +502,7 @@ internal class ProgramEditorViewModel(
                 editingDayId = null,
                 expandedExerciseId = null,
                 pendingExerciseUndo = null,
-                isNewDaySession = false,
                 isCopyDaySession = false,
-                copyDayInitialDraft = null,
                 showDayErrors = false,
             )
         }
@@ -557,13 +546,20 @@ internal class ProgramEditorViewModel(
                                 target = if (sameType) draft.target else "",
                                 targetMax = if (sameType) draft.targetMax else "",
                                 repsMode = if (sameType) draft.repsMode else RepsTargetMode.EXACT,
+                                distanceUnit = if (sameType) draft.distanceUnit else DistanceDisplayUnit.METERS,
                                 catalogExerciseId = exercise.id,
                                 type = exercise.type,
                                 progressionEnabled = if (sameType) draft.progressionEnabled else exercise.type.usesRepetitions,
                                 lightManualOverride = if (sameType) draft.lightManualOverride else false,
+                                lightRecommendedSets = if (sameType) draft.lightRecommendedSets else null,
                                 lightGoal = if (sameType) draft.lightGoal else null,
+                                lightSets = if (sameType) draft.lightSets else "",
                                 lightTarget = if (sameType) draft.lightTarget else "",
                                 lightTargetMax = if (sameType) draft.lightTargetMax else "",
+                                lightRepsMode = if (sameType) draft.lightRepsMode else RepsTargetMode.EXACT,
+                                lightDistanceUnit = if (sameType) draft.lightDistanceUnit else DistanceDisplayUnit.METERS,
+                                lightHint = if (sameType) draft.lightHint else null,
+                                lightAutoPaused = if (sameType) draft.lightAutoPaused else false,
                             )
                             if (current.alternatingWeeks && !replaced.lightManualOverride) {
                                 replaced.withRecalculatedLight(current.lightWeekRule)
@@ -606,16 +602,11 @@ internal class ProgramEditorViewModel(
                 ),
             )
         }
-        viewModelScope.launch {
-            delay(UNDO_SNACKBAR_DURATION_MS)
-            state.update {
-                if (it.draftVersion == draftVersion && it.pendingExerciseUndo?.token == token) {
-                    it.copy(pendingExerciseUndo = null)
-                } else {
-                    it
-                }
-            }
-        }
+        scheduleUndoExpiry(
+            draftVersion = draftVersion,
+            isActive = { it.pendingExerciseUndo?.token == token },
+            clear = { it.copy(pendingExerciseUndo = null) },
+        )
     }
 
     fun restoreExercise() {
@@ -655,6 +646,24 @@ internal class ProgramEditorViewModel(
                                     }
                                 }
                             },
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun changeLightDistanceUnit(id: Long, unit: DistanceDisplayUnit) {
+        updateDay { day ->
+            day.copy(
+                exercises = day.exercises.map { ex ->
+                    if (ex.id != id) ex else {
+                        val formatted = (ex.effectiveLightGoal as? ExerciseGoal.Distance)?.let { distance ->
+                            formatGoalPrimaryInput(distance, unit)
+                        } ?: ex.lightTarget
+                        ex.copy(
+                            lightDistanceUnit = unit,
+                            lightTarget = formatted,
                         )
                     }
                 },
@@ -710,13 +719,13 @@ internal class ProgramEditorViewModel(
     fun finishDay() {
         val day = state.value.editingDay
         if (day?.valid == true) {
+            isNewDaySession = false
+            copyDayInitialDraft = null
             state.update {
                 it.copy(
                     expandedExerciseId = null,
                     pendingExerciseUndo = null,
-                    isNewDaySession = false,
                     isCopyDaySession = false,
-                    copyDayInitialDraft = null,
                     pendingEvent = ProgramEditorEvent.DayFinished,
                 )
             }
@@ -758,16 +767,11 @@ internal class ProgramEditorViewModel(
                 error = null,
             )
         }
-        viewModelScope.launch {
-            delay(UNDO_SNACKBAR_DURATION_MS)
-            state.update {
-                if (it.draftVersion == draftVersion && it.pendingDayUndo?.token == token) {
-                    it.copy(pendingDayUndo = null)
-                } else {
-                    it
-                }
-            }
-        }
+        scheduleUndoExpiry(
+            draftVersion = draftVersion,
+            isActive = { it.pendingDayUndo?.token == token },
+            clear = { it.copy(pendingDayUndo = null) },
+        )
     }
 
     fun restoreDay(id: Long? = null) {
@@ -812,13 +816,13 @@ internal class ProgramEditorViewModel(
         val invalidDay = days.firstOrNull { !it.valid }
         if (invalidDay != null) {
             val firstInvalidExerciseId = invalidDay.exercises.firstOrNull { !it.valid }?.id
+            isNewDaySession = false
+            copyDayInitialDraft = null
             state.update {
                 it.copy(
                     editingDayId = invalidDay.id,
                     expandedExerciseId = firstInvalidExerciseId,
-                    isNewDaySession = false,
                     isCopyDaySession = false,
-                    copyDayInitialDraft = null,
                     pendingDayUndo = null,
                     showProgramErrors = true,
                     showDayErrors = true,
@@ -852,29 +856,19 @@ internal class ProgramEditorViewModel(
         state.consumePendingEvent(event, ProgramEditorUiState::pendingEvent) { it.copy(pendingEvent = null) }
     }
 
+    private fun scheduleUndoExpiry(
+        draftVersion: Long,
+        isActive: (ProgramEditorUiState) -> Boolean,
+        clear: (ProgramEditorUiState) -> ProgramEditorUiState,
+    ) {
+        viewModelScope.launch {
+            delay(UNDO_SNACKBAR_DURATION_MS)
+            state.update { current ->
+                if (current.draftVersion == draftVersion && isActive(current)) clear(current) else current
+            }
+        }
+    }
+
     private fun ProgramEditorUiState.matchesRunningWorkout(running: InProgressWorkout?): Boolean =
         programId > 0 && running?.matchesProgram(programId, initialName) == true
-}
-
-internal fun formatCopyDayName(sourceName: String): String {
-    val suffix = " (копия)"
-    val trimmed = sourceName.trim()
-    if (trimmed.isEmpty()) return "Копия дня"
-    val maxBaseGraphemes = (DAY_NAME_MAX_GRAPHEMES - suffix.length).coerceAtLeast(1)
-    val base = takeGraphemes(trimmed, maxBaseGraphemes).trimEnd()
-    return "$base$suffix"
-}
-
-private fun takeGraphemes(text: String, maxGraphemes: Int): String {
-    val iterator = BreakIterator.getCharacterInstance()
-    iterator.setText(text)
-    var count = 0
-    var end = 0
-    var boundary = iterator.next()
-    while (boundary != BreakIterator.DONE && count < maxGraphemes) {
-        end = boundary
-        count += 1
-        boundary = iterator.next()
-    }
-    return text.substring(0, end)
 }

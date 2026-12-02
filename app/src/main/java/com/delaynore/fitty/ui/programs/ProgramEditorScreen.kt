@@ -1,11 +1,6 @@
 package com.delaynore.fitty.ui.programs
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,12 +29,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
@@ -51,24 +46,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.DAY_NAME_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.DistanceDisplayUnit
 import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.PROGRAM_NAME_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.evaluateTextLimit
 import com.delaynore.fitty.domain.validateDayName
 import com.delaynore.fitty.domain.validateProgramName
 import com.delaynore.fitty.ui.AnchoredMenuAction
-import com.delaynore.fitty.ui.DragHandleZone
-import com.delaynore.fitty.ui.DragReorderState
+import com.delaynore.fitty.ui.DragReorderColumn
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyAnchoredMenu
 import com.delaynore.fitty.ui.FittyUndoSnackbar
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
+import com.delaynore.fitty.ui.PulsingStatusDot
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.UiEventEffect
-import com.delaynore.fitty.ui.dragReorderItem
 import com.delaynore.fitty.ui.limitSupportingText
-import com.delaynore.fitty.ui.rememberDragReorderState
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
@@ -122,12 +116,16 @@ internal fun ProgramEditorContent(
 ) {
     val focus = LocalFocusManager.current
     var showRuleSheet by remember { mutableStateOf(false) }
-    val reorderState = rememberDragReorderState()
+    val scrollState = rememberScrollState()
+    var viewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     BoxWithConstraints(Modifier.fillMaxHeight()) {
         val sideZoneWidth = if (maxWidth <= 360.dp) 40.dp else 44.dp
         Column(Modifier.fillMaxHeight()) {
-            ScreenColumn(Modifier.weight(1f)) {
+            ScreenColumn(
+                modifier = Modifier.weight(1f).onGloballyPositioned { viewport = it },
+                scrollState = scrollState,
+            ) {
                 PageHeader(
                     if (state.editingExistingProgram) "Редактирование программы" else "Новая программа",
                     onBack,
@@ -164,34 +162,38 @@ internal fun ProgramEditorContent(
                     },
                 )
                 Text("Тренировочные дни", style = MaterialTheme.typography.titleMedium)
-                val dayIds = state.visibleDays.map { it.id }
-                state.visibleDays.forEachIndexed { index, day ->
-                    key(day.id) {
-                        TrainingDayCard(
-                            day = day,
-                            index = index,
-                            dayCount = state.visibleDays.size,
-                            dayIds = dayIds,
-                            sideZoneWidth = sideZoneWidth,
-                            showInvalid = state.showProgramErrors && !day.valid,
-                            showManualLightPill = state.alternatingWeeks && day.manualLightOverridesCount > 0,
-                            enabled = !state.saving,
-                            reorderState = reorderState,
-                            onMove = onMoveDay,
-                            onOpen = {
-                                focus.clearFocus()
-                                onOpenDay(day.id)
-                            },
-                            onDuplicate = {
-                                focus.clearFocus()
-                                onDuplicateDay(day.id)
-                            },
-                            onDelete = {
-                                focus.clearFocus()
-                                onRemoveDay(day.id)
-                            },
-                        )
-                    }
+                DragReorderColumn(
+                    items = state.days,
+                    itemId = TrainingDayDraft::id,
+                    itemLabel = { it.name.ifBlank { "День без названия" } },
+                    scrollState = scrollState,
+                    viewport = { viewport },
+                    spacing = 10.dp,
+                    enabled = !state.saving,
+                    onMove = onMoveDay,
+                ) { day, _, isDragging, handle, itemModifier ->
+                    TrainingDayCard(
+                        day = day,
+                        sideZoneWidth = sideZoneWidth,
+                        isDragging = isDragging,
+                        showInvalid = state.showProgramErrors && !day.valid,
+                        showManualLightPill = state.alternatingWeeks && day.manualLightOverridesCount > 0,
+                        enabled = !state.saving,
+                        handle = handle,
+                        modifier = itemModifier,
+                        onOpen = {
+                            focus.clearFocus()
+                            onOpenDay(day.id)
+                        },
+                        onDuplicate = {
+                            focus.clearFocus()
+                            onDuplicateDay(day.id)
+                        },
+                        onDelete = {
+                            focus.clearFocus()
+                            onRemoveDay(day.id)
+                        },
+                    )
                 }
                 OutlinedButton(
                     onClick = {
@@ -245,16 +247,6 @@ internal fun ProgramEditorContent(
 
 @Composable
 private fun ActiveWorkoutEditorBanner() {
-    val transition = rememberInfiniteTransition(label = "editor-running-banner")
-    val dotAlpha by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "editor-running-dot",
-    )
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
@@ -276,12 +268,7 @@ private fun ActiveWorkoutEditorBanner() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "●",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.alpha(dotAlpha),
-                )
+                PulsingStatusDot(color = MaterialTheme.colorScheme.primary)
                 Text(
                     text = "Идёт тренировка — изменения применятся к будущим тренировкам.",
                     style = MaterialTheme.typography.bodySmall,
@@ -295,22 +282,19 @@ private fun ActiveWorkoutEditorBanner() {
 @Composable
 private fun TrainingDayCard(
     day: TrainingDayDraft,
-    index: Int,
-    dayCount: Int,
-    dayIds: List<Long>,
     sideZoneWidth: Dp,
+    isDragging: Boolean,
     showInvalid: Boolean,
     showManualLightPill: Boolean,
     enabled: Boolean,
-    reorderState: DragReorderState,
-    onMove: (Long, Int) -> Unit,
+    handle: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier,
     onOpen: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val name = day.name.ifBlank { "День без названия" }
-    val isDragging = reorderState.draggingId == day.id
     val containerColor = when {
         isDragging -> MaterialTheme.colorScheme.surfaceContainer
         showInvalid -> MaterialTheme.colorScheme.errorContainer
@@ -326,25 +310,16 @@ private fun TrainingDayCard(
         shape = MaterialTheme.shapes.medium,
         color = containerColor,
         border = border,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .testTag("training-day-$name")
-            .dragReorderItem(day.id, reorderState),
+            .testTag("training-day-$name"),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DragHandleZone(
-                id = day.id,
-                index = index,
-                itemCount = dayCount,
-                orderedIds = dayIds,
-                itemLabel = name,
-                enabled = enabled && dayCount > 1,
-                reorderState = reorderState,
-                onMove = onMove,
-                modifier = Modifier
+            handle(
+                Modifier
                     .width(sideZoneWidth)
                     .fillMaxHeight()
                     .heightIn(min = 60.dp),
@@ -448,7 +423,7 @@ internal fun TrainingDayEditorScreen(
     LaunchedEffect(viewModel, state.editing, dayId) {
         val current = viewModel.uiState.value
         if (current.editing && current.editingDayId != dayId) {
-            if (current.visibleDays.any { it.id == dayId }) viewModel.selectEditingDay(dayId)
+            if (current.days.any { it.id == dayId }) viewModel.selectEditingDay(dayId)
             else onMissingDay()
         }
     }
@@ -476,6 +451,7 @@ internal fun TrainingDayEditorScreen(
             onToggleExercise = viewModel::toggleExerciseExpanded,
             onCollapseExercise = viewModel::collapseExercise,
             onChangeExercise = viewModel::changeExercise,
+            onChangeLightDistanceUnit = viewModel::changeLightDistanceUnit,
             onResetLightToRule = viewModel::resetExerciseLightToRule,
             onEnableManualLight = viewModel::enableManualLightForExercise,
             onDeleteExercise = viewModel::deleteExercise,
@@ -501,6 +477,7 @@ internal fun TrainingDayEditorContent(
     onToggleExercise: (Long) -> Unit = {},
     onCollapseExercise: () -> Unit = {},
     onChangeExercise: (Long, (ExerciseDraft) -> ExerciseDraft) -> Unit,
+    onChangeLightDistanceUnit: (Long, DistanceDisplayUnit) -> Unit = { _, _ -> },
     onResetLightToRule: (Long) -> Unit = {},
     onEnableManualLight: (Long) -> Unit = {},
     onDeleteExercise: (Long) -> Unit,
@@ -511,6 +488,7 @@ internal fun TrainingDayEditorContent(
     val focus = LocalFocusManager.current
     val scrollState = rememberScrollState()
     var viewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var validationScrollTrigger by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxHeight()) {
         ScreenColumn(
             modifier = Modifier.weight(1f).onGloballyPositioned { viewport = it }.testTag("day-editor-scroll"),
@@ -536,12 +514,14 @@ internal fun TrainingDayEditorContent(
                 alternatingWeeks = alternatingWeeks,
                 lightWeekRule = lightWeekRule,
                 showErrors = showErrors,
+                scrollToExpandedTrigger = validationScrollTrigger,
                 scrollState = scrollState,
                 viewport = { viewport },
                 onToggleExpanded = onToggleExercise,
                 onCollapseExpanded = onCollapseExercise,
                 onPickExercise = onPickExercise,
                 onChange = onChangeExercise,
+                onChangeLightDistanceUnit = onChangeLightDistanceUnit,
                 onResetLightToRule = onResetLightToRule,
                 onEnableManualLight = onEnableManualLight,
                 onDelete = onDeleteExercise,
@@ -570,6 +550,7 @@ internal fun TrainingDayEditorContent(
             Button(
                 onClick = {
                     focus.clearFocus()
+                    validationScrollTrigger += 1
                     onSave()
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),

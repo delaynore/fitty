@@ -149,19 +149,23 @@ class RepositoryConsumerTest {
         )
         val program = TrainingProgram(1, "Strength", days)
         programs.saveProgram(program)
-        withViewModel({ ProgramEditorViewModel(programs) { testScheduler.currentTime } }) { editor ->
+        withViewModel({ ProgramEditorViewModel(programs, { testScheduler.currentTime }, FakeWorkoutsRepository()) }) { editor ->
+            backgroundScope.launch { editor.uiState.collect() }
             editor.openEditor(program)
             editor.removeDay(2)
-            assertEquals(listOf("A", "C"), editor.uiState.value.visibleDays.map { it.name })
+            runCurrent()
+            assertEquals(listOf("A", "C"), editor.uiState.value.days.map { it.name })
             editor.restoreDay(2)
-            assertEquals(listOf("A", "B", "C"), editor.uiState.value.visibleDays.map { it.name })
+            runCurrent()
+            assertEquals(listOf("A", "B", "C"), editor.uiState.value.days.map { it.name })
 
             // Single-slot undo: second deletion replaces the active undo snackbar
             advanceTimeBy(1)
             editor.removeDay(1)
             advanceTimeBy(1_500)
             editor.removeDay(2)
-            assertEquals(listOf("B"), editor.uiState.value.removedDays.map { it.name })
+            runCurrent()
+            assertEquals("B", editor.uiState.value.pendingDayUndo?.day?.name)
             editor.restoreDay(1) // no-op because slot was replaced by day 2
             editor.restoreDay(2)
             editor.saveProgram()
@@ -174,11 +178,11 @@ class RepositoryConsumerTest {
             editor.removeDay(2)
             advanceTimeBy(2_000)
             runCurrent()
-            assertEquals(listOf("B"), editor.uiState.value.removedDays.map { it.name })
+            assertEquals("B", editor.uiState.value.pendingDayUndo?.day?.name)
             advanceTimeBy(1_100)
             runCurrent()
-            assertTrue(editor.uiState.value.removedDays.isEmpty())
-            assertEquals(listOf("C"), editor.uiState.value.visibleDays.map { it.name })
+            assertNull(editor.uiState.value.pendingDayUndo)
+            assertEquals(listOf("C"), editor.uiState.value.days.map { it.name })
         }
     }
 
@@ -194,7 +198,8 @@ class RepositoryConsumerTest {
         val repository = object : ProgramsRepository by programs {
             override val allPrograms = programs.allPrograms.onStart { allProgramsObserved = true }
         }
-        withViewModel({ ProgramEditorViewModel(repository) { testScheduler.currentTime } }) { editor ->
+        withViewModel({ ProgramEditorViewModel(repository, { testScheduler.currentTime }, FakeWorkoutsRepository()) }) { editor ->
+            backgroundScope.launch { editor.uiState.collect() }
             runCurrent()
             assertFalse(allProgramsObserved)
             editor.openEditor(first)
@@ -214,18 +219,24 @@ class RepositoryConsumerTest {
             assertTrue(editor.uiState.value.editing)
             assertEquals(ProgramEditorEvent.Saved, editor.uiState.value.pendingEvent)
             editor.consumeEvent(ProgramEditorEvent.OpenDay(day.id))
+            runCurrent()
             assertEquals(ProgramEditorEvent.Saved, editor.uiState.value.pendingEvent)
             editor.consumeEvent(ProgramEditorEvent.Saved)
+            runCurrent()
             assertNull(editor.uiState.value.pendingEvent)
 
             editor.openDay(day.id)
+            runCurrent()
             assertEquals(ProgramEditorEvent.OpenDay(day.id), editor.uiState.value.pendingEvent)
             editor.consumeEvent(ProgramEditorEvent.OpenDay(day.id))
+            runCurrent()
             assertNull(editor.uiState.value.pendingEvent)
 
             editor.finishDay()
+            runCurrent()
             assertEquals(ProgramEditorEvent.DayFinished, editor.uiState.value.pendingEvent)
             editor.consumeEvent(ProgramEditorEvent.DayFinished)
+            runCurrent()
             assertNull(editor.uiState.value.pendingEvent)
         }
     }

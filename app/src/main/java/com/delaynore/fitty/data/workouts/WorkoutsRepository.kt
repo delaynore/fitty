@@ -13,7 +13,7 @@ internal data class WorkoutSummary(
     val programId: Long? = null,
 ) {
     fun matchesProgram(programId: Long, programName: String): Boolean =
-        if (this.programId != null) this.programId == programId else this.programName == programName
+        matchesProgramIdentity(this.programId, this.programName, programId, programName)
 }
 
 internal data class LoggedSet(val position: Int, val result: SetResult, val id: Long = 0)
@@ -42,8 +42,15 @@ internal data class InProgressWorkout(
     val programName: String = "",
 ) {
     fun matchesProgram(programId: Long, programName: String): Boolean =
-        if (this.programId != null) this.programId == programId else this.programName == programName
+        matchesProgramIdentity(this.programId, this.programName, programId, programName)
 }
+
+private fun matchesProgramIdentity(
+    recordedProgramId: Long?,
+    recordedProgramName: String,
+    programId: Long,
+    programName: String,
+): Boolean = if (recordedProgramId != null) recordedProgramId == programId else recordedProgramName == programName
 
 internal interface WorkoutsRepository {
     val inProgressWorkout: Flow<InProgressWorkout?>

@@ -1,12 +1,7 @@
 package com.delaynore.fitty.ui.programs
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
@@ -69,6 +63,7 @@ import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
+import com.delaynore.fitty.ui.PulsingStatusDot
 import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.theme.FittyTheme
 
@@ -98,7 +93,7 @@ internal fun ProgramsScreen(
 }
 
 @Composable
-private fun ProgramsContent(
+internal fun ProgramsContent(
     state: ProgramsUiState,
     onBack: () -> Unit,
     onCreate: () -> Unit,
@@ -480,16 +475,6 @@ private fun StatusPill(
 
 @Composable
 private fun RunningWorkoutPill() {
-    val transition = rememberInfiniteTransition(label = "running-workout-pulse")
-    val dotAlpha by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "running-dot-alpha",
-    )
     Surface(
         shape = CircleShape,
         color = FittyTheme.colors.amberContainer,
@@ -500,12 +485,7 @@ private fun RunningWorkoutPill() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = "●",
-                style = MaterialTheme.typography.labelSmall,
-                color = FittyTheme.colors.amber,
-                modifier = Modifier.alpha(dotAlpha),
-            )
+            PulsingStatusDot(color = FittyTheme.colors.amber)
             Text(
                 text = "Идёт тренировка",
                 style = MaterialTheme.typography.labelSmall,
