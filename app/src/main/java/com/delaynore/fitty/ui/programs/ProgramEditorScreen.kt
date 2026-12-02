@@ -465,12 +465,17 @@ internal fun TrainingDayEditorScreen(
         TrainingDayEditorContent(
             day = day,
             title = if (state.isCopyDaySession) "Копия дня" else "Тренировочный день",
+            expandedExerciseId = state.expandedExerciseId,
+            pendingExerciseUndo = state.pendingExerciseUndo?.takeIf { it.dayId == day.id },
             showErrors = state.showDayErrors,
             onBack = handleBack,
             onPickExercise = onPickExercise,
             onDayNameChange = viewModel::changeDayName,
+            onToggleExercise = viewModel::toggleExerciseExpanded,
+            onCollapseExercise = viewModel::collapseExercise,
             onChangeExercise = viewModel::changeExercise,
             onDeleteExercise = viewModel::deleteExercise,
+            onRestoreExercise = viewModel::restoreExercise,
             onMoveExercise = viewModel::moveExercise,
             onSave = viewModel::finishDay,
         )
@@ -481,12 +486,17 @@ internal fun TrainingDayEditorScreen(
 internal fun TrainingDayEditorContent(
     day: TrainingDayDraft,
     title: String = "Тренировочный день",
+    expandedExerciseId: Long? = null,
+    pendingExerciseUndo: PendingExerciseUndo? = null,
     showErrors: Boolean,
     onBack: () -> Unit,
     onPickExercise: (Long?) -> Unit,
     onDayNameChange: (String) -> Unit,
+    onToggleExercise: (Long) -> Unit = {},
+    onCollapseExercise: () -> Unit = {},
     onChangeExercise: (Long, (ExerciseDraft) -> ExerciseDraft) -> Unit,
     onDeleteExercise: (Long) -> Unit,
+    onRestoreExercise: () -> Unit = {},
     onMoveExercise: (Long, Int) -> Unit,
     onSave: () -> Unit,
 ) {
@@ -514,9 +524,12 @@ internal fun TrainingDayEditorContent(
             )
             DayExercisesEditor(
                 day = day,
+                expandedExerciseId = expandedExerciseId,
                 showErrors = showErrors,
                 scrollState = scrollState,
                 viewport = { viewport },
+                onToggleExpanded = onToggleExercise,
+                onCollapseExpanded = onCollapseExercise,
                 onPickExercise = onPickExercise,
                 onChange = onChangeExercise,
                 onDelete = onDeleteExercise,
@@ -526,13 +539,29 @@ internal fun TrainingDayEditorContent(
                 Text("Добавь хотя бы одно упражнение", color = MaterialTheme.colorScheme.error)
             }
         }
-        Button(
-            onClick = {
-                focus.clearFocus()
-                onSave()
-            },
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)
-                .heightIn(min = 52.dp),
-        ) { Text("Сохранить день") }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            pendingExerciseUndo?.let { undo ->
+                FittyUndoSnackbar(
+                    undoKey = undo.token,
+                    message = "Удалено «${undo.exercise.name}»",
+                    actionLabel = "Отменить",
+                    actionContentDescription = "Вернуть упражнение «${undo.exercise.name}»",
+                    onUndo = onRestoreExercise,
+                )
+            }
+            Button(
+                onClick = {
+                    focus.clearFocus()
+                    onSave()
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            ) { Text("Сохранить день") }
+        }
     }
 }

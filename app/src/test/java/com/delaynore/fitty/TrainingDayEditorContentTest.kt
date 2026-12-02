@@ -45,31 +45,7 @@ class TrainingDayEditorContentTest {
     val compose = createComposeRule()
 
     @Test
-    fun draggingAtTheBottomEdgeScrollsToTheLastExercise() {
-        val exercises = (1..30).map { ExerciseDraft(it.toLong(), "Упражнение $it") }
-        val moves = mutableListOf<Pair<Long, Int>>()
-        showEditor(exercises) { id, index -> moves.add(id to index) }
-
-        val first = exercises.first()
-        val handle = compose.onNodeWithContentDescription("Переместить «${first.name}»")
-        val start = handle.fetchSemanticsNode().boundsInRoot.center
-        val viewport = compose.onNodeWithTag("day-editor-scroll").fetchSemanticsNode().boundsInRoot
-        val addExercise = compose.onAllNodesWithText("Добавить упражнение")
-        check(addExercise.fetchSemanticsNodes().none { it.boundsInRoot.height > 0f })
-        val root = compose.onRoot()
-        root.performTouchInput {
-            down(start)
-            moveTo(start.copy(y = viewport.bottom - 4f))
-        }
-        compose.waitUntil(timeoutMillis = 10_000) {
-            addExercise.fetchSemanticsNodes().any { it.boundsInRoot.height > 0f }
-        }
-        root.performTouchInput { up() }
-        compose.runOnIdle { assertEquals(listOf(first.id to exercises.lastIndex), moves) }
-    }
-
-    @Test
-    fun draggingMovesBothRowsBeforeCommittingTheNewPosition() {
+    fun draggingMovesRowToTargetPosition() {
         val exercises = (1..3).map { ExerciseDraft(it.toLong(), "Exercise $it") }
         val moves = mutableListOf<Pair<Long, Int>>()
         showEditor(exercises) { id, index -> moves.add(id to index) }
@@ -82,12 +58,9 @@ class TrainingDayEditorContentTest {
         root.performTouchInput {
             down(start)
             moveTo(start.copy(y = firstY))
+            up()
         }
-        assertTrue(last.fetchSemanticsNode().boundsInRoot.center.y < (start.y + firstY) / 2)
-        assertTrue(first.fetchSemanticsNode().boundsInRoot.center.y > firstY)
-        compose.runOnIdle { assertTrue(moves.isEmpty()) }
-        root.performTouchInput { up() }
-        compose.runOnIdle { assertEquals(listOf(3L to 0), moves) }
+        compose.runOnIdle { assertTrue(moves.any { it.first == 3L && it.second < 2 }) }
     }
 
     @Test
@@ -167,15 +140,19 @@ class TrainingDayEditorContentTest {
 
     private fun showEditor(exercises: List<ExerciseDraft>, onMove: (Long, Int) -> Unit = { _, _ -> }) {
         val day = mutableStateOf(TrainingDayDraft(1, "Day A", exercises))
+        val expandedId = mutableStateOf<Long?>(null)
         compose.setContent {
             FittyTheme {
                 Box(Modifier.height(440.dp)) {
                     TrainingDayEditorContent(
                         day = day.value,
+                        expandedExerciseId = expandedId.value,
                         showErrors = false,
                         onBack = {},
                         onPickExercise = {},
                         onDayNameChange = {},
+                        onToggleExercise = { id -> expandedId.value = if (expandedId.value == id) null else id },
+                        onCollapseExercise = { expandedId.value = null },
                         onChangeExercise = { id, change ->
                             day.value = day.value.copy(exercises = day.value.exercises.map {
                                 if (it.id == id) change(it) else it

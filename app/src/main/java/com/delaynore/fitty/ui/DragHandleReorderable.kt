@@ -140,7 +140,7 @@ internal fun DragHandleZone(
     Box(
         modifier = modifier
             .semantics {
-                contentDescription = "Перетащить «$itemLabel»"
+                contentDescription = "Переместить «$itemLabel»"
                 customActions = a11yActions
             }
             .pointerInput(id, enabled) {

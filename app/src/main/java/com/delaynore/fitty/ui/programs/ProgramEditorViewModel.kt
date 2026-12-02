@@ -114,6 +114,14 @@ internal data class PendingDayUndo(
     val deadlineMillis: Long,
 )
 
+internal data class PendingExerciseUndo(
+    val dayId: Long,
+    val exercise: ExerciseDraft,
+    val index: Int,
+    val token: Long,
+    val deadlineMillis: Long,
+)
+
 internal data class ProgramEditorUiState(
     val draftVersion: Long = 0,
     val editing: Boolean = false,
@@ -128,7 +136,9 @@ internal data class ProgramEditorUiState(
     val initialLightWeekRule: LightWeekRule = LightWeekRule.EASIER_SETS,
     val hasRunningWorkout: Boolean = false,
     val pendingDayUndo: PendingDayUndo? = null,
+    val pendingExerciseUndo: PendingExerciseUndo? = null,
     val editingDayId: Long? = null,
+    val expandedExerciseId: Long? = null,
     val isNewDaySession: Boolean = false,
     val isCopyDaySession: Boolean = false,
     val copyDayInitialDraft: TrainingDayDraft? = null,
@@ -331,12 +341,24 @@ internal class ProgramEditorViewModel(
 
     private fun ProgramEditorUiState.withEditingDay(id: Long) = copy(
         editingDayId = id,
+        expandedExerciseId = null,
+        pendingExerciseUndo = null,
         isNewDaySession = false,
         isCopyDaySession = false,
         copyDayInitialDraft = null,
         showDayErrors = false,
         error = null,
     )
+
+    fun toggleExerciseExpanded(id: Long) {
+        state.update { current ->
+            current.copy(expandedExerciseId = if (current.expandedExerciseId == id) null else id)
+        }
+    }
+
+    fun collapseExercise() {
+        state.update { it.copy(expandedExerciseId = null) }
+    }
 
     fun leaveDayEditor() {
         state.update { current ->
@@ -350,6 +372,8 @@ internal class ProgramEditorViewModel(
             current.copy(
                 days = if (shouldDiscard) current.days.filterNot { it.id == day!!.id } else current.days,
                 editingDayId = null,
+                expandedExerciseId = null,
+                pendingExerciseUndo = null,
                 isNewDaySession = false,
                 isCopyDaySession = false,
                 copyDayInitialDraft = null,
@@ -373,30 +397,99 @@ internal class ProgramEditorViewModel(
 
     fun changeDayName(value: String) = updateDay { it.copy(name = value.normalizeSingleLineInput()) }
 
-    fun selectExercise(exercise: CatalogExercise, legacyId: Long?) {
-        val newId = if (legacyId == null) nextDraftId-- else null
-        updateDay { day ->
-            if (newId != null) {
-                day.copy(exercises = day.exercises + ExerciseDraft(
-                    id = newId,
-                    name = exercise.name,
-                    catalogExerciseId = exercise.id,
-                    type = exercise.type,
-                ))
-            } else {
-                day.copy(exercises = day.exercises.map { draft ->
-                    if (draft.id != legacyId || draft.catalogExerciseId != null) draft else draft.copy(
+    fun selectExercise(exercise: CatalogExercise, replaceId: Long?) {
+        val newId = if (replaceId == null) nextDraftId-- else null
+        state.update { current ->
+            val updatedDays = current.days.map { day ->
+                if (day.id != current.editingDayId) day
+                else if (newId != null) {
+                    val added = ExerciseDraft(
+                        id = newId,
                         name = exercise.name,
-                        target = if (draft.type == exercise.type) draft.target else "",
                         catalogExerciseId = exercise.id,
                         type = exercise.type,
                     )
-                })
+                    day.copy(exercises = day.exercises + added)
+                } else {
+                    day.copy(exercises = day.exercises.map { draft ->
+                        if (draft.id != replaceId) draft else {
+                            val sameType = draft.type == exercise.type
+                            draft.copy(
+                                name = exercise.name,
+                                target = if (sameType) draft.target else "",
+                                catalogExerciseId = exercise.id,
+                                type = exercise.type,
+                                progressionEnabled = if (sameType) draft.progressionEnabled else exercise.type.usesRepetitions,
+                                lightGoal = if (sameType) draft.lightGoal else null,
+                            )
+                        }
+                    })
+                }
+            }
+            current.copy(
+                days = updatedDays,
+                expandedExerciseId = newId ?: current.expandedExerciseId,
+            )
+        }
+    }
+
+    fun deleteExercise(id: Long) {
+        val current = state.value
+        val dayId = current.editingDayId ?: return
+        val day = current.days.firstOrNull { it.id == dayId } ?: return
+        val index = day.exercises.indexOfFirst { it.id == id }
+        if (index == -1) return
+        val removed = day.exercises[index]
+        val token = nextUndoToken++
+        val deadline = clock() + UNDO_SNACKBAR_DURATION_MS
+        val draftVersion = current.draftVersion
+        state.update { state ->
+            state.copy(
+                days = state.days.map { d ->
+                    if (d.id == dayId) d.copy(exercises = d.exercises.filterNot { it.id == id }) else d
+                },
+                expandedExerciseId = if (state.expandedExerciseId == id) null else state.expandedExerciseId,
+                pendingExerciseUndo = PendingExerciseUndo(
+                    dayId = dayId,
+                    exercise = removed,
+                    index = index,
+                    token = token,
+                    deadlineMillis = deadline,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            delay(UNDO_SNACKBAR_DURATION_MS)
+            state.update {
+                if (it.draftVersion == draftVersion && it.pendingExerciseUndo?.token == token) {
+                    it.copy(pendingExerciseUndo = null)
+                } else {
+                    it
+                }
             }
         }
     }
 
-    fun deleteExercise(id: Long) = updateDay { day -> day.copy(exercises = day.exercises.filterNot { it.id == id }) }
+    fun restoreExercise() {
+        val pending = state.value.pendingExerciseUndo ?: return
+        if (clock() >= pending.deadlineMillis) {
+            state.update { it.copy(pendingExerciseUndo = null) }
+            return
+        }
+        state.update { current ->
+            if (current.pendingExerciseUndo?.token != pending.token) return@update current
+            current.copy(
+                days = current.days.map { day ->
+                    if (day.id != pending.dayId) day else {
+                        val updated = day.exercises.toMutableList()
+                        updated.add(pending.index.coerceIn(0, updated.size), pending.exercise)
+                        day.copy(exercises = updated)
+                    }
+                },
+                pendingExerciseUndo = null,
+            )
+        }
+    }
 
     fun changeExercise(id: Long, change: (ExerciseDraft) -> ExerciseDraft) = updateDay { day ->
         day.copy(exercises = day.exercises.map { if (it.id == id) change(it) else it })
@@ -417,6 +510,8 @@ internal class ProgramEditorViewModel(
         if (state.value.editingDay?.valid == true) {
             state.update {
                 it.copy(
+                    expandedExerciseId = null,
+                    pendingExerciseUndo = null,
                     isNewDaySession = false,
                     isCopyDaySession = false,
                     copyDayInitialDraft = null,
@@ -424,7 +519,7 @@ internal class ProgramEditorViewModel(
                 )
             }
         } else {
-            state.update { it.copy(showDayErrors = true) }
+            state.update { it.copy(showDayErrors = true, pendingExerciseUndo = null) }
         }
     }
 

@@ -196,4 +196,66 @@ class ProgramEditorV2Test {
         assertNull(viewModel.uiState.value.pendingDayUndo)
         assertEquals(listOf(11L, 13L), viewModel.uiState.value.days.map { it.id })
     }
+
+    @Test
+    fun addReplaceAndUndoDeleteExerciseInDayEditor() = runTest(dispatcher) {
+        var now = 1_000L
+        val programs = FakeProgramsRepository()
+        val viewModel = ProgramEditorViewModel(programs, { now })
+        viewModel.openEditor(
+            TrainingProgram(
+                id = 1L,
+                name = "Сплит",
+                days = listOf(
+                    TrainingDay(
+                        id = 11L,
+                        name = "День 1",
+                        exercises = listOf(
+                            TrainingExercise(
+                                id = 101L,
+                                name = "Жим лёжа",
+                                recommendedSets = 4,
+                                goal = ExerciseGoal.Repetitions(8, 10),
+                                catalogExerciseId = "bench",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        viewModel.openDay(11L)
+        assertNull(viewModel.uiState.value.expandedExerciseId)
+
+        // Add exercise -> appended and auto-expanded
+        val squat = com.delaynore.fitty.data.exercises.CatalogExercise(
+            id = "squat",
+            name = "Присед",
+            type = com.delaynore.fitty.data.exercises.ExerciseType.WEIGHT_AND_REPS,
+        )
+        viewModel.selectExercise(squat, replaceId = null)
+        val addedId = viewModel.uiState.value.editingDay!!.exercises.last().id
+        assertEquals(addedId, viewModel.uiState.value.expandedExerciseId)
+
+        // Replace any catalog exercise with different type clears incompatible goal
+        val plank = com.delaynore.fitty.data.exercises.CatalogExercise(
+            id = "plank",
+            name = "Планка",
+            type = com.delaynore.fitty.data.exercises.ExerciseType.DURATION,
+        )
+        viewModel.selectExercise(plank, replaceId = 101L)
+        val replaced = viewModel.uiState.value.editingDay!!.exercises.first()
+        assertEquals("Планка", replaced.name)
+        assertEquals("", replaced.target)
+        assertFalse(replaced.progressionEnabled)
+
+        // Delete exercise -> instant delete + 3s undo restores exact index
+        viewModel.deleteExercise(101L)
+        assertEquals(1, viewModel.uiState.value.editingDay!!.exercises.size)
+        assertEquals(101L, viewModel.uiState.value.pendingExerciseUndo?.exercise?.id)
+
+        now += 1_000L
+        viewModel.restoreExercise()
+        assertEquals(listOf(101L, addedId), viewModel.uiState.value.editingDay!!.exercises.map { it.id })
+        assertNull(viewModel.uiState.value.pendingExerciseUndo)
+    }
 }
