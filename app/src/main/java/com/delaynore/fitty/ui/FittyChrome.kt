@@ -89,6 +89,9 @@ internal enum class FittyIcon {
     Vibrate,
     BellOff,
     Hourglass,
+    Plan,
+    Flag,
+    Info,
 }
 
 @Composable
@@ -166,6 +169,27 @@ internal fun FittyGlyph(icon: FittyIcon) {
                 path.lineTo(12 * scale, 12 * scale)
                 path.lineTo(16 * scale, 16.8f * scale)
                 path.lineTo(16 * scale, 20.5f * scale)
+            }
+            FittyIcon.Plan -> {
+                drawCircle(color, radius = 1.4f * scale, center = Offset(5 * scale, 7 * scale))
+                drawCircle(color, radius = 1.4f * scale, center = Offset(5 * scale, 12 * scale))
+                drawCircle(color, radius = 1.4f * scale, center = Offset(5 * scale, 17 * scale))
+                drawLine(color, Offset(9 * scale, 7 * scale), Offset(20 * scale, 7 * scale), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(9 * scale, 12 * scale), Offset(20 * scale, 12 * scale), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(9 * scale, 17 * scale), Offset(17 * scale, 17 * scale), stroke.width, StrokeCap.Round)
+            }
+            FittyIcon.Flag -> {
+                path.moveTo(5 * scale, 21 * scale)
+                path.lineTo(5 * scale, 4 * scale)
+                path.lineTo(17 * scale, 4 * scale)
+                path.lineTo(14.5f * scale, 8.5f * scale)
+                path.lineTo(17 * scale, 13 * scale)
+                path.lineTo(5 * scale, 13 * scale)
+            }
+            FittyIcon.Info -> {
+                drawCircle(color, radius = 9 * scale, center = Offset(12 * scale, 12 * scale), style = stroke)
+                drawCircle(color, radius = 1.2f * scale, center = Offset(12 * scale, 8 * scale))
+                drawLine(color, Offset(12 * scale, 11.5f * scale), Offset(12 * scale, 16.5f * scale), stroke.width, StrokeCap.Round)
             }
             FittyIcon.ChevronRight -> {
                 path.moveTo(9 * scale, 6 * scale)

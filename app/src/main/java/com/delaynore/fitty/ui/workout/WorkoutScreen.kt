@@ -14,6 +14,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -35,10 +36,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -135,7 +138,6 @@ import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.RestTimerSettingsSheet
 import com.delaynore.fitty.ui.SET_WEIGHT_LABEL
 import com.delaynore.fitty.ui.SetFields
-import com.delaynore.fitty.ui.formatRestDuration
 import com.delaynore.fitty.ui.exercises.CatalogGlyph
 import com.delaynore.fitty.ui.exercises.CatalogIcon
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -144,6 +146,7 @@ import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.formatDistanceValue
+import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatQuickAdjustLabel
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.domain.formatResult
@@ -830,7 +833,7 @@ private fun RestTimerRing(
                     maxLines = 1,
                 )
                 Text(
-                    text = formatRestDuration(displaySeconds),
+                    text = formatMinSec(displaySeconds),
                     style = FittyTheme.typography.metric.copy(fontSize = 22.sp, lineHeight = 23.sp),
                     color = textColor,
                     maxLines = 1,
@@ -866,7 +869,7 @@ private fun ActiveRestQuickAdjustBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = formatRestDuration(seconds),
+                    text = formatMinSec(seconds),
                     style = FittyTheme.typography.metric,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -1353,16 +1356,33 @@ private fun ExerciseControls(
                 .size(48.dp)
                 .semantics { contentDescription = "Предыдущее упражнение" },
         ) { FittyGlyph(FittyIcon.Back) }
-        OutlinedButton(
+        Surface(
             onClick = onShowExercises,
+            enabled = !saving,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = CircleShape,
+            border = BorderStroke(1.5.dp, FittyTheme.colors.outlineStrong),
             modifier = Modifier
                 .weight(1f)
                 .height(48.dp)
                 .testTag("workout-plan-button"),
-            shape = CircleShape,
-            enabled = !saving,
         ) {
-            Text("≡ План", maxLines = 1, softWrap = false)
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                    FittyGlyph(FittyIcon.Plan)
+                }
+                Text(
+                    text = "План",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
         if (isLast) {
             HoldToFinishButton(
@@ -1456,32 +1476,48 @@ private fun DistanceUnitToggle(
     onSelect: (DistanceUnit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val segmentWidth = 38.dp
+    val segmentHeight = 26.dp
+    val segmentGap = 2.dp
+    val pillOffset by animateDpAsState(
+        targetValue = if (selected == DistanceUnit.KILOMETERS) segmentWidth + segmentGap else 0.dp,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "distance-unit-pill",
+    )
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(11.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.testTag("workout-distance-unit-toggle"),
     ) {
-        Row(
-            modifier = Modifier.padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            DistanceUnit.entries.forEach { unit ->
-                val isSelected = unit == selected
-                Surface(
-                    onClick = { onSelect(unit) },
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .heightIn(min = 26.dp)
-                        .widthIn(min = 36.dp)
-                        .testTag(
-                            if (unit == DistanceUnit.METERS) "workout-distance-unit-m" else "workout-distance-unit-km",
-                        ),
-                ) {
+        Box(modifier = Modifier.padding(3.dp)) {
+            Box(
+                modifier = Modifier
+                    .offset(x = pillOffset)
+                    .size(width = segmentWidth, height = segmentHeight)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(segmentGap)) {
+                DistanceUnit.entries.forEach { unit ->
+                    val isSelected = unit == selected
+                    val textColor by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(durationMillis = 180),
+                        label = "distance-unit-text-${unit.name}",
+                    )
                     Box(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        modifier = Modifier
+                            .size(width = segmentWidth, height = segmentHeight)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.RadioButton) { onSelect(unit) }
+                            .testTag(
+                                if (unit == DistanceUnit.METERS) "workout-distance-unit-m" else "workout-distance-unit-km",
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -1490,6 +1526,7 @@ private fun DistanceUnitToggle(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.4.sp,
                             ),
+                            color = textColor,
                             maxLines = 1,
                         )
                     }
@@ -1633,6 +1670,9 @@ private fun SingleMeasureCapsuleInput(
     fieldModifier: Modifier = Modifier,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    if (field.text != value) {
+        field = TextFieldValue(value, TextRange(value.length))
+    }
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val localFocusRequester = remember { FocusRequester() }
@@ -1694,7 +1734,7 @@ private fun SingleMeasureCapsuleInput(
             contentAlignment = Alignment.Center,
         ) {
             Row(
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
             ) {
                 BasicTextField(
@@ -1720,10 +1760,14 @@ private fun SingleMeasureCapsuleInput(
                     cursorBrush = SolidColor(if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
                     modifier = fieldModifier
                         .focusRequester(localFocusRequester)
+                        .height(32.dp)
                         .width(IntrinsicSize.Min)
                         .widthIn(min = 18.dp),
                     decorationBox = { innerTextField ->
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier.height(32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             if (field.text.isEmpty()) {
                                 Text(
                                     text = placeholderText.ifBlank { "—" },
@@ -1744,7 +1788,6 @@ private fun SingleMeasureCapsuleInput(
                     ),
                     color = unitColor,
                     maxLines = 1,
-                    modifier = Modifier.padding(bottom = 2.dp),
                 )
             }
         }
@@ -1978,7 +2021,7 @@ private fun DraftSetRow(
                         text = buildAnnotatedString {
                             append("Идёт отдых ")
                             withStyle(SpanStyle(color = primaryColor, fontWeight = FontWeight.Bold)) {
-                                append(formatRestDuration(restSeconds))
+                                append(formatMinSec(restSeconds))
                             }
                             append(" — нажмите ")
                             withStyle(SpanStyle(color = primaryColor, fontWeight = FontWeight.Bold)) {
@@ -2215,13 +2258,14 @@ private fun LoggedSetRow(
                     else -> input.measure to ""
                 }
                 val badge = loggedPlanBadgeFor(exercise, set.result, distanceUnit)
-                Box(
+                Row(
                     modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Spacer(modifier = Modifier.weight(1f))
                     Row(
                         modifier = Modifier.testTag("workout-logged-${input.type.measureTag}-$number"),
-                        verticalAlignment = Alignment.Bottom,
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Text(
@@ -2229,6 +2273,7 @@ private fun LoggedSetRow(
                             style = FittyTheme.typography.metric.copy(fontSize = 24.sp, lineHeight = 25.sp),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 1,
+                            softWrap = false,
                         )
                         if (unitText.isNotEmpty()) {
                             Text(
@@ -2239,33 +2284,39 @@ private fun LoggedSetRow(
                                 ),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
                                 maxLines = 1,
-                                modifier = Modifier.padding(bottom = 2.dp),
+                                softWrap = false,
                             )
                         }
                     }
-                    if (badge != null) {
-                        val pillBg = when (badge.tone) {
-                            LoggedPlanDeltaTone.Plus -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                            LoggedPlanDeltaTone.Minus -> FittyTheme.colors.amber.copy(alpha = 0.16f)
-                            LoggedPlanDeltaTone.Neutral -> MaterialTheme.colorScheme.background.copy(alpha = 0.28f)
-                        }
-                        val pillFg = when (badge.tone) {
-                            LoggedPlanDeltaTone.Plus -> MaterialTheme.colorScheme.primary
-                            LoggedPlanDeltaTone.Minus -> FittyTheme.colors.amber
-                            LoggedPlanDeltaTone.Neutral -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f)
-                        }
-                        Surface(
-                            color = pillBg,
-                            contentColor = pillFg,
-                            shape = CircleShape,
-                            modifier = Modifier.align(Alignment.CenterEnd),
-                        ) {
-                            Text(
-                                text = badge.text,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        if (badge != null) {
+                            val pillBg = when (badge.tone) {
+                                LoggedPlanDeltaTone.Plus -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                LoggedPlanDeltaTone.Minus -> FittyTheme.colors.amber.copy(alpha = 0.16f)
+                                LoggedPlanDeltaTone.Neutral -> MaterialTheme.colorScheme.background.copy(alpha = 0.28f)
+                            }
+                            val pillFg = when (badge.tone) {
+                                LoggedPlanDeltaTone.Plus -> MaterialTheme.colorScheme.primary
+                                LoggedPlanDeltaTone.Minus -> FittyTheme.colors.amber
+                                LoggedPlanDeltaTone.Neutral -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f)
+                            }
+                            Surface(
+                                color = pillBg,
+                                contentColor = pillFg,
+                                shape = CircleShape,
+                            ) {
+                                Text(
+                                    text = badge.text,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                     }
                 }

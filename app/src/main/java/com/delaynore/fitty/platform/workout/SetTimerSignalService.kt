@@ -414,6 +414,11 @@ internal class SetTimerSignalService : Service() {
                 )
                 val subtitle = formatTimerNotificationTitle(exercise.exerciseName, exercise.setNumber, exercise.totalSets)
                 val remoteViews = RemoteViews(packageName, R.layout.notification_live_exercise).apply {
+                    setInt(
+                        R.id.notif_root,
+                        "setBackgroundResource",
+                        if (readout.isOvertime) R.drawable.bg_notif_card_overtime else R.drawable.bg_notif_card,
+                    )
                     setTextViewText(R.id.notif_kind_label, "ТАЙМЕР")
                     setTextViewText(R.id.notif_subtitle, subtitle)
                     setOnClickPendingIntent(R.id.notif_action_stop, stopPending)

@@ -1,6 +1,9 @@
 package com.delaynore.fitty.ui.workout
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -29,19 +33,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,6 +56,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -64,12 +74,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.domain.SetTimer
+import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatRecommendation
+import com.delaynore.fitty.ui.FittyGlyph
+import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -96,19 +110,27 @@ internal fun HoldToFinishButton(
     val currentZeroTap by rememberUpdatedState(onZeroSetsTap)
     val currentHoldComplete by rememberUpdatedState(onHoldComplete)
 
-    var holdProgress by remember { mutableFloatStateOf(0f) }
+    val holdAnim = remember { Animatable(0f) }
+    var isHolding by remember { mutableStateOf(false) }
     var showHoldHint by remember { mutableStateOf(false) }
     val shakeOffset = remember { Animatable(0f) }
 
     LaunchedEffect(showHoldHint) {
         if (!showHoldHint) return@LaunchedEffect
-        val pattern = listOf(-6f, 6f, -4f, 4f, -2f, 0f)
+        val pattern = listOf(-5f, 5f, -3.5f, 3.5f, -1.5f, 0f)
         pattern.forEach { target ->
-            shakeOffset.animateTo(target, animationSpec = tween(durationMillis = 50))
+            shakeOffset.animateTo(target, animationSpec = tween(durationMillis = 48))
         }
         delay(HOLD_HINT_MILLIS)
         showHoldHint = false
     }
+
+    val holdScale by animateFloatAsState(
+        targetValue = if (isHolding) 0.985f else 1f,
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "hold-finish-scale",
+    )
+    val holdProgress = holdAnim.value
 
     val containerColor = when {
         !hasLoggedSets -> MaterialTheme.colorScheme.surfaceContainer
@@ -117,27 +139,26 @@ internal fun HoldToFinishButton(
     }
     val borderColor = when {
         !hasLoggedSets -> MaterialTheme.colorScheme.outlineVariant
-        showHoldHint -> FittyTheme.colors.amberBorder
-        else -> FittyTheme.colors.primaryBorder
-    }
-    val textColor = when {
-        !hasLoggedSets -> FittyTheme.colors.textDim
         showHoldHint -> FittyTheme.colors.amber
-        holdProgress > 0.55f -> MaterialTheme.colorScheme.onPrimary
-        else -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.primary
     }
-    val label = when {
-        showHoldHint && hasLoggedSets -> "Удерживайте 1,2 с"
-        else -> "🏁 Завершить"
+    val baseContentColor = when {
+        !hasLoggedSets -> FittyTheme.colors.textDim
+        showHoldHint -> FittyTheme.colors.onAmberContainer
+        else -> MaterialTheme.colorScheme.onPrimaryContainer
     }
 
     Box(
         modifier = modifier
             .height(48.dp)
             .offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
+            .graphicsLayer {
+                scaleX = holdScale
+                scaleY = holdScale
+            }
             .clip(CircleShape)
             .background(containerColor)
-            .border(1.dp, borderColor, CircleShape)
+            .border(1.5.dp, borderColor, CircleShape)
             .testTag(testTagValue)
             .semantics {
                 role = Role.Button
@@ -180,24 +201,32 @@ internal fun HoldToFinishButton(
                         return@awaitEachGesture
                     }
                     showHoldHint = false
+                    isHolding = true
                     var completed = false
                     val holdJob = scope.launch {
-                        val steps = 30
-                        val stepMs = HOLD_TO_FINISH_MILLIS / steps
-                        for (i in 1..steps) {
-                            delay(stepMs)
-                            holdProgress = i.toFloat() / steps.toFloat()
-                        }
+                        holdAnim.snapTo(0f)
+                        holdAnim.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(
+                                durationMillis = HOLD_TO_FINISH_MILLIS.toInt(),
+                                easing = LinearEasing,
+                            ),
+                        )
                         completed = true
+                        isHolding = false
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        holdProgress = 0f
+                        holdAnim.snapTo(0f)
                         currentHoldComplete()
                     }
                     val up = waitForUpOrCancellation()
                     if (!completed) {
                         holdJob.cancel()
-                        val wasShortTap = up != null && holdProgress < 0.3f
-                        holdProgress = 0f
+                        isHolding = false
+                        val progressAtRelease = holdAnim.value
+                        val wasShortTap = up != null && progressAtRelease < 0.3f
+                        scope.launch {
+                            holdAnim.animateTo(0f, animationSpec = tween(160, easing = FastOutSlowInEasing))
+                        }
                         if (wasShortTap) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showHoldHint = true
@@ -207,23 +236,68 @@ internal fun HoldToFinishButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (hasLoggedSets && holdProgress > 0f) {
+        // Layer 1: Base content (light text on tonal green / amber hint / dimmed zero-sets)
+        HoldToFinishContent(
+            hasLoggedSets = hasLoggedSets,
+            showHoldHint = showHoldHint,
+            contentColor = baseContentColor,
+        )
+        // Layer 2: Clipped lime fill + dark content — sweeps letter-by-letter at 60-120fps!
+        if (hasLoggedSets && !showHoldHint && holdProgress > 0f) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight()
-                    .fillMaxWidth(holdProgress.coerceIn(0f, 1f))
+                    .fillMaxSize()
+                    .drawWithContent {
+                        clipRect(right = size.width * holdProgress.coerceIn(0f, 1f)) {
+                            this@drawWithContent.drawContent()
+                        }
+                    }
                     .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                HoldToFinishContent(
+                    hasLoggedSets = true,
+                    showHoldHint = false,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HoldToFinishContent(
+    hasLoggedSets: Boolean,
+    showHoldHint: Boolean,
+    contentColor: Color,
+) {
+    Row(
+        modifier = Modifier.padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        if (showHoldHint && hasLoggedSets) {
+            Text(
+                text = "Удерживайте 1,2 с",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+            )
+        } else {
+            CompositionLocalProvider(LocalContentColor provides contentColor) {
+                Box(modifier = Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                    FittyGlyph(if (hasLoggedSets) FittyIcon.Flag else FittyIcon.Info)
+                }
+            }
+            Text(
+                text = "Завершить",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
             )
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = textColor,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(horizontal = 14.dp),
-        )
     }
 }
 
@@ -510,21 +584,25 @@ internal fun AllExercisesSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Bottom,
             ) {
                 Text(
                     text = "ВСЕ УПРАЖНЕНИЯ",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.4.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     text = "$completedExercises из $totalExercises выполн. · $totalSets подх.",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
-            // Segmented workout progress strip
+            // Segmented workout progress strip (.allex-segbar)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -532,18 +610,28 @@ internal fun AllExercisesSheet(
                 workout.exercises.forEachIndexed { idx, ex ->
                     val isDone = isExerciseDone(ex)
                     val isCurrent = idx == currentIndex
-                    val color = when {
-                        isDone -> MaterialTheme.colorScheme.primary
-                        isCurrent -> MaterialTheme.colorScheme.primaryContainer
-                        else -> MaterialTheme.colorScheme.outlineVariant
-                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(5.dp)
+                            .height(4.dp)
                             .clip(CircleShape)
-                            .background(color),
-                    )
+                            .background(
+                                when {
+                                    isDone -> MaterialTheme.colorScheme.primary
+                                    isCurrent -> MaterialTheme.colorScheme.primaryContainer
+                                    else -> MaterialTheme.colorScheme.surfaceVariant
+                                },
+                            ),
+                    ) {
+                        if (isCurrent && !isDone) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(0.55f)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -561,13 +649,16 @@ internal fun AllExercisesSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 360.dp),
-                contentPadding = PaddingValues(vertical = 4.dp),
+                    .heightIn(max = 380.dp),
+                contentPadding = PaddingValues(vertical = 2.dp),
             ) {
                 itemsIndexed(workout.exercises, key = { _, ex -> ex.id }) { idx, ex ->
                     val planned = ex.recommendedSets
                     val isDone = isExerciseDone(ex)
                     val isCurrent = idx == currentIndex
+                    val prevDone = idx > 0 && isExerciseDone(workout.exercises[idx - 1])
+                    val isLive = runningTimer?.matches(ex) == true
+                    val planText = formatRecommendation(ex.recommendedSets, ex.goal)
                     val counterText = if (planned != null && planned > 0) {
                         "${ex.sets.size}/$planned"
                     } else {
@@ -577,90 +668,212 @@ internal fun AllExercisesSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(IntrinsicSize.Min)
-                            .clip(MaterialTheme.shapes.medium)
                             .clickable(enabled = !saving) { onSelectExercise(idx) }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                            .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(11.dp),
                     ) {
-                        // Timeline node
-                        Box(
-                            modifier = Modifier.width(24.dp),
-                            contentAlignment = Alignment.Center,
+                        // Connected vertical timeline rail (.allex-c-rail)
+                        Column(
+                            modifier = Modifier
+                                .width(24.dp)
+                                .fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            when {
-                                isDone -> Box(
+                            Box(
+                                modifier = Modifier
+                                    .width(2.dp)
+                                    .weight(1f)
+                                    .heightIn(min = 10.dp)
+                                    .background(
+                                        when {
+                                            idx == 0 -> Color.Transparent
+                                            prevDone -> FittyTheme.colors.primaryBorder
+                                            else -> MaterialTheme.colorScheme.outlineVariant
+                                        },
+                                    ),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isCurrent && !isDone) 26.dp else 20.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isCurrent && !isDone) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .size(18.dp)
+                                        .size(20.dp)
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary),
+                                        .background(
+                                            when {
+                                                isDone -> MaterialTheme.colorScheme.primary
+                                                isCurrent -> MaterialTheme.colorScheme.primaryContainer
+                                                else -> MaterialTheme.colorScheme.surface
+                                            },
+                                        )
+                                        .border(
+                                            width = 2.dp,
+                                            color = when {
+                                                isDone || isCurrent -> MaterialTheme.colorScheme.primary
+                                                else -> FittyTheme.colors.outlineStrong
+                                            },
+                                            shape = CircleShape,
+                                        ),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(
-                                        text = "✓",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                    )
+                                    if (isDone) {
+                                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onPrimary) {
+                                            Box(Modifier.size(13.dp), contentAlignment = Alignment.Center) {
+                                                FittyGlyph(FittyIcon.Check)
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            text = (idx + 1).toString(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                            color = if (isCurrent) MaterialTheme.colorScheme.primary else FittyTheme.colors.textDim,
+                                        )
+                                    }
                                 }
-                                isCurrent -> Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary),
-                                    )
-                                }
-                                else -> Box(
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                                )
                             }
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = ex.name,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                ),
-                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                            Box(
+                                modifier = Modifier
+                                    .width(2.dp)
+                                    .weight(1f)
+                                    .heightIn(min = 10.dp)
+                                    .background(
+                                        when {
+                                            idx == workout.exercises.lastIndex -> Color.Transparent
+                                            isDone -> FittyTheme.colors.primaryBorder
+                                            else -> MaterialTheme.colorScheme.outlineVariant
+                                        },
+                                    ),
                             )
                         }
 
-                        Text(
-                            text = counterText,
-                            style = FittyTheme.typography.metric,
-                            color = if (isDone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        // Exercise card body (.allex-c-body)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 2.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (isCurrent) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                )
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = ex.name,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = 14.5.sp,
+                                        lineHeight = 19.sp,
+                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                                    ),
+                                    color = if (isCurrent) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (planText != null) {
+                                        Text(
+                                            text = "План $planText",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (isCurrent) {
+                                        Text(
+                                            text = "· сейчас",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    runningTimer?.takeIf { isLive }?.let { activeTimer ->
+                                        val elapsedSec = activeTimer.readout(nowMillis()).elapsedSeconds
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            shape = CircleShape,
+                                        ) {
+                                            Text(
+                                                text = "● ${formatMinSec(elapsedSec)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = counterText,
+                                style = FittyTheme.typography.metric.copy(fontSize = 20.sp, lineHeight = 20.sp),
+                                color = if (isDone || isCurrent) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    FittyTheme.colors.textDim
+                                },
+                            )
+                        }
                     }
                 }
             }
 
-            HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
+                Surface(
                     onClick = onRequestCancel,
                     enabled = !saving,
-                    modifier = Modifier.testTag("all-exercises-cancel-button"),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.52f),
+                    contentColor = MaterialTheme.colorScheme.error,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, FittyTheme.colors.errorBorder),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("all-exercises-cancel-button"),
                 ) {
-                    Text("Отменить", color = MaterialTheme.colorScheme.error)
+                    Box(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Отменить",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                        )
+                    }
                 }
                 HoldToFinishButton(
                     hasLoggedSets = totalSets > 0,

@@ -1,7 +1,9 @@
 package com.delaynore.fitty.ui.workout
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -262,6 +264,7 @@ internal fun DurationExerciseWorkspace(
         }
 
         // Centered stage (.plank-stage)
+        val allSetsCompleted = activePosition == null && !isRunningForThis
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -269,7 +272,7 @@ internal fun DurationExerciseWorkspace(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = "ПОДХОД $currentSetNumber",
+                text = if (allSetsCompleted) "ВСЕ ПОДХОДЫ ВЫПОЛНЕНЫ ✓" else "ПОДХОД $currentSetNumber",
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
@@ -278,71 +281,100 @@ internal fun DurationExerciseWorkspace(
                 color = MaterialTheme.colorScheme.primary,
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
 
-            // Inline Session target ("Цель сегодня") ±5 s stepper — visible before Start
-            AnimatedVisibility(
-                visible = !isRunningForThis,
-                enter = expandVertically(tween(220)) + fadeIn(tween(180)),
-                exit = shrinkVertically(tween(200)) + fadeOut(tween(150)),
+            // Fixed-height slot above the dial so pressing Start NEVER shifts the dial vertically!
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier = Modifier
-                        .padding(bottom = 14.dp)
-                        .testTag("workout-session-target-bar"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilledTonalIconButton(
-                        onClick = { onStepSessionTarget(-1) },
-                        enabled = !saving && sessionTargetSeconds != null,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        modifier = Modifier
-                            .size(44.dp)
-                            .testTag("workout-session-target-minus")
-                            .semantics { contentDescription = "Уменьшить цель на 5 секунд" },
-                    ) {
-                        Text("−", fontSize = 22.sp, fontWeight = FontWeight.Medium)
-                    }
-                    Column(
-                        modifier = Modifier.widthIn(min = 132.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = "Цель сегодня",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = sessionTargetSeconds?.let(::formatMinSec) ?: "Без цели",
-                            style = if (sessionTargetSeconds != null) {
-                                FittyTheme.typography.metric.copy(fontSize = 28.sp, lineHeight = 30.sp)
-                            } else {
-                                MaterialTheme.typography.titleLarge
-                            },
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.testTag("workout-session-target-value"),
-                        )
-                    }
-                    FilledTonalIconButton(
-                        onClick = { onStepSessionTarget(1) },
-                        enabled = !saving && (sessionTargetSeconds == null || sessionTargetSeconds < SESSION_DURATION_MAX_SECONDS),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        modifier = Modifier
-                            .size(44.dp)
-                            .testTag("workout-session-target-plus")
-                            .semantics { contentDescription = "Увеличить цель на 5 секунд" },
-                    ) {
-                        Text("+", fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                Crossfade(
+                    targetState = when {
+                        isRunningForThis -> "running"
+                        allSetsCompleted -> "done"
+                        else -> "idle"
+                    },
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    label = "duration-stepper-slot",
+                ) { slotState ->
+                    when (slotState) {
+                        "idle" -> {
+                            Row(
+                                modifier = Modifier.testTag("workout-session-target-bar"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilledTonalIconButton(
+                                    onClick = { onStepSessionTarget(-1) },
+                                    enabled = !saving && sessionTargetSeconds != null,
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .testTag("workout-session-target-minus")
+                                        .semantics { contentDescription = "Уменьшить цель на 5 секунд" },
+                                ) {
+                                    Text("−", fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                                }
+                                Column(
+                                    modifier = Modifier.widthIn(min = 132.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = "Цель сегодня",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = sessionTargetSeconds?.let(::formatMinSec) ?: "Без цели",
+                                        style = if (sessionTargetSeconds != null) {
+                                            FittyTheme.typography.metric.copy(fontSize = 28.sp, lineHeight = 30.sp)
+                                        } else {
+                                            MaterialTheme.typography.titleLarge
+                                        },
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.testTag("workout-session-target-value"),
+                                    )
+                                }
+                                FilledTonalIconButton(
+                                    onClick = { onStepSessionTarget(1) },
+                                    enabled = !saving && (sessionTargetSeconds == null || sessionTargetSeconds < SESSION_DURATION_MAX_SECONDS),
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .testTag("workout-session-target-plus")
+                                        .semantics { contentDescription = "Увеличить цель на 5 секунд" },
+                                ) {
+                                    Text("+", fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                        "running" -> {
+                            Text(
+                                text = goalSeconds?.let { "Цель подхода · ${formatMinSec(it)}" } ?: "Счёт вверх без цели",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = "Нажмите на круг или «+ Подход» для ещё одного",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
+
+            Spacer(Modifier.height(6.dp))
 
             // Circular Exercise timer ring with full-circle inner Start / Stop button (.plank-ring-wrap)
             Box(
@@ -466,6 +498,48 @@ internal fun DurationExerciseWorkspace(
                             }
                         }
                     }
+                } else if (allSetsCompleted) {
+                    // All planned sets completed: clear celebratory state + tap to add extra set
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(22.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                            .clickable(
+                                enabled = !saving,
+                                role = Role.Button,
+                                onClick = onAddExtraSet,
+                            )
+                            .testTag("workout-duration-completed")
+                            .semantics { contentDescription = "Все подходы выполнены, добавить ещё подход" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
+                                FittyGlyph(FittyIcon.Check)
+                            }
+                            Text(
+                                text = "ГОТОВО",
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "${exercise.sets.size} из ${exercise.sets.size} подходов",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
                 } else {
                     // Idle state: big solid lime Start circle (.plank-start-btn)
                     val canStart = !saving && timer == null && activePosition != null
@@ -561,7 +635,11 @@ internal fun DurationExerciseWorkspace(
                 }
             }
 
-            AnimatedVisibility(visible = showManualEntry && activePosition != null && !isRunningForThis) {
+            AnimatedVisibility(
+                visible = showManualEntry && activePosition != null && !isRunningForThis,
+                enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
+                exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(150)),
+            ) {
                 val number = exercise.sets.size + 1
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
