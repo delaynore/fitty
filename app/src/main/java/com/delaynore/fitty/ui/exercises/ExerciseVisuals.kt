@@ -164,6 +164,7 @@ internal enum class CatalogGlyph {
     Filter,
     Close,
     Plus,
+    Swap,
     ChevronDown,
     ChevronUp,
     Edit,
@@ -201,6 +202,22 @@ internal fun CatalogIcon(
             CatalogGlyph.Plus -> {
                 drawLine(tint, Offset(12 * s, 5 * s), Offset(12 * s, 19 * s), stroke.width, StrokeCap.Round)
                 drawLine(tint, Offset(5 * s, 12 * s), Offset(19 * s, 12 * s), stroke.width, StrokeCap.Round)
+            }
+            CatalogGlyph.Swap -> {
+                val path = Path().apply {
+                    moveTo(5 * s, 9 * s)
+                    lineTo(19 * s, 9 * s)
+                    moveTo(15.5f * s, 5.5f * s)
+                    lineTo(19 * s, 9 * s)
+                    lineTo(15.5f * s, 12.5f * s)
+
+                    moveTo(19 * s, 15 * s)
+                    lineTo(5 * s, 15 * s)
+                    moveTo(8.5f * s, 11.5f * s)
+                    lineTo(5 * s, 15 * s)
+                    lineTo(8.5f * s, 18.5f * s)
+                }
+                drawPath(path, tint, style = stroke)
             }
             CatalogGlyph.ChevronDown -> {
                 val path = Path().apply {

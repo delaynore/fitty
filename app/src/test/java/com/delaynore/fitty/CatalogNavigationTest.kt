@@ -2,6 +2,7 @@ package com.delaynore.fitty
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -14,12 +15,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.domain.LightWeekRule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -393,6 +396,143 @@ class CatalogNavigationTest {
             val program = requireNotNull(container.programs.homeProgram.first())
             assertEquals("Тяга гантели в наклоне", program.days.single().exercises.single().name)
         }
+    }
+
+    @Test
+    fun dayReplaceQuickSwapPreservesCompatibleGoalsAndCardShowsAmberPreviewOnIncompatibleType() {
+        val app = ApplicationProvider.getApplicationContext<FittyApplication>()
+        val container = app.appContainer(null)
+        runBlocking {
+            container.programs.saveProgram(
+                TrainingProgram(
+                    id = 0,
+                    name = "Чередование",
+                    alternatingWeeks = true,
+                    lightWeekRule = LightWeekRule.EASIER_SETS,
+                    days = listOf(
+                        TrainingDay(
+                            id = 0,
+                            name = "День А",
+                            exercises = listOf(
+                                TrainingExercise(
+                                    id = 0,
+                                    name = "Жим штанги лёжа",
+                                    recommendedSets = 3,
+                                    goal = ExerciseGoal.Repetitions(8, 12),
+                                    catalogExerciseId = "barbell-bench-press",
+                                    type = ExerciseType.WEIGHT_AND_REPS,
+                                    progressionEnabled = false,
+                                    lightManualOverride = true,
+                                    lightRecommendedSets = 2,
+                                    lightGoal = ExerciseGoal.Repetitions(6, 10),
+                                ),
+                                TrainingExercise(
+                                    id = 0,
+                                    name = "Приседания со штангой",
+                                    recommendedSets = 4,
+                                    goal = ExerciseGoal.Repetitions(6, 8),
+                                    catalogExerciseId = "barbell-squat",
+                                    type = ExerciseType.WEIGHT_AND_REPS,
+                                    progressionEnabled = true,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        awaitText("Мои программы")
+        tap("Мои программы")
+        awaitText("Чередование")
+        compose.onNodeWithContentDescription("Меню программы «Чередование»").performClick()
+        tap("Редактировать")
+        awaitText("День А")
+        compose.onNodeWithText("День А").performScrollTo().performClick()
+        awaitText("Жим штанги лёжа")
+        tap("Жим штанги лёжа")
+
+        compose.onNodeWithText("⇄ Заменить упражнение").performScrollTo().performClick()
+        awaitText("Замена · в дне")
+        compose.onNodeWithText("Вместо: Жим штанги лёжа").assertIsDisplayed()
+
+        // Current slot exercise is excluded from list
+        search("Жим штанги лёжа")
+        awaitText("Ничего не найдено")
+
+        // Other day exercise remains visible with non-blocking "В дне" badge
+        search("Приседания со штангой")
+        awaitText("Приседания со штангой")
+        compose.onNodeWithText("В дне").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Заменить на Приседания со штангой").assertIsDisplayed()
+
+        // Compatible replacement via right ⇄ strip (WEIGHT_AND_REPS -> REPS)
+        search("Отжимания")
+        awaitText("Отжимания")
+        compose.onNodeWithContentDescription("Заменить на Отжимания").performClick()
+
+        // Returns to day editor, stays expanded in place with preserved target, manual light & disabled progression
+        awaitText("Отжимания")
+        compose.onNodeWithTag("day-name").assertTextContains("День А")
+        compose.onNodeWithTag("recommendation-sets").performScrollTo().assertTextContains("3")
+        compose.onNodeWithTag("heavy-range-min").performScrollTo().assertTextContains("8")
+        compose.onNodeWithTag("heavy-range-max").performScrollTo().assertTextContains("12")
+        compose.onNodeWithTag("light-sets").performScrollTo().assertTextContains("2")
+        compose.onNodeWithTag("light-range-min").performScrollTo().assertTextContains("6")
+        compose.onNodeWithTag("light-range-max").performScrollTo().assertTextContains("10")
+        compose.onNodeWithContentDescription("Прогрессия для «Отжимания»").performScrollTo().assertIsOff()
+
+        // Incompatible replacement via H3 card (REPS -> DURATION)
+        compose.onNodeWithText("⇄ Заменить упражнение").performScrollTo().performClick()
+        awaitText("Замена · в дне")
+        compose.onNodeWithText("Вместо: Отжимания").assertIsDisplayed()
+        search("ланка на предп")
+        awaitText("Планка на предплечьях")
+        tap("Планка на предплечьях")
+
+        awaitText("⇄ Выбрать для замены")
+        compose.onNodeWithContentDescription("Редактировать").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Ещё").assertDoesNotExist()
+        compose.onNodeWithTag("day-replace-incompatible-preview").assertIsDisplayed()
+        compose.onNodeWithText("Было → Станет").assertIsDisplayed()
+        compose.onNodeWithText("Без цели", substring = true).assertIsDisplayed()
+        tap("⇄ Выбрать для замены")
+
+        awaitText("Планка на предплечьях")
+        compose.onNodeWithTag("day-name").assertTextContains("День А")
+        compose.onNodeWithTag("recommendation-sets").performScrollTo().assertTextContains("3")
+        compose.onNodeWithTag("recommendation-duration").performScrollTo().assertTextContains("")
+        compose.onNodeWithContentDescription("Прогрессия для «Планка на предплечьях»").performScrollTo().assertIsOff()
+        compose.onNodeWithText("Лёгкая неделя — как тяжёлая").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun dayReplaceCreateNewExerciseReplacesSlotAndKeepsCardExpanded() {
+        openDayDraft("День рук")
+        val initial = "Жим штанги лёжа"
+        tap("Добавить упражнение")
+        search(initial)
+        awaitText(initial)
+        compose.onNodeWithContentDescription("Добавить $initial").performClick()
+        compose.onNodeWithTag("recommendation-sets").performScrollTo().performTextReplacement("3")
+        compose.onNodeWithTag("recommendation-repetitions").performScrollTo().performTextReplacement("10")
+
+        compose.onNodeWithText("⇄ Заменить упражнение").performScrollTo().performClick()
+        awaitText("Замена · в дне")
+        val customName = "Жим в тренажёре Хаммер"
+        search(customName)
+        compose.onNodeWithTag("empty-create-exercise").performClick()
+
+        compose.onNodeWithTag("exercise-name-input").assertTextContains(customName)
+        compose.onNodeWithTag("exercise-type-field").performClick()
+        tap("Вес и повторы")
+        tap("Создать и заменить в дне")
+
+        awaitText(customName)
+        compose.onNodeWithTag("day-name").assertTextContains("День рук")
+        compose.onNodeWithText(initial).assertDoesNotExist()
+        compose.onNodeWithTag("recommendation-sets").performScrollTo().assertTextContains("3")
+        compose.onNodeWithTag("recommendation-repetitions").performScrollTo().assertTextContains("10")
     }
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.programs
 
+import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
@@ -231,5 +232,202 @@ class ProgramEditorViewModelTest {
         assertEquals(DistanceDisplayUnit.KILOMETERS, toggled.lightDistanceUnit)
         assertEquals("0,8", toggled.lightTarget)
         assertEquals(ExerciseGoal.Distance(800.0), toggled.effectiveLightGoal)
+    }
+
+    @Test
+    fun `compatible day replace between WEIGHT_AND_REPS and REPS preserves target, manual light, progression, position and expansion`() = runTest(dispatcher) {
+        val repo = FakeProgramsRepository()
+        val viewModel = ProgramEditorViewModel(repo, { 0L }, FakeWorkoutsRepository())
+        backgroundScope.launch { viewModel.uiState.collect() }
+        val program = TrainingProgram(
+            id = 4L,
+            name = "Силовая",
+            alternatingWeeks = true,
+            lightWeekRule = LightWeekRule.EASIER_SETS,
+            days = listOf(
+                TrainingDay(
+                    id = 40L,
+                    name = "День А",
+                    exercises = listOf(
+                        TrainingExercise(
+                            id = 400L,
+                            name = "Жим штанги лёжа",
+                            recommendedSets = 3,
+                            goal = ExerciseGoal.Repetitions(8, 12),
+                            catalogExerciseId = "barbell-bench-press",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            progressionEnabled = false,
+                            lightManualOverride = true,
+                            lightRecommendedSets = 2,
+                            lightGoal = ExerciseGoal.Repetitions(6, 10),
+                        ),
+                        TrainingExercise(
+                            id = 401L,
+                            name = "Планка на предплечьях",
+                            recommendedSets = 3,
+                            goal = ExerciseGoal.Duration(60),
+                            catalogExerciseId = "plank",
+                            type = ExerciseType.DURATION,
+                            progressionEnabled = false,
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        viewModel.openEditor(program)
+        viewModel.openDay(40L)
+        viewModel.toggleExerciseExpanded(400L)
+        runCurrent()
+
+        viewModel.selectExercise(
+            CatalogExercise("push-ups", "Отжимания", ExerciseType.REPS),
+            replaceId = 400L,
+        )
+        runCurrent()
+
+        val state = viewModel.uiState.value
+        assertEquals(400L, state.expandedExerciseId)
+        val exercises = state.editingDay!!.exercises
+        assertEquals(listOf(400L, 401L), exercises.map { it.id })
+        val replaced = exercises[0]
+        assertEquals("Отжимания", replaced.name)
+        assertEquals("push-ups", replaced.catalogExerciseId)
+        assertEquals(ExerciseType.REPS, replaced.type)
+        assertEquals("3", replaced.sets)
+        assertEquals(RepsTargetMode.RANGE, replaced.repsMode)
+        assertEquals(ExerciseGoal.Repetitions(8, 12), replaced.goal)
+        assertFalse(replaced.progressionEnabled)
+        assertTrue(replaced.lightManualOverride)
+        assertEquals(2, replaced.effectiveLightSets)
+        assertEquals(ExerciseGoal.Repetitions(6, 10), replaced.effectiveLightGoal)
+    }
+
+    @Test
+    fun `incompatible day replace resets goal and manual light to auto and resets progression to new type default`() = runTest(dispatcher) {
+        val repo = FakeProgramsRepository()
+        val viewModel = ProgramEditorViewModel(repo, { 0L }, FakeWorkoutsRepository())
+        backgroundScope.launch { viewModel.uiState.collect() }
+        val program = TrainingProgram(
+            id = 5L,
+            name = "Силовая",
+            alternatingWeeks = true,
+            lightWeekRule = LightWeekRule.FEWER_SETS,
+            days = listOf(
+                TrainingDay(
+                    id = 50L,
+                    name = "День А",
+                    exercises = listOf(
+                        TrainingExercise(
+                            id = 500L,
+                            name = "Жим штанги лёжа",
+                            recommendedSets = 4,
+                            goal = ExerciseGoal.Repetitions(8, 12),
+                            catalogExerciseId = "barbell-bench-press",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            progressionEnabled = true,
+                            lightManualOverride = true,
+                            lightRecommendedSets = 2,
+                            lightGoal = ExerciseGoal.Repetitions(6, 10),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        viewModel.openEditor(program)
+        viewModel.openDay(50L)
+        viewModel.toggleExerciseExpanded(500L)
+        runCurrent()
+
+        // WEIGHT_AND_REPS -> DURATION: sets kept, goal cleared, progression=false, auto light=4 sets (progression off)
+        viewModel.selectExercise(
+            CatalogExercise("plank", "Планка на предплечьях", ExerciseType.DURATION),
+            replaceId = 500L,
+        )
+        runCurrent()
+
+        val afterDuration = viewModel.uiState.value.editingDay!!.exercises.single()
+        assertEquals(500L, viewModel.uiState.value.expandedExerciseId)
+        assertEquals(ExerciseType.DURATION, afterDuration.type)
+        assertEquals("4", afterDuration.sets)
+        assertEquals("", afterDuration.target)
+        assertEquals(null, afterDuration.goal)
+        assertFalse(afterDuration.progressionEnabled)
+        assertFalse(afterDuration.lightManualOverride)
+        assertEquals(4, afterDuration.effectiveLightSets)
+        assertEquals(null, afterDuration.effectiveLightGoal)
+
+        // DURATION -> WEIGHT_AND_REPS under FEWER_SETS: sets kept, repsMode=NONE, progression=true, auto light=3 sets
+        viewModel.selectExercise(
+            CatalogExercise("barbell-squat", "Приседания со штангой", ExerciseType.WEIGHT_AND_REPS),
+            replaceId = 500L,
+        )
+        runCurrent()
+
+        val afterSquat = viewModel.uiState.value.editingDay!!.exercises.single()
+        assertEquals(ExerciseType.WEIGHT_AND_REPS, afterSquat.type)
+        assertEquals("4", afterSquat.sets)
+        assertEquals(RepsTargetMode.NONE, afterSquat.repsMode)
+        assertEquals(null, afterSquat.goal)
+        assertTrue(afterSquat.progressionEnabled)
+        assertFalse(afterSquat.lightManualOverride)
+        assertEquals(3, afterSquat.effectiveLightSets)
+        assertEquals(null, afterSquat.effectiveLightGoal)
+    }
+
+    @Test
+    fun `incompatible day replace under MANUAL light rule preserves manual light sets and clears light goal`() = runTest(dispatcher) {
+        val repo = FakeProgramsRepository()
+        val viewModel = ProgramEditorViewModel(repo, { 0L }, FakeWorkoutsRepository())
+        backgroundScope.launch { viewModel.uiState.collect() }
+        val program = TrainingProgram(
+            id = 6L,
+            name = "Ручная",
+            alternatingWeeks = true,
+            lightWeekRule = LightWeekRule.MANUAL,
+            days = listOf(
+                TrainingDay(
+                    id = 60L,
+                    name = "День А",
+                    exercises = listOf(
+                        TrainingExercise(
+                            id = 600L,
+                            name = "Жим штанги лёжа",
+                            recommendedSets = 4,
+                            goal = ExerciseGoal.Repetitions(8, 12),
+                            catalogExerciseId = "barbell-bench-press",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            progressionEnabled = true,
+                            lightManualOverride = true,
+                            lightRecommendedSets = 2,
+                            lightGoal = ExerciseGoal.Repetitions(6, 10),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        viewModel.openEditor(program)
+        viewModel.openDay(60L)
+        viewModel.toggleExerciseExpanded(600L)
+        runCurrent()
+
+        viewModel.selectExercise(
+            CatalogExercise("running", "Бег", ExerciseType.DISTANCE),
+            replaceId = 600L,
+        )
+        runCurrent()
+
+        val replaced = viewModel.uiState.value.editingDay!!.exercises.single()
+        assertEquals(ExerciseType.DISTANCE, replaced.type)
+        assertEquals("4", replaced.sets)
+        assertEquals(null, replaced.goal)
+        assertFalse(replaced.progressionEnabled)
+        assertFalse(replaced.lightManualOverride)
+        assertEquals(2, replaced.effectiveLightSets)
+        assertEquals("2", replaced.lightSets)
+        assertEquals(null, replaced.effectiveLightGoal)
+        assertEquals("", replaced.lightTarget)
     }
 }

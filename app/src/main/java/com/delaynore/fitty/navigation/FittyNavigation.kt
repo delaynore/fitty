@@ -44,7 +44,9 @@ import androidx.navigation.navigation
 import androidx.navigation.toRoute
 import com.delaynore.fitty.AppContainer
 import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.StorageException
+import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyConfirmationSheet
@@ -196,22 +198,36 @@ internal fun FittyNavigation(container: AppContainer) {
                     val (dayId, replaceId) = entry.toRoute<PickExerciseRoute>()
                     val editor = programEditor(nav, entry, container)
                     val editorState by editor.uiState.collectAsStateWithLifecycle()
-                    val inDayExerciseIds = remember(editorState.days, dayId) {
-                        editorState.days
-                            .find { it.id == dayId }
-                            ?.exercises
+                    val day = remember(editorState.days, dayId) {
+                        editorState.days.find { it.id == dayId }
+                    }
+                    val replaceSlot = remember(day, replaceId) {
+                        replaceId?.let { id -> day?.exercises?.find { it.id == id } }
+                    }
+                    val inDayExerciseIds = remember(day, replaceId) {
+                        day?.exercises
+                            ?.filter { replaceId == null || it.id != replaceId }
                             ?.mapNotNull { it.catalogExerciseId }
                             ?.toSet()
                             .orEmpty()
                     }
                     val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
                     val select: (CatalogExercise) -> Unit = { nav.pickExercise(editor, dayId, replaceId, it) }
+                    val mode = if (replaceId != null) {
+                        ExerciseCatalogMode.DayReplace(
+                            currentExerciseName = replaceSlot?.name.orEmpty(),
+                            excludeCatalogExerciseId = replaceSlot?.catalogExerciseId,
+                            inDayExerciseIds = inDayExerciseIds,
+                        )
+                    } else {
+                        ExerciseCatalogMode.DayPick(inDayExerciseIds = inDayExerciseIds)
+                    }
                     ExerciseCatalogScreen(
                         viewModel = catalog,
                         onBack = back,
                         onOpenExercise = { nav.navigate(PickExerciseCardRoute(dayId, replaceId, it)) },
-                        mode = ExerciseCatalogMode.DayPick(inDayExerciseIds = inDayExerciseIds),
-                        onSelect = select.takeIf { replaceId == null },
+                        mode = mode,
+                        onSelect = select,
                         onCreate = { nav.navigate(CreateExerciseRoute(dayId, it, replaceId)) },
                     )
                 }
@@ -219,15 +235,28 @@ internal fun FittyNavigation(container: AppContainer) {
                     val (dayId, replaceId, exerciseId) = entry.toRoute<PickExerciseCardRoute>()
                     val editor = programEditor(nav, entry, container)
                     val editorState by editor.uiState.collectAsStateWithLifecycle()
-                    val alreadyInDay = remember(editorState.days, dayId, exerciseId) {
-                        editorState.days
-                            .find { it.id == dayId }
-                            ?.exercises
-                            ?.any { it.catalogExerciseId == exerciseId } == true
+                    val day = remember(editorState.days, dayId) {
+                        editorState.days.find { it.id == dayId }
+                    }
+                    val replaceSlot = remember(day, replaceId) {
+                        replaceId?.let { id -> day?.exercises?.find { it.id == id } }
+                    }
+                    val alreadyInDay = remember(day, replaceId, exerciseId) {
+                        day?.exercises
+                            ?.any { (replaceId == null || it.id != replaceId) && it.catalogExerciseId == exerciseId } == true
                     }
                     val card = viewModel { ExerciseCardViewModel(exerciseId, container.catalog) }
                     val mode = if (replaceId != null) {
-                        ExerciseCardMode.DayReplace(alreadyInDay = alreadyInDay)
+                        val preview = replaceSlot?.let { slot ->
+                            DayReplacePreview(
+                                sourceType = slot.type,
+                                sourceSummary = formatRecommendation(slot.heavyValidation.sets.value, slot.goal),
+                                sourceHeavySets = slot.heavyValidation.sets.value,
+                                alternatingWeeks = editorState.alternatingWeeks,
+                                lightWeekRule = editorState.lightWeekRule,
+                            )
+                        }
+                        ExerciseCardMode.DayReplace(alreadyInDay = alreadyInDay, preview = preview)
                     } else {
                         ExerciseCardMode.DayPick(alreadyInDay = alreadyInDay)
                     }

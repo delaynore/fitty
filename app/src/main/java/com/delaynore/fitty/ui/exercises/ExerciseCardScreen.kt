@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.exercises
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,7 +41,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.ExerciseProgramUsage
+import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.MuscleGroup
+import com.delaynore.fitty.domain.DayReplacePreview
+import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.defaultProgressionEnabled
+import com.delaynore.fitty.domain.isCompatibleForDayReplacement
 import com.delaynore.fitty.ui.AnchoredMenuAction
 import com.delaynore.fitty.ui.FittyAnchoredMenu
 import com.delaynore.fitty.ui.FittyConfirmationSheet
@@ -54,7 +60,10 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 internal sealed interface ExerciseCardMode {
     data object SettingsBrowse : ExerciseCardMode
     data class DayPick(val alreadyInDay: Boolean = false) : ExerciseCardMode
-    data class DayReplace(val alreadyInDay: Boolean = false) : ExerciseCardMode
+    data class DayReplace(
+        val alreadyInDay: Boolean = false,
+        val preview: DayReplacePreview? = null,
+    ) : ExerciseCardMode
 }
 
 @Composable
@@ -274,6 +283,9 @@ internal fun ExerciseCardContent(
                 is ExerciseCardMode.DayReplace -> "⇄ Выбрать для замены"
                 ExerciseCardMode.SettingsBrowse -> ""
             }
+            val incompatiblePreview = (mode as? ExerciseCardMode.DayReplace)
+                ?.preview
+                ?.takeIf { !it.sourceType.isCompatibleForDayReplacement(exercise.type) }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -281,11 +293,18 @@ internal fun ExerciseCardContent(
                     .navigationBarsPadding(),
             ) {
                 HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (incompatiblePreview != null) {
+                        DayReplaceIncompatiblePreviewCard(
+                            preview = incompatiblePreview,
+                            targetType = exercise.type,
+                        )
+                    }
                     Button(
                         onClick = onSelect,
                         modifier = Modifier
@@ -314,6 +333,49 @@ internal fun ExerciseCardContent(
             onDismiss = onDismissDeleteSheet,
         )
         null -> Unit
+    }
+}
+
+@Composable
+private fun DayReplaceIncompatiblePreviewCard(
+    preview: DayReplacePreview,
+    targetType: ExerciseType,
+) {
+    val beforeSummary = preview.sourceSummary ?: "Без цели"
+    val afterSetsPrefix = preview.sourceHeavySets?.let { "$it × " }.orEmpty()
+    val lightPart = when {
+        !preview.alternatingWeeks -> ""
+        preview.lightWeekRule == LightWeekRule.MANUAL -> " · цель лёгкой недели сбросится (подходы сохранятся)"
+        else -> " · лёгкая неделя сбросится к «АВТО»"
+    }
+    val progressionLabel = if (targetType.defaultProgressionEnabled()) "вкл." else "выкл."
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("day-replace-incompatible-preview"),
+        color = FittyTheme.colors.amberContainer,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, FittyTheme.colors.amberBorder),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "Было → Станет",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = FittyTheme.colors.amber,
+            )
+            FullWrapText(
+                text = "Смена типа записи: $beforeSummary → ${afterSetsPrefix}Без цели$lightPart, Прогрессия — $progressionLabel",
+                style = MaterialTheme.typography.bodySmall,
+                color = FittyTheme.colors.onAmberContainer,
+            )
+        }
     }
 }
 

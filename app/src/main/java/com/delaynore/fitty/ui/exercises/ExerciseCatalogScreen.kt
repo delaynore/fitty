@@ -62,6 +62,7 @@ import com.delaynore.fitty.domain.CATALOG_SEARCH_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.CatalogFilters
 import com.delaynore.fitty.domain.MuscleRole
 import com.delaynore.fitty.domain.capGraphemes
+import com.delaynore.fitty.domain.dayReplacementCandidatesExcluding
 import com.delaynore.fitty.domain.graphemeCount
 import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.ui.CompactText
@@ -74,6 +75,11 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 internal sealed interface ExerciseCatalogMode {
     data object SettingsBrowse : ExerciseCatalogMode
     data class DayPick(val inDayExerciseIds: Set<String> = emptySet()) : ExerciseCatalogMode
+    data class DayReplace(
+        val currentExerciseName: String,
+        val excludeCatalogExerciseId: String? = null,
+        val inDayExerciseIds: Set<String> = emptySet(),
+    ) : ExerciseCatalogMode
 }
 
 @Composable
@@ -138,9 +144,14 @@ internal fun ExerciseCatalogScreen(
     )
 
     if (showFilters) {
+        val baseExercises = when (mode) {
+            is ExerciseCatalogMode.DayReplace ->
+                state.exercises.orEmpty().dayReplacementCandidatesExcluding(mode.excludeCatalogExerciseId)
+            else -> state.exercises.orEmpty()
+        }
         CatalogFiltersSheet(
             filters = state.filters,
-            exercises = state.exercises.orEmpty(),
+            exercises = baseExercises,
             query = state.query,
             onApply = { updated ->
                 if (state.filters != updated) listState.requestScrollToItem(0)
@@ -170,12 +181,27 @@ internal fun ExerciseCatalogContent(
     onCreateExercise: ((String) -> Unit)?,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    val results = state.filteredExercises
+    val baseExercises = when (mode) {
+        is ExerciseCatalogMode.DayReplace ->
+            state.exercises?.dayReplacementCandidatesExcluding(mode.excludeCatalogExerciseId)
+        else -> state.exercises
+    }
+    val results = baseExercises?.let { state.filters.applyTo(it, state.query) }
+    val hasAnyCustomExercises = baseExercises?.any { it.isCustom } == true
     val title = when (mode) {
         ExerciseCatalogMode.SettingsBrowse -> "Каталог упражнений"
         is ExerciseCatalogMode.DayPick -> "Выбор упражнения"
+        is ExerciseCatalogMode.DayReplace -> "Замена · в дне"
     }
-    val inDayIds = (mode as? ExerciseCatalogMode.DayPick)?.inDayExerciseIds.orEmpty()
+    val subtitle = (mode as? ExerciseCatalogMode.DayReplace)
+        ?.currentExerciseName
+        ?.takeIf(String::isNotBlank)
+        ?.let { "Вместо: $it" }
+    val inDayIds = when (mode) {
+        ExerciseCatalogMode.SettingsBrowse -> emptySet()
+        is ExerciseCatalogMode.DayPick -> mode.inDayExerciseIds
+        is ExerciseCatalogMode.DayReplace -> mode.inDayExerciseIds
+    }
     val showStickyCreate = onCreateExercise != null && results?.isNotEmpty() == true
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -187,7 +213,7 @@ internal fun ExerciseCatalogContent(
                 .padding(top = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            PageHeader(title, onBack)
+            PageHeader(title = title, onBack = onBack, subtitle = subtitle)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -223,16 +249,27 @@ internal fun ExerciseCatalogContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Найдено: ${results.size}",
+                        text = if (mode is ExerciseCatalogMode.DayReplace) {
+                            "Доступно: ${results.size}"
+                        } else {
+                            "Найдено: ${results.size}"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = FittyTheme.colors.textDim,
                     )
-                    if (mode is ExerciseCatalogMode.DayPick && onSelectExercise != null) {
-                        Text(
-                            text = "Тап — карточка · + в день",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = FittyTheme.colors.textDim,
-                        )
+                    if (onSelectExercise != null) {
+                        val hint = when (mode) {
+                            is ExerciseCatalogMode.DayPick -> "Тап — карточка · + в день"
+                            is ExerciseCatalogMode.DayReplace -> "Тап — карточка · ⇄ заменить"
+                            ExerciseCatalogMode.SettingsBrowse -> null
+                        }
+                        if (hint != null) {
+                            Text(
+                                text = hint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FittyTheme.colors.textDim,
+                            )
+                        }
                     }
                 }
             }
@@ -248,7 +285,7 @@ internal fun ExerciseCatalogContent(
                         CatalogEmptyState(
                             query = state.query,
                             filters = state.filters,
-                            hasAnyCustomExercises = state.hasAnyCustomExercises,
+                            hasAnyCustomExercises = hasAnyCustomExercises,
                             onClearAllFilters = onClearAllFilters,
                             onCreateExercise = onCreateExercise,
                         )
@@ -663,6 +700,12 @@ private fun ExerciseCatalogRow(
             }
 
             if (onQuickSelect != null) {
+                val isReplace = mode is ExerciseCatalogMode.DayReplace
+                val actionDescription = if (isReplace) {
+                    "Заменить на ${exercise.name}"
+                } else {
+                    "Добавить ${exercise.name}"
+                }
                 Box(
                     modifier = Modifier
                         .width(1.dp)
@@ -674,11 +717,11 @@ private fun ExerciseCatalogRow(
                         .width(50.dp)
                         .fillMaxHeight()
                         .clickable(onClick = onQuickSelect)
-                        .semantics { contentDescription = "Добавить ${exercise.name}" },
+                        .semantics { contentDescription = actionDescription },
                     contentAlignment = Alignment.Center,
                 ) {
                     CatalogIcon(
-                        glyph = CatalogGlyph.Plus,
+                        glyph = if (isReplace) CatalogGlyph.Swap else CatalogGlyph.Plus,
                         size = 22.dp,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clearAndSetSemantics {},
