@@ -1,13 +1,10 @@
 package com.delaynore.fitty.ui.workout
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
-import com.delaynore.fitty.data.exercises.ExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.ExerciseGoal
-import com.delaynore.fitty.domain.ExerciseReplacements
 import com.delaynore.fitty.domain.SavedRestTimer
 import com.delaynore.fitty.domain.WorkoutTimerStore
 import com.delaynore.fitty.domain.WorkoutTimersSnapshot
-import com.delaynore.fitty.domain.replacementsFor
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
@@ -60,12 +57,6 @@ internal data class RemovedWorkoutRow(
     val deadlineMillis: Long,
 )
 
-internal data class WorkoutReplacement(
-    val exerciseId: Long,
-    val catalogId: String,
-    val options: ExerciseReplacements? = null,
-)
-
 internal data class WorkoutUiState(
     val sessionId: Long? = null,
     val session: WorkoutSession? = null,
@@ -80,7 +71,6 @@ internal data class WorkoutUiState(
     val editingSet: WorkoutSetEdit? = null,
     val restDeadlineMillis: Long? = null,
     val setTimer: SetTimer? = null,
-    val replacement: WorkoutReplacement? = null,
 ) {
     fun rows(exerciseId: Long) = rowsByExercise[exerciseId] ?: WorkoutRowDrafts()
 }
@@ -92,7 +82,6 @@ internal class ActiveWorkoutState(
     private val bootCount: Int,
     private val timerClock: () -> Long,
     private val setTimerSignals: SetTimerSignalScheduler,
-    private val catalog: ExerciseCatalogRepository,
     private val scope: CoroutineScope,
     private val timerStore: WorkoutTimerStore,
     private val tokenGenerator: () -> String = { UUID.randomUUID().toString() },
@@ -101,7 +90,6 @@ internal class ActiveWorkoutState(
     private val state = MutableStateFlow(WorkoutUiState())
     val uiState = state.asStateFlow()
     private var sessionJob: Job? = null
-    private var replacementJob: Job? = null
     private var nextEditVersion = 0L
 
     init {
@@ -120,7 +108,6 @@ internal class ActiveWorkoutState(
             return
         }
         sessionJob?.cancel()
-        replacementJob?.cancel()
         discardSetTimer()
         val timer = restoreSetTimer(timers.setTimer, id, bootCount, timerClock())
         if (timer == null && timers.setTimer != null) saveTimers(timers.copy(setTimer = null))
@@ -137,18 +124,17 @@ internal class ActiveWorkoutState(
     private fun showSession(workout: WorkoutSession?) {
         val current = state.value
         val selected = workout?.exercises?.getOrNull(current.exerciseIndex)
-        val replacement = current.replacement
-        if (replacement != null && (
-                selected?.id != replacement.exerciseId || selected.catalogExerciseId != replacement.catalogId ||
-                    selected.hasEverLoggedSet || workout.summary.finishedAtMillis != null
-            )
-        ) closeReplacement()
 
         // A new exercise can reach the collector before replaceExercise returns.
         val previousExercises = current.session?.exercises.orEmpty().associateBy(WorkoutExercise::id)
         val replaced = workout?.exercises.orEmpty().mapNotNull { exercise ->
             val previous = previousExercises[exercise.id] ?: return@mapNotNull null
-            exercise.id.takeIf { previous.catalogExerciseId != exercise.catalogExerciseId || previous.type != exercise.type }
+            exercise.id.takeIf {
+                previous.catalogExerciseId != exercise.catalogExerciseId ||
+                    previous.type != exercise.type ||
+                    previous.name != exercise.name ||
+                    previous.originalExercise != exercise.originalExercise
+            }
         }.toSet()
         state.update {
             it.copy(
@@ -156,6 +142,8 @@ internal class ActiveWorkoutState(
                 sessionLoaded = true,
                 rowsByExercise = it.rowsByExercise - replaced,
                 pendingRemovals = it.pendingRemovals.filterNot { row -> row.exerciseId in replaced },
+                savedPosition = if (selected?.id in replaced) null else it.savedPosition,
+                editingSet = it.editingSet?.takeUnless { edit -> edit.exerciseId in replaced },
             )
         }
     }
@@ -267,47 +255,39 @@ internal class ActiveWorkoutState(
     }
 
     fun selectExercise(index: Int) {
-        closeReplacement()
         state.update { it.copy(exerciseIndex = index, savedPosition = null, error = null) }
     }
 
-    fun openReplacement() {
-        val current = state.value
-        val workout = current.session?.takeIf { it.summary.finishedAtMillis == null } ?: return
-        val exercise = workout.exercises.getOrNull(current.exerciseIndex) ?: return
-        val catalogId = exercise.catalogExerciseId ?: return
-        if (current.saving || exercise.hasEverLoggedSet || current.replacement != null) return
-        state.update { it.copy(replacement = WorkoutReplacement(exercise.id, catalogId), error = null) }
-        replacementJob = scope.launch {
-            catalog.allExercises.collect { exercises ->
-                val options = exercises.replacementsFor(catalogId)
-                state.update { it.copy(replacement = it.replacement?.copy(options = options)) }
-            }
+    fun replaceExercise(exerciseId: Long, replacement: CatalogExercise) {
+        val sessionId = state.value.sessionId ?: return
+        save("Не удалось заменить упражнение") {
+            if (!workouts.replaceExercise(sessionId, exerciseId, replacement)) return@save false
+            if (state.value.sessionId != sessionId) return@save true
+            clearReplacedSlotState(exerciseId)
+            true
         }
     }
 
-    fun closeReplacement() {
-        replacementJob?.cancel()
-        replacementJob = null
-        state.update { it.copy(replacement = null) }
+    fun revertExercise(exerciseId: Long) {
+        val sessionId = state.value.sessionId ?: return
+        save("Не удалось вернуть исходное упражнение") {
+            if (!workouts.revertWorkoutExercise(sessionId, exerciseId)) return@save false
+            if (state.value.sessionId != sessionId) return@save true
+            clearReplacedSlotState(exerciseId)
+            true
+        }
     }
 
-    fun replaceExercise(replacement: CatalogExercise) {
-        val sessionId = state.value.sessionId ?: return
-        val choice = state.value.replacement ?: return
-        save("Не удалось заменить упражнение") {
-            if (!workouts.replaceExercise(sessionId, choice.exerciseId, choice.catalogId, replacement)) return@save false
-            if (state.value.sessionId != sessionId) return@save true
-            if (state.value.setTimer?.exerciseId == choice.exerciseId) discardSetTimer()
-            closeReplacement()
-            state.update {
-                it.copy(
-                    rowsByExercise = it.rowsByExercise - choice.exerciseId,
-                    pendingRemovals = it.pendingRemovals.filterNot { row -> row.exerciseId == choice.exerciseId },
-                    savedPosition = null,
-                )
-            }
-            true
+    private fun clearReplacedSlotState(exerciseId: Long) {
+        if (state.value.setTimer?.exerciseId == exerciseId) discardSetTimer()
+        state.update {
+            val activeExerciseId = it.session?.exercises?.getOrNull(it.exerciseIndex)?.id
+            it.copy(
+                rowsByExercise = it.rowsByExercise - exerciseId,
+                pendingRemovals = it.pendingRemovals.filterNot { row -> row.exerciseId == exerciseId },
+                savedPosition = if (activeExerciseId == exerciseId) null else it.savedPosition,
+                editingSet = it.editingSet?.takeUnless { edit -> edit.exerciseId == exerciseId },
+            )
         }
     }
 
@@ -479,13 +459,11 @@ internal class ActiveWorkoutState(
         ))
         if (state.value.sessionId == sessionId) {
             sessionJob?.cancel()
-            replacementJob?.cancel()
             state.value = nextState
         }
     }
 
     fun resetScreenState() {
-        closeReplacement()
         state.update {
             it.copy(
                 exerciseIndex = 0,

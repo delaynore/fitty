@@ -1,9 +1,9 @@
 package com.delaynore.fitty.ui.exercises
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -41,18 +41,20 @@ class CatalogFilterResetTest {
         }
 
         val benchPress = compose.onNodeWithText("Жим гантелей лёжа")
-        compose.onNode(hasText("Поиск по названию") and hasSetTextAction())
+        compose.onNodeWithTag("catalog-search-input")
             .performTextReplacement("жим гантелей лежа")
         benchPress.assertIsDisplayed()
 
-        compose.onNodeWithText("Фильтры").performClick()
+        compose.onNodeWithContentDescription("Фильтры").performClick()
+        compose.onNodeWithTag("filter-accordion-equipment").performScrollTo().performClick()
         compose.onNodeWithText("Гантели").performScrollTo().performClick()
-        compose.onNodeWithText("Применить").performClick()
-        compose.onNodeWithText("Упражнения не найдены").assertIsDisplayed()
+        compose.onNodeWithText("Показать 0").performClick()
+        compose.onNodeWithText("Ничего не найдено").assertIsDisplayed()
         benchPress.assertDoesNotExist()
 
-        compose.onNodeWithText("Фильтры (1)").performClick()
-        compose.onNodeWithText("Сбросить").performClick()
+        compose.onNodeWithContentDescription("Фильтры (1)").performClick()
+        compose.onNodeWithTag("filter-sheet-reset").performClick()
+        compose.onNodeWithText("Показать 1").performClick()
         benchPress.assertIsDisplayed()
         compose.onNodeWithText("Планка на предплечьях").assertDoesNotExist()
     }

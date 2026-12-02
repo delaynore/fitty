@@ -1,7 +1,9 @@
 package com.delaynore.fitty.ui.workout
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,16 +14,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.progressSemantics
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -30,7 +34,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -42,12 +45,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +64,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
@@ -68,10 +73,14 @@ import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.SET_WEIGHT_LABEL
 import com.delaynore.fitty.ui.SetFields
+import com.delaynore.fitty.ui.exercises.CatalogGlyph
+import com.delaynore.fitty.ui.exercises.CatalogIcon
+import com.delaynore.fitty.ui.theme.FittyTheme
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
@@ -86,11 +95,14 @@ import com.delaynore.fitty.ui.UiEventEffect
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun WorkoutScreen(id: Long, activeWorkout: ActiveWorkoutState, onBack: () -> Unit, onFinished: () -> Unit) {
+internal fun WorkoutScreen(
+    id: Long,
+    activeWorkout: ActiveWorkoutState,
+    onBack: () -> Unit,
+    onOpenReplacement: (Long) -> Unit = {},
+    onFinished: () -> Unit,
+) {
     LaunchedEffect(activeWorkout, id) { activeWorkout.open(id) }
-    DisposableEffect(activeWorkout, id) {
-        onDispose { activeWorkout.closeReplacement() }
-    }
     val state by activeWorkout.uiState.collectAsStateWithLifecycle()
     val current = state.takeIf { it.sessionId == id } ?: WorkoutUiState()
     BackHandler(enabled = current.saving) {}
@@ -139,10 +151,8 @@ internal fun WorkoutScreen(id: Long, activeWorkout: ActiveWorkoutState, onBack: 
         onCloseSetEditor = activeWorkout::closeSetEditor,
         onSaveSetEdit = { activeWorkout.saveSetEdit(id) },
         onBack = onBack,
-        replacement = current.replacement,
-        onOpenReplacement = activeWorkout::openReplacement,
-        onCloseReplacement = activeWorkout::closeReplacement,
-        onReplace = activeWorkout::replaceExercise,
+        onOpenReplacement = onOpenReplacement,
+        onRevertReplacement = activeWorkout::revertExercise,
     )
 }
 
@@ -179,10 +189,8 @@ private fun WorkoutContent(
     onCloseSetEditor: () -> Unit,
     onSaveSetEdit: () -> Unit,
     onBack: () -> Unit,
-    replacement: WorkoutReplacement?,
-    onOpenReplacement: () -> Unit,
-    onCloseReplacement: () -> Unit,
-    onReplace: (CatalogExercise) -> Unit,
+    onOpenReplacement: (Long) -> Unit,
+    onRevertReplacement: (Long) -> Unit,
 ) {
     var showExercises by remember { mutableStateOf(false) }
     var confirmFinish by remember { mutableStateOf(false) }
@@ -194,8 +202,6 @@ private fun WorkoutContent(
             CircularProgressIndicator(Modifier.padding(20.dp))
         } else {
             val catalogId = exercise.catalogExerciseId
-            val canReplace = catalogId != null && !exercise.hasEverLoggedSet
-            val activeReplacement = replacement?.takeIf { it.exerciseId == exercise.id && it.catalogId == catalogId }
             WorkoutHeader(
                 exercise = exercise,
                 exerciseIndex = exerciseIndex,
@@ -206,14 +212,22 @@ private fun WorkoutContent(
                 onResetRest = onResetRest,
                 onExpireRest = onExpireRest,
                 onBack = onBack,
-                onReplace = if (canReplace) {
-                    {
-                        focus.clearFocus()
-                        onOpenReplacement()
-                    }
-                } else null,
-                saving = saving,
             )
+            if (catalogId != null || exercise.originalExercise != null) {
+                WorkoutReplacementModule(
+                    exercise = exercise,
+                    saving = saving,
+                    onOpenReplacement = {
+                        focus.clearFocus()
+                        onOpenReplacement(exercise.id)
+                    },
+                    onRevertReplacement = {
+                        focus.clearFocus()
+                        onRevertReplacement(exercise.id)
+                    },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+            }
             key(workout.summary.id, exercise.id, catalogId) {
                 val measuredExercise = workout.exercises.firstOrNull { current -> timer?.matches(current) == true }
                 WorkoutSetList(
@@ -235,7 +249,7 @@ private fun WorkoutContent(
                     modifier = Modifier.weight(1f),
                 )
             }
-            error?.takeUnless { activeReplacement != null && canReplace }?.let {
+            error?.let {
                 Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error)
             }
             UndoRemovedRows(pendingRemovals, saving, onRestoreRow)
@@ -257,15 +271,6 @@ private fun WorkoutContent(
                     confirmFinish = true
                 },
             )
-            if (activeReplacement != null && canReplace) {
-                ExerciseReplacementSheet(
-                    options = activeReplacement.options,
-                    saving = saving,
-                    error = error,
-                    onSelect = onReplace,
-                    onDismiss = onCloseReplacement,
-                )
-            }
             if (showExercises) {
                 AllExercises(workout, onDismiss = { showExercises = false }) { index ->
                     onSelectExercise(index)
@@ -314,8 +319,6 @@ private fun WorkoutHeader(
     onResetRest: () -> Unit,
     onExpireRest: (Long) -> Unit,
     onBack: () -> Unit,
-    onReplace: (() -> Unit)?,
-    saving: Boolean,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentOnExpireRest by rememberUpdatedState(onExpireRest)
@@ -344,9 +347,6 @@ private fun WorkoutHeader(
                     Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (onReplace != null) {
-                    TextButton(onClick = onReplace, enabled = !saving) { Text("Заменить упражнение") }
-                }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -366,6 +366,164 @@ private fun WorkoutHeader(
                 val fraction = remainingMillis.toFloat() / REST_DURATION_MILLIS
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.outlineVariant).progressSemantics(fraction)) {
                     Box(Modifier.fillMaxWidth(fraction).height(3.dp).background(MaterialTheme.colorScheme.primary))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkoutReplacementModule(
+    exercise: WorkoutExercise,
+    saving: Boolean,
+    onOpenReplacement: () -> Unit,
+    onRevertReplacement: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val locked = exercise.sets.isNotEmpty()
+    val original = exercise.originalExercise
+    val borderColor = if (original != null && !locked) {
+        FittyTheme.colors.primaryBorder
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("workout-replacement-module"),
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (original != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer.copy(
+                                alpha = if (locked) 0.2f else 0.34f,
+                            ),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (locked) FittyTheme.colors.textDim else MaterialTheme.colorScheme.primary,
+                            ),
+                    )
+                    Text(
+                        text = "Исходное:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (locked) FittyTheme.colors.textDim else MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = original.name,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("workout-replace-original-name"),
+                    )
+                    if (locked) {
+                        CatalogIcon(
+                            glyph = CatalogGlyph.Lock,
+                            size = 14.dp,
+                            tint = FittyTheme.colors.textDim,
+                            modifier = Modifier.clearAndSetSemantics {},
+                        )
+                    } else {
+                        Surface(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(enabled = !saving, role = Role.Button, onClick = onRevertReplacement)
+                                .testTag("workout-revert-action"),
+                            color = FittyTheme.colors.revertBarBg,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
+                        ) {
+                            Text(
+                                text = "↺ Вернуть",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
+            }
+
+            if (locked) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(0.62f)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("workout-replace-locked"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CatalogIcon(
+                        glyph = CatalogGlyph.Lock,
+                        size = 14.dp,
+                        tint = FittyTheme.colors.textDim,
+                        modifier = Modifier.semantics { contentDescription = "Замена заблокирована" },
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        Text(
+                            text = "Заменить упражнение",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Доступно до записи первого подхода",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FittyTheme.colors.textDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !saving, role = Role.Button, onClick = onOpenReplacement)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("workout-replace-action"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "⇄",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = if (original != null) "Выбрать другую замену" else "Заменить упражнение",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(modifier = Modifier.clearAndSetSemantics {}) {
+                        FittyGlyph(FittyIcon.ChevronRight)
+                    }
                 }
             }
         }
@@ -531,7 +689,7 @@ private fun UndoRemovedRows(rows: List<RemovedWorkoutRow>, saving: Boolean, onRe
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         items(rows, key = { "${it.exerciseId}-${it.position}" }) { removed ->
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(12.dp)) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.small) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                         Text(
@@ -606,7 +764,7 @@ private fun AllExercises(workout: WorkoutSession, onDismiss: () -> Unit, onSelec
                 Surface(
                     onClick = { onSelect(index) },
                     color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 ) {
                     Column(Modifier.padding(14.dp)) {
@@ -677,7 +835,7 @@ private fun LoggedSetRow(number: Int, set: LoggedSet, onEdit: () -> Unit) {
     Surface(
         onClick = onEdit,
         color = MaterialTheme.colorScheme.primaryContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier.semantics { contentDescription = "Изменить подход $number" },
     ) {
         Row(

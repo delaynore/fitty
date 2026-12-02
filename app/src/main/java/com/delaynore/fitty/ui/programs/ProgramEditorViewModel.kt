@@ -13,6 +13,7 @@ import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.workouts.InProgressWorkout
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.DAY_NAME_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.DayReplaceTargetState
 import com.delaynore.fitty.domain.DistanceDisplayUnit
 import com.delaynore.fitty.domain.ExerciseTargetValidation
 import com.delaynore.fitty.domain.LightTargetResult
@@ -25,6 +26,7 @@ import com.delaynore.fitty.domain.calculateLightTargetFromValidated
 import com.delaynore.fitty.domain.formatCopyDayName
 import com.delaynore.fitty.domain.formatDecimal
 import com.delaynore.fitty.domain.normalizeSingleLineInput
+import com.delaynore.fitty.domain.transferDayReplaceTarget
 import com.delaynore.fitty.domain.trimmedGraphemeCount
 import com.delaynore.fitty.domain.validateDayName
 import com.delaynore.fitty.domain.validateDistanceInput
@@ -540,31 +542,79 @@ internal class ProgramEditorViewModel(
                 } else {
                     day.copy(exercises = day.exercises.map { draft ->
                         if (draft.id != replaceId) draft else {
-                            val sameType = draft.type == exercise.type
-                            val replaced = draft.copy(
-                                name = exercise.name,
-                                target = if (sameType) draft.target else "",
-                                targetMax = if (sameType) draft.targetMax else "",
-                                repsMode = if (sameType) draft.repsMode else RepsTargetMode.EXACT,
-                                distanceUnit = if (sameType) draft.distanceUnit else DistanceDisplayUnit.METERS,
-                                catalogExerciseId = exercise.id,
-                                type = exercise.type,
-                                progressionEnabled = if (sameType) draft.progressionEnabled else exercise.type.usesRepetitions,
-                                lightManualOverride = if (sameType) draft.lightManualOverride else false,
-                                lightRecommendedSets = if (sameType) draft.lightRecommendedSets else null,
-                                lightGoal = if (sameType) draft.lightGoal else null,
-                                lightSets = if (sameType) draft.lightSets else "",
-                                lightTarget = if (sameType) draft.lightTarget else "",
-                                lightTargetMax = if (sameType) draft.lightTargetMax else "",
-                                lightRepsMode = if (sameType) draft.lightRepsMode else RepsTargetMode.EXACT,
-                                lightDistanceUnit = if (sameType) draft.lightDistanceUnit else DistanceDisplayUnit.METERS,
-                                lightHint = if (sameType) draft.lightHint else null,
-                                lightAutoPaused = if (sameType) draft.lightAutoPaused else false,
+                            val heavyValidation = draft.heavyValidation
+                            val transfer = transferDayReplaceTarget(
+                                current = DayReplaceTargetState(
+                                    type = draft.type,
+                                    heavySets = heavyValidation.sets.value,
+                                    heavyGoal = heavyValidation.goal.value,
+                                    progressionEnabled = draft.progressionEnabled,
+                                    lightManualOverride = draft.lightManualOverride,
+                                    lightSets = draft.effectiveLightSets,
+                                    lightGoal = draft.effectiveLightGoal,
+                                    lightHint = draft.lightHint,
+                                    lightAutoPaused = draft.lightAutoPaused,
+                                ),
+                                toType = exercise.type,
+                                alternatingWeeks = current.alternatingWeeks,
+                                lightWeekRule = current.lightWeekRule,
+                                heavySetsValid = heavyValidation.sets.isValid,
+                                heavyValid = heavyValidation.isValid,
                             )
-                            if (current.alternatingWeeks && !replaced.lightManualOverride) {
-                                replaced.withRecalculatedLight(current.lightWeekRule)
+                            val transferred = transfer.state
+                            if (transfer.compatible) {
+                                val updated = draft.copy(
+                                    name = exercise.name,
+                                    catalogExerciseId = exercise.id,
+                                    type = exercise.type,
+                                    progressionEnabled = transferred.progressionEnabled,
+                                    lightManualOverride = transferred.lightManualOverride,
+                                )
+                                if (updated.lightManualOverride) {
+                                    updated
+                                } else {
+                                    val lightUnit = (transferred.lightGoal as? ExerciseGoal.Distance)
+                                        ?.let { autoDistanceDisplayUnit(it.meters) }
+                                        ?: DistanceDisplayUnit.METERS
+                                    updated.copy(
+                                        lightRecommendedSets = transferred.lightSets,
+                                        lightGoal = transferred.lightGoal,
+                                        lightSets = transferred.lightSets?.toString().orEmpty(),
+                                        lightTarget = formatGoalPrimaryInput(transferred.lightGoal, lightUnit),
+                                        lightTargetMax = (transferred.lightGoal as? ExerciseGoal.Repetitions)
+                                            ?.maxRepetitions?.toString().orEmpty(),
+                                        lightRepsMode = repsModeFor(transferred.lightGoal),
+                                        lightDistanceUnit = lightUnit,
+                                        lightHint = transferred.lightHint,
+                                        lightAutoPaused = transferred.lightAutoPaused,
+                                    )
+                                }
                             } else {
-                                replaced
+                                val resetRepsMode = if (exercise.type.usesRepetitions) {
+                                    RepsTargetMode.NONE
+                                } else {
+                                    RepsTargetMode.EXACT
+                                }
+                                draft.copy(
+                                    name = exercise.name,
+                                    target = "",
+                                    targetMax = "",
+                                    repsMode = resetRepsMode,
+                                    distanceUnit = DistanceDisplayUnit.METERS,
+                                    catalogExerciseId = exercise.id,
+                                    type = exercise.type,
+                                    progressionEnabled = transferred.progressionEnabled,
+                                    lightManualOverride = transferred.lightManualOverride,
+                                    lightRecommendedSets = transferred.lightSets,
+                                    lightGoal = null,
+                                    lightSets = transferred.lightSets?.toString().orEmpty(),
+                                    lightTarget = "",
+                                    lightTargetMax = "",
+                                    lightRepsMode = resetRepsMode,
+                                    lightDistanceUnit = DistanceDisplayUnit.METERS,
+                                    lightHint = transferred.lightHint,
+                                    lightAutoPaused = transferred.lightAutoPaused,
+                                )
                             }
                         }
                     })
@@ -572,7 +622,7 @@ internal class ProgramEditorViewModel(
             }
             current.copy(
                 days = updatedDays,
-                expandedExerciseId = newId ?: current.expandedExerciseId,
+                expandedExerciseId = newId ?: replaceId,
             )
         }
     }

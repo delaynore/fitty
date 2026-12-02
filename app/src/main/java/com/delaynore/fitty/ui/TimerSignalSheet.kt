@@ -97,6 +97,7 @@ internal fun TimerSignalSheet(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
                     .toggleable(
                         value = vibrationEnabled,
                         role = Role.Switch,
@@ -216,6 +217,7 @@ private fun TimerSoundOptionCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
             .selectable(
                 selected = selected,
                 role = Role.RadioButton,

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -111,8 +112,7 @@ private data class TargetSideCallbacks(
     val onTargetChange: (String) -> Unit,
     val onTargetMaxChange: (String) -> Unit,
     val onProgrammaticTargetChange: (String) -> Unit,
-    val onRepsModeChange: (RepsTargetMode) -> Unit,
-    val onApply8To12Preset: () -> Unit,
+    val onActivateRepsTarget: () -> Unit = {},
     val onDistanceUnitChange: (DistanceDisplayUnit) -> Unit,
     val onReset: () -> Unit = {},
 )
@@ -356,11 +356,11 @@ private fun ExerciseEditorCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                            modifier = Modifier.fillMaxWidth().height(36.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -376,6 +376,58 @@ private fun ExerciseEditorCard(
                                 },
                                 modifier = Modifier.semantics {
                                     contentDescription = "Прогрессия для «${exercise.name}»"
+                                },
+                            )
+                        }
+
+                        if (exercise.type == ExerciseType.WEIGHT_AND_REPS || exercise.type == ExerciseType.REPS) {
+                            val is8To12Active = exercise.repsMode == RepsTargetMode.RANGE &&
+                                exercise.target.trim() == "8" &&
+                                exercise.targetMax.trim() == "12"
+                            RepsModeBar(
+                                selectedMode = exercise.repsMode,
+                                is8To12Active = is8To12Active,
+                                onSelectMode = { mode ->
+                                    heavyResetTick += 1
+                                    if (exercise.lightManualOverride) {
+                                        lightResetTick += 1
+                                    }
+                                    onChange { current ->
+                                        val updatedHeavy = when (mode) {
+                                            RepsTargetMode.NONE -> current.copy(
+                                                repsMode = mode,
+                                                target = "",
+                                                targetMax = "",
+                                            )
+                                            RepsTargetMode.EXACT -> current.copy(
+                                                repsMode = mode,
+                                                targetMax = "",
+                                            )
+                                            RepsTargetMode.RANGE -> current.copy(repsMode = mode)
+                                        }
+                                        if (!updatedHeavy.lightManualOverride) {
+                                            updatedHeavy
+                                        } else {
+                                            when (mode) {
+                                                RepsTargetMode.NONE -> updatedHeavy.copy(
+                                                    lightRepsMode = mode,
+                                                    lightTarget = "",
+                                                    lightTargetMax = "",
+                                                )
+                                                RepsTargetMode.EXACT -> updatedHeavy.copy(
+                                                    lightRepsMode = mode,
+                                                    lightTargetMax = "",
+                                                )
+                                                RepsTargetMode.RANGE -> updatedHeavy.copy(lightRepsMode = mode)
+                                            }
+                                        }
+                                    }
+                                },
+                                onApply8To12Preset = {
+                                    heavyResetTick += 1
+                                    onChange {
+                                        it.copy(repsMode = RepsTargetMode.RANGE, target = "8", targetMax = "12")
+                                    }
                                 },
                             )
                         }
@@ -410,21 +462,9 @@ private fun ExerciseEditorCard(
                                     heavyResetTick += 1
                                     onChange { it.copy(target = v) }
                                 },
-                                onRepsModeChange = { mode ->
+                                onActivateRepsTarget = {
                                     heavyResetTick += 1
-                                    onChange {
-                                        when (mode) {
-                                            RepsTargetMode.NONE -> it.copy(repsMode = mode, target = "", targetMax = "")
-                                            RepsTargetMode.EXACT -> it.copy(repsMode = mode, targetMax = "")
-                                            RepsTargetMode.RANGE -> it.copy(repsMode = mode)
-                                        }
-                                    }
-                                },
-                                onApply8To12Preset = {
-                                    heavyResetTick += 1
-                                    onChange {
-                                        it.copy(repsMode = RepsTargetMode.RANGE, target = "8", targetMax = "12")
-                                    }
+                                    onChange { it.copy(repsMode = RepsTargetMode.EXACT, targetMax = "") }
                                 },
                                 onDistanceUnitChange = { unit -> onChange { it.copy(distanceUnit = unit) } },
                             ),
@@ -489,7 +529,11 @@ private fun ExerciseEditorCard(
                                     style = TargetBlockStyle(
                                         headerLabel = "Лёгкая неделя",
                                         lampKind = LoadLampKind.PlannedLight,
-                                        badgeLabel = if (exercise.lightManualOverride) "ручн." else "АВТО",
+                                        badgeLabel = if (lightWeekRule == LightWeekRule.MANUAL || exercise.lightManualOverride) {
+                                            "вручную"
+                                        } else {
+                                            "авто"
+                                        },
                                         borderColor = if (exercise.lightManualOverride) {
                                             FittyTheme.colors.loadLight
                                         } else {
@@ -531,36 +575,13 @@ private fun ExerciseEditorCard(
                                             lightResetTick += 1
                                             onChange { it.copy(lightManualOverride = true, lightTarget = v) }
                                         },
-                                        onRepsModeChange = { mode ->
-                                            lightResetTick += 1
-                                            onChange {
-                                                when (mode) {
-                                                    RepsTargetMode.NONE -> it.copy(
-                                                        lightManualOverride = true,
-                                                        lightRepsMode = mode,
-                                                        lightTarget = "",
-                                                        lightTargetMax = "",
-                                                    )
-                                                    RepsTargetMode.EXACT -> it.copy(
-                                                        lightManualOverride = true,
-                                                        lightRepsMode = mode,
-                                                        lightTargetMax = "",
-                                                    )
-                                                    RepsTargetMode.RANGE -> it.copy(
-                                                        lightManualOverride = true,
-                                                        lightRepsMode = mode,
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onApply8To12Preset = {
+                                        onActivateRepsTarget = {
                                             lightResetTick += 1
                                             onChange {
                                                 it.copy(
                                                     lightManualOverride = true,
-                                                    lightRepsMode = RepsTargetMode.RANGE,
-                                                    lightTarget = "8",
-                                                    lightTargetMax = "12",
+                                                    lightRepsMode = RepsTargetMode.EXACT,
+                                                    lightTargetMax = "",
                                                 )
                                             }
                                         },
@@ -731,6 +752,123 @@ private fun formatLightSummary(exercise: ExerciseDraft): String? {
 }
 
 @Composable
+private fun RepsModeBar(
+    selectedMode: RepsTargetMode,
+    is8To12Active: Boolean,
+    onSelectMode: (RepsTargetMode) -> Unit,
+    onApply8To12Preset: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            modifier = Modifier.weight(1f),
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                SegmentedModeItem(
+                    label = "Точно",
+                    selected = selectedMode == RepsTargetMode.EXACT,
+                    modifier = Modifier.weight(1f),
+                ) { onSelectMode(RepsTargetMode.EXACT) }
+                SegmentedModeItem(
+                    label = "Диапазон",
+                    selected = selectedMode == RepsTargetMode.RANGE,
+                    modifier = Modifier.weight(1f),
+                ) { onSelectMode(RepsTargetMode.RANGE) }
+                SegmentedModeItem(
+                    label = "Без цели",
+                    selected = selectedMode == RepsTargetMode.NONE,
+                    modifier = Modifier.weight(1f),
+                ) { onSelectMode(RepsTargetMode.NONE) }
+            }
+        }
+        Surface(
+            onClick = onApply8To12Preset,
+            shape = MaterialTheme.shapes.small,
+            color = if (is8To12Active) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.primaryContainer
+            },
+            border = BorderStroke(
+                1.dp,
+                if (is8To12Active) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    FittyTheme.colors.primaryBorder
+                },
+            ),
+            modifier = Modifier
+                .width(56.dp)
+                .height(34.dp)
+                .testTag("preset-8-12-heavy"),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "8–12",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (is8To12Active) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    },
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentedModeItem(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.extraSmall,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, FittyTheme.colors.primaryBorder) else null,
+        modifier = modifier.height(30.dp),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else FittyTheme.colors.textDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private fun formatDurationDisplay(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return "Без цели"
+    val seconds = trimmed.toIntOrNull() ?: return trimmed
+    if (seconds < 0) return trimmed
+    val mins = (seconds / 60).toString().padStart(2, '0')
+    val secs = (seconds % 60).toString().padStart(2, '0')
+    return "$mins:$secs"
+}
+
+@Composable
 private fun TargetWeekBlock(
     style: TargetBlockStyle,
     side: TargetSideDraft,
@@ -749,8 +887,8 @@ private fun TargetWeekBlock(
         modifier = surfaceModifier,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (style.headerLabel != null) {
                 Row(
@@ -759,6 +897,7 @@ private fun TargetWeekBlock(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -767,75 +906,41 @@ private fun TargetWeekBlock(
                             text = style.headerLabel,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        if (style.badgeLabel != null) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, style.borderColor),
-                            ) {
-                                Text(
-                                    text = style.badgeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
                     }
                     if (style.showResetChip) {
                         TextButton(
                             onClick = callbacks.onReset,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 28.dp),
                         ) {
-                            Text("↺ Сбросить к правилу", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-
-            if (side.type == ExerciseType.WEIGHT_AND_REPS || side.type == ExerciseType.REPS) {
-                val is8To12Active = side.repsMode == RepsTargetMode.RANGE &&
-                    side.target.trim() == "8" &&
-                    side.targetMax.trim() == "12"
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        ModeChip("Точно", side.repsMode == RepsTargetMode.EXACT, Modifier.weight(1f)) {
-                            callbacks.onRepsModeChange(RepsTargetMode.EXACT)
-                        }
-                        ModeChip("Диапазон", side.repsMode == RepsTargetMode.RANGE, Modifier.weight(1f)) {
-                            callbacks.onRepsModeChange(RepsTargetMode.RANGE)
-                        }
-                        ModeChip("Без цели", side.repsMode == RepsTargetMode.NONE, Modifier.weight(1f)) {
-                            callbacks.onRepsModeChange(RepsTargetMode.NONE)
-                        }
-                    }
-                    Surface(
-                        onClick = callbacks.onApply8To12Preset,
-                        shape = CircleShape,
-                        color = if (is8To12Active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(
-                            1.dp,
-                            if (is8To12Active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                        modifier = Modifier
-                            .width(56.dp)
-                            .height(32.dp)
-                            .testTag(if (side.isHeavy) "preset-8-12-heavy" else "preset-8-12-light"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = "8–12",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (is8To12Active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
+                                text = "↺ Сбросить к правилу",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FittyTheme.colors.loadLight,
+                            )
+                        }
+                    } else if (style.badgeLabel != null) {
+                        val isManualBadge = style.badgeLabel == "вручную"
+                        Surface(
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = if (isManualBadge) {
+                                FittyTheme.colors.loadLight
+                            } else {
+                                FittyTheme.colors.loadLight.copy(alpha = 0.14f)
+                            },
+                        ) {
+                            Text(
+                                text = style.badgeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isManualBadge) {
+                                    MaterialTheme.colorScheme.background
+                                } else {
+                                    FittyTheme.colors.onLoadLightContainer
+                                },
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }
@@ -863,21 +968,21 @@ private fun TargetWeekBlock(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(IntrinsicSize.Min)
                     .testTag(if (side.isHeavy) "target-input-row-heavy" else "target-input-row-light"),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Bottom,
             ) {
+                val setsWeight = if (side.type == ExerciseType.DURATION) 0.35f else 0.9f
                 DraftTextField(
                     value = side.sets,
                     resetKey = side.resetKey,
                     onValueChange = callbacks.onSetsChange,
-                    label = { Text("Подходы") },
+                    label = { Text("Подходы", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     isError = !side.validation.sets.isValid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
-                        .weight(0.9f)
+                        .weight(setsWeight)
                         .testTag(if (side.isHeavy) "recommendation-sets" else "light-sets"),
                 )
 
@@ -889,7 +994,7 @@ private fun TargetWeekBlock(
                                     value = side.target,
                                     resetKey = side.resetKey,
                                     onValueChange = callbacks.onTargetChange,
-                                    label = { Text(side.type.measureLabel) },
+                                    label = { Text(side.type.measureLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
                                     isError = !side.validation.goal.isValid,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -905,7 +1010,7 @@ private fun TargetWeekBlock(
                                     value = side.target,
                                     resetKey = side.resetKey,
                                     onValueChange = callbacks.onTargetChange,
-                                    label = { Text("От") },
+                                    label = { Text("От", maxLines = 1) },
                                     singleLine = true,
                                     isError = !side.validation.goal.isValid,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -917,7 +1022,7 @@ private fun TargetWeekBlock(
                                     value = side.targetMax,
                                     resetKey = side.resetKey,
                                     onValueChange = callbacks.onTargetMaxChange,
-                                    label = { Text("До") },
+                                    label = { Text("До", maxLines = 1) },
                                     singleLine = true,
                                     isError = !side.validation.goal.isValid,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -927,66 +1032,156 @@ private fun TargetWeekBlock(
                                 )
                             }
                             RepsTargetMode.NONE -> {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1.1f)
-                                        .fillMaxHeight()
-                                        .heightIn(min = 38.dp),
-                                    contentAlignment = Alignment.CenterStart,
+                                Column(
+                                    modifier = Modifier.weight(1.1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
-                                        text = "Без цели по повторам",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = FittyTheme.colors.textDim,
+                                        text = "Целевые повторы",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
+                                    Surface(
+                                        onClick = callbacks.onActivateRepsTarget,
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.background,
+                                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(40.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "Без цели · задать",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = FittyTheme.colors.textDim,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                     ExerciseType.DURATION -> {
                         val currentSec = side.target.trim().toIntOrNull() ?: 0
-                        TextButton(
-                            onClick = {
-                                val next = if (currentSec <= MIN_DURATION_SECONDS) {
-                                    ""
+                        Column(
+                            modifier = Modifier.weight(0.65f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Длительность (шаг 5 с)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (!side.validation.goal.isValid) {
+                                    MaterialTheme.colorScheme.error
                                 } else {
-                                    (currentSec - DURATION_STEP_SECONDS).toString()
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        val next = if (currentSec <= MIN_DURATION_SECONDS) {
+                                            ""
+                                        } else {
+                                            (currentSec - DURATION_STEP_SECONDS).toString()
+                                        }
+                                        callbacks.onProgrammaticTargetChange(next)
+                                    },
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .size(width = 36.dp, height = 40.dp)
+                                        .testTag(
+                                            if (side.isHeavy) "duration-minus-heavy" else "duration-minus-light",
+                                        ),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "−",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
                                 }
-                                callbacks.onProgrammaticTargetChange(next)
-                            },
-                            contentPadding = PaddingValues(horizontal = 6.dp),
-                            modifier = Modifier.testTag(
-                                if (side.isHeavy) "duration-minus-heavy" else "duration-minus-light",
-                            ),
-                        ) { Text("−5с") }
-                        DraftTextField(
-                            value = side.target,
-                            resetKey = side.resetKey,
-                            onValueChange = callbacks.onTargetChange,
-                            label = { Text(side.type.measureLabel) },
-                            singleLine = true,
-                            isError = !side.validation.goal.isValid,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag(
-                                    if (side.isHeavy) "recommendation-${side.type.measureTag}" else "light-target",
-                                ),
-                        )
-                        TextButton(
-                            onClick = {
-                                val next = if (currentSec < MIN_DURATION_SECONDS) {
-                                    MIN_DURATION_SECONDS
-                                } else {
-                                    currentSec + DURATION_STEP_SECONDS
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = if (!side.validation.goal.isValid) {
+                                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.32f)
+                                    } else {
+                                        MaterialTheme.colorScheme.background
+                                    },
+                                    border = BorderStroke(
+                                        1.5.dp,
+                                        if (!side.validation.goal.isValid) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        },
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(40.dp)
+                                        .semantics(mergeDescendants = true) {}
+                                        .testTag(
+                                            if (side.isHeavy) "recommendation-${side.type.measureTag}" else "light-target",
+                                        ),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = formatDurationDisplay(side.target),
+                                            style = if (side.target.isBlank()) {
+                                                MaterialTheme.typography.bodySmall
+                                            } else {
+                                                MaterialTheme.typography.titleMedium
+                                            },
+                                            color = if (side.target.isBlank()) {
+                                                FittyTheme.colors.textDim
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
-                                callbacks.onProgrammaticTargetChange(next.toString())
-                            },
-                            contentPadding = PaddingValues(horizontal = 6.dp),
-                            modifier = Modifier.testTag(
-                                if (side.isHeavy) "duration-plus-heavy" else "duration-plus-light",
-                            ),
-                        ) { Text("+5с") }
+                                Surface(
+                                    onClick = {
+                                        val next = if (currentSec < MIN_DURATION_SECONDS) {
+                                            MIN_DURATION_SECONDS
+                                        } else {
+                                            currentSec + DURATION_STEP_SECONDS
+                                        }
+                                        callbacks.onProgrammaticTargetChange(next.toString())
+                                    },
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .size(width = 36.dp, height = 40.dp)
+                                        .testTag(
+                                            if (side.isHeavy) "duration-plus-heavy" else "duration-plus-light",
+                                        ),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "+",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     ExerciseType.DISTANCE -> {
                         DraftTextField(
@@ -996,6 +1191,8 @@ private fun TargetWeekBlock(
                             label = {
                                 Text(
                                     if (side.distanceUnit == DistanceDisplayUnit.METERS) "Дистанция, м" else "Дистанция, км",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             },
                             singleLine = true,
@@ -1007,7 +1204,11 @@ private fun TargetWeekBlock(
                                     if (side.isHeavy) "recommendation-${side.type.measureTag}" else "light-target",
                                 ),
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.height(40.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             ModeChip(
                                 label = "м",
                                 selected = side.distanceUnit == DistanceDisplayUnit.METERS,

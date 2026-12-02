@@ -266,7 +266,7 @@ class WorkoutTimingTest {
         val repo = FakeWorkoutsRepository(mapOf(1L to session))
         val active = ActiveWorkoutState(
             repo, 7, { testScheduler.currentTime }, RecordingSignals(),
-            FakeExerciseCatalogRepository(), backgroundScope, clearBeforeOpen, { "fixed-token" },
+            backgroundScope, clearBeforeOpen, { "fixed-token" },
         )
         active.clear(id)
         assertEquals(WorkoutTimersSnapshot(), clearBeforeOpen.snapshot)
@@ -312,7 +312,7 @@ class WorkoutTimingTest {
         val store = FakeTimerStore()
         val active = ActiveWorkoutState(
             failingRepo, 7, { testScheduler.currentTime }, RecordingSignals(),
-            FakeExerciseCatalogRepository(), backgroundScope, store, { "fixed-token" },
+            backgroundScope, store, { "fixed-token" },
         )
         active.open(id)
         runCurrent()
@@ -369,7 +369,7 @@ class WorkoutTimingTest {
         val repository = FakeWorkoutsRepository(mapOf(1L to session))
         val id = requireNotNull(repository.startWorkout(1))
         val workout = ActiveWorkoutState(
-            repository, bootCount, { testScheduler.currentTime }, signals, FakeExerciseCatalogRepository(), backgroundScope,
+            repository, bootCount, { testScheduler.currentTime }, signals, backgroundScope,
             timerStore, { "fixed-token" },
         )
         workout.open(id)

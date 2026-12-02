@@ -153,7 +153,7 @@ class SettingsTest {
             compose.onNodeWithText("Настройки").performClick()
             compose.onNodeWithText("Формула 1RM").assertIsDisplayed()
             compose.onNodeWithText("Эпли").assertIsDisplayed()
-            compose.onNodeWithText("По умолчанию · 7").assertIsDisplayed()
+            compose.onNodeWithText("По умолчанию").assertIsDisplayed()
 
             compose.onNodeWithText("Формула 1RM").performClick()
             compose.onNodeWithText("Формула расчёта 1RM").assertIsDisplayed()
@@ -173,7 +173,7 @@ class SettingsTest {
             compose.onNodeWithText("Готово").performClick()
 
             compose.onNodeWithText("Уотан").assertIsDisplayed()
-            compose.onNodeWithText("Выбрана · из 7").assertIsDisplayed()
+            compose.onNodeWithText("Из 7 формул").assertIsDisplayed()
         }
 
         application.clearAppContainer()
@@ -181,7 +181,7 @@ class SettingsTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithText("Настройки").performClick()
             compose.onNodeWithText("Уотан").assertIsDisplayed()
-            compose.onNodeWithText("Выбрана · из 7").assertIsDisplayed()
+            compose.onNodeWithText("Из 7 формул").assertIsDisplayed()
         }
     }
 

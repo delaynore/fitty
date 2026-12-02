@@ -47,6 +47,7 @@ internal fun PageHeader(
     title: String,
     onBack: (() -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
+    subtitle: String? = null,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (onBack != null) {
@@ -54,8 +55,19 @@ internal fun PageHeader(
                 FittyGlyph(FittyIcon.Back)
             }
         }
-        val titleModifier = if (actions == null) Modifier else Modifier.weight(1f)
-        Text(title, modifier = titleModifier, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        val titleModifier = if (actions == null && subtitle == null) Modifier else Modifier.weight(1f)
+        if (subtitle == null) {
+            Text(title, modifier = titleModifier, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        } else {
+            Column(modifier = titleModifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                CompactText(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         actions?.invoke()
     }
 }

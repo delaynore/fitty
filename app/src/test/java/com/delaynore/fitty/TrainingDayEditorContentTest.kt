@@ -261,7 +261,7 @@ class TrainingDayEditorContentTest {
 
         compose.onNodeWithText("Plank").performClick()
         val goal = compose.onNodeWithTag("recommendation-duration")
-        goal.performScrollTo().performTextReplacement("0")
+        compose.runOnIdle { editor.changeExercise(1L) { it.copy(target = "0") } }
         compose.onNodeWithText("Сохранить день").performClick()
         compose.runOnIdle { assertFalse(finished) }
         goal.assertExists()
@@ -347,11 +347,11 @@ class TrainingDayEditorContentTest {
 
         val durationField = compose.onNodeWithTag("recommendation-duration")
         compose.onNodeWithTag("duration-plus-heavy").performScrollTo().performClick()
-        durationField.assertTextContains("5")
+        durationField.assertTextContains("00:05")
         compose.onNodeWithTag("duration-plus-heavy").performClick()
-        durationField.assertTextContains("10")
+        durationField.assertTextContains("00:10")
         compose.onNodeWithTag("duration-minus-heavy").performClick()
-        durationField.assertTextContains("5")
+        durationField.assertTextContains("00:05")
         compose.onNodeWithTag("duration-none-heavy").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals("", editor.uiState.value.editingDay!!.exercises.single().target)

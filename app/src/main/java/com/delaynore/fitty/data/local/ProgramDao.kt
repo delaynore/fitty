@@ -132,6 +132,13 @@ internal data class StoredProgramSelection(
     val selected: Boolean,
 )
 
+internal data class StoredExerciseProgramUsage(
+    val programId: Long,
+    val programName: String,
+    val dayId: Long,
+    val dayName: String,
+)
+
 @Dao
 internal interface ProgramDao {
     @Transaction
@@ -183,4 +190,23 @@ internal interface ProgramDao {
 
     @Query("DELETE FROM training_exercises WHERE id IN (:ids)")
     suspend fun deleteExercises(ids: List<Long>)
+
+    @Query("UPDATE training_exercises SET name = :name WHERE catalogExerciseId = :exerciseId")
+    suspend fun renameCatalogExercise(exerciseId: String, name: String)
+
+    @Query(
+        """
+        SELECT DISTINCT
+            training_programs.id AS programId,
+            training_programs.name AS programName,
+            training_days.id AS dayId,
+            training_days.name AS dayName
+        FROM training_exercises
+        JOIN training_days ON training_days.id = training_exercises.dayId
+        JOIN training_programs ON training_programs.id = training_days.programId
+        WHERE training_exercises.catalogExerciseId = :exerciseId
+        ORDER BY training_programs.id, training_days.position, training_days.id
+        """,
+    )
+    suspend fun exerciseProgramUsages(exerciseId: String): List<StoredExerciseProgramUsage>
 }

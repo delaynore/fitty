@@ -65,7 +65,7 @@ class WorkoutFinishTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         try {
             val active = ActiveWorkoutState(
-                delayedWorkouts, -1, { 0L }, NoTimerSignals, FakeExerciseCatalogRepository(), scope, NoopWorkoutTimerStore,
+                delayedWorkouts, -1, { 0L }, NoTimerSignals, scope, NoopWorkoutTimerStore,
             )
             val screen = mutableIntStateOf(1)
             val destinations = mutableListOf<String>()

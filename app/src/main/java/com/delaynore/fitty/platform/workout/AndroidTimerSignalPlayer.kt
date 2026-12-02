@@ -178,13 +178,24 @@ internal class AndroidTimerSignalPlayer(
         private const val TAG = "TimerSignalPlayer"
         private const val SIGNAL_VIBRATION_MS = 250L
         private const val TEST_VIBRATION_MS = 45L
-        private const val RELEASE_TAIL_MS = 50L
+        private const val RELEASE_TAIL_MS = 350L
 
         private fun createStaticAudioTrack(
             attributes: AudioAttributes,
             pcm: ShortArray,
         ): ActiveAudioTrack? {
-            val bufferSizeBytes = pcm.size * Short.SIZE_BYTES
+            val minBufferSize = AudioTrack.getMinBufferSize(
+                TimerSoundSynthesizer.SAMPLE_RATE_HZ,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            ).coerceAtLeast(0)
+            val rawBytes = pcm.size * Short.SIZE_BYTES
+            val bufferSizeBytes = maxOf(rawBytes, minBufferSize)
+            val paddedPcm = if (bufferSizeBytes > rawBytes) {
+                pcm.copyOf((bufferSizeBytes + Short.SIZE_BYTES - 1) / Short.SIZE_BYTES)
+            } else {
+                pcm
+            }
             val format = AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(TimerSoundSynthesizer.SAMPLE_RATE_HZ)
@@ -193,14 +204,18 @@ internal class AndroidTimerSignalPlayer(
             val track = AudioTrack.Builder()
                 .setAudioAttributes(attributes)
                 .setAudioFormat(format)
-                .setBufferSizeInBytes(bufferSizeBytes)
+                .setBufferSizeInBytes(paddedPcm.size * Short.SIZE_BYTES)
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .build()
-            if (track.state != AudioTrack.STATE_INITIALIZED) {
+            if (track.state == AudioTrack.STATE_UNINITIALIZED) {
                 track.release()
                 return null
             }
-            track.write(pcm, 0, pcm.size)
+            val written = track.write(paddedPcm, 0, paddedPcm.size)
+            if (written <= 0 || track.state != AudioTrack.STATE_INITIALIZED) {
+                track.release()
+                return null
+            }
             return object : ActiveAudioTrack {
                 override fun play() {
                     track.play()
