@@ -495,10 +495,9 @@ class RepositoryConsumerTest {
             override suspend fun replaceExercise(
                 sessionId: Long,
                 exerciseId: Long,
-                sourceCatalogId: String,
                 replacement: CatalogExercise,
             ): Boolean {
-                val replaced = workouts.replaceExercise(sessionId, exerciseId, sourceCatalogId, replacement)
+                val replaced = workouts.replaceExercise(sessionId, exerciseId, replacement)
                 complete.await()
                 return replaced
             }
