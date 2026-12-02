@@ -220,6 +220,7 @@ private fun LightWeekRuleOptionCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
             .selectable(
                 selected = selected,
                 role = Role.RadioButton,

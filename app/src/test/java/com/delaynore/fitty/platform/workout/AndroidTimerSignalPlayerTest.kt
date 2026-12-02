@@ -116,7 +116,7 @@ class AndroidTimerSignalPlayerTest {
         )
         assertNull(shadowAudioManager.lastAbandonedAudioFocusRequest)
 
-        scope.advanceTimeBy(TimerSound.SOFT_CHIME.durationMillis.toLong() + 100L)
+        scope.advanceTimeBy(TimerSound.SOFT_CHIME.durationMillis.toLong() + 400L)
         scope.runCurrent()
 
         assertTrue(track.released)

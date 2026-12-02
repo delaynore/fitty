@@ -99,12 +99,16 @@ internal fun CatalogFiltersSheet(
     var expandedSection by rememberSaveable { mutableStateOf<FilterAccordionSection?>(FilterAccordionSection.DIFFICULTY) }
     var muscleQuery by rememberSaveable { mutableStateOf("") }
     var muscleQueryVersion by rememberSaveable { mutableStateOf(0L) }
+    var draggingDifficultySlider by remember { mutableStateOf(false) }
 
     val matchCount = remember(exercises, query, draft) {
         draft.applyTo(exercises, query).size
     }
 
-    FittyModalSheet(onDismissRequest = onCancel) {
+    FittyModalSheet(
+        onDismissRequest = onCancel,
+        sheetGesturesEnabled = !draggingDifficultySlider,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -161,6 +165,7 @@ internal fun CatalogFiltersSheet(
                         filters = draft,
                         onRangeChange = { min, max -> draft = draft.withDifficultyRange(min, max) },
                         onReset = { draft = draft.resetDifficulty() },
+                        onDragStateChange = { draggingDifficultySlider = it },
                     )
                 }
 
@@ -366,6 +371,7 @@ private fun DifficultyAccordionBody(
     filters: CatalogFilters,
     onRangeChange: (TechniqueDifficulty, TechniqueDifficulty) -> Unit,
     onReset: () -> Unit,
+    onDragStateChange: (Boolean) -> Unit,
 ) {
     val levels = TechniqueDifficulty.entries
     Surface(
@@ -383,10 +389,16 @@ private fun DifficultyAccordionBody(
             RangeSlider(
                 value = filters.minDifficulty.ordinal.toFloat()..filters.maxDifficulty.ordinal.toFloat(),
                 onValueChange = { range ->
+                    onDragStateChange(true)
                     val startIndex = range.start.roundToInt().coerceIn(0, levels.lastIndex)
                     val endIndex = range.endInclusive.roundToInt().coerceIn(0, levels.lastIndex)
-                    onRangeChange(levels[startIndex], levels[endIndex])
+                    val newMin = levels[startIndex]
+                    val newMax = levels[endIndex]
+                    if (newMin != filters.minDifficulty || newMax != filters.maxDifficulty) {
+                        onRangeChange(newMin, newMax)
+                    }
                 },
+                onValueChangeFinished = { onDragStateChange(false) },
                 valueRange = 0f..levels.lastIndex.toFloat(),
                 steps = 1,
                 modifier = Modifier

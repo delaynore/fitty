@@ -357,9 +357,9 @@ private fun OneRmFormulaTile(
     modifier: Modifier = Modifier,
 ) {
     val footer = if (formula == OneRmFormula.DEFAULT) {
-        "По умолчанию · ${OneRmFormula.entries.size}"
+        "По умолчанию"
     } else {
-        "Выбрана · из ${OneRmFormula.entries.size}"
+        "Из ${OneRmFormula.entries.size} формул"
     }
     SettingsBentoTile(
         title = "Формула 1RM",

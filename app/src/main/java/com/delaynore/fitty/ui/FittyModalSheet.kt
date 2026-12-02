@@ -20,19 +20,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.ui.theme.FittyTheme
+
+internal const val FITTY_SHEET_DISMISS_FRACTION: Float = 0.25f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,17 +47,33 @@ internal fun FittyModalSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     dismissible: Boolean = true,
+    sheetGesturesEnabled: Boolean = true,
+    dismissThresholdFraction: Float = FITTY_SHEET_DISMISS_FRACTION,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val currentDismissible by rememberUpdatedState(dismissible)
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { target -> target != SheetValue.Hidden || currentDismissible },
-    )
+    val currentFraction by rememberUpdatedState(dismissThresholdFraction)
+    val density = LocalDensity.current
+    val minDismissPx = with(density) { 56.dp.toPx() }
+    var sheetHeightPx by remember { mutableIntStateOf(0) }
+    val sheetState = remember {
+        SheetState(
+            skipPartiallyExpanded = true,
+            positionalThreshold = {
+                val measured = sheetHeightPx * currentFraction
+                if (measured > 0f) measured else minDismissPx
+            },
+            velocityThreshold = { Float.MAX_VALUE },
+            initialValue = SheetValue.Hidden,
+            confirmValueChange = { target -> target != SheetValue.Hidden || currentDismissible },
+            skipHiddenState = false,
+        )
+    }
     ModalBottomSheet(
         onDismissRequest = { if (currentDismissible) onDismissRequest() },
         modifier = modifier,
         sheetState = sheetState,
+        sheetGesturesEnabled = dismissible && sheetGesturesEnabled,
         shape = MaterialTheme.shapes.extraLarge.copy(
             bottomStart = CornerSize(0.dp),
             bottomEnd = CornerSize(0.dp),
@@ -59,8 +82,14 @@ internal fun FittyModalSheet(
         contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = { FittySheetHandle() },
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissible),
-        content = content,
-    )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { sheetHeightPx = it.height },
+            content = content,
+        )
+    }
 }
 
 @Composable
