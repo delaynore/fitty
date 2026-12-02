@@ -44,6 +44,7 @@ import androidx.navigation.navigation
 import androidx.navigation.toRoute
 import com.delaynore.fitty.AppContainer
 import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.domain.StorageException
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyConfirmationSheet
@@ -54,6 +55,7 @@ import com.delaynore.fitty.ui.exercises.ExerciseCatalogMode
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogViewModel
 import com.delaynore.fitty.ui.exercises.ExerciseEditorScreen
+import com.delaynore.fitty.ui.exercises.ExerciseEditorSubmitMode
 import com.delaynore.fitty.ui.exercises.ExerciseEditorViewModel
 import com.delaynore.fitty.ui.history.HistoryScreen
 import com.delaynore.fitty.ui.history.HistoryViewModel
@@ -95,6 +97,7 @@ internal sealed interface TabRoute
 @Serializable private data class WorkoutDetailsRoute(val workoutId: Long)
 @Serializable internal object SettingsRoute : TabRoute
 @Serializable internal object BrowseCatalogRoute
+@Serializable private data class CreateCatalogExerciseRoute(val name: String = "")
 @Serializable private data class ExerciseCardRoute(val exerciseId: String)
 @Serializable private data class EditExerciseRoute(val exerciseId: String)
 
@@ -248,7 +251,12 @@ internal fun FittyNavigation(container: AppContainer) {
                             }
                         }
                     }
-                    ExerciseEditorDestination(exercise, back) {
+                    val submitMode = if (route.replaceId != null) {
+                        ExerciseEditorSubmitMode.CreateForDayReplace
+                    } else {
+                        ExerciseEditorSubmitMode.CreateForDayPick
+                    }
+                    ExerciseEditorDestination(exercise, submitMode, back) {
                         nav.pickExercise(editor, route.dayId, route.replaceId, it)
                     }
                 }
@@ -289,7 +297,34 @@ internal fun FittyNavigation(container: AppContainer) {
             }
             composable<BrowseCatalogRoute> {
                 val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
-                ExerciseCatalogScreen(catalog, back, onOpenExercise = { nav.navigate(ExerciseCardRoute(it)) })
+                ExerciseCatalogScreen(
+                    viewModel = catalog,
+                    onBack = back,
+                    onOpenExercise = { nav.navigate(ExerciseCardRoute(it)) },
+                    onCreate = { nav.navigate(CreateCatalogExerciseRoute(it)) },
+                )
+            }
+            composable<CreateCatalogExerciseRoute> { entry ->
+                val route = entry.toRoute<CreateCatalogExerciseRoute>()
+                val exercise = viewModel { ExerciseEditorViewModel(container.catalog) }
+                LaunchedEffect(entry) {
+                    if (exercise.uiState.value.draft == null) {
+                        if (entry.savedStateHandle.get<Boolean>(EDITOR_OPENED) == true) nav.popBackStack()
+                        else {
+                            exercise.open(route.name)
+                            entry.savedStateHandle[EDITOR_OPENED] = true
+                        }
+                    }
+                }
+                ExerciseEditorDestination(
+                    editor = exercise,
+                    submitMode = ExerciseEditorSubmitMode.CreateFromCatalog,
+                    onBack = back,
+                ) { saved ->
+                    nav.navigate(ExerciseCardRoute(saved.id)) {
+                        popUpTo<CreateCatalogExerciseRoute> { inclusive = true }
+                    }
+                }
             }
             composable<ExerciseCardRoute> { entry ->
                 val id = entry.toRoute<ExerciseCardRoute>().exerciseId
@@ -310,11 +345,16 @@ internal fun FittyNavigation(container: AppContainer) {
                     else container.catalog.allExercises.first().find { it.id == id && it.isCustom }
                     if (stored == null) nav.popBackStack()
                     else {
-                        exercise.open(stored)
+                        val typeLocked = try {
+                            container.catalog.usage(stored.id).isTypeLocked
+                        } catch (_: StorageException) {
+                            false
+                        }
+                        exercise.open(stored, typeLocked = typeLocked)
                         entry.savedStateHandle[EDITOR_OPENED] = true
                     }
                 }
-                ExerciseEditorDestination(exercise, back) { nav.popBackStack() }
+                ExerciseEditorDestination(exercise, ExerciseEditorSubmitMode.Edit, back) { nav.popBackStack() }
             }
         }
     }
@@ -406,16 +446,15 @@ private fun ProgramEditorDestination(editor: ProgramEditorViewModel, nav: NavHos
 @Composable
 private fun ExerciseEditorDestination(
     editor: ExerciseEditorViewModel,
+    submitMode: ExerciseEditorSubmitMode,
     onBack: () -> Unit,
     onSaved: (CatalogExercise) -> Unit,
 ) {
     val state by editor.uiState.collectAsStateWithLifecycle()
-    val back = { if (editor.uiState.value.draft?.saving != true) onBack() }
-    BackHandler(onBack = back)
     UiEventEffect(state.pendingEvent, editor::consumeEvent) { event ->
         if (event is ExerciseEditorEvent.Saved) onSaved(event.exercise)
     }
-    ExerciseEditorScreen(editor, back)
+    ExerciseEditorScreen(editor, onBack, submitMode = submitMode)
 }
 
 @Composable

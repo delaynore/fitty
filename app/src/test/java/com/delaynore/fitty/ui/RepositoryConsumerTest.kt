@@ -306,7 +306,15 @@ class RepositoryConsumerTest {
     fun exerciseEditorRemainsEditableWhenStorageFails() = runTest {
         val stored = FakeExerciseCatalogRepository()
         val failing = object : ExerciseCatalogRepository by stored {
-            override suspend fun create(name: String, type: ExerciseType): CatalogExercise =
+            override suspend fun create(
+                name: String,
+                type: ExerciseType,
+                equipment: Set<com.delaynore.fitty.data.exercises.Equipment>,
+                primaryMuscle: com.delaynore.fitty.data.exercises.MuscleGroup?,
+                assistingMuscles: Set<com.delaynore.fitty.data.exercises.MuscleGroup>,
+                difficulty: com.delaynore.fitty.data.exercises.TechniqueDifficulty?,
+                technique: String?,
+            ): CatalogExercise =
                 throw StorageException(IllegalStateException("storage failed"))
         }
         withViewModel({ ExerciseEditorViewModel(failing) }) { editor ->
@@ -329,10 +337,18 @@ class RepositoryConsumerTest {
         val saveStarted = CompletableDeferred<Unit>()
         val finishSave = CompletableDeferred<Unit>()
         val delayed = object : ExerciseCatalogRepository by stored {
-            override suspend fun create(name: String, type: ExerciseType): CatalogExercise {
+            override suspend fun create(
+                name: String,
+                type: ExerciseType,
+                equipment: Set<com.delaynore.fitty.data.exercises.Equipment>,
+                primaryMuscle: com.delaynore.fitty.data.exercises.MuscleGroup?,
+                assistingMuscles: Set<com.delaynore.fitty.data.exercises.MuscleGroup>,
+                difficulty: com.delaynore.fitty.data.exercises.TechniqueDifficulty?,
+                technique: String?,
+            ): CatalogExercise {
                 saveStarted.complete(Unit)
                 finishSave.await()
-                return stored.create(name, type)
+                return stored.create(name, type, equipment, primaryMuscle, assistingMuscles, difficulty, technique)
             }
         }
         withViewModel({ ExerciseEditorViewModel(delayed) }) { editor ->
@@ -359,9 +375,17 @@ class RepositoryConsumerTest {
         val stored = FakeExerciseCatalogRepository()
         var createCount = 0
         val counting = object : ExerciseCatalogRepository by stored {
-            override suspend fun create(name: String, type: ExerciseType): CatalogExercise {
+            override suspend fun create(
+                name: String,
+                type: ExerciseType,
+                equipment: Set<com.delaynore.fitty.data.exercises.Equipment>,
+                primaryMuscle: com.delaynore.fitty.data.exercises.MuscleGroup?,
+                assistingMuscles: Set<com.delaynore.fitty.data.exercises.MuscleGroup>,
+                difficulty: com.delaynore.fitty.data.exercises.TechniqueDifficulty?,
+                technique: String?,
+            ): CatalogExercise {
                 createCount += 1
-                return stored.create(name, type)
+                return stored.create(name, type, equipment, primaryMuscle, assistingMuscles, difficulty, technique)
             }
         }
         withViewModel({ ExerciseEditorViewModel(counting) }) { editor ->

@@ -58,9 +58,10 @@ class CatalogNavigationTest {
         tap("Добавить упражнение")
         search(exercise)
         tap("Создать «$exercise»")
-        compose.onNode(hasText("Название упражнения") and hasSetTextAction()).assertTextContains(exercise)
+        compose.onNodeWithTag("exercise-name-input").assertTextContains(exercise)
+        compose.onNodeWithTag("exercise-type-field").performClick()
         tap("Время")
-        tap("Сохранить упражнение")
+        tap("Создать и добавить в день")
 
         awaitText(exercise)
         compose.onNodeWithTag("day-name").assertTextContains("День А")
@@ -275,6 +276,122 @@ class CatalogNavigationTest {
             assertEquals(customName, historyWorkout.exercises.single().name)
             val activeWorkout = requireNotNull(container.workouts.observeWorkout(activeWorkoutId).first())
             assertEquals(customName, activeWorkout.exercises.single().name)
+        }
+    }
+
+    @Test
+    fun settingsCreatePrefillsLongQueryClosesWithoutDiscardWhenUntouchedAndOpensCardPoppingCreate() {
+        awaitText("Настройки")
+        tap("Настройки")
+        awaitText("Каталог упражнений")
+        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+
+        // Active filter + long search query (> 60 chars)
+        compose.onNodeWithTag("chip-custom-only").performClick()
+        val longQuery = "Очень длинное название пользовательского упражнения для проверки переноса"
+        search(longQuery)
+        compose.onNodeWithTag("empty-create-exercise").performClick()
+
+        // Full query carried without silent truncation
+        compose.onNodeWithTag("exercise-name-input").assertTextContains(longQuery)
+
+        // Immediate Back without edits closes WITHOUT discard sheet
+        back()
+        awaitText("Каталог упражнений")
+        compose.onNodeWithText("Выйти без сохранения?").assertDoesNotExist()
+        compose.onNodeWithTag("catalog-search-input").assertTextContains(longQuery)
+        compose.onNodeWithTag("chip-custom-only-active").assertIsDisplayed()
+
+        // Re-open create, edit fields, verify discard sheet opens when dirty, stay, then save
+        compose.onNodeWithTag("empty-create-exercise").performClick()
+        compose.onNodeWithTag("exercise-name-input").performTextReplacement("Тяга Т-грифа")
+        back()
+        awaitText("Выйти без сохранения?")
+        tap("Остаться в редакторе")
+
+        compose.onNodeWithTag("exercise-type-field").performClick()
+        tap("Вес и повторы")
+        compose.onNodeWithTag("exercise-primary-muscle-field").performScrollTo().performClick()
+        compose.onNodeWithTag("primary-muscle-BACK").performScrollTo().performClick()
+        compose.onNodeWithTag("exercise-equipment-field").performScrollTo().performClick()
+        compose.onNodeWithTag("equipment-option-BARBELL").performScrollTo().performClick()
+        compose.onNodeWithTag("equipment-confirm").performClick()
+        compose.onNodeWithTag("editor-difficulty-2").performScrollTo().performClick()
+        compose.onNodeWithTag("exercise-technique-input").performScrollTo().performTextReplacement("Спина прямая")
+        tap("Сохранить упражнение")
+
+        // Lands directly on the new exercise's H3 passport card
+        awaitText("Своё упражнение")
+        compose.onNodeWithText("Тяга Т-грифа").assertIsDisplayed()
+        compose.onNodeWithText("Спина").assertIsDisplayed()
+        compose.onNodeWithText("Штанга").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Средний").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Спина прямая").performScrollTo().assertIsDisplayed()
+
+        // Back from card returns to catalog with preserved search & filters (skipping create screen)
+        back()
+        awaitText("Каталог упражнений")
+        compose.onNodeWithTag("catalog-search-input").assertTextContains(longQuery)
+        compose.onNodeWithTag("chip-custom-only-active").assertIsDisplayed()
+    }
+
+    @Test
+    fun editFromSettingsCardRenamesAndLocksTypeWhenUsed() {
+        val app = ApplicationProvider.getApplicationContext<FittyApplication>()
+        val container = app.appContainer(null)
+        val initialName = "Своя тяга гантели"
+        runBlocking {
+            val created = container.catalog.create(initialName, ExerciseType.WEIGHT_AND_REPS)
+            container.programs.saveProgram(
+                TrainingProgram(
+                    id = 0,
+                    name = "Силовая",
+                    days = listOf(
+                        TrainingDay(
+                            id = 0,
+                            name = "День А",
+                            exercises = listOf(
+                                TrainingExercise(
+                                    id = 0,
+                                    name = created.name,
+                                    recommendedSets = 3,
+                                    goal = null,
+                                    catalogExerciseId = created.id,
+                                    type = created.type,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        awaitText("Настройки")
+        tap("Настройки")
+        awaitText("Каталог упражнений")
+        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+
+        compose.onNodeWithTag("chip-custom-only").performClick()
+        awaitText(initialName)
+        tap(initialName)
+        awaitText("Своё упражнение")
+
+        compose.onNodeWithContentDescription("Редактировать").performClick()
+        awaitText("Редактирование")
+        compose.onNodeWithTag("exercise-type-locked").assertIsDisplayed()
+        compose.onNodeWithText("Тип записи нельзя изменить", substring = true).assertIsDisplayed()
+
+        compose.onNodeWithTag("exercise-name-input").performTextReplacement("Тяга гантели в наклоне")
+        tap("Сохранить изменения")
+
+        // Returns to updated H3 card
+        awaitText("Своё упражнение")
+        compose.onNodeWithText("Тяга гантели в наклоне").assertIsDisplayed()
+
+        // Program exercise name was cascaded
+        runBlocking {
+            val program = requireNotNull(container.programs.homeProgram.first())
+            assertEquals("Тяга гантели в наклоне", program.days.single().exercises.single().name)
         }
     }
 

@@ -176,9 +176,7 @@ internal fun ExerciseCatalogContent(
         is ExerciseCatalogMode.DayPick -> "Выбор упражнения"
     }
     val inDayIds = (mode as? ExerciseCatalogMode.DayPick)?.inDayExerciseIds.orEmpty()
-    val showStickyCreate = mode is ExerciseCatalogMode.DayPick &&
-        onCreateExercise != null &&
-        results?.isNotEmpty() == true
+    val showStickyCreate = onCreateExercise != null && results?.isNotEmpty() == true
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(

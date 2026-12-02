@@ -134,14 +134,16 @@ internal fun ExerciseTypeBadge(
 
 @Composable
 internal fun DifficultyBars(
-    difficulty: TechniqueDifficulty,
+    difficulty: TechniqueDifficulty?,
     modifier: Modifier = Modifier,
 ) {
-    val filledCount = difficulty.ordinal + 1
+    val filledCount = difficulty?.let { it.ordinal + 1 } ?: 0
     val activeColor = MaterialTheme.colorScheme.primary
     val inactiveColor = MaterialTheme.colorScheme.outlineVariant
     Row(
-        modifier = modifier.semantics { contentDescription = "Сложность: ${difficulty.label}" },
+        modifier = modifier.semantics {
+            contentDescription = "Сложность: ${difficulty?.label ?: "Не указана"}"
+        },
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -169,6 +171,7 @@ internal enum class CatalogGlyph {
     Muscles,
     Equipment,
     Difficulty,
+    Lock,
 }
 
 @Composable
@@ -259,6 +262,23 @@ internal fun CatalogIcon(
                 drawLine(tint, Offset(6 * s, 19 * s), Offset(6 * s, 14 * s), stroke.width * 1.2f, StrokeCap.Round)
                 drawLine(tint, Offset(12 * s, 19 * s), Offset(12 * s, 10 * s), stroke.width * 1.2f, StrokeCap.Round)
                 drawLine(tint, Offset(18 * s, 19 * s), Offset(18 * s, 6 * s), stroke.width * 1.2f, StrokeCap.Round)
+            }
+            CatalogGlyph.Lock -> {
+                drawRoundRect(
+                    tint,
+                    topLeft = Offset(5 * s, 11 * s),
+                    size = Size(14 * s, 10 * s),
+                    cornerRadius = CornerRadius(2.5f * s),
+                    style = stroke,
+                )
+                val shackle = Path().apply {
+                    moveTo(8 * s, 11 * s)
+                    lineTo(8 * s, 8 * s)
+                    cubicTo(8 * s, 5.5f * s, 9.8f * s, 4 * s, 12 * s, 4 * s)
+                    cubicTo(14.2f * s, 4 * s, 16 * s, 5.5f * s, 16 * s, 8 * s)
+                    lineTo(16 * s, 11 * s)
+                }
+                drawPath(shackle, tint, style = stroke)
             }
         }
     }

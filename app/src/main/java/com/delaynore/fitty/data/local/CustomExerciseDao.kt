@@ -25,6 +25,9 @@ internal interface CustomExerciseDao {
     @Query("SELECT * FROM custom_exercises")
     fun observeAll(): Flow<List<CustomExerciseEntity>>
 
+    @Query("SELECT * FROM custom_exercises WHERE id = :id")
+    suspend fun findById(id: String): CustomExerciseEntity?
+
     @Insert
     suspend fun insert(exercise: CustomExerciseEntity)
 

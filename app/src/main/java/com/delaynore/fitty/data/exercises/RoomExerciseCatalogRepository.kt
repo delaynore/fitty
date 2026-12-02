@@ -19,16 +19,57 @@ internal class RoomExerciseCatalogRepository(private val database: FittyDatabase
         (BuiltInExercises.all + exercises.map { it.toExercise() }).sortedWith(catalogExerciseComparator)
     }
 
-    override suspend fun create(name: String, type: ExerciseType): CatalogExercise = runStorageOperation {
-        require(name.isNotBlank())
-        val exercise = CatalogExercise("$CUSTOM_EXERCISE_ID_PREFIX${UUID.randomUUID()}", name.trim(), type)
+    override suspend fun create(
+        name: String,
+        type: ExerciseType,
+        equipment: Set<Equipment>,
+        primaryMuscle: MuscleGroup?,
+        assistingMuscles: Set<MuscleGroup>,
+        difficulty: TechniqueDifficulty?,
+        technique: String?,
+    ): CatalogExercise = runStorageOperation {
+        val trimmedName = name.trim()
+        require(trimmedName.isNotEmpty())
+        val exercise = CatalogExercise(
+            id = "$CUSTOM_EXERCISE_ID_PREFIX${UUID.randomUUID()}",
+            name = trimmedName,
+            type = type,
+            equipment = normalizeEquipment(equipment),
+            primaryMuscle = primaryMuscle,
+            assistingMuscles = primaryMuscle?.let { assistingMuscles - it } ?: assistingMuscles,
+            difficulty = difficulty,
+            technique = technique?.trim()?.takeIf(String::isNotEmpty),
+        )
         custom.insert(exercise.toEntity())
         return exercise
     }
 
-    override suspend fun saveDetails(exercise: CatalogExercise) = runStorageOperation {
+    override suspend fun updateCustom(exercise: CatalogExercise): UpdateCustomExerciseResult = runStorageOperation {
         require(exercise.isCustom)
-        custom.update(exercise.copy(technique = exercise.technique?.trim()?.takeIf(String::isNotEmpty)).toEntity())
+        val trimmedName = exercise.name.trim()
+        require(trimmedName.isNotEmpty())
+        database.withTransaction {
+            val existing = custom.findById(exercise.id) ?: return@withTransaction UpdateCustomExerciseResult.NotFound
+            val existingType = ExerciseType.valueOf(existing.type)
+            if (exercise.type != existingType) {
+                val typeLocked = programs.exerciseProgramUsages(exercise.id).isNotEmpty() ||
+                    workouts.isExerciseUsedInActiveWorkout(exercise.id) ||
+                    workouts.isExerciseUsedInHistory(exercise.id)
+                if (typeLocked) return@withTransaction UpdateCustomExerciseResult.TypeLocked
+            }
+            val normalized = exercise.copy(
+                name = trimmedName,
+                equipment = normalizeEquipment(exercise.equipment),
+                assistingMuscles = exercise.primaryMuscle?.let { exercise.assistingMuscles - it }
+                    ?: exercise.assistingMuscles,
+                technique = exercise.technique?.trim()?.takeIf(String::isNotEmpty),
+            )
+            custom.update(normalized.toEntity())
+            if (existing.name != trimmedName) {
+                programs.renameCatalogExercise(exercise.id, trimmedName)
+            }
+            UpdateCustomExerciseResult.Updated(normalized)
+        }
     }
 
     override suspend fun usage(exerciseId: String): ExerciseUsage = runStorageOperation {
@@ -55,6 +96,13 @@ internal class RoomExerciseCatalogRepository(private val database: FittyDatabase
         }
     }
 }
+
+private fun normalizeEquipment(equipment: Set<Equipment>): Set<Equipment> =
+    if (Equipment.NONE in equipment && equipment.size > 1) {
+        equipment - Equipment.NONE
+    } else {
+        equipment
+    }
 
 private fun StoredExerciseProgramUsage.toUsage() = ExerciseProgramUsage(
     programId = programId,

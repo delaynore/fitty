@@ -95,8 +95,8 @@ class TextLimitsUiTest {
             }
         }
 
-        rule.onNodeWithText("0 / 500").assertIsDisplayed()
-        rule.onNodeWithText("Сохранить сведения").performScrollTo().assertIsEnabled().performClick()
+        rule.onNodeWithText("0 / 500").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Сохранить изменения").assertIsEnabled().performClick()
         rule.waitUntil(2_000) { editor.uiState.value.pendingEvent != null }
         rule.runOnIdle {
             assertNull(catalog.allExercises.value.single().technique)

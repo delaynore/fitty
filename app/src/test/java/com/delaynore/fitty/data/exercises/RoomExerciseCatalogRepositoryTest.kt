@@ -70,10 +70,11 @@ class RoomExerciseCatalogRepositoryTest {
                             name = "Силовая",
                             days = listOf(TrainingDay(0, "День А", listOf(trainingExercise(shortCard)))),
                         ))
-                        catalog.saveDetails(exercise.copy(
+                        val updateResult = catalog.updateCustom(exercise.copy(
                             difficulty = TechniqueDifficulty.INTERMEDIATE,
                             technique = "Удерживай корпус на одной линии.",
                         ))
+                        assertTrue(updateResult is UpdateCustomExerciseResult.Updated)
                         exercise
                     }
                     withDatabase(context, databaseName) { database ->
@@ -273,6 +274,187 @@ class RoomExerciseCatalogRepositoryTest {
                         val storedActive = requireNotNull(workouts.observeWorkout(activeWorkoutId).first())
                         assertEquals("Своя тяга", storedActive.exercises.single().name)
                         assertEquals(custom.id, storedActive.exercises.single().catalogExerciseId)
+                    }
+                }
+            }
+        } finally {
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
+    fun createPersistsAllOptionalFieldsAndNormalizesInvariants() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "catalog-create-full-test.db"
+        context.deleteDatabase(databaseName)
+        try {
+            runBlocking {
+                withTimeout(10_000) {
+                    val created = withDatabase(context, databaseName) { database ->
+                        val catalog = RoomExerciseCatalogRepository(database)
+                        catalog.create(
+                            name = "  Тяга Т-грифа  ",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            equipment = setOf(Equipment.BARBELL, Equipment.BENCH),
+                            primaryMuscle = MuscleGroup.BACK,
+                            assistingMuscles = setOf(MuscleGroup.BACK, MuscleGroup.BICEPS, MuscleGroup.FOREARMS),
+                            difficulty = TechniqueDifficulty.ADVANCED,
+                            technique = "  Держи спину ровно  ",
+                        )
+                    }
+                    withDatabase(context, databaseName) { database ->
+                        val reopened = RoomExerciseCatalogRepository(database)
+                            .allExercises.first().single { it.id == created.id }
+                        assertEquals("Тяга Т-грифа", reopened.name)
+                        assertEquals(ExerciseType.WEIGHT_AND_REPS, reopened.type)
+                        assertEquals(setOf(Equipment.BARBELL, Equipment.BENCH), reopened.equipment)
+                        assertEquals(MuscleGroup.BACK, reopened.primaryMuscle)
+                        assertEquals(setOf(MuscleGroup.BICEPS, MuscleGroup.FOREARMS), reopened.assistingMuscles)
+                        assertEquals(TechniqueDifficulty.ADVANCED, reopened.difficulty)
+                        assertEquals("Держи спину ровно", reopened.technique)
+                    }
+                }
+            }
+        } finally {
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
+    fun renamingCustomExerciseUpdatesProgramsWithoutChangingHistoryOrActiveWorkout() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "catalog-rename-cascade-test.db"
+        context.deleteDatabase(databaseName)
+        try {
+            runBlocking {
+                withTimeout(10_000) {
+                    withDatabase(context, databaseName) { database ->
+                        val catalog = RoomExerciseCatalogRepository(database)
+                        val programs = RoomProgramsRepository(database)
+                        val workouts = RoomWorkoutsRepository(database)
+
+                        val custom = catalog.create("Старая тяга", ExerciseType.WEIGHT_AND_REPS)
+                        programs.saveProgram(
+                            TrainingProgram(
+                                id = 0,
+                                name = "Силовая",
+                                days = listOf(
+                                    TrainingDay(0, "День А", listOf(trainingExercise(custom))),
+                                    TrainingDay(0, "День Б", listOf(trainingExercise(custom))),
+                                ),
+                            ),
+                        )
+                        val savedProgram = requireNotNull(programs.homeProgram.first())
+                        val dayA = savedProgram.days.first()
+                        val dayB = savedProgram.days.last()
+
+                        val historyWorkoutId = requireNotNull(workouts.startWorkout(dayA.id))
+                        val historyWorkout = requireNotNull(workouts.observeWorkout(historyWorkoutId).first())
+                        assertTrue(
+                            workouts.logSet(
+                                historyWorkoutId,
+                                historyWorkout.exercises.single(),
+                                LoggedSet(1, SetResult.WeightAndReps(50.0, 10)),
+                            ),
+                        )
+                        assertTrue(workouts.finishWorkout(historyWorkoutId))
+
+                        val activeWorkoutId = requireNotNull(workouts.startWorkout(dayB.id))
+
+                        val result = catalog.updateCustom(custom.copy(name = "Новая тяга"))
+                        assertTrue(result is UpdateCustomExerciseResult.Updated)
+                        assertEquals(
+                            "Новая тяга",
+                            catalog.allExercises.first().single { it.id == custom.id }.name,
+                        )
+
+                        val updatedProgram = requireNotNull(programs.observeProgram(savedProgram.id).first())
+                        assertEquals(
+                            listOf("Новая тяга", "Новая тяга"),
+                            updatedProgram.days.map { it.exercises.single().name },
+                        )
+
+                        val storedHistory = requireNotNull(workouts.observeWorkout(historyWorkoutId).first())
+                        assertEquals("Старая тяга", storedHistory.exercises.single().name)
+
+                        val storedActive = requireNotNull(workouts.observeWorkout(activeWorkoutId).first())
+                        assertEquals("Старая тяга", storedActive.exercises.single().name)
+                    }
+                }
+            }
+        } finally {
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
+    fun typeChangeIsAllowedWhileUnusedAndRejectedOnceUsedInProgramActiveWorkoutOrHistory() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "catalog-type-lock-test.db"
+        context.deleteDatabase(databaseName)
+        try {
+            runBlocking {
+                withTimeout(10_000) {
+                    withDatabase(context, databaseName) { database ->
+                        val catalog = RoomExerciseCatalogRepository(database)
+                        val programs = RoomProgramsRepository(database)
+                        val workouts = RoomWorkoutsRepository(database)
+
+                        val custom = catalog.create("Свободное упражнение", ExerciseType.WEIGHT_AND_REPS)
+
+                        // Unused: type change succeeds
+                        val allowed = catalog.updateCustom(custom.copy(type = ExerciseType.REPS))
+                        assertTrue(allowed is UpdateCustomExerciseResult.Updated)
+                        assertEquals(
+                            ExerciseType.REPS,
+                            catalog.allExercises.first().single { it.id == custom.id }.type,
+                        )
+
+                        // Used in program: type change rejected
+                        programs.saveProgram(
+                            TrainingProgram(
+                                id = 0,
+                                name = "База",
+                                days = listOf(
+                                    TrainingDay(0, "День 1", listOf(trainingExercise(custom.copy(type = ExerciseType.REPS)))),
+                                ),
+                            ),
+                        )
+                        val savedProgram = requireNotNull(programs.homeProgram.first())
+                        assertEquals(
+                            UpdateCustomExerciseResult.TypeLocked,
+                            catalog.updateCustom(custom.copy(type = ExerciseType.DURATION)),
+                        )
+
+                        // Start workout and remove from program -> still locked by active workout
+                        val activeId = requireNotNull(workouts.startWorkout(savedProgram.days.single().id))
+                        val builtIn = BuiltInExercises.all.first()
+                        programs.saveProgram(
+                            savedProgram.copy(
+                                days = listOf(
+                                    savedProgram.days.single().copy(exercises = listOf(trainingExercise(builtIn))),
+                                ),
+                            ),
+                        )
+                        assertEquals(
+                            UpdateCustomExerciseResult.TypeLocked,
+                            catalog.updateCustom(custom.copy(type = ExerciseType.DURATION)),
+                        )
+
+                        // Finish workout -> still locked by history
+                        val active = requireNotNull(workouts.observeWorkout(activeId).first())
+                        assertTrue(
+                            workouts.logSet(activeId, active.exercises.single(), LoggedSet(1, SetResult.Reps(12))),
+                        )
+                        assertTrue(workouts.finishWorkout(activeId))
+                        assertEquals(
+                            UpdateCustomExerciseResult.TypeLocked,
+                            catalog.updateCustom(custom.copy(type = ExerciseType.DURATION)),
+                        )
+                        assertEquals(
+                            ExerciseType.REPS,
+                            catalog.allExercises.first().single { it.id == custom.id }.type,
+                        )
                     }
                 }
             }

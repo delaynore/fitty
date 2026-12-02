@@ -27,10 +27,24 @@ internal sealed interface DeleteCustomExerciseResult {
     data object NotFound : DeleteCustomExerciseResult
 }
 
+internal sealed interface UpdateCustomExerciseResult {
+    data class Updated(val exercise: CatalogExercise) : UpdateCustomExerciseResult
+    data object TypeLocked : UpdateCustomExerciseResult
+    data object NotFound : UpdateCustomExerciseResult
+}
+
 internal interface ExerciseCatalogRepository {
     val allExercises: Flow<List<CatalogExercise>>
-    suspend fun create(name: String, type: ExerciseType): CatalogExercise
-    suspend fun saveDetails(exercise: CatalogExercise)
+    suspend fun create(
+        name: String,
+        type: ExerciseType,
+        equipment: Set<Equipment> = emptySet(),
+        primaryMuscle: MuscleGroup? = null,
+        assistingMuscles: Set<MuscleGroup> = emptySet(),
+        difficulty: TechniqueDifficulty? = null,
+        technique: String? = null,
+    ): CatalogExercise
+    suspend fun updateCustom(exercise: CatalogExercise): UpdateCustomExerciseResult
     suspend fun usage(exerciseId: String): ExerciseUsage
     suspend fun deleteCustom(exerciseId: String): DeleteCustomExerciseResult
 }

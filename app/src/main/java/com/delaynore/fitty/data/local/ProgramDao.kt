@@ -191,6 +191,9 @@ internal interface ProgramDao {
     @Query("DELETE FROM training_exercises WHERE id IN (:ids)")
     suspend fun deleteExercises(ids: List<Long>)
 
+    @Query("UPDATE training_exercises SET name = :name WHERE catalogExerciseId = :exerciseId")
+    suspend fun renameCatalogExercise(exerciseId: String, name: String)
+
     @Query(
         """
         SELECT DISTINCT

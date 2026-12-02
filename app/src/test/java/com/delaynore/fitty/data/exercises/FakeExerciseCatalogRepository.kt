@@ -9,14 +9,53 @@ internal class FakeExerciseCatalogRepository : ExerciseCatalogRepository {
     var failDelete: Boolean = false
     private var nextId = 1
 
-    override suspend fun create(name: String, type: ExerciseType): CatalogExercise {
-        val exercise = CatalogExercise("custom:${nextId++}", name.trim(), type)
+    override suspend fun create(
+        name: String,
+        type: ExerciseType,
+        equipment: Set<Equipment>,
+        primaryMuscle: MuscleGroup?,
+        assistingMuscles: Set<MuscleGroup>,
+        difficulty: TechniqueDifficulty?,
+        technique: String?,
+    ): CatalogExercise {
+        val normalizedEquipment = if (Equipment.NONE in equipment && equipment.size > 1) {
+            equipment - Equipment.NONE
+        } else {
+            equipment
+        }
+        val exercise = CatalogExercise(
+            id = "custom:${nextId++}",
+            name = name.trim(),
+            type = type,
+            equipment = normalizedEquipment,
+            primaryMuscle = primaryMuscle,
+            assistingMuscles = primaryMuscle?.let { assistingMuscles - it } ?: assistingMuscles,
+            difficulty = difficulty,
+            technique = technique?.trim()?.takeIf(String::isNotEmpty),
+        )
         allExercises.value += exercise
         return exercise
     }
 
-    override suspend fun saveDetails(exercise: CatalogExercise) {
-        allExercises.value = allExercises.value.map { if (it.id == exercise.id) exercise else it }
+    override suspend fun updateCustom(exercise: CatalogExercise): UpdateCustomExerciseResult {
+        val existing = allExercises.value.find { it.id == exercise.id } ?: return UpdateCustomExerciseResult.NotFound
+        if (exercise.type != existing.type && usageByExerciseId[exercise.id]?.isTypeLocked == true) {
+            return UpdateCustomExerciseResult.TypeLocked
+        }
+        val normalizedEquipment = if (Equipment.NONE in exercise.equipment && exercise.equipment.size > 1) {
+            exercise.equipment - Equipment.NONE
+        } else {
+            exercise.equipment
+        }
+        val normalized = exercise.copy(
+            name = exercise.name.trim(),
+            equipment = normalizedEquipment,
+            assistingMuscles = exercise.primaryMuscle?.let { exercise.assistingMuscles - it }
+                ?: exercise.assistingMuscles,
+            technique = exercise.technique?.trim()?.takeIf(String::isNotEmpty),
+        )
+        allExercises.value = allExercises.value.map { if (it.id == normalized.id) normalized else it }
+        return UpdateCustomExerciseResult.Updated(normalized)
     }
 
     override suspend fun usage(exerciseId: String): ExerciseUsage {
