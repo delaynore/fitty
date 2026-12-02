@@ -6,6 +6,7 @@ import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
@@ -31,7 +32,7 @@ class WorkoutReplacementStateTest {
         val day = WorkoutSession(WorkoutSummary(0, "Strength", "Day A", null), listOf(bench))
         val workouts = FakeWorkoutsRepository(mapOf(1L to day))
         val active = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
         )
         val id = requireNotNull(workouts.startWorkout(1L))
         active.open(id)
@@ -57,7 +58,7 @@ class WorkoutReplacementStateTest {
         val day = WorkoutSession(WorkoutSummary(0, "Core", "Day A", null), listOf(plank))
         val workouts = FakeWorkoutsRepository(mapOf(1L to day))
         val active = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
         )
         val id = requireNotNull(workouts.startWorkout(1L))
         active.open(id)
@@ -88,7 +89,7 @@ class WorkoutReplacementStateTest {
         val workouts = FakeWorkoutsRepository(mapOf(1L to day))
         val signals = RecordingTimerSignals()
         val active = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, signals, backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, signals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
         )
         val id = requireNotNull(workouts.startWorkout(1L))
         active.open(id)
@@ -143,7 +144,7 @@ class WorkoutReplacementStateTest {
         val workouts = FakeWorkoutsRepository(mapOf(1L to day))
         val signals = RecordingTimerSignals()
         val active = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, signals, backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, signals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
         )
         val id = requireNotNull(workouts.startWorkout(1L))
         active.open(id)

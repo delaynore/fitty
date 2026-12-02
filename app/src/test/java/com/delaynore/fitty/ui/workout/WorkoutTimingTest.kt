@@ -1,8 +1,8 @@
 package com.delaynore.fitty.ui.workout
 
+import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
-import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
@@ -10,7 +10,10 @@ import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
+import com.delaynore.fitty.domain.LiveExerciseNotification
+import com.delaynore.fitty.domain.LiveRestNotification
 import com.delaynore.fitty.domain.SavedRestTimer
 import com.delaynore.fitty.domain.SavedSessionState
 import com.delaynore.fitty.domain.SavedSetTimer
@@ -21,6 +24,7 @@ import com.delaynore.fitty.domain.StorageException
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutTimerStore
 import com.delaynore.fitty.domain.WorkoutTimersSnapshot
+import com.delaynore.fitty.ui.measureLabel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
@@ -161,7 +165,7 @@ class WorkoutTimingTest {
         assertEquals(id, restartedId)
         val restarted = ActiveWorkoutState(
             repo, 7, { testScheduler.currentTime }, RecordingSignals(),
-            backgroundScope, store, { "fixed-token" },
+            backgroundScope, store, InMemoryWorkoutPreferencesStore(), { "fixed-token" },
         )
         restarted.open(id)
         runCurrent()
@@ -355,7 +359,7 @@ class WorkoutTimingTest {
         val repo = FakeWorkoutsRepository(mapOf(1L to session))
         val active = ActiveWorkoutState(
             repo, 7, { testScheduler.currentTime }, RecordingSignals(),
-            backgroundScope, clearBeforeOpen, { "fixed-token" },
+            backgroundScope, clearBeforeOpen, InMemoryWorkoutPreferencesStore(), { "fixed-token" },
         )
         active.clear(id)
         assertEquals(WorkoutTimersSnapshot(), clearBeforeOpen.snapshot)
@@ -401,7 +405,7 @@ class WorkoutTimingTest {
         val store = FakeTimerStore()
         val active = ActiveWorkoutState(
             failingRepo, 7, { testScheduler.currentTime }, RecordingSignals(),
-            backgroundScope, store, { "fixed-token" },
+            backgroundScope, store, InMemoryWorkoutPreferencesStore(), { "fixed-token" },
         )
         active.open(id)
         runCurrent()
@@ -477,7 +481,7 @@ class WorkoutTimingTest {
         val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restAutoStart = false))
         val workout = ActiveWorkoutState(
             repo, -1, { testScheduler.currentTime }, RecordingSignals(),
-            backgroundScope, FakeTimerStore(), { "tok" }, prefs,
+            backgroundScope, FakeTimerStore(), prefs, { "tok" },
         )
         workout.open(currentId)
         runCurrent()
@@ -514,11 +518,15 @@ class WorkoutTimingTest {
     @Test
     fun softRestGuardRequiresTwoTapsOnOwnerExerciseAndAllowsOneTapOnOtherExercise() = runTest {
         val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restDefaultSeconds = 90, restAutoStart = true))
-        val (workout, id) = openWorkout(secondExercise = true, preferencesStore = prefs)
+        val (workout, id) = openWorkout(
+            exerciseType = ExerciseType.REPS,
+            secondExercise = true,
+            preferencesStore = prefs,
+        )
         val ex1 = workout.uiState.value.session!!.exercises[0]
 
         // Log set 1 -> auto-starts rest timer owned by ex1
-        workout.changeDraft(ex1, 1, SetInputField.Measure, "30")
+        workout.changeDraft(ex1, 1, SetInputField.Measure, "12")
         workout.logSet(id, ex1, 1)
         runCurrent()
         assertEquals(ex1.id, workout.uiState.value.restOwnerExerciseId)
@@ -551,7 +559,7 @@ class WorkoutTimingTest {
         workout.selectExercise(1)
         val ex2 = workout.uiState.value.session!!.exercises[1]
         assertFalse(workout.isRestGuardActiveFor(ex2.id))
-        workout.changeDraft(ex2, 1, SetInputField.Measure, "45")
+        workout.changeDraft(ex2, 1, SetInputField.Measure, "15")
         workout.logSet(id, ex2, 1)
         runCurrent()
         assertEquals(1, workout.uiState.value.session!!.exercises[1].sets.size)
@@ -563,6 +571,97 @@ class WorkoutTimingTest {
         workout.logSet(id, workout.uiState.value.session!!.exercises[1], 2)
         runCurrent()
         assertEquals(2, workout.uiState.value.session!!.exercises[1].sets.size)
+    }
+
+    @Test
+    fun manualDurationLoggingBypassesSoftRestGuardWhileRestTimerRuns() = runTest {
+        val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restDefaultSeconds = 90, restAutoStart = true))
+        val (workout, id) = openWorkout(exerciseType = ExerciseType.DURATION, preferencesStore = prefs)
+        val plank = workout.exercise()
+
+        workout.changeDraft(plank, 1, SetInputField.Measure, "30")
+        workout.logSet(id, plank, 1)
+        runCurrent()
+        assertEquals(1, workout.exercise().sets.size)
+        assertTrue(workout.isRestGuardActiveFor(plank.id))
+
+        // Manual Duration entry must log in 1 tap even while rest timer runs on the same exercise
+        val updatedPlank = workout.exercise()
+        workout.changeDraft(updatedPlank, 2, SetInputField.Measure, "35")
+        workout.logSet(id, updatedPlank, 2)
+        runCurrent()
+        assertNull(workout.uiState.value.restGuardArmed)
+        assertEquals(listOf(SetResult.Duration(30), SetResult.Duration(35)), workout.exercise().sets.map { it.result })
+    }
+
+    @Test
+    fun expireRestTimerClearsUiWithoutCancellingServiceRestNotification() = runTest {
+        val signals = RecordingSignals()
+        val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restDefaultSeconds = 60, restAutoStart = false))
+        val (workout, id) = openWorkout(signals = signals, preferencesStore = prefs)
+
+        workout.startRestTimer()
+        val deadline = requireNotNull(workout.uiState.value.restDeadlineMillis)
+        assertEquals(id, signals.restNotification?.workoutId)
+
+        advanceTimeBy(60_000L)
+        workout.expireRestTimer(deadline)
+        assertNull(workout.uiState.value.restDeadlineMillis)
+        // Rest notification stays owned by SetTimerSignalService until it plays the 0:00 signal.
+        assertEquals(id, signals.restNotification?.workoutId)
+        assertTrue(signals.clearedRestWorkoutIds.isEmpty())
+    }
+
+    @Test
+    fun stopSetTimerShowsRestNotificationBeforeClearingExerciseNotification() = runTest {
+        val signals = RecordingSignals()
+        val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restDefaultSeconds = 90, restAutoStart = true))
+        val (workout, id) = openWorkout(goal = ExerciseGoal.Duration(60), signals = signals, preferencesStore = prefs)
+
+        workout.startSetTimer(id, 1, 1)
+        val timer = requireNotNull(workout.uiState.value.setTimer)
+        signals.events.clear()
+
+        advanceTimeBy(15_000L)
+        workout.stopSetTimer(timer.token)
+        runCurrent()
+
+        val restIndex = signals.events.indexOf("showRest")
+        val clearExerciseIndex = signals.events.indexOf("clearExercise")
+        assertTrue("Expected showRest before clearExercise, got ${signals.events}", restIndex >= 0 && restIndex < clearExerciseIndex)
+        assertNull(signals.exerciseNotification)
+        assertEquals(id, signals.restNotification?.workoutId)
+    }
+
+    @Test
+    fun resetScreenStatePreservesActiveExerciseIndexAndReplacePersistsClearedSlotState() = runTest {
+        val store = FakeTimerStore()
+        val (workout, id) = openWorkout(
+            goal = ExerciseGoal.Duration(40),
+            secondExercise = true,
+            bootCount = 7,
+            timerStore = store,
+        )
+        workout.selectExercise(1)
+        assertEquals(1, workout.uiState.value.exerciseIndex)
+
+        // Closing Activity in the same process must keep activeExerciseIndex for the active session
+        workout.resetScreenState()
+        workout.open(id)
+        assertEquals(1, workout.uiState.value.exerciseIndex)
+
+        // Replace slot 0 -> persisted sessionDurationTargets and restOwnerExerciseId are cleared in store
+        workout.selectExercise(0)
+        val plank = workout.exercise()
+        workout.stepSessionDurationTarget(plank, +1)
+        workout.startRestTimer(ownerExerciseId = plank.id)
+        assertEquals(mapOf(plank.id to 45), store.snapshot.sessionState?.durationTargets)
+        assertEquals(plank.id, store.snapshot.restTimer?.ownerExerciseId)
+
+        workout.replaceExercise(plank.id, CatalogExercise("side-plank", "Боковая планка", ExerciseType.DURATION))
+        runCurrent()
+        assertEquals(emptyMap<Long, Int?>(), store.snapshot.sessionState?.durationTargets)
+        assertNull(store.snapshot.restTimer?.ownerExerciseId)
     }
 
     @Test
@@ -579,7 +678,7 @@ class WorkoutTimingTest {
         val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restAutoStart = false))
         val workout = ActiveWorkoutState(
             repo, -1, { testScheduler.currentTime }, RecordingSignals(),
-            backgroundScope, FakeTimerStore(), { "tok" }, prefs,
+            backgroundScope, FakeTimerStore(), prefs, { "tok" },
         )
         workout.open(id)
         runCurrent()
@@ -599,7 +698,15 @@ class WorkoutTimingTest {
 
         workout.logSet(id, run, 1)
         runCurrent()
-        assertEquals(listOf(SetResult.Distance(1_300.0)), workout.uiState.value.session!!.exercises[0].sets.map { it.result })
+        val loggedRunSet = workout.uiState.value.session!!.exercises[0].sets.single()
+        assertEquals(SetResult.Distance(1_300.0), loggedRunSet.result)
+
+        // Opening set editor in km mode keeps km unit and kilometer label
+        workout.openSetEditor(workout.uiState.value.session!!.exercises[0], 1, loggedRunSet)
+        val editInput = requireNotNull(workout.uiState.value.editingSet?.input)
+        assertEquals(DistanceUnit.KILOMETERS, editInput.distanceUnit)
+        assertEquals("1,3", editInput.measure)
+        assertEquals("Дистанция, км", editInput.type.measureLabel(editInput.distanceUnit))
     }
 
     @Test
@@ -652,6 +759,7 @@ class WorkoutTimingTest {
     }
 
     private suspend fun TestScope.openWorkout(
+        exerciseType: ExerciseType = ExerciseType.DURATION,
         goal: ExerciseGoal.Duration? = null,
         sets: List<LoggedSet> = emptyList(),
         signals: RecordingSignals = RecordingSignals(),
@@ -661,15 +769,15 @@ class WorkoutTimingTest {
         preferencesStore: InMemoryWorkoutPreferencesStore = InMemoryWorkoutPreferencesStore(),
     ): Pair<ActiveWorkoutState, Long> {
         val exercises = buildList {
-            add(WorkoutExercise(1, "Plank", sets, type = ExerciseType.DURATION, goal = goal))
-            if (secondExercise) add(WorkoutExercise(2, "Side plank", emptyList(), type = ExerciseType.DURATION))
+            add(WorkoutExercise(1, "Plank", sets, type = exerciseType, goal = goal))
+            if (secondExercise) add(WorkoutExercise(2, "Side plank", emptyList(), type = exerciseType))
         }
         val session = WorkoutSession(WorkoutSummary(0, "Strength", "A", null), exercises)
         val repository = FakeWorkoutsRepository(mapOf(1L to session))
         val id = requireNotNull(repository.startWorkout(1))
         val workout = ActiveWorkoutState(
             repository, bootCount, { testScheduler.currentTime }, signals, backgroundScope,
-            timerStore, { "fixed-token" }, preferencesStore,
+            timerStore, preferencesStore, { "fixed-token" },
         )
         workout.open(id)
         runCurrent()
@@ -686,18 +794,53 @@ class WorkoutTimingTest {
         override val failures = MutableSharedFlow<SetTimerSignal>(extraBufferCapacity = 1)
         var pending: SetTimerSignal? = null
             private set
+        var exerciseNotification: LiveExerciseNotification? = null
+            private set
+        var restNotification: LiveRestNotification? = null
+            private set
+        val clearedRestWorkoutIds = mutableListOf<Long>()
+        val events = mutableListOf<String>()
 
         override fun schedule(token: String, workoutId: Long, deadlineMillis: Long): Boolean {
             pending = SetTimerSignal(token, workoutId, deadlineMillis)
+            events += "schedule"
             return scheduleResult
         }
 
         override fun cancel(token: String) {
             if (pending?.token == token) pending = null
+            events += "cancel"
         }
 
         override fun cancelWorkout(workoutId: Long) {
             if (pending?.workoutId == workoutId) pending = null
+            if (exerciseNotification?.workoutId == workoutId) exerciseNotification = null
+            if (restNotification?.workoutId == workoutId) restNotification = null
+            events += "cancelWorkout"
+        }
+
+        override fun showExerciseNotification(info: LiveExerciseNotification): Boolean {
+            exerciseNotification = info
+            restNotification = null
+            events += "showExercise"
+            return true
+        }
+
+        override fun clearExerciseNotification(token: String) {
+            if (exerciseNotification?.token == token) exerciseNotification = null
+            events += "clearExercise"
+        }
+
+        override fun showRestNotification(info: LiveRestNotification): Boolean {
+            restNotification = info
+            events += "showRest"
+            return true
+        }
+
+        override fun clearRestNotification(workoutId: Long) {
+            if (restNotification?.workoutId == workoutId) restNotification = null
+            clearedRestWorkoutIds += workoutId
+            events += "clearRest"
         }
 
         fun reportFailure(token: String, workoutId: Long, deadlineMillis: Long) {

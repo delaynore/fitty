@@ -73,7 +73,7 @@ internal fun SetFields(
         value = input.measure,
         onValueChange = { onFieldChange(SetInputField.Measure, it) },
         enabled = enabled,
-        label = if (showLabels) ({ Text(input.type.measureLabel) }) else null,
+        label = if (showLabels) ({ Text(input.type.measureLabel(input.distanceUnit)) }) else null,
         placeholder = (suggestedMeasure ?: if (centeredNumeric) "—" else null)?.let { { Text(it) } },
         error = input.errors?.measure,
         keyboardOptions = KeyboardOptions(

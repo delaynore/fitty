@@ -33,7 +33,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -765,7 +764,7 @@ internal fun AllExercisesSheet(
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(vertical = 2.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(MaterialTheme.shapes.small)
                                 .background(
                                     if (isCurrent) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                                 )

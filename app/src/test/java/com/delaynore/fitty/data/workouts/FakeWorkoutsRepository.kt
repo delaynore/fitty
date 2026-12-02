@@ -2,6 +2,7 @@ package com.delaynore.fitty.data.workouts
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
+import com.delaynore.fitty.domain.resolveFirstSetSuggestions
 import com.delaynore.fitty.domain.transferWorkoutGoal
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -34,33 +35,7 @@ internal class FakeWorkoutsRepository(
         val completed = sessions.value.values
             .filter { it.summary.finishedAtMillis != null }
             .sortedWith(compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }.thenByDescending { it.summary.id })
-        if (completed.isEmpty()) return emptyMap()
-        val sameDay = completed.filter {
-            it.summary.dayName == current.summary.dayName &&
-                (current.summary.programId == null || it.summary.programId == current.summary.programId)
-        }
-        val otherDay = completed.filterNot { it in sameDay }
-        fun findFirstSet(list: List<WorkoutSession>, target: WorkoutExercise): SetResult? {
-            for (past in list) {
-                val match = past.exercises.firstOrNull { candidate ->
-                    candidate.type == target.type &&
-                        candidate.sets.isNotEmpty() &&
-                        if (target.catalogExerciseId != null) {
-                            candidate.catalogExerciseId == target.catalogExerciseId
-                        } else {
-                            candidate.name == target.name
-                        }
-                } ?: continue
-                return match.sets.minByOrNull { it.position }?.result
-            }
-            return null
-        }
-        return buildMap {
-            current.exercises.forEach { slot ->
-                val result = findFirstSet(sameDay, slot) ?: findFirstSet(otherDay, slot)
-                if (result != null) put(slot.id, result)
-            }
-        }
+        return resolveFirstSetSuggestions(current, completed)
     }
 
     override suspend fun startWorkout(dayId: Long): Long? {

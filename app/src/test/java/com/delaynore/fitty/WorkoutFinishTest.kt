@@ -20,6 +20,7 @@ import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.ui.theme.FittyTheme
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState
@@ -69,7 +70,7 @@ class WorkoutFinishTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         try {
             val active = ActiveWorkoutState(
-                delayedWorkouts, -1, { 0L }, NoTimerSignals, scope, NoopWorkoutTimerStore,
+                delayedWorkouts, -1, { 0L }, NoTimerSignals, scope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
             )
             val screen = mutableIntStateOf(1)
             val destinations = mutableListOf<String>()
@@ -116,7 +117,7 @@ class WorkoutFinishTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         try {
             val active = ActiveWorkoutState(
-                workouts, -1, { 0L }, NoTimerSignals, scope, NoopWorkoutTimerStore,
+                workouts, -1, { 0L }, NoTimerSignals, scope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
             )
             compose.setContent {
                 FittyTheme {

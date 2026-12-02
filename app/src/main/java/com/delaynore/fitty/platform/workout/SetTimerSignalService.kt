@@ -1,9 +1,7 @@
 package com.delaynore.fitty.platform.workout
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -20,25 +18,17 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
-import android.view.View
-import android.widget.RemoteViews
-import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.delaynore.fitty.FittyApplication
-import com.delaynore.fitty.MainActivity
-import com.delaynore.fitty.R
 import com.delaynore.fitty.domain.LiveExerciseNotification
 import com.delaynore.fitty.domain.LiveRestNotification
-import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.SetTimerSignal
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
-import com.delaynore.fitty.domain.formatExerciseNotificationText
-import com.delaynore.fitty.domain.formatRestNotificationText
-import com.delaynore.fitty.domain.formatTimerNotificationTitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -48,9 +38,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-private const val NOTIFICATION_CHANNEL_ID = "workout_live_timers_v2"
 private const val NOTIFICATION_ID = 1
 private const val SIGNAL_MILLIS = 750L
 private const val PROGRESS_REFRESH_MILLIS = 5_000L
@@ -62,11 +53,28 @@ internal const val EXTRA_TIMER_TOKEN = "extra_timer_token"
 internal const val EXTRA_WORKOUT_ID = "extra_workout_id"
 internal const val EXTRA_EXERCISE_ID = "extra_exercise_id"
 
-internal class SetTimerSignals(private val context: Context) : SetTimerSignalScheduler {
+internal class SetTimerSignals(
+    private val context: Context,
+    private val fallbackScope: CoroutineScope? = null,
+    private val nowMillis: () -> Long = SystemClock::elapsedRealtime,
+    private val awaitDeadline: suspend (Long) -> Unit = { deadline ->
+        var remaining = deadline - nowMillis()
+        while (remaining > 0L) {
+            delay(remaining)
+            remaining = deadline - nowMillis()
+        }
+    },
+    private val playSignal: suspend () -> Unit = { playSetTimerCue(context) },
+    private val startForegroundService: (Intent) -> Unit = { intent ->
+        ContextCompat.startForegroundService(context, intent)
+    },
+) : SetTimerSignalScheduler {
     private val request = MutableStateFlow<SetTimerSignal?>(null)
     private val exerciseLive = MutableStateFlow<LiveExerciseNotification?>(null)
     private val restLive = MutableStateFlow<LiveRestNotification?>(null)
     private val failureEvents = MutableSharedFlow<SetTimerSignal>(extraBufferCapacity = 1)
+    private var exerciseFallbackJob: Job? = null
+    private var restFallbackJob: Job? = null
 
     val pending = request.asStateFlow()
     val exerciseNotification = exerciseLive.asStateFlow()
@@ -77,13 +85,14 @@ internal class SetTimerSignals(private val context: Context) : SetTimerSignalSch
         val signal = SetTimerSignal(token, workoutId, deadlineMillis)
         if (request.value == signal) return true
         request.value = signal
-        return startServiceSafely(onFail = { cancel(token) })
+        exerciseFallbackJob?.cancel()
+        val started = startServiceSafely(onFail = { scheduleExerciseFallback(signal) })
+        return started || fallbackScope != null
     }
 
     override fun cancel(token: String) {
         clearPendingSignal(token)
-        val live = exerciseLive.value
-        if (live?.token == token) exerciseLive.compareAndSet(live, null)
+        if (request.value == null) exerciseFallbackJob?.cancel()
     }
 
     fun clearPendingSignal(token: String) {
@@ -93,40 +102,119 @@ internal class SetTimerSignals(private val context: Context) : SetTimerSignalSch
 
     override fun cancelWorkout(workoutId: Long) {
         val signal = request.value
-        if (signal?.workoutId == workoutId) request.compareAndSet(signal, null)
+        if (signal?.workoutId == workoutId) {
+            request.compareAndSet(signal, null)
+            exerciseFallbackJob?.cancel()
+        }
         val live = exerciseLive.value
-        if (live?.workoutId == workoutId) exerciseLive.compareAndSet(live, null)
+        if (live?.workoutId == workoutId) {
+            exerciseLive.compareAndSet(live, null)
+            exerciseFallbackJob?.cancel()
+        }
         val rest = restLive.value
-        if (rest?.workoutId == workoutId) restLive.compareAndSet(rest, null)
+        if (rest?.workoutId == workoutId) {
+            restLive.compareAndSet(rest, null)
+            restFallbackJob?.cancel()
+        }
     }
 
     override fun showExerciseNotification(info: LiveExerciseNotification): Boolean {
         exerciseLive.value = info
         restLive.value = null
-        return startServiceSafely(onFail = {})
+        restFallbackJob?.cancel()
+        return startServiceSafely(onFail = {
+            val goalAt = info.goalAtMillis
+            if (goalAt != null && nowMillis() < goalAt) {
+                scheduleExerciseFallback(SetTimerSignal(info.token, info.workoutId, goalAt))
+            }
+        })
     }
 
     override fun clearExerciseNotification(token: String) {
         val live = exerciseLive.value ?: return
-        if (live.token == token) exerciseLive.compareAndSet(live, null)
+        if (live.token == token) {
+            exerciseLive.compareAndSet(live, null)
+            exerciseFallbackJob?.cancel()
+        }
     }
 
     override fun showRestNotification(info: LiveRestNotification): Boolean {
         restLive.value = info
-        return startServiceSafely(onFail = {})
+        restFallbackJob?.cancel()
+        return startServiceSafely(onFail = { scheduleRestFallback(info) })
     }
 
     override fun clearRestNotification(workoutId: Long) {
         val rest = restLive.value ?: return
-        if (rest.workoutId == workoutId) restLive.compareAndSet(rest, null)
+        if (rest.workoutId == workoutId) {
+            restLive.compareAndSet(rest, null)
+            restFallbackJob?.cancel()
+        }
+    }
+
+    internal fun cancelInMemoryFallbacks() {
+        exerciseFallbackJob?.cancel()
+        restFallbackJob?.cancel()
+    }
+
+    internal fun activateInMemoryFallbacksForActiveTimers() {
+        val liveExercise = exerciseLive.value
+        val pendingSignal = request.value
+        when {
+            liveExercise?.goalAtMillis != null && nowMillis() < liveExercise.goalAtMillis ->
+                scheduleExerciseFallback(SetTimerSignal(liveExercise.token, liveExercise.workoutId, liveExercise.goalAtMillis))
+            pendingSignal != null && nowMillis() < pendingSignal.deadlineMillis ->
+                scheduleExerciseFallback(pendingSignal)
+        }
+        restLive.value?.let { rest ->
+            if (nowMillis() < rest.deadlineMillis) scheduleRestFallback(rest)
+        }
     }
 
     fun reportFailure(signal: SetTimerSignal) {
         failureEvents.tryEmit(signal)
     }
 
+    private fun scheduleExerciseFallback(signal: SetTimerSignal) {
+        val scope = fallbackScope ?: return
+        exerciseFallbackJob?.cancel()
+        exerciseFallbackJob = scope.launch {
+            try {
+                awaitDeadline(signal.deadlineMillis)
+                val stillValid = request.value?.token == signal.token ||
+                    exerciseLive.value?.token == signal.token
+                if (stillValid) {
+                    playSignal()
+                    clearPendingSignal(signal.token)
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Throwable) {
+                Log.w("SetTimerSignal", "Unable to play in-memory exercise timer signal", failure)
+            }
+        }
+    }
+
+    private fun scheduleRestFallback(info: LiveRestNotification) {
+        val scope = fallbackScope ?: return
+        restFallbackJob?.cancel()
+        restFallbackJob = scope.launch {
+            try {
+                awaitDeadline(info.deadlineMillis)
+                if (restLive.value == info) {
+                    playSignal()
+                    restLive.compareAndSet(info, null)
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Throwable) {
+                Log.w("SetTimerSignal", "Unable to play in-memory rest timer signal", failure)
+            }
+        }
+    }
+
     private fun startServiceSafely(onFail: () -> Unit): Boolean = try {
-        ContextCompat.startForegroundService(context, Intent(context, SetTimerSignalService::class.java))
+        startForegroundService(Intent(context, SetTimerSignalService::class.java))
         true
     } catch (failure: RuntimeException) {
         if (failure !is IllegalStateException && failure !is SecurityException) throw failure
@@ -134,6 +222,13 @@ internal class SetTimerSignals(private val context: Context) : SetTimerSignalSch
         Log.w("SetTimerSignal", "Unable to start set timer signal service", failure)
         false
     }
+}
+
+private sealed interface ActiveTimerMode {
+    data object None : ActiveTimerMode
+    data class Exercise(val info: LiveExerciseNotification) : ActiveTimerMode
+    data class Rest(val info: LiveRestNotification) : ActiveTimerMode
+    data class Legacy(val signal: SetTimerSignal) : ActiveTimerMode
 }
 
 internal class SetTimerSignalService : Service() {
@@ -150,7 +245,11 @@ internal class SetTimerSignalService : Service() {
             ACTION_STOP_EXERCISE_TIMER -> {
                 val token = intent.getStringExtra(EXTRA_TIMER_TOKEN)
                 if (!token.isNullOrBlank()) {
-                    fitty.appContainer(null).activeWorkout.stopSetTimer(token)
+                    val activeWorkout = fitty.appContainer(null).activeWorkout
+                    activeWorkout.stopSetTimer(token)
+                    if (activeWorkout.uiState.value.setTimer == null) {
+                        fitty.setTimerSignals.clearExerciseNotification(token)
+                    }
                 }
                 if (!hasAnyActiveTimer()) {
                     stopSelfResult(startId)
@@ -171,13 +270,11 @@ internal class SetTimerSignalService : Service() {
 
         try {
             showForegroundNotification()
+            fitty.setTimerSignals.cancelInMemoryFallbacks()
         } catch (failure: RuntimeException) {
             if (failure !is IllegalStateException && failure !is SecurityException) throw failure
             Log.w("SetTimerSignal", "Unable to start foreground set timer service", failure)
-            fitty.setTimerSignals.pending.value?.let { signal ->
-                fitty.setTimerSignals.reportFailure(signal)
-                fitty.setTimerSignals.cancel(signal.token)
-            }
+            fitty.setTimerSignals.activateInMemoryFallbacksForActiveTimers()
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
@@ -189,17 +286,26 @@ internal class SetTimerSignalService : Service() {
                     fitty.setTimerSignals.pending,
                     fitty.setTimerSignals.exerciseNotification,
                     fitty.setTimerSignals.restNotification,
-                ) { signal, exercise, rest -> Triple(signal, exercise, rest) }
-                    .collectLatest { (signal, exercise, rest) ->
-                        if (signal == null && exercise == null && rest == null) {
+                ) { signal, exercise, rest ->
+                    when {
+                        exercise != null -> ActiveTimerMode.Exercise(exercise)
+                        rest != null -> ActiveTimerMode.Rest(rest)
+                        signal != null -> ActiveTimerMode.Legacy(signal)
+                        else -> ActiveTimerMode.None
+                    }
+                }
+                    .distinctUntilChanged()
+                    .collectLatest { mode ->
+                        if (mode is ActiveTimerMode.None) {
                             stopSelfResult(latestStartId)
                             return@collectLatest
                         }
                         updateNotificationSafe()
-                        when {
-                            exercise != null -> handleExerciseTimer(exercise, signal)
-                            rest != null -> handleRestTimer(rest)
-                            signal != null -> handleLegacySignal(signal)
+                        when (mode) {
+                            is ActiveTimerMode.Exercise -> handleExerciseTimer(mode.info)
+                            is ActiveTimerMode.Rest -> handleRestTimer(mode.info)
+                            is ActiveTimerMode.Legacy -> handleLegacySignal(mode.signal)
+                            ActiveTimerMode.None -> Unit
                         }
                     }
             }
@@ -240,7 +346,7 @@ internal class SetTimerSignalService : Service() {
         }
     }
 
-    private suspend fun handleExerciseTimer(info: LiveExerciseNotification, signal: SetTimerSignal?) {
+    private suspend fun handleExerciseTimer(info: LiveExerciseNotification) {
         val goalAt = info.goalAtMillis
         var signalled = goalAt == null || fitty.workoutTimerElapsedRealtime() >= goalAt
         if (!signalled && goalAt != null) {
@@ -250,14 +356,15 @@ internal class SetTimerSignalService : Service() {
                     val now = fitty.workoutTimerElapsedRealtime()
                     if (now >= goalAt) {
                         signalled = true
-                        if (signal != null) fitty.setTimerSignals.clearPendingSignal(signal.token)
                         fitty.playSetTimerSignal()
+                        fitty.setTimerSignals.clearPendingSignal(info.token)
                         updateNotificationSafe()
                         break
                     }
                     updateNotificationSafe()
-                    val step = minOf(PROGRESS_REFRESH_MILLIS, goalAt - now)
-                    delay(step)
+                    withTimeoutOrNull(minOf(PROGRESS_REFRESH_MILLIS, goalAt - now)) {
+                        fitty.awaitSetTimerDeadline(goalAt)
+                    }
                 }
             } finally {
                 releaseWakeLock(wakeLock)
@@ -284,7 +391,9 @@ internal class SetTimerSignalService : Service() {
                     break
                 }
                 updateNotificationSafe()
-                delay(minOf(PROGRESS_REFRESH_MILLIS, remaining))
+                withTimeoutOrNull(minOf(PROGRESS_REFRESH_MILLIS, remaining)) {
+                    fitty.awaitSetTimerDeadline(info.deadlineMillis)
+                }
             }
         } catch (failure: CancellationException) {
             cancelled = true
@@ -338,7 +447,7 @@ internal class SetTimerSignalService : Service() {
     }
 
     private fun showForegroundNotification() {
-        ensureNotificationChannel()
+        ensureWorkoutTimerNotificationChannel(this)
         val notification = buildNotification()
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
@@ -346,189 +455,21 @@ internal class SetTimerSignalService : Service() {
 
     private fun updateNotificationSafe() {
         try {
-            ensureNotificationChannel()
+            ensureWorkoutTimerNotificationChannel(this)
             getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification())
         } catch (failure: RuntimeException) {
             Log.w("SetTimerSignal", "Unable to update timer notification", failure)
         }
     }
 
-    private fun ensureNotificationChannel() {
-        getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(NOTIFICATION_CHANNEL_ID, "Таймеры тренировки", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                setSound(null, null)
-                enableVibration(false)
-                setShowBadge(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            },
-        )
-    }
-
     internal fun buildNotification(): Notification {
         val signals = fitty.setTimerSignals
-        val exercise = signals.exerciseNotification.value
-        val rest = signals.restNotification.value
-        val now = fitty.workoutTimerElapsedRealtime()
-        val systemElapsedNow = SystemClock.elapsedRealtime()
-
-        val builder = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification_fitty)
-            .setColor(ContextCompat.getColor(this, R.color.fitty_primary))
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setOngoing(true)
-            .setSilent(true)
-            .setOnlyAlertOnce(true)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-
-        when {
-            exercise != null -> {
-                val timer = SetTimer(
-                    token = exercise.token,
-                    workoutId = exercise.workoutId,
-                    exerciseId = exercise.exerciseId,
-                    catalogExerciseId = null,
-                    position = exercise.setNumber,
-                    startedAtMillis = exercise.startedAtMillis,
-                    goalAtMillis = exercise.goalAtMillis,
-                )
-                val readout = timer.readout(now)
-                val openIntent = Intent(this, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra(EXTRA_WORKOUT_ID, exercise.workoutId)
-                    .putExtra(EXTRA_EXERCISE_ID, exercise.exerciseId)
-                val openPending = PendingIntent.getActivity(
-                    this,
-                    10,
-                    openIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-                val stopIntent = Intent(this, SetTimerSignalService::class.java)
-                    .setAction(ACTION_STOP_EXERCISE_TIMER)
-                    .putExtra(EXTRA_TIMER_TOKEN, exercise.token)
-                val stopPending = PendingIntent.getService(
-                    this,
-                    11,
-                    stopIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-                val subtitle = formatTimerNotificationTitle(exercise.exerciseName, exercise.setNumber, exercise.totalSets)
-                val bindExerciseViews: (Int, Boolean) -> RemoteViews = { layoutId, includeProgress ->
-                    RemoteViews(packageName, layoutId).apply {
-                        setTextViewText(R.id.notif_kind_label, "ТАЙМЕР")
-                        setTextViewText(R.id.notif_subtitle, subtitle)
-                        setOnClickPendingIntent(R.id.notif_action_stop, stopPending)
-                        setViewVisibility(R.id.notif_goal_pill, if (readout.isOvertime) View.VISIBLE else View.GONE)
-                        val goalAt = exercise.goalAtMillis
-                        when {
-                            goalAt == null -> {
-                                val base = systemElapsedNow + (exercise.startedAtMillis - now)
-                                setChronometer(R.id.notif_chronometer, base, null, true)
-                                setChronometerCountDown(R.id.notif_chronometer, false)
-                                if (includeProgress) {
-                                    setProgressBar(R.id.notif_progress, 100, (readout.progress * 100).toInt().coerceIn(5, 100), false)
-                                }
-                            }
-                            readout.isOvertime -> {
-                                val base = systemElapsedNow + (goalAt - now)
-                                setChronometer(R.id.notif_chronometer, base, "+%s", true)
-                                setChronometerCountDown(R.id.notif_chronometer, false)
-                                if (includeProgress) {
-                                    setProgressBar(R.id.notif_progress, 100, 100, false)
-                                }
-                            }
-                            else -> {
-                                val base = systemElapsedNow + (goalAt - now)
-                                setChronometer(R.id.notif_chronometer, base, null, true)
-                                setChronometerCountDown(R.id.notif_chronometer, true)
-                                if (includeProgress) {
-                                    val remainingPct = ((1f - readout.progress) * 100f).toInt().coerceIn(3, 100)
-                                    setProgressBar(R.id.notif_progress, 100, remainingPct, false)
-                                }
-                            }
-                        }
-                    }
-                }
-                val collapsedViews = bindExerciseViews(R.layout.notification_live_exercise_collapsed, false)
-                val expandedViews = bindExerciseViews(R.layout.notification_live_exercise, true)
-                builder
-                    .setContentTitle(subtitle)
-                    .setContentText(formatExerciseNotificationText(readout))
-                    .setContentIntent(openPending)
-                    .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-                    .setCustomContentView(collapsedViews)
-                    .setCustomBigContentView(expandedViews)
-            }
-            rest != null -> {
-                val remainingMillis = (rest.deadlineMillis - now).coerceAtLeast(0L)
-                val remainingSec = ((remainingMillis + 999L) / 1_000L).toInt()
-                val openIntent = Intent(this, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra(EXTRA_WORKOUT_ID, rest.workoutId)
-                val openPending = PendingIntent.getActivity(
-                    this,
-                    20,
-                    openIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-                val plus30Pending = PendingIntent.getService(
-                    this,
-                    21,
-                    Intent(this, SetTimerSignalService::class.java).setAction(ACTION_REST_PLUS_30),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-                val resetPending = PendingIntent.getService(
-                    this,
-                    22,
-                    Intent(this, SetTimerSignalService::class.java).setAction(ACTION_REST_RESET),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-                val restSubtitle = rest.exerciseName?.let { name ->
-                    if (rest.setNumber != null) {
-                        formatTimerNotificationTitle(name, rest.setNumber, rest.totalSets)
-                    } else {
-                        name
-                    }
-                } ?: "Активная тренировка"
-                val total = rest.totalDurationMillis.coerceAtLeast(1_000L)
-                val restPct = ((remainingMillis.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
-                val base = systemElapsedNow + (rest.deadlineMillis - now)
-                val bindRestViews: (Int, Boolean) -> RemoteViews = { layoutId, includeProgress ->
-                    RemoteViews(packageName, layoutId).apply {
-                        setTextViewText(R.id.notif_kind_label, "ОТДЫХ")
-                        setChronometer(R.id.notif_chronometer, base, null, true)
-                        setChronometerCountDown(R.id.notif_chronometer, true)
-                        setTextViewText(R.id.notif_subtitle, restSubtitle)
-                        setOnClickPendingIntent(R.id.notif_action_plus30, plus30Pending)
-                        setOnClickPendingIntent(R.id.notif_action_reset, resetPending)
-                        if (includeProgress) {
-                            setProgressBar(R.id.notif_progress, 100, restPct, false)
-                        }
-                    }
-                }
-                val collapsedViews = bindRestViews(R.layout.notification_live_rest_collapsed, false)
-                val expandedViews = bindRestViews(R.layout.notification_live_rest, true)
-                builder
-                    .setContentTitle("Таймер отдыха")
-                    .setContentText(formatRestNotificationText(remainingSec))
-                    .setContentIntent(openPending)
-                    .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-                    .setCustomContentView(collapsedViews)
-                    .setCustomBigContentView(expandedViews)
-            }
-            else -> {
-                val open = PendingIntent.getActivity(
-                    this,
-                    0,
-                    Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                    PendingIntent.FLAG_IMMUTABLE,
-                )
-                builder
-                    .setContentTitle("Идёт замер подхода")
-                    .setContentIntent(open)
-            }
-        }
-        return builder.build()
+        return buildWorkoutTimerNotification(
+            context = this,
+            exercise = signals.exerciseNotification.value,
+            rest = signals.restNotification.value,
+            nowMillis = fitty.workoutTimerElapsedRealtime(),
+        )
     }
 }
 

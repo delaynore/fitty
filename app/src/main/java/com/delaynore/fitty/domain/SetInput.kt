@@ -6,7 +6,6 @@ import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import kotlin.math.roundToLong
 
-private val weightPattern = Regex("[0-9]+([.,][0-9]{1,4})?")
 private val decimalPattern = Regex("[0-9]+([.,][0-9]{1,4})?")
 internal data class SetInputErrors(val weight: String? = null, val measure: String? = null)
 internal enum class SetInputField { Weight, Measure }
@@ -95,7 +94,7 @@ internal data class SetInput(
     }
 
     private val parsedWeight: Double?
-        get() = weight.trim().takeIf { it == originalWeight || weightPattern.matches(it) }
+        get() = weight.trim().takeIf { it == originalWeight || decimalPattern.matches(it) }
             ?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
     private val parsedGoal: ExerciseGoal?
         get() = if (type == ExerciseType.DISTANCE) {

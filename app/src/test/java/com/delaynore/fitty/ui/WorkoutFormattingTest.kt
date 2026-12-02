@@ -3,6 +3,7 @@ package com.delaynore.fitty.ui
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.formatDecimal
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.domain.formatResult
@@ -50,6 +51,7 @@ class WorkoutFormattingTest {
             }
             assertEquals(labels, fieldLabels)
         }
+        assertEquals("Дистанция, км", ExerciseType.DISTANCE.measureLabel(DistanceUnit.KILOMETERS))
     }
 
     @Test

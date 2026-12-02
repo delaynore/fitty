@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalContentColor
@@ -29,17 +28,54 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.delaynore.fitty.domain.TextLimitStatus
 import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.ui.theme.FittyTheme
+
+internal fun normalizeDraftTextFieldValue(
+    rawNext: TextFieldValue,
+    singleLine: Boolean,
+): TextFieldValue {
+    if (!singleLine) return rawNext
+    val normalized = rawNext.text.normalizeSingleLineInput()
+    if (normalized == rawNext.text) return rawNext
+    val start = rawNext.selection.start.coerceIn(0, normalized.length)
+    val end = rawNext.selection.end.coerceIn(0, normalized.length)
+    return rawNext.copy(text = normalized, selection = TextRange(start, end))
+}
+
+internal fun Modifier.draftInputBorder(
+    dashed: Boolean,
+    color: Color,
+    shape: Shape,
+    cornerRadius: Dp = 12.dp,
+    strokeWidth: Dp = 1.5.dp,
+): Modifier = if (dashed) {
+    drawBehind {
+        val radius = cornerRadius.toPx()
+        drawRoundRect(
+            color = color,
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(
+                width = strokeWidth.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+            ),
+        )
+    }
+} else {
+    border(strokeWidth, color, shape)
+}
 
 @Composable
 internal fun DraftTextField(
@@ -78,7 +114,6 @@ internal fun DraftTextField(
     val borderColor = when {
         isError -> MaterialTheme.colorScheme.error
         focused || highlightedBorder -> MaterialTheme.colorScheme.primary
-        dashedBorder -> MaterialTheme.colorScheme.outlineVariant
         else -> MaterialTheme.colorScheme.outlineVariant
     }
     val useDashed = dashedBorder && !focused && !highlightedBorder && !isError
@@ -89,8 +124,7 @@ internal fun DraftTextField(
         else -> MaterialTheme.colorScheme.background
     }
     val cursorColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    val boxShape = if (centeredNumeric) RoundedCornerShape(14.dp) else MaterialTheme.shapes.small
-    val boxRadiusDp = if (centeredNumeric) 14.dp else 12.dp
+    val boxShape = MaterialTheme.shapes.small
     val boxMinHeight = when {
         effectiveMinLines > 1 -> (effectiveMinLines * 24 + 14).dp
         centeredNumeric -> 48.dp
@@ -100,18 +134,7 @@ internal fun DraftTextField(
     BasicTextField(
         value = field,
         onValueChange = { rawNext ->
-            val next = if (singleLine) {
-                val normalized = rawNext.text.normalizeSingleLineInput()
-                if (normalized == rawNext.text) {
-                    rawNext
-                } else {
-                    val start = rawNext.selection.start.coerceIn(0, normalized.length)
-                    val end = rawNext.selection.end.coerceIn(0, normalized.length)
-                    rawNext.copy(text = normalized, selection = TextRange(start, end))
-                }
-            } else {
-                rawNext
-            }
+            val next = normalizeDraftTextFieldValue(rawNext, singleLine)
             val textChanged = next.text != field.text
             field = next
             if (textChanged) onValueChange(next.text)
@@ -145,23 +168,11 @@ internal fun DraftTextField(
                         .heightIn(min = boxMinHeight)
                         .clip(boxShape)
                         .background(containerColor)
-                        .then(
-                            if (useDashed) {
-                                Modifier.drawBehind {
-                                    val strokeWidth = 1.5.dp.toPx()
-                                    val radius = boxRadiusDp.toPx()
-                                    drawRoundRect(
-                                        color = borderColor,
-                                        cornerRadius = CornerRadius(radius, radius),
-                                        style = Stroke(
-                                            width = strokeWidth,
-                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
-                                        ),
-                                    )
-                                }
-                            } else {
-                                Modifier.border(1.5.dp, borderColor, boxShape)
-                            },
+                        .draftInputBorder(
+                            dashed = useDashed,
+                            color = borderColor,
+                            shape = boxShape,
+                            cornerRadius = 12.dp,
                         )
                         .padding(horizontal = if (centeredNumeric) 6.dp else 12.dp, vertical = 7.dp),
                     contentAlignment = when {

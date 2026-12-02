@@ -26,6 +26,7 @@ import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputErrors
@@ -412,7 +413,7 @@ class RepositoryConsumerTest {
         val workouts = FakeWorkoutsRepository(mapOf(4L to workout(exercise)))
         val workoutId = requireNotNull(workouts.startWorkout(4))
         val viewModel = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
         )
         viewModel.open(workoutId)
         runCurrent()
@@ -437,7 +438,7 @@ class RepositoryConsumerTest {
         val workouts = FakeWorkoutsRepository(mapOf(4L to workout(exercise)))
         val workoutId = requireNotNull(workouts.startWorkout(4))
         val active = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
         )
         active.open(workoutId)
         runCurrent()
@@ -512,7 +513,7 @@ class RepositoryConsumerTest {
         }
         val workoutId = requireNotNull(workouts.startWorkout(4))
         val viewModel = ActiveWorkoutState(
-            repository, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore,
+            repository, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
         )
         viewModel.open(workoutId)
         runCurrent()
