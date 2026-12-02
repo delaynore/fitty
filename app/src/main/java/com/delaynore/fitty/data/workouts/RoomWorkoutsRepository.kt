@@ -23,7 +23,7 @@ internal class RoomWorkoutsRepository(
     private val programs = database.programs()
 
     override val inProgressWorkout = workouts.observeInProgressWorkout().map { workout ->
-        workout?.let { InProgressWorkout(it.id, it.dayName, it.setCount) }
+        workout?.let { InProgressWorkout(it.id, it.dayName, it.setCount, it.programId, it.programName) }
     }
 
     override val history = workouts.observeHistory().map { history -> history.map { it.toSummary() } }
@@ -63,6 +63,7 @@ internal class RoomWorkoutsRepository(
                 programName = programs.programName(day.day.programId),
                 dayName = day.day.name,
                 startedAtMillis = nowMillis(),
+                programId = day.day.programId,
             ),
         )
         workouts.insertExercises(day.orderedExercises().mapIndexed { position, exercise ->
@@ -215,5 +216,5 @@ internal class RoomWorkoutsRepository(
         recommendedDistanceMeters = (goal as? ExerciseGoal.Distance)?.meters,
     )
 
-    private fun WorkoutSessionEntity.toSummary() = WorkoutSummary(id, programName, dayName, finishedAtMillis)
+    private fun WorkoutSessionEntity.toSummary() = WorkoutSummary(id, programName, dayName, finishedAtMillis, programId)
 }

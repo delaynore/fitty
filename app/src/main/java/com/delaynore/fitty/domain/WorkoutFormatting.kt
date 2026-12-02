@@ -17,7 +17,10 @@ internal fun SetResult.formatResult(): String = when (this) {
 
 internal fun formatRecommendation(sets: Int?, goal: ExerciseGoal?): String? {
     val target = when (goal) {
-        is ExerciseGoal.Repetitions -> if (sets == null) "${goal.repetitions} повт." else goal.repetitions.toString()
+        is ExerciseGoal.Repetitions -> {
+            val reps = if (goal.maxRepetitions != null) "${goal.repetitions}–${goal.maxRepetitions}" else goal.repetitions.toString()
+            if (sets == null) "$reps повт." else reps
+        }
         is ExerciseGoal.Duration -> "${goal.seconds} с"
         is ExerciseGoal.Distance -> "${formatDecimal(goal.meters)} м"
         null -> null

@@ -23,6 +23,7 @@ internal data class WorkoutSessionEntity(
     val startedAtMillis: Long,
     val finishedAtMillis: Long? = null,
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val programId: Long? = null,
 )
 
 @Entity(
@@ -94,14 +95,20 @@ internal data class StoredWorkout(
     val exercises: List<StoredWorkoutExercise>,
 )
 
-internal data class StoredInProgressWorkout(val id: Long, val dayName: String, val setCount: Int)
+internal data class StoredInProgressWorkout(
+    val id: Long,
+    val dayName: String,
+    val setCount: Int,
+    val programId: Long?,
+    val programName: String,
+)
 
 internal data class StoredCompletedSet(@Embedded val set: LoggedSetEntity, val type: ExerciseType)
 
 @Dao
 internal interface WorkoutDao {
     @Query("""
-        SELECT workout_sessions.id, dayName, (
+        SELECT workout_sessions.id, dayName, programId, programName, (
             SELECT COUNT(*) FROM logged_sets
             JOIN workout_exercises ON logged_sets.exerciseId = workout_exercises.id
             WHERE workout_exercises.sessionId = workout_sessions.id

@@ -14,7 +14,13 @@ internal class FakeWorkoutsRepository(
 
     override val inProgressWorkout = sessions.map { saved ->
         saved.values.firstOrNull { it.summary.finishedAtMillis == null }?.let {
-            InProgressWorkout(it.summary.id, it.summary.dayName, it.exercises.sumOf { exercise -> exercise.sets.size })
+            InProgressWorkout(
+                id = it.summary.id,
+                dayName = it.summary.dayName,
+                setCount = it.exercises.sumOf { exercise -> exercise.sets.size },
+                programId = it.summary.programId,
+                programName = it.summary.programName,
+            )
         }
     }
     override val history = sessions.map { saved -> saved.values.map { it.summary }.filter { it.finishedAtMillis != null } }
