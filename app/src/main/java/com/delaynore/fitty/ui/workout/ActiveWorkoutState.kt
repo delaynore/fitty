@@ -2,25 +2,29 @@ package com.delaynore.fitty.ui.workout
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
-import com.delaynore.fitty.domain.SavedRestTimer
-import com.delaynore.fitty.domain.SavedSessionState
-import com.delaynore.fitty.domain.WorkoutPreferences
-import com.delaynore.fitty.domain.WorkoutPreferencesStore
-import com.delaynore.fitty.domain.WorkoutTimerStore
-import com.delaynore.fitty.domain.WorkoutTimersSnapshot
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.ui.launchPersistenceSave
+import com.delaynore.fitty.domain.DistanceUnit
+import com.delaynore.fitty.domain.SavedRestTimer
+import com.delaynore.fitty.domain.SavedSessionState
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
+import com.delaynore.fitty.domain.WorkoutPreferences
+import com.delaynore.fitty.domain.WorkoutPreferencesStore
+import com.delaynore.fitty.domain.WorkoutTimerStore
+import com.delaynore.fitty.domain.WorkoutTimersSnapshot
+import com.delaynore.fitty.domain.applyQuickAdjust
+import com.delaynore.fitty.domain.convertDistanceDraft
+import com.delaynore.fitty.domain.parseDistanceMeters
 import com.delaynore.fitty.domain.restoreSetTimer
 import com.delaynore.fitty.domain.saved
-import com.delaynore.fitty.ui.launchPersistenceSave
 import com.delaynore.fitty.domain.toInput
 import com.delaynore.fitty.ui.consumePendingEvent
 import java.util.UUID
@@ -98,18 +102,28 @@ internal data class WorkoutUiState(
     val restDefaultSeconds: Int = WorkoutPreferences.DEFAULT_REST_SECONDS,
     val restAutoStart: Boolean = true,
     val sessionDurationTargets: Map<Long, Int?> = emptyMap(),
+    val distanceUnitsByExercise: Map<Long, DistanceUnit> = emptyMap(),
     val firstSetSuggestions: Map<Long, SetResult> = emptyMap(),
     val setTimer: SetTimer? = null,
 ) {
     fun rows(exerciseId: Long) = rowsByExercise[exerciseId] ?: WorkoutRowDrafts()
 
+    fun distanceUnitFor(exercise: WorkoutExercise): DistanceUnit =
+        distanceUnitsByExercise[exercise.id]
+            ?: if ((exercise.goal as? ExerciseGoal.Distance)?.meters?.let { it >= 1_000.0 } == true) {
+                DistanceUnit.KILOMETERS
+            } else {
+                DistanceUnit.METERS
+            }
+
     fun suggestionFor(exercise: WorkoutExercise, position: Int): SetInput? {
+        val unit = distanceUnitFor(exercise)
         val previous = exercise.sets
             .filter { it.position < position }
             .maxByOrNull { it.position }
             ?: exercise.sets.maxByOrNull { it.position }
-        if (previous != null) return previous.result.toInput()
-        return firstSetSuggestions[exercise.id]?.takeIf { it.type == exercise.type }?.toInput()
+        if (previous != null) return previous.result.toInput(unit)
+        return firstSetSuggestions[exercise.id]?.takeIf { it.type == exercise.type }?.toInput(unit)
     }
 
     fun manualDraftExercises(): List<WorkoutExercise> {
@@ -517,9 +531,58 @@ internal class ActiveWorkoutState(
         val current = state.value
         val active = current.session?.exercises?.getOrNull(current.exerciseIndex)
         if (current.saving || active?.id != exercise.id || active.catalogExerciseId != exercise.catalogExerciseId) return
+        val unit = current.distanceUnitFor(exercise)
         updateRows(exercise.id) { rows ->
-            val input = rows.inputs[position] ?: SetInput(exercise.type)
+            val input = rows.inputs[position]?.copy(distanceUnit = unit) ?: SetInput(exercise.type, distanceUnit = unit)
             rows.copy(inputs = rows.inputs + (position to input.change(field, text)))
+        }
+    }
+
+    fun setDistanceUnit(exercise: WorkoutExercise, unit: DistanceUnit) {
+        if (exercise.type != ExerciseType.DISTANCE || state.value.saving) return
+        val current = state.value
+        val oldUnit = current.distanceUnitFor(exercise)
+        if (oldUnit == unit) return
+        state.update { s ->
+            val rows = s.rows(exercise.id)
+            val convertedInputs = rows.inputs.mapValues { (_, input) ->
+                val convertedMeasure = convertDistanceDraft(input.measure, oldUnit, unit)
+                input.copy(measure = convertedMeasure, distanceUnit = unit)
+            }
+            val bumpedVersions = rows.resetVersions.toMutableMap()
+            convertedInputs.keys.forEach { pos ->
+                bumpedVersions[pos] = (bumpedVersions[pos] ?: 0L) + 1L
+            }
+            s.copy(
+                distanceUnitsByExercise = s.distanceUnitsByExercise + (exercise.id to unit),
+                rowsByExercise = s.rowsByExercise + (
+                    exercise.id to rows.copy(inputs = convertedInputs, resetVersions = bumpedVersions)
+                ),
+            )
+        }
+    }
+
+    fun quickAdjustMeasure(exercise: WorkoutExercise, position: Int, delta: Double) {
+        val current = state.value
+        if (current.saving) return
+        val unit = current.distanceUnitFor(exercise)
+        val draft = current.rows(exercise.id).inputs[position]
+        val suggestion = current.suggestionFor(exercise, position)
+        val baseText = draft?.measure?.takeIf { it.isNotBlank() } ?: suggestion?.measure.orEmpty()
+        val baseValue = when (exercise.type) {
+            ExerciseType.DISTANCE -> baseText.trim().replace(',', '.').toDoubleOrNull()
+            ExerciseType.REPS -> baseText.trim().toDoubleOrNull()
+            else -> null
+        }
+        val nextText = applyQuickAdjust(exercise.type, baseValue, delta, unit)
+        updateRows(exercise.id) { rows ->
+            val input = (rows.inputs[position] ?: SetInput(exercise.type, distanceUnit = unit))
+                .copy(distanceUnit = unit)
+                .change(SetInputField.Measure, nextText)
+            rows.copy(
+                inputs = rows.inputs + (position to input),
+                resetVersions = rows.resetVersions + (position to ((rows.resetVersions[position] ?: 0L) + 1L)),
+            )
         }
     }
 
@@ -539,13 +602,16 @@ internal class ActiveWorkoutState(
         val current = state.value
         if (sessionId != current.sessionId || current.saving) return
         if (current.setTimer?.let { it.matches(exercise) && it.position == position } == true) return
-        val draft = current.rows(exercise.id).inputs[position] ?: SetInput(exercise.type)
+        val unit = current.distanceUnitFor(exercise)
+        val draft = (current.rows(exercise.id).inputs[position] ?: SetInput(exercise.type, distanceUnit = unit))
+            .copy(distanceUnit = unit)
         val suggestion = current.suggestionFor(exercise, position)
         val effective = if (suggestion != null) {
             SetInput(
                 type = exercise.type,
                 weight = draft.weight.ifBlank { suggestion.weight },
                 measure = draft.measure.ifBlank { suggestion.measure },
+                distanceUnit = unit,
             )
         } else {
             draft

@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -76,7 +77,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -102,17 +105,22 @@ import com.delaynore.fitty.ui.formatRestDuration
 import com.delaynore.fitty.ui.exercises.CatalogGlyph
 import com.delaynore.fitty.ui.exercises.CatalogIcon
 import com.delaynore.fitty.ui.theme.FittyTheme
+import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
-import com.delaynore.fitty.ui.SwipeToRevealDelete
+import com.delaynore.fitty.domain.formatDistanceValue
+import com.delaynore.fitty.domain.formatQuickAdjustLabel
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.domain.formatResult
+import com.delaynore.fitty.domain.parseDistanceMeters
+import com.delaynore.fitty.domain.quickAdjustSteps
+import com.delaynore.fitty.domain.toInput
+import com.delaynore.fitty.ui.SwipeToRevealDelete
+import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.hasWeightField
 import com.delaynore.fitty.ui.measureLabel
 import com.delaynore.fitty.ui.measureTag
-import com.delaynore.fitty.domain.toInput
-import com.delaynore.fitty.ui.UiEventEffect
 import kotlinx.coroutines.delay
 
 @Composable
@@ -157,6 +165,7 @@ internal fun WorkoutScreen(
         restGuardArmed = current.restGuardArmed,
         restDefaultSeconds = current.restDefaultSeconds,
         restAutoStart = current.restAutoStart,
+        distanceUnit = exercise?.let { current.distanceUnitFor(it) } ?: DistanceUnit.METERS,
         suggestionFor = { targetExercise, position -> current.suggestionFor(targetExercise, position) },
         remainingRestMillis = activeWorkout::remainingRestMillis,
         elapsedSetMillis = activeWorkout::elapsedSetMillis,
@@ -166,6 +175,8 @@ internal fun WorkoutScreen(
         onSelectRestDefaultSeconds = activeWorkout::setRestDefaultSeconds,
         onStepRestDefaultSeconds = activeWorkout::stepRestDefaultSeconds,
         onRestAutoStartChange = activeWorkout::setRestAutoStart,
+        onSetDistanceUnit = activeWorkout::setDistanceUnit,
+        onQuickAdjustMeasure = activeWorkout::quickAdjustMeasure,
         onExpireRest = activeWorkout::expireRestTimer,
         onClearFocusRequest = activeWorkout::clearFocusRequest,
         onStartSetTimer = { exerciseId, position -> activeWorkout.startSetTimer(id, exerciseId, position) },
@@ -205,6 +216,7 @@ private fun WorkoutContent(
     restGuardArmed: RestGuardArmed?,
     restDefaultSeconds: Int,
     restAutoStart: Boolean,
+    distanceUnit: DistanceUnit,
     suggestionFor: (WorkoutExercise, Int) -> SetInput?,
     remainingRestMillis: (Long) -> Long,
     elapsedSetMillis: (SetTimer) -> Long,
@@ -214,6 +226,8 @@ private fun WorkoutContent(
     onSelectRestDefaultSeconds: (Int) -> Unit,
     onStepRestDefaultSeconds: (Int) -> Unit,
     onRestAutoStartChange: (Boolean) -> Unit,
+    onSetDistanceUnit: (WorkoutExercise, DistanceUnit) -> Unit,
+    onQuickAdjustMeasure: (WorkoutExercise, Int, Double) -> Unit,
     onExpireRest: (Long) -> Unit,
     onClearFocusRequest: () -> Unit,
     onStartSetTimer: (Long, Int) -> Unit,
@@ -301,6 +315,7 @@ private fun WorkoutContent(
                     timer = timer,
                     savedPosition = savedPosition,
                     saving = saving,
+                    distanceUnit = distanceUnit,
                     suggestionFor = { position -> suggestionFor(exercise, position) },
                     restGuardActive = remainingRestMillisValue > 0L && restOwnerExerciseId == exercise.id,
                     restGuardArmed = restGuardArmed?.takeIf { it.exerciseId == exercise.id },
@@ -311,6 +326,8 @@ private fun WorkoutContent(
                     onClearFocusRequest = onClearFocusRequest,
                     onDeleteRow = { position, number, logged -> onDeleteRow(exercise, position, number, logged) },
                     onChangeDraft = { position, field, text -> onChangeDraft(exercise, position, field, text) },
+                    onSetDistanceUnit = { unit -> onSetDistanceUnit(exercise, unit) },
+                    onQuickAdjustMeasure = { position, delta -> onQuickAdjustMeasure(exercise, position, delta) },
                     onLogSet = { onLogSet(exercise, it) },
                     onOpenSetEditor = { number, set -> onOpenSetEditor(exercise, number, set) },
                     onAddSetRow = { onAddSetRow(exercise.id, it) },
@@ -818,6 +835,7 @@ private fun WorkoutSetList(
     timer: SetTimer?,
     savedPosition: Int?,
     saving: Boolean,
+    distanceUnit: DistanceUnit,
     suggestionFor: (Int) -> SetInput?,
     restGuardActive: Boolean,
     restGuardArmed: RestGuardArmed?,
@@ -828,11 +846,18 @@ private fun WorkoutSetList(
     onClearFocusRequest: () -> Unit,
     onDeleteRow: (Int, Int, Boolean) -> Unit,
     onChangeDraft: (Int, SetInputField, String) -> Unit,
+    onSetDistanceUnit: (DistanceUnit) -> Unit,
+    onQuickAdjustMeasure: (Int, Double) -> Unit,
     onLogSet: (Int) -> Unit,
     onOpenSetEditor: (Int, LoggedSet) -> Unit,
     onAddSetRow: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isSingleMeasureTable = exercise.type == ExerciseType.DISTANCE || exercise.type == ExerciseType.REPS
+    val compactScreen = LocalConfiguration.current.screenWidthDp < 380
+    val numberColWidth = if (compactScreen) 30.dp else 32.dp
+    val actionColWidth = if (compactScreen) 48.dp else 52.dp
+    val confirmButtonSize = if (compactScreen) 44.dp else 48.dp
     val logged = remember(exercise.sets) { exercise.sets.associateBy(LoggedSet::position) }
     val removedPositions = remember(exercise.removedPositions) { exercise.removedPositions.sorted() }
     val lastPosition = maxOf(
@@ -873,7 +898,14 @@ private fun WorkoutSetList(
             onStop = onStopTimer,
         )
     }
-    SetHeadings(exercise.type, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+    SetHeadings(
+        type = exercise.type,
+        distanceUnit = distanceUnit,
+        onSetDistanceUnit = onSetDistanceUnit,
+        numberColWidth = numberColWidth,
+        actionColWidth = actionColWidth,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+    )
     LazyColumn(
         modifier.fillMaxWidth().testTag("workout-sets"),
         state = listState,
@@ -901,14 +933,20 @@ private fun WorkoutSetList(
                     key(rows.resetVersions[position]) {
                         DraftSetRow(
                             number = number,
-                            input = rows.inputs[position] ?: SetInput(exercise.type),
+                            input = (rows.inputs[position] ?: SetInput(exercise.type, distanceUnit = distanceUnit))
+                                .copy(distanceUnit = distanceUnit),
                             suggestion = rowSuggestion,
                             enabled = active && !measuring && !saving,
                             restGuardActive = active && restGuardActive,
                             restGuardArmed = armedForRow,
                             restGuardArmedKey = restGuardArmed?.armedAtMillis,
                             remainingRestMillis = remainingRestMillis,
+                            distanceUnit = distanceUnit,
+                            numberColWidth = numberColWidth,
+                            actionColWidth = actionColWidth,
+                            confirmButtonSize = confirmButtonSize,
                             onInput = { field, text -> onChangeDraft(position, field, text) },
+                            onQuickAdjust = { delta -> onQuickAdjustMeasure(position, delta) },
                             onLog = { onLogSet(position) },
                             firstFieldModifier = if (active) Modifier.focusRequester(focusRequester) else Modifier,
                         )
@@ -921,7 +959,14 @@ private fun WorkoutSetList(
                         }
                     }
                 } else {
-                    LoggedSetRow(number, loggedSet) {
+                    LoggedSetRow(
+                        number = number,
+                        set = loggedSet,
+                        distanceUnit = distanceUnit,
+                        singleMeasureCentered = isSingleMeasureTable,
+                        numberColWidth = numberColWidth,
+                        actionColWidth = actionColWidth,
+                    ) {
                         focus.clearFocus()
                         onOpenSetEditor(number, loggedSet)
                     }
@@ -1048,15 +1093,87 @@ private fun AllExercises(workout: WorkoutSession, onDismiss: () -> Unit, onSelec
 }
 
 @Composable
-private fun SetHeadings(type: ExerciseType, modifier: Modifier = Modifier) {
+private fun SetHeadings(
+    type: ExerciseType,
+    distanceUnit: DistanceUnit,
+    onSetDistanceUnit: (DistanceUnit) -> Unit,
+    numberColWidth: Dp,
+    actionColWidth: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val isSingleMeasure = type == ExerciseType.DISTANCE || type == ExerciseType.REPS
     ProvideTextStyle(MaterialTheme.typography.labelMedium) {
-        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("№", Modifier.width(30.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "№",
+                modifier = Modifier.width(numberColWidth),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = if (isSingleMeasure) TextAlign.Center else TextAlign.Start,
+            )
             if (type.hasWeightField) {
                 Text(SET_WEIGHT_LABEL, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(type.measureLabel, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("✓", Modifier.width(48.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = when (type) {
+                    ExerciseType.DISTANCE -> "Дистанция"
+                    ExerciseType.REPS -> "Повторения"
+                    else -> type.measureLabel
+                },
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = if (isSingleMeasure) TextAlign.Center else TextAlign.Start,
+            )
+            if (type == ExerciseType.DISTANCE) {
+                DistanceUnitToggle(
+                    selected = distanceUnit,
+                    onSelect = onSetDistanceUnit,
+                )
+            } else {
+                Text(
+                    text = "✓",
+                    modifier = Modifier.width(actionColWidth),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DistanceUnitToggle(
+    selected: DistanceUnit,
+    onSelect: (DistanceUnit) -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.testTag("workout-distance-unit-toggle"),
+    ) {
+        Row(modifier = Modifier.padding(2.dp)) {
+            DistanceUnit.entries.forEach { unit ->
+                val isSelected = unit == selected
+                Surface(
+                    onClick = { onSelect(unit) },
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    shape = MaterialTheme.shapes.extraSmall,
+                    modifier = Modifier.testTag(
+                        if (unit == DistanceUnit.METERS) "workout-distance-unit-m" else "workout-distance-unit-km",
+                    ),
+                ) {
+                    Text(
+                        text = unit.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -1071,11 +1188,17 @@ private fun DraftSetRow(
     restGuardArmed: Boolean,
     restGuardArmedKey: Long?,
     remainingRestMillis: Long,
+    distanceUnit: DistanceUnit,
+    numberColWidth: Dp,
+    actionColWidth: Dp,
+    confirmButtonSize: Dp,
     onInput: (SetInputField, String) -> Unit,
+    onQuickAdjust: (Double) -> Unit,
     onLog: () -> Unit,
     firstFieldModifier: Modifier,
 ) {
     val hasWeight = input.type.hasWeightField
+    val isSingleMeasure = input.type == ExerciseType.DISTANCE || input.type == ExerciseType.REPS
     val hasManualEdit = input.weight.isNotBlank() || input.measure.isNotBlank()
     val hasUntouchedSuggestion = suggestion != null && !hasManualEdit
 
@@ -1113,30 +1236,114 @@ private fun DraftSetRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(number.toString(), Modifier.width(30.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SetFields(
-                input = input,
-                onFieldChange = onInput,
-                enabled = enabled,
-                weightModifier = Modifier.weight(1f).then(firstFieldModifier).testTag("workout-weight-$number")
-                    .semantics { contentDescription = "Вес, подход $number" },
-                measureModifier = Modifier.weight(1f)
-                    .then(if (hasWeight) Modifier else firstFieldModifier)
-                    .testTag("workout-${input.type.measureTag}-$number")
-                    .semantics { contentDescription = "${input.type.measureLabel}, подход $number" },
-                showLabels = false,
-                suggestion = suggestion,
+            Text(
+                text = number.toString(),
+                modifier = Modifier.width(numberColWidth),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = if (isSingleMeasure) TextAlign.Center else TextAlign.Start,
             )
-            SetConfirmButton(
-                number = number,
-                enabled = enabled,
-                hasUntouchedSuggestion = hasUntouchedSuggestion,
-                hasManualEdit = hasManualEdit,
-                restGuardActive = restGuardActive,
-                restGuardArmed = restGuardArmed,
-                armedFraction = armedFraction,
-                onClick = onLog,
-            )
+            if (isSingleMeasure) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                ) {
+                    SetFields(
+                        input = input,
+                        onFieldChange = onInput,
+                        enabled = enabled,
+                        weightModifier = Modifier,
+                        measureModifier = Modifier
+                            .weight(1f)
+                            .then(firstFieldModifier)
+                            .testTag("workout-${input.type.measureTag}-$number")
+                            .semantics { contentDescription = "${input.type.measureLabel}, подход $number" },
+                        showLabels = false,
+                        suggestion = suggestion,
+                    )
+                    Text(
+                        text = if (input.type == ExerciseType.DISTANCE) distanceUnit.label else "повт.",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                SetFields(
+                    input = input,
+                    onFieldChange = onInput,
+                    enabled = enabled,
+                    weightModifier = Modifier.weight(1f).then(firstFieldModifier).testTag("workout-weight-$number")
+                        .semantics { contentDescription = "Вес, подход $number" },
+                    measureModifier = Modifier.weight(1f)
+                        .then(if (hasWeight) Modifier else firstFieldModifier)
+                        .testTag("workout-${input.type.measureTag}-$number")
+                        .semantics { contentDescription = "${input.type.measureLabel}, подход $number" },
+                    showLabels = false,
+                    suggestion = suggestion,
+                )
+            }
+            Box(
+                modifier = Modifier.width(actionColWidth),
+                contentAlignment = Alignment.Center,
+            ) {
+                SetConfirmButton(
+                    number = number,
+                    enabled = enabled,
+                    hasUntouchedSuggestion = hasUntouchedSuggestion,
+                    hasManualEdit = hasManualEdit,
+                    restGuardActive = restGuardActive,
+                    restGuardArmed = restGuardArmed,
+                    armedFraction = armedFraction,
+                    buttonSize = confirmButtonSize,
+                    onClick = onLog,
+                )
+            }
+        }
+        if (isSingleMeasure && enabled) {
+            val baseText = input.measure.ifBlank { suggestion?.measure.orEmpty() }
+            val currentMetersOrReps = when (input.type) {
+                ExerciseType.DISTANCE -> parseDistanceMeters(baseText, distanceUnit)
+                ExerciseType.REPS -> baseText.trim().toDoubleOrNull()
+                else -> null
+            }
+            val steps = quickAdjustSteps(input.type, currentMetersOrReps, distanceUnit)
+            if (steps.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("workout-quick-adjust-row-$number"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(numberColWidth))
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        steps.forEach { delta ->
+                            val label = formatQuickAdjustLabel(delta)
+                            Surface(
+                                onClick = { onQuickAdjust(delta) },
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("workout-quick-adjust-$label"),
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                    Box(Modifier.width(actionColWidth))
+                }
+            }
         }
         AnimatedVisibility(visible = restGuardArmed) {
             val restSeconds = ((remainingRestMillis + 999L) / 1_000L).toInt().coerceAtLeast(0)
@@ -1179,6 +1386,7 @@ internal fun SetConfirmButton(
     restGuardActive: Boolean,
     restGuardArmed: Boolean,
     armedFraction: Float,
+    buttonSize: Dp = 48.dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1218,7 +1426,7 @@ internal fun SetConfirmButton(
 
     Box(
         modifier = modifier
-            .size(48.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .background(bgColor)
             .then(
@@ -1273,7 +1481,15 @@ internal fun SetConfirmButton(
 }
 
 @Composable
-private fun LoggedSetRow(number: Int, set: LoggedSet, onEdit: () -> Unit) {
+private fun LoggedSetRow(
+    number: Int,
+    set: LoggedSet,
+    distanceUnit: DistanceUnit,
+    singleMeasureCentered: Boolean,
+    numberColWidth: Dp,
+    actionColWidth: Dp,
+    onEdit: () -> Unit,
+) {
     Surface(
         onClick = onEdit,
         color = MaterialTheme.colorScheme.primaryContainer,
@@ -1285,14 +1501,36 @@ private fun LoggedSetRow(number: Int, set: LoggedSet, onEdit: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(number.toString(), Modifier.width(30.dp).padding(start = 8.dp), color = MaterialTheme.colorScheme.onPrimaryContainer)
-            val input = set.result.toInput()
-            if (set.result is SetResult.WeightAndReps) {
-                Text(input.weight, Modifier.weight(1f).testTag("workout-logged-weight-$number"), color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                text = number.toString(),
+                modifier = Modifier.width(numberColWidth).padding(start = if (singleMeasureCentered) 0.dp else 8.dp),
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                textAlign = if (singleMeasureCentered) TextAlign.Center else TextAlign.Start,
+            )
+            val input = set.result.toInput(distanceUnit)
+            if (singleMeasureCentered) {
+                val formatted = when (val r = set.result) {
+                    is SetResult.Distance -> "${formatDistanceValue(r.meters, distanceUnit)} ${distanceUnit.label}"
+                    is SetResult.Reps -> "${r.repetitions} повт."
+                    else -> input.measure
+                }
+                Text(
+                    text = formatted,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("workout-logged-${input.type.measureTag}-$number"),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            } else {
+                if (set.result is SetResult.WeightAndReps) {
+                    Text(input.weight, Modifier.weight(1f).testTag("workout-logged-weight-$number"), color = MaterialTheme.colorScheme.onSurface)
+                }
+                Text(input.measure, Modifier.weight(1f).testTag("workout-logged-${input.type.measureTag}-$number"), color = MaterialTheme.colorScheme.onSurface)
             }
-            Text(input.measure, Modifier.weight(1f).testTag("workout-logged-${input.type.measureTag}-$number"), color = MaterialTheme.colorScheme.onSurface)
             Box(
-                modifier = Modifier.width(48.dp),
+                modifier = Modifier.width(actionColWidth),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(

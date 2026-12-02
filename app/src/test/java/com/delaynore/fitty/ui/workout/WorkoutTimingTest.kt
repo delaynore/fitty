@@ -528,6 +528,43 @@ class WorkoutTimingTest {
         assertEquals(2, workout.uiState.value.session!!.exercises[1].sets.size)
     }
 
+    @Test
+    fun distanceUnitToggleConvertsDraftWithoutLossAndStoresCanonicalMeters() = runTest {
+        val session = WorkoutSession(
+            WorkoutSummary(0, "Cardio", "Run", null),
+            listOf(
+                WorkoutExercise(1, "Run", emptyList(), type = ExerciseType.DISTANCE, goal = ExerciseGoal.Distance(1_000.0)),
+                WorkoutExercise(2, "Pull-ups", emptyList(), type = ExerciseType.REPS),
+            ),
+        )
+        val repo = FakeWorkoutsRepository(mapOf(1L to session))
+        val id = requireNotNull(repo.startWorkout(1L))
+        val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restAutoStart = false))
+        val workout = ActiveWorkoutState(
+            repo, -1, { testScheduler.currentTime }, RecordingSignals(),
+            backgroundScope, FakeTimerStore(), { "tok" }, prefs,
+        )
+        workout.open(id)
+        runCurrent()
+
+        val run = workout.uiState.value.session!!.exercises[0]
+        assertEquals(com.delaynore.fitty.domain.DistanceUnit.KILOMETERS, workout.uiState.value.distanceUnitFor(run))
+
+        workout.changeDraft(run, 1, SetInputField.Measure, "1,2")
+        workout.setDistanceUnit(run, com.delaynore.fitty.domain.DistanceUnit.METERS)
+        assertEquals("1200", workout.uiState.value.rows(run.id).inputs[1]?.measure)
+
+        workout.quickAdjustMeasure(run, 1, 100.0)
+        assertEquals("1300", workout.uiState.value.rows(run.id).inputs[1]?.measure)
+
+        workout.setDistanceUnit(run, com.delaynore.fitty.domain.DistanceUnit.KILOMETERS)
+        assertEquals("1,3", workout.uiState.value.rows(run.id).inputs[1]?.measure)
+
+        workout.logSet(id, run, 1)
+        runCurrent()
+        assertEquals(listOf(SetResult.Distance(1_300.0)), workout.uiState.value.session!!.exercises[0].sets.map { it.result })
+    }
+
     private suspend fun TestScope.openWorkout(
         goal: ExerciseGoal.Duration? = null,
         sets: List<LoggedSet> = emptyList(),

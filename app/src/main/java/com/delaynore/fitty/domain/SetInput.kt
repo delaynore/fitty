@@ -4,10 +4,79 @@ import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
+import kotlin.math.roundToLong
 
 private val weightPattern = Regex("[0-9]+([.,][0-9]{1,4})?")
+private val decimalPattern = Regex("[0-9]+([.,][0-9]{1,4})?")
 internal data class SetInputErrors(val weight: String? = null, val measure: String? = null)
 internal enum class SetInputField { Weight, Measure }
+
+internal enum class DistanceUnit(val label: String) {
+    METERS("м"),
+    KILOMETERS("км"),
+}
+
+internal fun parseDistanceMeters(text: String, unit: DistanceUnit): Double? {
+    val trimmed = text.trim()
+    if (!decimalPattern.matches(trimmed)) return null
+    val raw = trimmed.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+    val meters = when (unit) {
+        DistanceUnit.METERS -> raw
+        DistanceUnit.KILOMETERS -> (raw * 1_000.0 * 100.0).roundToLong() / 100.0
+    }
+    return meters.takeIf { it.isFinite() && it > 0.0 }
+}
+
+internal fun formatDistanceValue(meters: Double, unit: DistanceUnit): String = when (unit) {
+    DistanceUnit.METERS -> formatDecimal(meters)
+    DistanceUnit.KILOMETERS -> formatDecimal((meters / 1_000.0 * 10_000.0).roundToLong() / 10_000.0)
+}
+
+internal fun convertDistanceDraft(text: String, from: DistanceUnit, to: DistanceUnit): String {
+    if (from == to || text.isBlank()) return text
+    val meters = parseDistanceMeters(text, from) ?: return text
+    return formatDistanceValue(meters, to)
+}
+
+internal fun quickAdjustSteps(
+    type: ExerciseType,
+    currentMetersOrReps: Double?,
+    unit: DistanceUnit = DistanceUnit.METERS,
+): List<Double> = when (type) {
+    ExerciseType.REPS -> listOf(-2.0, -1.0, 1.0, 2.0)
+    ExerciseType.DISTANCE -> when {
+        unit == DistanceUnit.KILOMETERS -> listOf(-0.5, -0.1, 0.1, 0.5)
+        (currentMetersOrReps ?: 0.0) >= 200.0 -> listOf(-100.0, -50.0, 50.0, 100.0)
+        else -> listOf(-10.0, -5.0, 5.0, 10.0)
+    }
+    else -> emptyList()
+}
+
+internal fun formatQuickAdjustLabel(delta: Double): String {
+    val sign = if (delta >= 0.0) "+" else "−"
+    return "$sign${formatDecimal(kotlin.math.abs(delta))}"
+}
+
+internal fun applyQuickAdjust(
+    type: ExerciseType,
+    baseDisplayValue: Double?,
+    delta: Double,
+    unit: DistanceUnit = DistanceUnit.METERS,
+): String {
+    val start = baseDisplayValue ?: 0.0
+    return when (type) {
+        ExerciseType.REPS -> {
+            val next = (start + delta).toInt().coerceAtLeast(1)
+            next.toString()
+        }
+        ExerciseType.DISTANCE -> {
+            val min = if (unit == DistanceUnit.KILOMETERS) 0.1 else 1.0
+            val rounded = (((start + delta) * 100.0).roundToLong() / 100.0).coerceAtLeast(min)
+            formatDecimal(rounded)
+        }
+        else -> formatDecimal((start + delta).coerceAtLeast(1.0))
+    }
+}
 
 internal data class SetInput(
     val type: ExerciseType,
@@ -15,6 +84,7 @@ internal data class SetInput(
     val measure: String = "",
     val errors: SetInputErrors? = null,
     private val originalWeight: String? = null,
+    val distanceUnit: DistanceUnit = DistanceUnit.METERS,
 ) {
     fun change(field: SetInputField, text: String): SetInput {
         val updated = when (field) {
@@ -27,7 +97,12 @@ internal data class SetInput(
     private val parsedWeight: Double?
         get() = weight.trim().takeIf { it == originalWeight || weightPattern.matches(it) }
             ?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
-    private val parsedGoal: ExerciseGoal? get() = type.parseGoal(measure)
+    private val parsedGoal: ExerciseGoal?
+        get() = if (type == ExerciseType.DISTANCE) {
+            parseDistanceMeters(measure, distanceUnit)?.let { ExerciseGoal.Distance(it) }
+        } else {
+            type.parseGoal(measure)
+        }
     private val parsedDuration: Int? get() = parseWholeNumber(measure)
 
     fun validate(): SetInput = copy(errors = SetInputErrors(
@@ -56,14 +131,15 @@ internal data class SetInput(
         val value = measure.ifBlank { "−" }
         return when (type) {
             ExerciseType.WEIGHT_AND_REPS -> "${weight.ifBlank { "−" }} кг × $value"
+            ExerciseType.DISTANCE -> "$value ${distanceUnit.label}"
             else -> "$value ${type.unit}"
         }
     }
 }
 
-internal fun SetResult.toInput(): SetInput = when (this) {
+internal fun SetResult.toInput(distanceUnit: DistanceUnit = DistanceUnit.METERS): SetInput = when (this) {
     is SetResult.WeightAndReps -> formatDecimal(weightKg).let { SetInput(type, it, repetitions.toString(), originalWeight = it) }
     is SetResult.Reps -> SetInput(type, measure = repetitions.toString())
     is SetResult.Duration -> SetInput(type, measure = seconds.toString())
-    is SetResult.Distance -> SetInput(type, measure = formatDecimal(meters))
+    is SetResult.Distance -> SetInput(type, measure = formatDistanceValue(meters, distanceUnit), distanceUnit = distanceUnit)
 }
