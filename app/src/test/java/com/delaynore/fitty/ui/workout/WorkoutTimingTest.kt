@@ -405,6 +405,129 @@ class WorkoutTimingTest {
         assertTrue(workout.uiState.value.pendingRemovals.isEmpty())
     }
 
+    @Test
+    fun setSuggestionsUseSameDayHistoryFallbackAndPreviousLoggedSetWithoutCountingAsManualDraft() = runTest {
+        val dayASession = WorkoutSession(
+            WorkoutSummary(0, "Strength", "A", null, programId = 1L),
+            listOf(
+                WorkoutExercise(1, "Bench", emptyList(), catalogExerciseId = "bench", type = ExerciseType.WEIGHT_AND_REPS),
+                WorkoutExercise(2, "Row", emptyList(), catalogExerciseId = "row", type = ExerciseType.WEIGHT_AND_REPS),
+            ),
+        )
+        val dayBSession = WorkoutSession(
+            WorkoutSummary(0, "Strength", "B", null, programId = 1L),
+            listOf(
+                WorkoutExercise(2, "Row", emptyList(), catalogExerciseId = "row", type = ExerciseType.WEIGHT_AND_REPS),
+            ),
+        )
+        val repo = FakeWorkoutsRepository(mapOf(1L to dayASession, 2L to dayBSession))
+
+        // Complete Day A with Bench = 80x8 (set 1) and 85x6 (set 2)
+        val firstDayA = requireNotNull(repo.startWorkout(1L))
+        val benchFirst = WorkoutExercise(1, "Bench", emptyList(), catalogExerciseId = "bench", type = ExerciseType.WEIGHT_AND_REPS)
+        repo.logSet(firstDayA, benchFirst, LoggedSet(1, SetResult.WeightAndReps(80.0, 8)))
+        repo.logSet(firstDayA, benchFirst, LoggedSet(2, SetResult.WeightAndReps(85.0, 6)))
+        repo.finishWorkout(firstDayA)
+
+        // Complete Day B with Row = 60x10 (fallback for Day A)
+        val firstDayB = requireNotNull(repo.startWorkout(2L))
+        val rowFirst = WorkoutExercise(2, "Row", emptyList(), catalogExerciseId = "row", type = ExerciseType.WEIGHT_AND_REPS)
+        repo.logSet(firstDayB, rowFirst, LoggedSet(1, SetResult.WeightAndReps(60.0, 10)))
+        repo.finishWorkout(firstDayB)
+
+        // Start new Day A session
+        val currentId = requireNotNull(repo.startWorkout(1L))
+        val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restAutoStart = false))
+        val workout = ActiveWorkoutState(
+            repo, -1, { testScheduler.currentTime }, RecordingSignals(),
+            backgroundScope, FakeTimerStore(), { "tok" }, prefs,
+        )
+        workout.open(currentId)
+        runCurrent()
+
+        val bench = workout.uiState.value.session!!.exercises[0]
+        val row = workout.uiState.value.session!!.exercises[1]
+        assertEquals("80", workout.uiState.value.suggestionFor(bench, 1)?.weight)
+        assertEquals("8", workout.uiState.value.suggestionFor(bench, 1)?.measure)
+        assertEquals("60", workout.uiState.value.suggestionFor(row, 1)?.weight)
+        assertEquals("10", workout.uiState.value.suggestionFor(row, 1)?.measure)
+        assertFalse(workout.uiState.value.hasManualDraft())
+
+        // Accepting untouched suggestion in 1 tap logs 80x8
+        workout.logSet(currentId, bench, 1)
+        runCurrent()
+        assertEquals(listOf(SetResult.WeightAndReps(80.0, 8)), workout.uiState.value.session!!.exercises[0].sets.map { it.result })
+
+        // Editing only reps merges with suggested weight (80x10) and counts as manual draft before logging
+        val updatedBench = workout.uiState.value.session!!.exercises[0]
+        workout.changeDraft(updatedBench, 2, SetInputField.Measure, "10")
+        assertTrue(workout.uiState.value.hasManualDraft())
+        workout.logSet(currentId, updatedBench, 2)
+        runCurrent()
+        assertEquals(
+            listOf(SetResult.WeightAndReps(80.0, 8), SetResult.WeightAndReps(80.0, 10)),
+            workout.uiState.value.session!!.exercises[0].sets.map { it.result },
+        )
+        // Row 3 now suggests actual previous logged set (80x10)
+        val benchAfter2 = workout.uiState.value.session!!.exercises[0]
+        assertEquals("10", workout.uiState.value.suggestionFor(benchAfter2, 3)?.measure)
+        assertFalse(workout.uiState.value.hasManualDraft())
+    }
+
+    @Test
+    fun softRestGuardRequiresTwoTapsOnOwnerExerciseAndAllowsOneTapOnOtherExercise() = runTest {
+        val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restDefaultSeconds = 90, restAutoStart = true))
+        val (workout, id) = openWorkout(secondExercise = true, preferencesStore = prefs)
+        val ex1 = workout.uiState.value.session!!.exercises[0]
+
+        // Log set 1 -> auto-starts rest timer owned by ex1
+        workout.changeDraft(ex1, 1, SetInputField.Measure, "30")
+        workout.logSet(id, ex1, 1)
+        runCurrent()
+        assertEquals(ex1.id, workout.uiState.value.restOwnerExerciseId)
+        assertTrue(workout.isRestGuardActiveFor(ex1.id))
+
+        // First tap on row 2 arms guard without logging
+        val ex1After1 = workout.uiState.value.session!!.exercises[0]
+        workout.logSet(id, ex1After1, 2)
+        runCurrent()
+        assertEquals(1, workout.uiState.value.session!!.exercises[0].sets.size)
+        assertEquals(2, workout.uiState.value.restGuardArmed?.position)
+
+        // Timeout after 4s clears armed state without logging
+        advanceTimeBy(REST_GUARD_ARMED_MILLIS)
+        runCurrent()
+        assertNull(workout.uiState.value.restGuardArmed)
+        assertEquals(1, workout.uiState.value.session!!.exercises[0].sets.size)
+
+        // Arm again and tap second time within window -> logs set 2 and restarts rest
+        workout.logSet(id, ex1After1, 2)
+        assertEquals(2, workout.uiState.value.restGuardArmed?.position)
+        advanceTimeBy(1_000)
+        workout.logSet(id, ex1After1, 2)
+        runCurrent()
+        assertNull(workout.uiState.value.restGuardArmed)
+        assertEquals(2, workout.uiState.value.session!!.exercises[0].sets.size)
+        assertEquals(90_000L, workout.remainingRestMillis(requireNotNull(workout.uiState.value.restDeadlineMillis)))
+
+        // Switch to ex2 -> guard does not apply, 1 tap logs immediately and transfers rest owner to ex2
+        workout.selectExercise(1)
+        val ex2 = workout.uiState.value.session!!.exercises[1]
+        assertFalse(workout.isRestGuardActiveFor(ex2.id))
+        workout.changeDraft(ex2, 1, SetInputField.Measure, "45")
+        workout.logSet(id, ex2, 1)
+        runCurrent()
+        assertEquals(1, workout.uiState.value.session!!.exercises[1].sets.size)
+        assertEquals(ex2.id, workout.uiState.value.restOwnerExerciseId)
+
+        // Manual rest reset restores 1-tap logging on ex2
+        workout.resetRestTimer()
+        assertFalse(workout.isRestGuardActiveFor(ex2.id))
+        workout.logSet(id, workout.uiState.value.session!!.exercises[1], 2)
+        runCurrent()
+        assertEquals(2, workout.uiState.value.session!!.exercises[1].sets.size)
+    }
+
     private suspend fun TestScope.openWorkout(
         goal: ExerciseGoal.Duration? = null,
         sets: List<LoggedSet> = emptyList(),

@@ -29,6 +29,40 @@ internal class FakeWorkoutsRepository(
     override fun observeWorkout(id: Long) = sessions.map { it[id] }
     override suspend fun hasInProgressWorkout() = activeSession() != null
 
+    override suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> {
+        val current = sessions.value[sessionId] ?: return emptyMap()
+        val completed = sessions.value.values
+            .filter { it.summary.finishedAtMillis != null }
+            .sortedWith(compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }.thenByDescending { it.summary.id })
+        if (completed.isEmpty()) return emptyMap()
+        val sameDay = completed.filter {
+            it.summary.dayName == current.summary.dayName &&
+                (current.summary.programId == null || it.summary.programId == current.summary.programId)
+        }
+        val otherDay = completed.filterNot { it in sameDay }
+        fun findFirstSet(list: List<WorkoutSession>, target: WorkoutExercise): SetResult? {
+            for (past in list) {
+                val match = past.exercises.firstOrNull { candidate ->
+                    candidate.type == target.type &&
+                        candidate.sets.isNotEmpty() &&
+                        if (target.catalogExerciseId != null) {
+                            candidate.catalogExerciseId == target.catalogExerciseId
+                        } else {
+                            candidate.name == target.name
+                        }
+                } ?: continue
+                return match.sets.minByOrNull { it.position }?.result
+            }
+            return null
+        }
+        return buildMap {
+            current.exercises.forEach { slot ->
+                val result = findFirstSet(sameDay, slot) ?: findFirstSet(otherDay, slot)
+                if (result != null) put(slot.id, result)
+            }
+        }
+    }
+
     override suspend fun startWorkout(dayId: Long): Long? {
         activeSession()?.let { return it.summary.id }
         val workout = trainingDays[dayId] ?: return null

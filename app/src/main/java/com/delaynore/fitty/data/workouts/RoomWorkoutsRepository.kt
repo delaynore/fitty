@@ -55,6 +55,48 @@ internal class RoomWorkoutsRepository(
         }
     }
 
+    override suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> = runStorageOperation {
+        val current = workouts.workoutSnapshot(sessionId) ?: return@runStorageOperation emptyMap()
+        val completed = workouts.completedWorkouts()
+        if (completed.isEmpty()) return@runStorageOperation emptyMap()
+
+        val sameDaySessions = completed.filter { past ->
+            past.session.dayName == current.session.dayName &&
+                (current.session.programId == null ||
+                    past.session.programId == current.session.programId ||
+                    (past.session.programId == null && past.session.programName == current.session.programName))
+        }
+        val otherDaySessions = completed.filterNot { it in sameDaySessions }
+
+        fun findFirstSet(
+            sessions: List<com.delaynore.fitty.data.local.StoredWorkout>,
+            target: WorkoutExerciseEntity,
+        ): SetResult? {
+            for (past in sessions) {
+                val match = past.exercises.firstOrNull { candidate ->
+                    candidate.exercise.type == target.type &&
+                        candidate.sets.isNotEmpty() &&
+                        if (target.catalogExerciseId != null) {
+                            candidate.exercise.catalogExerciseId == target.catalogExerciseId
+                        } else {
+                            candidate.exercise.name == target.name
+                        }
+                } ?: continue
+                val firstSet = match.sets.minByOrNull { it.position } ?: continue
+                return firstSet.toLoggedSet(match.exercise.type).result
+            }
+            return null
+        }
+
+        buildMap {
+            current.exercises.forEach { slot ->
+                val result = findFirstSet(sameDaySessions, slot.exercise)
+                    ?: findFirstSet(otherDaySessions, slot.exercise)
+                if (result != null) put(slot.exercise.id, result)
+            }
+        }
+    }
+
     override suspend fun startWorkout(dayId: Long): Long? = runStorageOperation { database.withTransaction {
         val activeWorkoutId = workouts.inProgressWorkoutId()
         if (activeWorkoutId != null) return@withTransaction activeWorkoutId

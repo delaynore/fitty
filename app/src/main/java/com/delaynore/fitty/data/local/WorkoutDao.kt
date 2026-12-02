@@ -136,6 +136,14 @@ internal interface WorkoutDao {
     @Query("SELECT * FROM workout_sessions WHERE id = :id")
     fun observeWorkout(id: Long): Flow<StoredWorkout?>
 
+    @Transaction
+    @Query("SELECT * FROM workout_sessions WHERE id = :id")
+    suspend fun workoutSnapshot(id: Long): StoredWorkout?
+
+    @Transaction
+    @Query("SELECT * FROM workout_sessions WHERE finishedAtMillis IS NOT NULL ORDER BY finishedAtMillis DESC, id DESC")
+    suspend fun completedWorkouts(): List<StoredWorkout>
+
     @Insert suspend fun insertSession(session: WorkoutSessionEntity): Long
     @Insert suspend fun insertExercises(exercises: List<WorkoutExerciseEntity>)
     @Insert suspend fun insertSet(set: LoggedSetEntity)

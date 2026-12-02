@@ -1,10 +1,17 @@
 package com.delaynore.fitty.ui.workout
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ProvideTextStyle
@@ -36,9 +44,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,13 +59,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -140,8 +153,11 @@ internal fun WorkoutScreen(
         editingSet = current.editingSet,
         restDeadlineMillis = current.restDeadlineMillis,
         restTotalDurationMillis = current.restTotalDurationMillis,
+        restOwnerExerciseId = current.restOwnerExerciseId,
+        restGuardArmed = current.restGuardArmed,
         restDefaultSeconds = current.restDefaultSeconds,
         restAutoStart = current.restAutoStart,
+        suggestionFor = { targetExercise, position -> current.suggestionFor(targetExercise, position) },
         remainingRestMillis = activeWorkout::remainingRestMillis,
         elapsedSetMillis = activeWorkout::elapsedSetMillis,
         onStartRest = { activeWorkout.startRestTimer() },
@@ -185,8 +201,11 @@ private fun WorkoutContent(
     editingSet: WorkoutSetEdit?,
     restDeadlineMillis: Long?,
     restTotalDurationMillis: Long,
+    restOwnerExerciseId: Long?,
+    restGuardArmed: RestGuardArmed?,
     restDefaultSeconds: Int,
     restAutoStart: Boolean,
+    suggestionFor: (WorkoutExercise, Int) -> SetInput?,
     remainingRestMillis: (Long) -> Long,
     elapsedSetMillis: (SetTimer) -> Long,
     onStartRest: () -> Unit,
@@ -249,6 +268,7 @@ private fun WorkoutContent(
                 remainingRestMillis = remainingRestMillisValue,
                 restTotalDurationMillis = restTotalDurationMillis,
                 restDefaultSeconds = restDefaultSeconds,
+                pulseRestRing = restGuardArmed != null && restGuardArmed.exerciseId == exercise.id,
                 onStartRest = onStartRest,
                 onResetRest = onResetRest,
                 onLongPressRest = {
@@ -281,6 +301,10 @@ private fun WorkoutContent(
                     timer = timer,
                     savedPosition = savedPosition,
                     saving = saving,
+                    suggestionFor = { position -> suggestionFor(exercise, position) },
+                    restGuardActive = remainingRestMillisValue > 0L && restOwnerExerciseId == exercise.id,
+                    restGuardArmed = restGuardArmed?.takeIf { it.exerciseId == exercise.id },
+                    remainingRestMillis = remainingRestMillisValue,
                     elapsedSetMillis = elapsedSetMillis,
                     onStartTimer = { onStartSetTimer(exercise.id, it) },
                     onStopTimer = onStopSetTimer,
@@ -378,6 +402,7 @@ private fun WorkoutHeader(
     remainingRestMillis: Long,
     restTotalDurationMillis: Long,
     restDefaultSeconds: Int,
+    pulseRestRing: Boolean,
     onStartRest: () -> Unit,
     onResetRest: () -> Unit,
     onLongPressRest: () -> Unit,
@@ -428,6 +453,7 @@ private fun WorkoutHeader(
                 remainingMillis = remainingRestMillis,
                 totalDurationMillis = restTotalDurationMillis,
                 defaultSeconds = restDefaultSeconds,
+                pulsing = pulseRestRing,
                 onTap = if (remainingRestMillis > 0L) onResetRest else onStartRest,
                 onLongPress = onLongPressRest,
             )
@@ -466,11 +492,27 @@ private fun RestTimerRing(
     remainingMillis: Long,
     totalDurationMillis: Long,
     defaultSeconds: Int,
+    pulsing: Boolean,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val running = remainingMillis > 0L
+    val pulseScale = if (pulsing && running) {
+        val transition = rememberInfiniteTransition(label = "rest-ring-pulse")
+        val animated by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.07f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 520),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "rest-ring-scale",
+        )
+        animated
+    } else {
+        1f
+    }
     val displaySeconds = if (running) {
         ((remainingMillis + 999L) / 1_000L).toInt()
     } else {
@@ -497,6 +539,10 @@ private fun RestTimerRing(
     Box(
         modifier = modifier
             .size(76.dp)
+            .graphicsLayer {
+                scaleX = pulseScale
+                scaleY = pulseScale
+            }
             .clip(CircleShape)
             .background(bgColor)
             .combinedClickable(
@@ -772,6 +818,10 @@ private fun WorkoutSetList(
     timer: SetTimer?,
     savedPosition: Int?,
     saving: Boolean,
+    suggestionFor: (Int) -> SetInput?,
+    restGuardActive: Boolean,
+    restGuardArmed: RestGuardArmed?,
+    remainingRestMillis: Long,
     elapsedSetMillis: (SetTimer) -> Long,
     onStartTimer: (Int) -> Unit,
     onStopTimer: (String) -> Unit,
@@ -846,11 +896,18 @@ private fun WorkoutSetList(
                 if (loggedSet == null) {
                     val active = position == activePosition
                     val measuring = timer?.let { it.matches(exercise) && it.position == position } == true
+                    val rowSuggestion = if (active) suggestionFor(position) else null
+                    val armedForRow = restGuardArmed != null && restGuardArmed.position == position
                     key(rows.resetVersions[position]) {
                         DraftSetRow(
                             number = number,
                             input = rows.inputs[position] ?: SetInput(exercise.type),
+                            suggestion = rowSuggestion,
                             enabled = active && !measuring && !saving,
+                            restGuardActive = active && restGuardActive,
+                            restGuardArmed = armedForRow,
+                            restGuardArmedKey = restGuardArmed?.armedAtMillis,
+                            remainingRestMillis = remainingRestMillis,
                             onInput = { field, text -> onChangeDraft(position, field, text) },
                             onLog = { onLogSet(position) },
                             firstFieldModifier = if (active) Modifier.focusRequester(focusRequester) else Modifier,
@@ -1008,35 +1065,210 @@ private fun SetHeadings(type: ExerciseType, modifier: Modifier = Modifier) {
 private fun DraftSetRow(
     number: Int,
     input: SetInput,
+    suggestion: SetInput?,
     enabled: Boolean,
+    restGuardActive: Boolean,
+    restGuardArmed: Boolean,
+    restGuardArmedKey: Long?,
+    remainingRestMillis: Long,
     onInput: (SetInputField, String) -> Unit,
     onLog: () -> Unit,
     firstFieldModifier: Modifier,
 ) {
     val hasWeight = input.type.hasWeightField
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val hasManualEdit = input.weight.isNotBlank() || input.measure.isNotBlank()
+    val hasUntouchedSuggestion = suggestion != null && !hasManualEdit
+
+    var armedFraction by remember(restGuardArmed, restGuardArmedKey) { mutableFloatStateOf(if (restGuardArmed) 1f else 0f) }
+    LaunchedEffect(restGuardArmed, restGuardArmedKey) {
+        if (!restGuardArmed) {
+            armedFraction = 0f
+            return@LaunchedEffect
+        }
+        val steps = 40
+        val stepDelay = REST_GUARD_ARMED_MILLIS / steps
+        for (step in steps downTo 0) {
+            armedFraction = step.toFloat() / steps.toFloat()
+            if (step > 0) delay(stepDelay)
+        }
+    }
+
+    val containerModifier = if (restGuardArmed) {
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(FittyTheme.colors.guardArmedRowBg)
+            .border(1.dp, FittyTheme.colors.primaryBorder, MaterialTheme.shapes.medium)
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+    } else {
+        Modifier.fillMaxWidth()
+    }
+
+    Column(
+        modifier = containerModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(number.toString(), Modifier.width(30.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SetFields(
-            input = input,
-            onFieldChange = onInput,
-            enabled = enabled,
-            weightModifier = Modifier.weight(1f).then(firstFieldModifier).testTag("workout-weight-$number")
-                .semantics { contentDescription = "Вес, подход $number" },
-            measureModifier = Modifier.weight(1f)
-                .then(if (hasWeight) Modifier else firstFieldModifier)
-                .testTag("workout-${input.type.measureTag}-$number")
-                .semantics { contentDescription = "${input.type.measureLabel}, подход $number" },
-            showLabels = false,
-        )
-        FilledTonalIconButton(
-            onClick = onLog,
-            enabled = enabled,
-            modifier = Modifier.width(48.dp).semantics { contentDescription = "Записать подход $number" },
-        ) { FittyGlyph(FittyIcon.Check) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(number.toString(), Modifier.width(30.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SetFields(
+                input = input,
+                onFieldChange = onInput,
+                enabled = enabled,
+                weightModifier = Modifier.weight(1f).then(firstFieldModifier).testTag("workout-weight-$number")
+                    .semantics { contentDescription = "Вес, подход $number" },
+                measureModifier = Modifier.weight(1f)
+                    .then(if (hasWeight) Modifier else firstFieldModifier)
+                    .testTag("workout-${input.type.measureTag}-$number")
+                    .semantics { contentDescription = "${input.type.measureLabel}, подход $number" },
+                showLabels = false,
+                suggestion = suggestion,
+            )
+            SetConfirmButton(
+                number = number,
+                enabled = enabled,
+                hasUntouchedSuggestion = hasUntouchedSuggestion,
+                hasManualEdit = hasManualEdit,
+                restGuardActive = restGuardActive,
+                restGuardArmed = restGuardArmed,
+                armedFraction = armedFraction,
+                onClick = onLog,
+            )
+        }
+        AnimatedVisibility(visible = restGuardArmed) {
+            val restSeconds = ((remainingRestMillis + 999L) / 1_000L).toInt().coerceAtLeast(0)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("workout-rest-guard-strip"),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "Идёт отдых ${formatRestDuration(restSeconds)} — нажмите ✓ ещё раз",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(armedFraction.coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SetConfirmButton(
+    number: Int,
+    enabled: Boolean,
+    hasUntouchedSuggestion: Boolean,
+    hasManualEdit: Boolean,
+    restGuardActive: Boolean,
+    restGuardArmed: Boolean,
+    armedFraction: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val description = when {
+        restGuardArmed -> "Подтвердить запись подхода $number во время отдыха"
+        restGuardActive && hasManualEdit -> "Идёт отдых — нажмите дважды, чтобы записать изменённый подход $number"
+        restGuardActive -> "Идёт отдых — нажмите дважды, чтобы записать подход $number"
+        hasUntouchedSuggestion -> "Принять подсказку, подход $number"
+        else -> "Записать подход $number"
+    }
+    val bgColor = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+        restGuardArmed -> MaterialTheme.colorScheme.primary
+        restGuardActive && hasManualEdit -> FittyTheme.colors.guardEditedSurface
+        restGuardActive -> FittyTheme.colors.guardSurface
+        hasUntouchedSuggestion -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val fgColor = when {
+        !enabled -> FittyTheme.colors.textDisabled
+        restGuardArmed -> MaterialTheme.colorScheme.onPrimary
+        restGuardActive && hasManualEdit -> FittyTheme.colors.guardEditedIcon
+        restGuardActive -> FittyTheme.colors.guardIcon
+        hasUntouchedSuggestion -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onPrimary
+    }
+    val borderColor = when {
+        !enabled -> null
+        restGuardArmed -> null
+        restGuardActive && hasManualEdit -> FittyTheme.colors.guardEditedBorder
+        restGuardActive -> FittyTheme.colors.guardBorder
+        hasUntouchedSuggestion -> FittyTheme.colors.primaryBorder
+        else -> null
+    }
+    val dashedGuard = enabled && restGuardActive && !restGuardArmed && !hasManualEdit
+    val ringColor = MaterialTheme.colorScheme.primary
+
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(bgColor)
+            .then(
+                when {
+                    dashedGuard && borderColor != null -> Modifier.drawBehind {
+                        val stroke = 1.5.dp.toPx()
+                        drawCircle(
+                            color = borderColor,
+                            radius = size.minDimension / 2f - stroke,
+                            style = Stroke(
+                                width = stroke,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
+                            ),
+                        )
+                    }
+                    borderColor != null -> Modifier.border(1.5.dp, borderColor, CircleShape)
+                    else -> Modifier
+                },
+            )
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .testTag("workout-log-set-$number")
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (restGuardArmed && armedFraction > 0f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val stroke = 3.dp.toPx()
+                val inset = stroke / 2f
+                drawArc(
+                    color = ringColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f * armedFraction.coerceIn(0f, 1f),
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - stroke, size.height - stroke),
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+        }
+        CompositionLocalProvider(LocalContentColor provides fgColor) {
+            if (restGuardActive && !restGuardArmed) {
+                Text(
+                    text = "⏳",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = fgColor,
+                )
+            } else {
+                FittyGlyph(FittyIcon.Check)
+            }
+        }
     }
 }
 
@@ -1053,13 +1285,28 @@ private fun LoggedSetRow(number: Int, set: LoggedSet, onEdit: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(number.toString(), Modifier.width(30.dp).padding(start = 8.dp))
+            Text(number.toString(), Modifier.width(30.dp).padding(start = 8.dp), color = MaterialTheme.colorScheme.onPrimaryContainer)
             val input = set.result.toInput()
             if (set.result is SetResult.WeightAndReps) {
-                Text(input.weight, Modifier.weight(1f).testTag("workout-logged-weight-$number"))
+                Text(input.weight, Modifier.weight(1f).testTag("workout-logged-weight-$number"), color = MaterialTheme.colorScheme.onSurface)
             }
-            Text(input.measure, Modifier.weight(1f).testTag("workout-logged-${input.type.measureTag}-$number"))
-            Row(Modifier.width(48.dp), horizontalArrangement = Arrangement.Center) { FittyGlyph(FittyIcon.Check) }
+            Text(input.measure, Modifier.weight(1f).testTag("workout-logged-${input.type.measureTag}-$number"), color = MaterialTheme.colorScheme.onSurface)
+            Box(
+                modifier = Modifier.width(48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(FittyTheme.colors.badgeDone),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onPrimaryContainer) {
+                        FittyGlyph(FittyIcon.Check)
+                    }
+                }
+            }
         }
     }
 }

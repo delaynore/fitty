@@ -66,6 +66,7 @@ internal interface WorkoutsRepository {
     val history: Flow<List<WorkoutSummary>>
     suspend fun hasInProgressWorkout(): Boolean
     fun observeWorkout(id: Long): Flow<WorkoutSession?>
+    suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> = emptyMap()
     suspend fun startWorkout(dayId: Long): Long?
     suspend fun replaceExercise(
         sessionId: Long,

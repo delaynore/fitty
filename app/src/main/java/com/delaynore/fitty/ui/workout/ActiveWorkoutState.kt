@@ -35,6 +35,14 @@ import kotlinx.coroutines.launch
 
 private const val UNDO_MILLIS = 5_000L
 internal const val REST_DURATION_MILLIS = WorkoutPreferences.DEFAULT_REST_SECONDS * 1_000L
+internal const val REST_GUARD_ARMED_MILLIS = 4_000L
+
+internal data class RestGuardArmed(
+    val exerciseId: Long,
+    val position: Int,
+    val armedAtMillis: Long,
+    val expiresAtMillis: Long,
+)
 
 private class EphemeralWorkoutPreferencesStore(
     initial: WorkoutPreferences = WorkoutPreferences(),
@@ -86,12 +94,38 @@ internal data class WorkoutUiState(
     val restDeadlineMillis: Long? = null,
     val restTotalDurationMillis: Long = REST_DURATION_MILLIS,
     val restOwnerExerciseId: Long? = null,
+    val restGuardArmed: RestGuardArmed? = null,
     val restDefaultSeconds: Int = WorkoutPreferences.DEFAULT_REST_SECONDS,
     val restAutoStart: Boolean = true,
     val sessionDurationTargets: Map<Long, Int?> = emptyMap(),
+    val firstSetSuggestions: Map<Long, SetResult> = emptyMap(),
     val setTimer: SetTimer? = null,
 ) {
     fun rows(exerciseId: Long) = rowsByExercise[exerciseId] ?: WorkoutRowDrafts()
+
+    fun suggestionFor(exercise: WorkoutExercise, position: Int): SetInput? {
+        val previous = exercise.sets
+            .filter { it.position < position }
+            .maxByOrNull { it.position }
+            ?: exercise.sets.maxByOrNull { it.position }
+        if (previous != null) return previous.result.toInput()
+        return firstSetSuggestions[exercise.id]?.takeIf { it.type == exercise.type }?.toInput()
+    }
+
+    fun manualDraftExercises(): List<WorkoutExercise> {
+        val exercises = session?.exercises ?: return emptyList()
+        return exercises.filter { exercise ->
+            val loggedPositions = exercise.sets.mapTo(mutableSetOf()) { it.position }
+            val drafts = rows(exercise.id).inputs
+            drafts.any { (pos, input) ->
+                pos !in loggedPositions &&
+                    pos !in exercise.removedPositions &&
+                    (input.weight.isNotBlank() || input.measure.isNotBlank())
+            }
+        }
+    }
+
+    fun hasManualDraft(): Boolean = manualDraftExercises().isNotEmpty()
 }
 
 internal sealed interface WorkoutEvent { data class Finished(val sessionId: Long) : WorkoutEvent }
@@ -115,6 +149,7 @@ internal class ActiveWorkoutState(
     )
     val uiState = state.asStateFlow()
     private var sessionJob: Job? = null
+    private var restGuardJob: Job? = null
     private var nextEditVersion = 0L
 
     init {
@@ -161,10 +196,18 @@ internal class ActiveWorkoutState(
             setTimer = timer,
         )
         sessionJob = scope.launch {
+            refreshFirstSetSuggestions(id)
             workouts.observeWorkout(id).collect { workout ->
                 validateSetTimer(id, workout)
                 showSession(workout)
             }
+        }
+    }
+
+    private suspend fun refreshFirstSetSuggestions(sessionId: Long) {
+        val suggestions = runCatching { workouts.firstSetSuggestions(sessionId) }.getOrDefault(emptyMap())
+        if (state.value.sessionId == sessionId) {
+            state.update { it.copy(firstSetSuggestions = suggestions) }
         }
     }
 
@@ -270,6 +313,7 @@ internal class ActiveWorkoutState(
     }
 
     fun resetRestTimer() {
+        clearRestGuard()
         state.update {
             it.copy(
                 restDeadlineMillis = null,
@@ -277,6 +321,38 @@ internal class ActiveWorkoutState(
             )
         }
         saveTimers(timers.copy(restTimer = null))
+    }
+
+    private fun clearRestGuard() {
+        restGuardJob?.cancel()
+        restGuardJob = null
+        if (state.value.restGuardArmed != null) {
+            state.update { it.copy(restGuardArmed = null) }
+        }
+    }
+
+    private fun armRestGuard(exerciseId: Long, position: Int) {
+        val now = timerClock()
+        val armed = RestGuardArmed(
+            exerciseId = exerciseId,
+            position = position,
+            armedAtMillis = now,
+            expiresAtMillis = now + REST_GUARD_ARMED_MILLIS,
+        )
+        restGuardJob?.cancel()
+        state.update { it.copy(restGuardArmed = armed) }
+        restGuardJob = scope.launch {
+            delay(REST_GUARD_ARMED_MILLIS)
+            state.update { current ->
+                if (current.restGuardArmed == armed) current.copy(restGuardArmed = null) else current
+            }
+        }
+    }
+
+    fun isRestGuardActiveFor(exerciseId: Long): Boolean {
+        val current = state.value
+        val deadline = current.restDeadlineMillis ?: return false
+        return current.restOwnerExerciseId == exerciseId && remainingRestMillis(deadline) > 0L
     }
 
     fun expireRestTimer(deadline: Long) {
@@ -391,6 +467,7 @@ internal class ActiveWorkoutState(
     }
 
     fun selectExercise(index: Int) {
+        clearRestGuard()
         val clamped = state.value.session?.exercises?.takeIf { it.isNotEmpty() }?.let {
             index.coerceIn(0, it.lastIndex)
         } ?: index.coerceAtLeast(0)
@@ -404,6 +481,7 @@ internal class ActiveWorkoutState(
             if (!workouts.replaceExercise(sessionId, exerciseId, replacement)) return@save false
             if (state.value.sessionId != sessionId) return@save true
             clearReplacedSlotState(exerciseId)
+            refreshFirstSetSuggestions(sessionId)
             true
         }
     }
@@ -414,12 +492,14 @@ internal class ActiveWorkoutState(
             if (!workouts.revertWorkoutExercise(sessionId, exerciseId)) return@save false
             if (state.value.sessionId != sessionId) return@save true
             clearReplacedSlotState(exerciseId)
+            refreshFirstSetSuggestions(sessionId)
             true
         }
     }
 
     private fun clearReplacedSlotState(exerciseId: Long) {
         if (state.value.setTimer?.exerciseId == exerciseId) discardSetTimer()
+        if (state.value.restGuardArmed?.exerciseId == exerciseId) clearRestGuard()
         state.update {
             val activeExerciseId = it.session?.exercises?.getOrNull(it.exerciseIndex)?.id
             it.copy(
@@ -427,6 +507,8 @@ internal class ActiveWorkoutState(
                 pendingRemovals = it.pendingRemovals.filterNot { row -> row.exerciseId == exerciseId },
                 savedPosition = if (activeExerciseId == exerciseId) null else it.savedPosition,
                 editingSet = it.editingSet?.takeUnless { edit -> edit.exerciseId == exerciseId },
+                restOwnerExerciseId = if (it.restOwnerExerciseId == exerciseId) null else it.restOwnerExerciseId,
+                sessionDurationTargets = it.sessionDurationTargets - exerciseId,
             )
         }
     }
@@ -457,12 +539,34 @@ internal class ActiveWorkoutState(
         val current = state.value
         if (sessionId != current.sessionId || current.saving) return
         if (current.setTimer?.let { it.matches(exercise) && it.position == position } == true) return
-        val input = current.rows(exercise.id).inputs[position] ?: SetInput(exercise.type)
-        val set = input.toLoggedSet(position)
+        val draft = current.rows(exercise.id).inputs[position] ?: SetInput(exercise.type)
+        val suggestion = current.suggestionFor(exercise, position)
+        val effective = if (suggestion != null) {
+            SetInput(
+                type = exercise.type,
+                weight = draft.weight.ifBlank { suggestion.weight },
+                measure = draft.measure.ifBlank { suggestion.measure },
+            )
+        } else {
+            draft
+        }
+        val set = effective.toLoggedSet(position)
         if (set == null) {
-            updateRows(exercise.id) { it.copy(inputs = it.inputs + (position to input.validate())) }
+            updateRows(exercise.id) { it.copy(inputs = it.inputs + (position to effective.validate().copy(weight = draft.weight, measure = draft.measure))) }
             return
         }
+        if (isRestGuardActiveFor(exercise.id)) {
+            val armed = current.restGuardArmed
+            val isArmedForRow = armed != null &&
+                armed.exerciseId == exercise.id &&
+                armed.position == position &&
+                timerClock() < armed.expiresAtMillis
+            if (!isArmedForRow) {
+                armRestGuard(exercise.id, position)
+                return
+            }
+        }
+        clearRestGuard()
         save("Не удалось записать подход") {
             if (!persistSet(sessionId, exercise, set)) return@save false
             if (state.value.sessionId == sessionId) state.update { it.copy(savedPosition = set.position) }

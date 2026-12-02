@@ -26,7 +26,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -48,6 +52,8 @@ internal fun DraftTextField(
     isError: Boolean = false,
     supportingText: @Composable (() -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    dashedBorder: Boolean = false,
+    highlightedBorder: Boolean = false,
 ) {
     // The field owns selection and IME composition. Only a new draft resets the buffer.
     var field by remember(resetKey) { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
@@ -58,7 +64,8 @@ internal fun DraftTextField(
     val textStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor)
     val borderColor = when {
         isError -> MaterialTheme.colorScheme.error
-        focused -> MaterialTheme.colorScheme.primary
+        focused || highlightedBorder -> MaterialTheme.colorScheme.primary
+        dashedBorder -> FittyTheme.colors.outlineStrong
         else -> MaterialTheme.colorScheme.outlineVariant
     }
     val containerColor = if (isError) {
@@ -67,6 +74,7 @@ internal fun DraftTextField(
         MaterialTheme.colorScheme.background
     }
     val cursorColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val useDashed = dashedBorder && !focused && !highlightedBorder && !isError
 
     BasicTextField(
         value = field,
@@ -116,7 +124,24 @@ internal fun DraftTextField(
                         .heightIn(min = if (effectiveMinLines > 1) (effectiveMinLines * 24 + 14).dp else 38.dp)
                         .clip(MaterialTheme.shapes.small)
                         .background(containerColor)
-                        .border(1.5.dp, borderColor, MaterialTheme.shapes.small)
+                        .then(
+                            if (useDashed) {
+                                Modifier.drawBehind {
+                                    val strokeWidth = 1.5.dp.toPx()
+                                    val radius = 12.dp.toPx()
+                                    drawRoundRect(
+                                        color = borderColor,
+                                        cornerRadius = CornerRadius(radius, radius),
+                                        style = Stroke(
+                                            width = strokeWidth,
+                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+                                        ),
+                                    )
+                                }
+                            } else {
+                                Modifier.border(1.5.dp, borderColor, MaterialTheme.shapes.small)
+                            },
+                        )
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                     contentAlignment = if (effectiveMinLines > 1) Alignment.TopStart else Alignment.CenterStart,
                 ) {
