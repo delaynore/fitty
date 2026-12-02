@@ -194,7 +194,7 @@ private fun WorkoutContent(
             CircularProgressIndicator(Modifier.padding(20.dp))
         } else {
             val catalogId = exercise.catalogExerciseId
-            val canReplace = catalogId != null && !exercise.hasEverLoggedSet
+            val canReplace = catalogId != null && exercise.sets.isEmpty()
             val activeReplacement = replacement?.takeIf { it.exerciseId == exercise.id && it.catalogId == catalogId }
             WorkoutHeader(
                 exercise = exercise,

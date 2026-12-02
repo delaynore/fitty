@@ -18,6 +18,14 @@ internal data class WorkoutSummary(
 
 internal data class LoggedSet(val position: Int, val result: SetResult, val id: Long = 0)
 
+internal data class OriginalWorkoutExercise(
+    val catalogExerciseId: String?,
+    val name: String,
+    val type: ExerciseType,
+    val recommendedSets: Int? = null,
+    val goal: ExerciseGoal? = null,
+)
+
 internal data class WorkoutExercise(
     val id: Long,
     val name: String,
@@ -28,6 +36,7 @@ internal data class WorkoutExercise(
     val catalogExerciseId: String? = null,
     val type: ExerciseType = ExerciseType.WEIGHT_AND_REPS,
     val hasEverLoggedSet: Boolean = false,
+    val originalExercise: OriginalWorkoutExercise? = null,
 )
 
 internal data class RemovedWorkoutSet(val set: LoggedSet?)
@@ -61,9 +70,9 @@ internal interface WorkoutsRepository {
     suspend fun replaceExercise(
         sessionId: Long,
         exerciseId: Long,
-        sourceCatalogId: String,
         replacement: CatalogExercise,
     ): Boolean
+    suspend fun revertWorkoutExercise(sessionId: Long, exerciseId: Long): Boolean
     suspend fun logSet(sessionId: Long, expectedExercise: WorkoutExercise, set: LoggedSet): Boolean
     suspend fun updateInProgressSet(sessionId: Long, exerciseId: Long, set: LoggedSet): Boolean
     suspend fun removeSetPosition(

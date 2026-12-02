@@ -13,6 +13,8 @@ import com.delaynore.fitty.data.local.WorkoutSessionEntity
 import com.delaynore.fitty.data.local.goal
 import com.delaynore.fitty.data.local.orderedExercises
 import com.delaynore.fitty.data.local.runStorageOperation
+import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
+import com.delaynore.fitty.domain.transferWorkoutGoal
 import kotlinx.coroutines.flow.map
 
 internal class RoomWorkoutsRepository(
@@ -46,6 +48,7 @@ internal class RoomWorkoutsRepository(
                         catalogExerciseId = exercise.exercise.catalogExerciseId,
                         type = exercise.exercise.type,
                         hasEverLoggedSet = exercise.exercise.hasEverLoggedSet,
+                        originalExercise = exercise.exercise.originalExercise,
                     )
                 },
             )
@@ -82,16 +85,29 @@ internal class RoomWorkoutsRepository(
     override suspend fun replaceExercise(
         sessionId: Long,
         exerciseId: Long,
-        sourceCatalogId: String,
         replacement: CatalogExercise,
     ): Boolean = runStorageOperation { database.withTransaction {
         val exercise = inProgressExercise(sessionId, exerciseId) ?: return@withTransaction false
-        if (exercise.hasEverLoggedSet || exercise.catalogExerciseId != sourceCatalogId ||
-            replacement.id == sourceCatalogId
+        if (workouts.hasLoggedSetsForExercise(exerciseId) ||
+            !replacement.isEligibleWorkoutReplacementFor(exercise.type, exercise.catalogExerciseId)
         ) return@withTransaction false
 
-        val goal = exercise.goal.takeIf { exercise.type == replacement.type }
-        val updated = exercise.copy(
+        val withOriginal = if (exercise.originalName == null) {
+            exercise.copy(
+                originalCatalogExerciseId = exercise.catalogExerciseId,
+                originalName = exercise.name,
+                originalType = exercise.type,
+                originalRecommendedSets = exercise.recommendedSets,
+                originalRecommendedRepetitions = exercise.recommendedRepetitions,
+                originalRecommendedRepetitionsMax = exercise.recommendedRepetitionsMax,
+                originalRecommendedDurationSeconds = exercise.recommendedDurationSeconds,
+                originalRecommendedDistanceMeters = exercise.recommendedDistanceMeters,
+            )
+        } else {
+            exercise
+        }
+        val goal = transferWorkoutGoal(exercise.goal, exercise.type, replacement.type)
+        val updated = withOriginal.copy(
             name = replacement.name,
             catalogExerciseId = replacement.id,
             type = replacement.type,
@@ -100,6 +116,36 @@ internal class RoomWorkoutsRepository(
         workouts.clearRemovedSetPositions(exerciseId)
         true
     } }
+
+    override suspend fun revertWorkoutExercise(sessionId: Long, exerciseId: Long): Boolean =
+        runStorageOperation { database.withTransaction {
+            val exercise = inProgressExercise(sessionId, exerciseId) ?: return@withTransaction false
+            if (workouts.hasLoggedSetsForExercise(exerciseId)) return@withTransaction false
+            val originalName = exercise.originalName ?: return@withTransaction false
+            val originalType = exercise.originalType ?: return@withTransaction false
+
+            val restored = exercise.copy(
+                catalogExerciseId = exercise.originalCatalogExerciseId,
+                name = originalName,
+                type = originalType,
+                recommendedSets = exercise.originalRecommendedSets,
+                recommendedRepetitions = exercise.originalRecommendedRepetitions,
+                recommendedRepetitionsMax = exercise.originalRecommendedRepetitionsMax,
+                recommendedDurationSeconds = exercise.originalRecommendedDurationSeconds,
+                recommendedDistanceMeters = exercise.originalRecommendedDistanceMeters,
+                originalCatalogExerciseId = null,
+                originalName = null,
+                originalType = null,
+                originalRecommendedSets = null,
+                originalRecommendedRepetitions = null,
+                originalRecommendedRepetitionsMax = null,
+                originalRecommendedDurationSeconds = null,
+                originalRecommendedDistanceMeters = null,
+            )
+            if (workouts.updateExercise(restored) != 1) return@withTransaction false
+            workouts.clearRemovedSetPositions(exerciseId)
+            true
+        } }
 
     override suspend fun logSet(sessionId: Long, expectedExercise: WorkoutExercise, set: LoggedSet): Boolean {
         if (!set.isValid()) return false
@@ -208,10 +254,34 @@ internal class RoomWorkoutsRepository(
     }
 
     private val WorkoutExerciseEntity.goal: ExerciseGoal?
-        get() = type.restoreGoal(recommendedRepetitions, recommendedDurationSeconds, recommendedDistanceMeters)
+        get() = type.restoreGoal(
+            repetitions = recommendedRepetitions,
+            seconds = recommendedDurationSeconds,
+            meters = recommendedDistanceMeters,
+            repetitionsMax = recommendedRepetitionsMax,
+        )
+
+    private val WorkoutExerciseEntity.originalExercise: OriginalWorkoutExercise?
+        get() {
+            val savedName = originalName ?: return null
+            val savedType = originalType ?: return null
+            return OriginalWorkoutExercise(
+                catalogExerciseId = originalCatalogExerciseId,
+                name = savedName,
+                type = savedType,
+                recommendedSets = originalRecommendedSets,
+                goal = savedType.restoreGoal(
+                    repetitions = originalRecommendedRepetitions,
+                    seconds = originalRecommendedDurationSeconds,
+                    meters = originalRecommendedDistanceMeters,
+                    repetitionsMax = originalRecommendedRepetitionsMax,
+                ),
+            )
+        }
 
     private fun WorkoutExerciseEntity.withGoal(goal: ExerciseGoal?) = copy(
         recommendedRepetitions = (goal as? ExerciseGoal.Repetitions)?.repetitions,
+        recommendedRepetitionsMax = (goal as? ExerciseGoal.Repetitions)?.maxRepetitions,
         recommendedDurationSeconds = (goal as? ExerciseGoal.Duration)?.seconds,
         recommendedDistanceMeters = (goal as? ExerciseGoal.Distance)?.meters,
     )

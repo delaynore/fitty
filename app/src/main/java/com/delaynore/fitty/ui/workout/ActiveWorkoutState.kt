@@ -140,7 +140,7 @@ internal class ActiveWorkoutState(
         val replacement = current.replacement
         if (replacement != null && (
                 selected?.id != replacement.exerciseId || selected.catalogExerciseId != replacement.catalogId ||
-                    selected.hasEverLoggedSet || workout.summary.finishedAtMillis != null
+                    selected.sets.isNotEmpty() || workout.summary.finishedAtMillis != null
             )
         ) closeReplacement()
 
@@ -148,7 +148,12 @@ internal class ActiveWorkoutState(
         val previousExercises = current.session?.exercises.orEmpty().associateBy(WorkoutExercise::id)
         val replaced = workout?.exercises.orEmpty().mapNotNull { exercise ->
             val previous = previousExercises[exercise.id] ?: return@mapNotNull null
-            exercise.id.takeIf { previous.catalogExerciseId != exercise.catalogExerciseId || previous.type != exercise.type }
+            exercise.id.takeIf {
+                previous.catalogExerciseId != exercise.catalogExerciseId ||
+                    previous.type != exercise.type ||
+                    previous.name != exercise.name ||
+                    previous.originalExercise != exercise.originalExercise
+            }
         }.toSet()
         state.update {
             it.copy(
@@ -156,6 +161,8 @@ internal class ActiveWorkoutState(
                 sessionLoaded = true,
                 rowsByExercise = it.rowsByExercise - replaced,
                 pendingRemovals = it.pendingRemovals.filterNot { row -> row.exerciseId in replaced },
+                savedPosition = if (selected?.id in replaced) null else it.savedPosition,
+                editingSet = it.editingSet?.takeUnless { edit -> edit.exerciseId in replaced },
             )
         }
     }
@@ -276,7 +283,7 @@ internal class ActiveWorkoutState(
         val workout = current.session?.takeIf { it.summary.finishedAtMillis == null } ?: return
         val exercise = workout.exercises.getOrNull(current.exerciseIndex) ?: return
         val catalogId = exercise.catalogExerciseId ?: return
-        if (current.saving || exercise.hasEverLoggedSet || current.replacement != null) return
+        if (current.saving || exercise.sets.isNotEmpty() || current.replacement != null) return
         state.update { it.copy(replacement = WorkoutReplacement(exercise.id, catalogId), error = null) }
         replacementJob = scope.launch {
             catalog.allExercises.collect { exercises ->
@@ -293,21 +300,41 @@ internal class ActiveWorkoutState(
     }
 
     fun replaceExercise(replacement: CatalogExercise) {
-        val sessionId = state.value.sessionId ?: return
         val choice = state.value.replacement ?: return
+        replaceExercise(choice.exerciseId, replacement)
+    }
+
+    fun replaceExercise(exerciseId: Long, replacement: CatalogExercise) {
+        val sessionId = state.value.sessionId ?: return
         save("Не удалось заменить упражнение") {
-            if (!workouts.replaceExercise(sessionId, choice.exerciseId, choice.catalogId, replacement)) return@save false
+            if (!workouts.replaceExercise(sessionId, exerciseId, replacement)) return@save false
             if (state.value.sessionId != sessionId) return@save true
-            if (state.value.setTimer?.exerciseId == choice.exerciseId) discardSetTimer()
-            closeReplacement()
-            state.update {
-                it.copy(
-                    rowsByExercise = it.rowsByExercise - choice.exerciseId,
-                    pendingRemovals = it.pendingRemovals.filterNot { row -> row.exerciseId == choice.exerciseId },
-                    savedPosition = null,
-                )
-            }
+            clearReplacedSlotState(exerciseId)
             true
+        }
+    }
+
+    fun revertExercise(exerciseId: Long) {
+        val sessionId = state.value.sessionId ?: return
+        save("Не удалось вернуть исходное упражнение") {
+            if (!workouts.revertWorkoutExercise(sessionId, exerciseId)) return@save false
+            if (state.value.sessionId != sessionId) return@save true
+            clearReplacedSlotState(exerciseId)
+            true
+        }
+    }
+
+    private fun clearReplacedSlotState(exerciseId: Long) {
+        if (state.value.setTimer?.exerciseId == exerciseId) discardSetTimer()
+        closeReplacement()
+        state.update {
+            val activeExerciseId = it.session?.exercises?.getOrNull(it.exerciseIndex)?.id
+            it.copy(
+                rowsByExercise = it.rowsByExercise - exerciseId,
+                pendingRemovals = it.pendingRemovals.filterNot { row -> row.exerciseId == exerciseId },
+                savedPosition = if (activeExerciseId == exerciseId) null else it.savedPosition,
+                editingSet = it.editingSet?.takeUnless { edit -> edit.exerciseId == exerciseId },
+            )
         }
     }
 

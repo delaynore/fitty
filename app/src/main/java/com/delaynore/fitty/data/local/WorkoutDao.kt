@@ -48,6 +48,15 @@ internal data class WorkoutExerciseEntity(
     val recommendedDistanceMeters: Double? = null,
     @ColumnInfo(defaultValue = "0") val hasEverLoggedSet: Boolean = false,
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val recommendedRepetitionsMax: Int? = null,
+    val originalCatalogExerciseId: String? = null,
+    val originalName: String? = null,
+    val originalType: ExerciseType? = null,
+    val originalRecommendedSets: Int? = null,
+    val originalRecommendedRepetitions: Int? = null,
+    val originalRecommendedRepetitionsMax: Int? = null,
+    val originalRecommendedDurationSeconds: Int? = null,
+    val originalRecommendedDistanceMeters: Double? = null,
 )
 
 @Entity(
@@ -159,6 +168,9 @@ internal interface WorkoutDao {
 
     @Query("DELETE FROM logged_sets WHERE id = :id")
     suspend fun deleteInProgressSet(id: Long): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM logged_sets WHERE exerciseId = :exerciseId)")
+    suspend fun hasLoggedSetsForExercise(exerciseId: Long): Boolean
 
     @Query("SELECT EXISTS(SELECT 1 FROM logged_sets JOIN workout_exercises ON logged_sets.exerciseId = workout_exercises.id WHERE workout_exercises.sessionId = :sessionId)")
     suspend fun hasLoggedSets(sessionId: Long): Boolean
