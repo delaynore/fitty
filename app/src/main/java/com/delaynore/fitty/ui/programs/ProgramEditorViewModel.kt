@@ -13,15 +13,26 @@ import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.workouts.InProgressWorkout
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.DAY_NAME_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.DistanceDisplayUnit
+import com.delaynore.fitty.domain.ExerciseTargetValidation
 import com.delaynore.fitty.domain.LightTargetResult
+import com.delaynore.fitty.domain.LightWeekHint
 import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.TargetValidationError
+import com.delaynore.fitty.domain.TargetValidationResult
+import com.delaynore.fitty.domain.autoDistanceDisplayUnit
 import com.delaynore.fitty.domain.calculateLightTarget
+import com.delaynore.fitty.domain.formatDecimal
 import com.delaynore.fitty.domain.inputText
 import com.delaynore.fitty.domain.normalizeSingleLineInput
-import com.delaynore.fitty.domain.parseGoal
 import com.delaynore.fitty.domain.trimmedGraphemeCount
 import com.delaynore.fitty.domain.validateDayName
+import com.delaynore.fitty.domain.validateDistanceInput
+import com.delaynore.fitty.domain.validateDurationInput
+import com.delaynore.fitty.domain.validateExactRepetitions
 import com.delaynore.fitty.domain.validateProgramName
+import com.delaynore.fitty.domain.validateRepetitionsRange
+import com.delaynore.fitty.domain.validateSets
 import com.delaynore.fitty.ui.UNDO_SNACKBAR_DURATION_MS
 import com.delaynore.fitty.ui.consumePendingEvent
 import com.delaynore.fitty.ui.launchPersistenceSave
@@ -32,61 +43,169 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+internal enum class RepsTargetMode {
+    EXACT,
+    RANGE,
+    NONE,
+}
+
 internal data class ExerciseDraft(
     val id: Long,
     val name: String,
     val sets: String = "",
     val target: String = "",
+    val targetMax: String = "",
+    val repsMode: RepsTargetMode = RepsTargetMode.EXACT,
+    val distanceUnit: DistanceDisplayUnit = DistanceDisplayUnit.METERS,
     val catalogExerciseId: String? = null,
     val type: ExerciseType = ExerciseType.WEIGHT_AND_REPS,
     val progressionEnabled: Boolean = type.usesRepetitions,
     val lightManualOverride: Boolean = false,
     val lightRecommendedSets: Int? = null,
     val lightGoal: ExerciseGoal? = null,
+    val lightSets: String = "",
+    val lightTarget: String = "",
+    val lightTargetMax: String = "",
+    val lightRepsMode: RepsTargetMode = RepsTargetMode.EXACT,
+    val lightDistanceUnit: DistanceDisplayUnit = DistanceDisplayUnit.METERS,
+    val lightHint: LightWeekHint? = null,
+    val lightAutoPaused: Boolean = false,
 ) {
-    val valid: Boolean
-        get() = name.isNotBlank() && sets.validRecommendation() && validTarget
+    val heavyValidation: ExerciseTargetValidation
+        get() = validateTargetSide(type, sets, target, targetMax, repsMode, distanceUnit)
 
-    val goal get() = type.parseGoal(target)
-    val validTarget get() = target.isBlank() || goal != null
+    val lightValidation: ExerciseTargetValidation
+        get() = if (lightManualOverride) {
+            validateTargetSide(type, lightSets, lightTarget, lightTargetMax, lightRepsMode, lightDistanceUnit)
+        } else {
+            ExerciseTargetValidation(
+                sets = TargetValidationResult(value = lightRecommendedSets),
+                goal = TargetValidationResult(value = lightGoal),
+            )
+        }
+
+    val valid: Boolean
+        get() = name.isNotBlank() && heavyValidation.isValid && (!lightManualOverride || lightValidation.isValid)
+
+    val goal: ExerciseGoal? get() = heavyValidation.goal.value
+    val validTarget: Boolean get() = heavyValidation.goal.isValid
+
+    val effectiveLightSets: Int?
+        get() = if (lightManualOverride) lightValidation.sets.value else lightRecommendedSets
+
+    val effectiveLightGoal: ExerciseGoal?
+        get() = if (lightManualOverride) lightValidation.goal.value else lightGoal
 
     fun withRecalculatedLight(rule: LightWeekRule): ExerciseDraft {
         if (lightManualOverride) return this
+        val heavy = heavyValidation
         val result = calculateLightTarget(
             type = type,
-            heavySets = sets.trim().toIntOrNull(),
-            heavyGoal = goal,
+            heavySets = heavy.sets.value,
+            heavyGoal = heavy.goal.value,
             rule = rule,
             progressionEnabled = progressionEnabled,
-            heavyValid = sets.validRecommendation() && validTarget,
+            heavyValid = heavy.isValid,
         )
         return when (result) {
-            is LightTargetResult.Computed -> copy(
-                lightRecommendedSets = result.sets,
-                lightGoal = result.goal,
+            is LightTargetResult.Computed -> {
+                val unit = (result.goal as? ExerciseGoal.Distance)?.let { autoDistanceDisplayUnit(it.meters) }
+                    ?: DistanceDisplayUnit.METERS
+                copy(
+                    lightRecommendedSets = result.sets,
+                    lightGoal = result.goal,
+                    lightSets = result.sets?.toString().orEmpty(),
+                    lightTarget = formatGoalPrimaryInput(result.goal, unit),
+                    lightTargetMax = (result.goal as? ExerciseGoal.Repetitions)?.maxRepetitions?.toString().orEmpty(),
+                    lightRepsMode = repsModeFor(result.goal),
+                    lightDistanceUnit = unit,
+                    lightHint = result.hint,
+                    lightAutoPaused = false,
+                )
+            }
+            LightTargetResult.PausedInvalidHeavy -> copy(
+                lightHint = null,
+                lightAutoPaused = true,
             )
-            LightTargetResult.PausedInvalidHeavy -> this
         }
     }
 
     fun withoutAutoLight(): ExerciseDraft =
-        if (lightManualOverride) this else copy(lightRecommendedSets = null, lightGoal = null)
+        if (lightManualOverride) this else copy(
+            lightRecommendedSets = null,
+            lightGoal = null,
+            lightSets = "",
+            lightTarget = "",
+            lightTargetMax = "",
+            lightHint = null,
+            lightAutoPaused = false,
+        )
 
     fun toExercise() = TrainingExercise(
         id = id,
         name = name,
-        recommendedSets = sets.trim().toIntOrNull(),
-        goal = goal,
+        recommendedSets = heavyValidation.sets.value,
+        goal = heavyValidation.goal.value,
         catalogExerciseId = catalogExerciseId,
         type = type,
         progressionEnabled = progressionEnabled,
         lightManualOverride = lightManualOverride,
-        lightRecommendedSets = lightRecommendedSets,
-        lightGoal = lightGoal,
+        lightRecommendedSets = effectiveLightSets,
+        lightGoal = effectiveLightGoal,
     )
 }
 
-internal fun String.validRecommendation() = isBlank() || (trim().toIntOrNull() ?: 0) > 0
+internal fun String.validRecommendation() = validateSets(this).isValid
+
+internal fun TargetValidationError.message(): String = when (this) {
+    TargetValidationError.SETS_INVALID_FORMAT,
+    TargetValidationError.SETS_OUT_OF_RANGE,
+    -> "От 1 до 99 подходов"
+    TargetValidationError.REPS_INVALID -> "Укажи целое число повторений ≥ 1"
+    TargetValidationError.REPS_RANGE_INCOMPLETE -> "Заполни оба поля диапазона"
+    TargetValidationError.REPS_RANGE_ORDER -> "«От» должно быть меньше «до»"
+    TargetValidationError.DURATION_INVALID_FORMAT -> "Укажи время в секундах"
+    TargetValidationError.DURATION_TOO_SHORT -> "Минимум 5 с (0:05)"
+    TargetValidationError.DURATION_INVALID_STEP -> "Время должно быть кратно 5 с"
+    TargetValidationError.DISTANCE_INVALID_FORMAT -> "Укажи корректную дистанцию"
+    TargetValidationError.DISTANCE_TOO_SHORT -> "Минимум 1 м"
+}
+
+private fun validateTargetSide(
+    type: ExerciseType,
+    setsRaw: String,
+    targetRaw: String,
+    targetMaxRaw: String,
+    repsMode: RepsTargetMode,
+    distanceUnit: DistanceDisplayUnit,
+): ExerciseTargetValidation {
+    val sets = validateSets(setsRaw)
+    val goal: TargetValidationResult<ExerciseGoal> = when (type) {
+        ExerciseType.WEIGHT_AND_REPS, ExerciseType.REPS -> when (repsMode) {
+            RepsTargetMode.NONE -> TargetValidationResult()
+            RepsTargetMode.EXACT -> validateExactRepetitions(targetRaw)
+            RepsTargetMode.RANGE -> validateRepetitionsRange(targetRaw, targetMaxRaw)
+        }
+        ExerciseType.DURATION -> validateDurationInput(targetRaw)
+        ExerciseType.DISTANCE -> validateDistanceInput(targetRaw, distanceUnit)
+    }
+    return ExerciseTargetValidation(sets = sets, goal = goal)
+}
+
+private fun repsModeFor(goal: ExerciseGoal?): RepsTargetMode = when (goal) {
+    is ExerciseGoal.Repetitions -> if (goal.maxRepetitions != null) RepsTargetMode.RANGE else RepsTargetMode.EXACT
+    else -> RepsTargetMode.EXACT
+}
+
+private fun formatGoalPrimaryInput(goal: ExerciseGoal?, distanceUnit: DistanceDisplayUnit): String = when (goal) {
+    is ExerciseGoal.Repetitions -> goal.repetitions.toString()
+    is ExerciseGoal.Duration -> goal.seconds.toString()
+    is ExerciseGoal.Distance -> when (distanceUnit) {
+        DistanceDisplayUnit.METERS -> formatDecimal(goal.meters)
+        DistanceDisplayUnit.KILOMETERS -> formatDecimal(goal.meters / 1000.0)
+    }
+    null -> ""
+}
 
 internal data class TrainingDayDraft(val id: Long, val name: String, val exercises: List<ExerciseDraft>) {
     val valid: Boolean
@@ -173,6 +292,7 @@ internal class ProgramEditorViewModel(
     private val workouts: WorkoutsRepository?,
 ) : ViewModel() {
     constructor(programs: ProgramsRepository, clock: () -> Long) : this(programs, clock, null)
+
     private val state = MutableStateFlow(ProgramEditorUiState())
     val uiState = state.asStateFlow()
     private var nextDraftId = -1L
@@ -198,18 +318,31 @@ internal class ProgramEditorViewModel(
         val lightWeekRule = program?.lightWeekRule ?: LightWeekRule.EASIER_SETS
         val days = program?.days.orEmpty().map { day ->
             TrainingDayDraft(day.id, day.name, day.exercises.map { exercise ->
-                ExerciseDraft(
+                val heavyUnit = (exercise.goal as? ExerciseGoal.Distance)?.let { autoDistanceDisplayUnit(it.meters) }
+                    ?: DistanceDisplayUnit.METERS
+                val lightUnit = (exercise.lightGoal as? ExerciseGoal.Distance)?.let { autoDistanceDisplayUnit(it.meters) }
+                    ?: DistanceDisplayUnit.METERS
+                val draft = ExerciseDraft(
                     id = exercise.id,
                     name = exercise.name,
                     sets = exercise.recommendedSets?.toString().orEmpty(),
-                    target = exercise.goal?.inputText().orEmpty(),
+                    target = formatGoalPrimaryInput(exercise.goal, heavyUnit),
+                    targetMax = (exercise.goal as? ExerciseGoal.Repetitions)?.maxRepetitions?.toString().orEmpty(),
+                    repsMode = repsModeFor(exercise.goal),
+                    distanceUnit = heavyUnit,
                     catalogExerciseId = exercise.catalogExerciseId,
                     type = exercise.type,
                     progressionEnabled = exercise.progressionEnabled,
                     lightManualOverride = exercise.lightManualOverride,
                     lightRecommendedSets = exercise.lightRecommendedSets,
                     lightGoal = exercise.lightGoal,
+                    lightSets = exercise.lightRecommendedSets?.toString().orEmpty(),
+                    lightTarget = formatGoalPrimaryInput(exercise.lightGoal, lightUnit),
+                    lightTargetMax = (exercise.lightGoal as? ExerciseGoal.Repetitions)?.maxRepetitions?.toString().orEmpty(),
+                    lightRepsMode = repsModeFor(exercise.lightGoal),
+                    lightDistanceUnit = lightUnit,
                 )
+                if (alternatingWeeks && !draft.lightManualOverride) draft.withRecalculatedLight(lightWeekRule) else draft
             })
         }
         val programId = program?.id ?: 0L
@@ -228,7 +361,9 @@ internal class ProgramEditorViewModel(
                 initialLightWeekRule = lightWeekRule,
                 hasRunningWorkout = programId > 0 && latestInProgress?.matchesProgram(programId, name) == true,
                 pendingDayUndo = null,
+                pendingExerciseUndo = null,
                 editingDayId = null,
+                expandedExerciseId = null,
                 isNewDaySession = false,
                 isCopyDaySession = false,
                 copyDayInitialDraft = null,
@@ -294,6 +429,7 @@ internal class ProgramEditorViewModel(
                 days = it.days + day,
                 pendingDayUndo = null,
                 editingDayId = day.id,
+                expandedExerciseId = null,
                 isNewDaySession = true,
                 isCopyDaySession = false,
                 copyDayInitialDraft = null,
@@ -316,6 +452,7 @@ internal class ProgramEditorViewModel(
                 days = it.days + copy,
                 pendingDayUndo = null,
                 editingDayId = copy.id,
+                expandedExerciseId = null,
                 isNewDaySession = false,
                 isCopyDaySession = true,
                 copyDayInitialDraft = copy,
@@ -403,25 +540,36 @@ internal class ProgramEditorViewModel(
             val updatedDays = current.days.map { day ->
                 if (day.id != current.editingDayId) day
                 else if (newId != null) {
-                    val added = ExerciseDraft(
+                    val base = ExerciseDraft(
                         id = newId,
                         name = exercise.name,
                         catalogExerciseId = exercise.id,
                         type = exercise.type,
                     )
+                    val added = if (current.alternatingWeeks) base.withRecalculatedLight(current.lightWeekRule) else base
                     day.copy(exercises = day.exercises + added)
                 } else {
                     day.copy(exercises = day.exercises.map { draft ->
                         if (draft.id != replaceId) draft else {
                             val sameType = draft.type == exercise.type
-                            draft.copy(
+                            val replaced = draft.copy(
                                 name = exercise.name,
                                 target = if (sameType) draft.target else "",
+                                targetMax = if (sameType) draft.targetMax else "",
+                                repsMode = if (sameType) draft.repsMode else RepsTargetMode.EXACT,
                                 catalogExerciseId = exercise.id,
                                 type = exercise.type,
                                 progressionEnabled = if (sameType) draft.progressionEnabled else exercise.type.usesRepetitions,
+                                lightManualOverride = if (sameType) draft.lightManualOverride else false,
                                 lightGoal = if (sameType) draft.lightGoal else null,
+                                lightTarget = if (sameType) draft.lightTarget else "",
+                                lightTargetMax = if (sameType) draft.lightTargetMax else "",
                             )
+                            if (current.alternatingWeeks && !replaced.lightManualOverride) {
+                                replaced.withRecalculatedLight(current.lightWeekRule)
+                            } else {
+                                replaced
+                            }
                         }
                     })
                 }
@@ -491,8 +639,61 @@ internal class ProgramEditorViewModel(
         }
     }
 
-    fun changeExercise(id: Long, change: (ExerciseDraft) -> ExerciseDraft) = updateDay { day ->
-        day.copy(exercises = day.exercises.map { if (it.id == id) change(it) else it })
+    fun changeExercise(id: Long, change: (ExerciseDraft) -> ExerciseDraft) {
+        state.update { current ->
+            current.copy(
+                days = current.days.map { day ->
+                    if (day.id != current.editingDayId) day else {
+                        day.copy(
+                            exercises = day.exercises.map { ex ->
+                                if (ex.id != id) ex else {
+                                    val updated = change(ex)
+                                    if (current.alternatingWeeks && !updated.lightManualOverride) {
+                                        updated.withRecalculatedLight(current.lightWeekRule)
+                                    } else {
+                                        updated
+                                    }
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun resetExerciseLightToRule(id: Long) {
+        state.update { current ->
+            current.copy(
+                days = current.days.map { day ->
+                    if (day.id != current.editingDayId) day else {
+                        day.copy(
+                            exercises = day.exercises.map { ex ->
+                                if (ex.id != id) ex else {
+                                    ex.copy(lightManualOverride = false)
+                                        .withRecalculatedLight(current.lightWeekRule)
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun enableManualLightForExercise(id: Long) {
+        changeExercise(id) { ex ->
+            ex.copy(
+                lightManualOverride = true,
+                lightSets = ex.sets,
+                lightTarget = ex.target,
+                lightTargetMax = ex.targetMax,
+                lightRepsMode = ex.repsMode,
+                lightDistanceUnit = ex.distanceUnit,
+                lightHint = null,
+                lightAutoPaused = false,
+            )
+        }
     }
 
     fun moveExercise(id: Long, destination: Int) = updateDay { day ->
@@ -507,7 +708,8 @@ internal class ProgramEditorViewModel(
     }
 
     fun finishDay() {
-        if (state.value.editingDay?.valid == true) {
+        val day = state.value.editingDay
+        if (day?.valid == true) {
             state.update {
                 it.copy(
                     expandedExerciseId = null,
@@ -519,7 +721,14 @@ internal class ProgramEditorViewModel(
                 )
             }
         } else {
-            state.update { it.copy(showDayErrors = true, pendingExerciseUndo = null) }
+            val firstInvalidId = day?.exercises?.firstOrNull { !it.valid }?.id
+            state.update {
+                it.copy(
+                    showDayErrors = true,
+                    expandedExerciseId = firstInvalidId ?: it.expandedExerciseId,
+                    pendingExerciseUndo = null,
+                )
+            }
         }
     }
 
@@ -602,9 +811,11 @@ internal class ProgramEditorViewModel(
         }
         val invalidDay = days.firstOrNull { !it.valid }
         if (invalidDay != null) {
+            val firstInvalidExerciseId = invalidDay.exercises.firstOrNull { !it.valid }?.id
             state.update {
                 it.copy(
                     editingDayId = invalidDay.id,
+                    expandedExerciseId = firstInvalidExerciseId,
                     isNewDaySession = false,
                     isCopyDaySession = false,
                     copyDayInitialDraft = null,

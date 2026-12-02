@@ -258,4 +258,93 @@ class ProgramEditorV2Test {
         assertEquals(listOf(101L, addedId), viewModel.uiState.value.editingDay!!.exercises.map { it.id })
         assertNull(viewModel.uiState.value.pendingExerciseUndo)
     }
+
+    @Test
+    fun pairedHeavyLightTargetsAutoRecalculateManualOverrideAndReset() = runTest(dispatcher) {
+        val programs = FakeProgramsRepository()
+        val viewModel = ProgramEditorViewModel(programs, { 0L })
+        viewModel.openEditor(
+            TrainingProgram(
+                id = 1L,
+                name = "Сплит",
+                alternatingWeeks = true,
+                lightWeekRule = com.delaynore.fitty.domain.LightWeekRule.EASIER_SETS,
+                days = listOf(
+                    TrainingDay(
+                        id = 11L,
+                        name = "День 1",
+                        exercises = listOf(
+                            TrainingExercise(
+                                id = 101L,
+                                name = "Жим лёжа",
+                                recommendedSets = 3,
+                                goal = ExerciseGoal.Repetitions(8, 12),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        viewModel.openDay(11L)
+        val initial = viewModel.uiState.value.editingDay!!.exercises.single()
+        assertEquals(3, initial.effectiveLightSets)
+        assertEquals(ExerciseGoal.Repetitions(6, 10), initial.effectiveLightGoal)
+
+        // Manual override preserved across rule change
+        viewModel.changeExercise(101L) {
+            it.copy(
+                lightManualOverride = true,
+                lightSets = "3",
+                lightRepsMode = RepsTargetMode.RANGE,
+                lightTarget = "7",
+                lightTargetMax = "11",
+            )
+        }
+        viewModel.changeLightWeekRule(com.delaynore.fitty.domain.LightWeekRule.FEWER_SETS)
+        val overridden = viewModel.uiState.value.editingDay!!.exercises.single()
+        assertTrue(overridden.lightManualOverride)
+        assertEquals(ExerciseGoal.Repetitions(7, 11), overridden.effectiveLightGoal)
+
+        // Reset to program rule recalculates with FEWER_SETS (2 x 8-12)
+        viewModel.resetExerciseLightToRule(101L)
+        val reset = viewModel.uiState.value.editingDay!!.exercises.single()
+        assertFalse(reset.lightManualOverride)
+        assertEquals(2, reset.effectiveLightSets)
+        assertEquals(ExerciseGoal.Repetitions(8, 12), reset.effectiveLightGoal)
+    }
+
+    @Test
+    fun invalidCollapsedExerciseAutoExpandsOnFinishDay() = runTest(dispatcher) {
+        val programs = FakeProgramsRepository()
+        val viewModel = ProgramEditorViewModel(programs, { 0L })
+        viewModel.openEditor(
+            TrainingProgram(
+                id = 1L,
+                name = "Сплит",
+                alternatingWeeks = true,
+                days = listOf(
+                    TrainingDay(
+                        id = 11L,
+                        name = "День 1",
+                        exercises = listOf(
+                            TrainingExercise(id = 101L, name = "Жим", recommendedSets = 3, goal = ExerciseGoal.Repetitions(8, 12)),
+                            TrainingExercise(id = 102L, name = "Присед", recommendedSets = 3, goal = ExerciseGoal.Repetitions(8, 12)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        viewModel.openDay(11L)
+        // Make second exercise invalid (min >= max) and collapse
+        viewModel.changeExercise(102L) {
+            it.copy(repsMode = RepsTargetMode.RANGE, target = "12", targetMax = "8")
+        }
+        viewModel.collapseExercise()
+        assertNull(viewModel.uiState.value.expandedExerciseId)
+        assertTrue(viewModel.uiState.value.editingDay!!.exercises[1].lightAutoPaused)
+
+        viewModel.finishDay()
+        assertTrue(viewModel.uiState.value.showDayErrors)
+        assertEquals(102L, viewModel.uiState.value.expandedExerciseId)
+    }
 }
