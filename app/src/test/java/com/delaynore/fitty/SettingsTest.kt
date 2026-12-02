@@ -407,7 +407,8 @@ class SettingsTest {
             compose.awaitText("Силовая")
             compose.onNodeWithText("Мои программы").performClick()
             compose.awaitText("Силовая")
-            compose.onNodeWithText("Силовая").performClick()
+            compose.onNodeWithContentDescription("Меню программы «Силовая»").performClick()
+            compose.onNodeWithText("Редактировать").performClick()
 
             compose.awaitText("Редактирование программы")
             compose.onNodeWithText("Редактировать программу").assertDoesNotExist()
