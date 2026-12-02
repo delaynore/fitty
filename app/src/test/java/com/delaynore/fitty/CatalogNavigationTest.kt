@@ -535,6 +535,242 @@ class CatalogNavigationTest {
         compose.onNodeWithTag("recommendation-repetitions").performScrollTo().assertTextContains("10")
     }
 
+    @Test
+    fun workoutReplaceCatalogFiltersCompatibleTypesHidesCreateReplacesViaCardAndRevertsOriginal() {
+        val app = ApplicationProvider.getApplicationContext<FittyApplication>()
+        val container = app.appContainer(null)
+        runBlocking {
+            container.programs.saveProgram(
+                TrainingProgram(
+                    id = 0,
+                    name = "Силовая",
+                    days = listOf(
+                        TrainingDay(
+                            id = 0,
+                            name = "День А",
+                            exercises = listOf(
+                                TrainingExercise(
+                                    id = 0,
+                                    name = "Жим штанги лёжа",
+                                    recommendedSets = 3,
+                                    goal = ExerciseGoal.Repetitions(8, 12),
+                                    catalogExerciseId = "barbell-bench-press",
+                                    type = ExerciseType.WEIGHT_AND_REPS,
+                                ),
+                                TrainingExercise(
+                                    id = 0,
+                                    name = "Приседания со штангой",
+                                    recommendedSets = 4,
+                                    goal = ExerciseGoal.Repetitions(6, 8),
+                                    catalogExerciseId = "barbell-squat",
+                                    type = ExerciseType.WEIGHT_AND_REPS,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val dayId = requireNotNull(container.programs.homeProgram.first()).days.single().id
+            requireNotNull(container.workouts.startWorkout(dayId))
+        }
+
+        awaitText("Продолжить тренировку")
+        tap("Продолжить тренировку")
+        awaitText("Жим штанги лёжа")
+        compose.onNodeWithTag("workout-replace-action").performClick()
+
+        awaitText("Замена · на сегодня")
+        compose.onNodeWithText("Вместо: Жим штанги лёжа").assertIsDisplayed()
+        compose.onNodeWithTag("chip-compatible-type-lock").assertIsDisplayed()
+        compose.onNodeWithText("Вес и повторы · Повторы").assertIsDisplayed()
+        compose.onNodeWithTag("catalog-sticky-create").assertDoesNotExist()
+        compose.onNodeWithText("+ Создать упражнение").assertDoesNotExist()
+
+        // Current slot exercise excluded, and no create button on empty search
+        search("Жим штанги лёжа")
+        awaitText("Ничего не найдено")
+        compose.onNodeWithTag("empty-create-exercise").assertDoesNotExist()
+
+        // Incompatible DURATION exercise excluded
+        search("Планка на предплечьях")
+        awaitText("Ничего не найдено")
+        compose.onNodeWithTag("empty-create-exercise").assertDoesNotExist()
+
+        // Other workout exercise remains visible with non-blocking "В тренировке" badge
+        search("Приседания со штангой")
+        awaitText("Приседания со штангой")
+        compose.onNodeWithText("В тренировке").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Заменить на Приседания со штангой").assertIsDisplayed()
+
+        // Open H3 passport card of compatible REPS exercise and confirm replacement
+        search("тжимани")
+        awaitText("Отжимания")
+        tap("Отжимания")
+
+        awaitText("⇄ Заменить упражнение")
+        compose.onNodeWithContentDescription("Редактировать").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Ещё").assertDoesNotExist()
+        compose.onNodeWithTag("workout-replace-scope-caption").assertIsDisplayed()
+        compose.onNodeWithText("Только на сегодняшнюю тренировку · план программы не изменится").assertIsDisplayed()
+        tap("⇄ Заменить упражнение")
+
+        // Collapses to WorkoutRoute with new exercise and temporary replacement status
+        awaitText("Отжимания")
+        compose.onNodeWithText("3 × 8–12").assertIsDisplayed()
+        compose.onNodeWithTag("workout-replace-original-name").assertTextContains("Жим штанги лёжа")
+        compose.onNodeWithTag("workout-revert-action").assertIsDisplayed()
+        compose.onNodeWithText("Выбрать другую замену").assertIsDisplayed()
+
+        // Open repeat replacement -> sticky bottom revert button restores original exercise & goal
+        compose.onNodeWithTag("workout-replace-action").performClick()
+        awaitText("Замена · на сегодня")
+        compose.onNodeWithText("Вместо: Отжимания").assertIsDisplayed()
+        compose.onNodeWithTag("catalog-sticky-revert").assertIsDisplayed()
+        compose.onNodeWithText("↺ Вернуть исходное: Жим штанги лёжа").performClick()
+
+        awaitText("Жим штанги лёжа")
+        compose.onNodeWithText("3 × 8–12").assertIsDisplayed()
+        compose.onNodeWithTag("workout-revert-action").assertDoesNotExist()
+        compose.onNodeWithText("Заменить упражнение").assertIsDisplayed()
+
+        // Quick swap via right ⇄ strip, then revert directly via "↺ Вернуть" on WorkoutScreen
+        compose.onNodeWithTag("workout-replace-action").performClick()
+        awaitText("Замена · на сегодня")
+        search("Отжимания")
+        awaitText("Отжимания")
+        compose.onNodeWithContentDescription("Заменить на Отжимания").performClick()
+
+        awaitText("Отжимания")
+        compose.onNodeWithTag("workout-revert-action").performClick()
+        awaitText("Жим штанги лёжа")
+        compose.onNodeWithTag("workout-revert-action").assertDoesNotExist()
+    }
+
+    @Test
+    fun workoutReplaceDistanceWithNoAlternativesShowsCalmEmptyStateAndReturnsToWorkout() {
+        val app = ApplicationProvider.getApplicationContext<FittyApplication>()
+        val container = app.appContainer(null)
+        runBlocking {
+            container.programs.saveProgram(
+                TrainingProgram(
+                    id = 0,
+                    name = "Кардио",
+                    days = listOf(
+                        TrainingDay(
+                            id = 0,
+                            name = "Пробежка",
+                            exercises = listOf(
+                                TrainingExercise(
+                                    id = 0,
+                                    name = "Бег",
+                                    recommendedSets = 1,
+                                    goal = ExerciseGoal.Distance(5000.0),
+                                    catalogExerciseId = "running",
+                                    type = ExerciseType.DISTANCE,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val dayId = requireNotNull(container.programs.homeProgram.first()).days.single().id
+            requireNotNull(container.workouts.startWorkout(dayId))
+        }
+
+        awaitText("Продолжить тренировку")
+        tap("Продолжить тренировку")
+        awaitText("Бег")
+        compose.onNodeWithTag("workout-replace-action").performClick()
+
+        awaitText("Замена · на сегодня")
+        compose.onNodeWithText("Вместо: Бег").assertIsDisplayed()
+        compose.onNodeWithText("Только дистанция").assertIsDisplayed()
+        compose.onNodeWithText("Других упражнений этого типа пока нет").assertIsDisplayed()
+        compose.onNodeWithTag("catalog-sticky-create").assertDoesNotExist()
+        compose.onNodeWithTag("workout-replace-empty-back").performClick()
+
+        awaitText("Бег")
+        compose.onNodeWithTag("workout-replace-action").assertIsDisplayed()
+    }
+
+    @Test
+    fun workoutReplaceLocksAfterFirstSetUnlocksAfterDeletingItAndSavesReplacedExerciseToHistory() {
+        val app = ApplicationProvider.getApplicationContext<FittyApplication>()
+        val container = app.appContainer(null)
+        val workoutId = runBlocking {
+            container.programs.saveProgram(
+                TrainingProgram(
+                    id = 0,
+                    name = "Силовая",
+                    days = listOf(
+                        TrainingDay(
+                            id = 0,
+                            name = "День А",
+                            exercises = listOf(
+                                TrainingExercise(
+                                    id = 0,
+                                    name = "Жим штанги лёжа",
+                                    recommendedSets = 3,
+                                    goal = ExerciseGoal.Repetitions(8),
+                                    catalogExerciseId = "barbell-bench-press",
+                                    type = ExerciseType.WEIGHT_AND_REPS,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val dayId = requireNotNull(container.programs.homeProgram.first()).days.single().id
+            requireNotNull(container.workouts.startWorkout(dayId))
+        }
+
+        awaitText("Продолжить тренировку")
+        tap("Продолжить тренировку")
+        awaitText("Жим штанги лёжа")
+
+        // Log 1st set -> replacement module stays visible, locked with 🔒 and caption
+        compose.onNodeWithTag("workout-weight-1").performTextReplacement("60")
+        compose.onNodeWithTag("workout-repetitions-1").performTextReplacement("8")
+        compose.onNodeWithContentDescription("Записать подход 1").performClick()
+
+        compose.awaitNode(hasText("Доступно до записи первого подхода"))
+        compose.onNodeWithTag("workout-replace-locked").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Замена заблокирована").assertIsDisplayed()
+        compose.onNodeWithTag("workout-replace-action").assertDoesNotExist()
+
+        // Delete that sole set -> 0 logged sets -> replacement unlocks again and opens WorkoutReplace
+        runBlocking {
+            val session = requireNotNull(container.workouts.observeWorkout(workoutId).first())
+            val slot = session.exercises.single()
+            container.workouts.removeSetPosition(workoutId, slot, position = 1, isRecorded = true)
+        }
+        compose.awaitNode(hasText("Только на сегодняшнюю тренировку · из каталога"))
+        compose.onNodeWithTag("workout-replace-action").performClick()
+        awaitText("Замена · на сегодня")
+
+        // Quick-replace with dumbbell bench press
+        search("Жим гантелей лёжа")
+        awaitText("Жим гантелей лёжа")
+        compose.onNodeWithContentDescription("Заменить на Жим гантелей лёжа").performClick()
+        awaitText("Жим гантелей лёжа")
+
+        // Log 1st set on temporarily replaced exercise -> locked with read-only original name and no revert button
+        compose.onNodeWithTag("workout-weight-1").performTextReplacement("24")
+        compose.onNodeWithTag("workout-repetitions-1").performTextReplacement("10")
+        compose.onNodeWithContentDescription("Записать подход 1").performClick()
+
+        compose.awaitNode(hasText("Доступно до записи первого подхода"))
+        compose.onNodeWithTag("workout-replace-locked").assertIsDisplayed()
+        compose.onNodeWithTag("workout-replace-original-name").assertTextContains("Жим штанги лёжа")
+        compose.onNodeWithTag("workout-revert-action").assertDoesNotExist()
+
+        // Finish workout -> Workout history records the actually performed exercise
+        tap("Завершить")
+        tap("Завершить тренировку")
+        awaitText("24 кг × 10")
+        compose.onNodeWithText("Жим гантелей лёжа").assertIsDisplayed()
+    }
+
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     private fun openDayDraft(name: String) {

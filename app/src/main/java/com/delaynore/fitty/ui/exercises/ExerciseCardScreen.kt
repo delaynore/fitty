@@ -64,6 +64,7 @@ internal sealed interface ExerciseCardMode {
         val alreadyInDay: Boolean = false,
         val preview: DayReplacePreview? = null,
     ) : ExerciseCardMode
+    data class WorkoutReplace(val alreadyInWorkout: Boolean = false) : ExerciseCardMode
 }
 
 @Composable
@@ -131,10 +132,11 @@ internal fun ExerciseCardContent(
     onDismissDeleteSheet: () -> Unit = {},
 ) {
     val showCustomActions = mode is ExerciseCardMode.SettingsBrowse && exercise.isCustom
-    val alreadyInDay = when (mode) {
-        ExerciseCardMode.SettingsBrowse -> false
-        is ExerciseCardMode.DayPick -> mode.alreadyInDay
-        is ExerciseCardMode.DayReplace -> mode.alreadyInDay
+    val contextBadgeLabel = when (mode) {
+        ExerciseCardMode.SettingsBrowse -> null
+        is ExerciseCardMode.DayPick -> if (mode.alreadyInDay) "Уже в дне" else null
+        is ExerciseCardMode.DayReplace -> if (mode.alreadyInDay) "Уже в дне" else null
+        is ExerciseCardMode.WorkoutReplace -> if (mode.alreadyInWorkout) "Уже в тренировке" else null
     }
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -219,9 +221,9 @@ internal fun ExerciseCardContent(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (alreadyInDay) {
+                    if (contextBadgeLabel != null) {
                         CardQuietBadge(
-                            text = "Уже в дне",
+                            text = contextBadgeLabel,
                             containerColor = FittyTheme.colors.badgeDone,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
@@ -281,6 +283,7 @@ internal fun ExerciseCardContent(
                 is ExerciseCardMode.DayPick ->
                     if (mode.alreadyInDay) "+ Добавить ещё раз в день" else "+ Добавить в день"
                 is ExerciseCardMode.DayReplace -> "⇄ Выбрать для замены"
+                is ExerciseCardMode.WorkoutReplace -> "⇄ Заменить упражнение"
                 ExerciseCardMode.SettingsBrowse -> ""
             }
             val incompatiblePreview = (mode as? ExerciseCardMode.DayReplace)
@@ -303,6 +306,14 @@ internal fun ExerciseCardContent(
                         DayReplaceIncompatiblePreviewCard(
                             preview = incompatiblePreview,
                             targetType = exercise.type,
+                        )
+                    }
+                    if (mode is ExerciseCardMode.WorkoutReplace) {
+                        Text(
+                            text = "Только на сегодняшнюю тренировку · план программы не изменится",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = FittyTheme.colors.textDim,
+                            modifier = Modifier.testTag("workout-replace-scope-caption"),
                         )
                     }
                     Button(

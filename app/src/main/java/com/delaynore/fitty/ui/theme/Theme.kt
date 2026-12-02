@@ -89,6 +89,9 @@ internal data class FittyExtendedColors(
     val surfaceDivider: Color,
     val surfaceSlider: Color,
     val surfaceSliderBorder: Color,
+    val lockChipBg: Color,
+    val lockChipBorder: Color,
+    val revertBarBg: Color,
 )
 
 internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
@@ -130,6 +133,9 @@ internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
     surfaceDivider = BrandSurfaceDivider,
     surfaceSlider = BrandSurfaceSlider,
     surfaceSliderBorder = BrandSurfaceSliderBorder,
+    lockChipBg = BrandLockChipBg,
+    lockChipBorder = BrandLockChipBorder,
+    revertBarBg = BrandRevertBarBg,
 )
 
 private val LocalFittyExtendedColors = staticCompositionLocalOf { FittyDarkExtendedColors }

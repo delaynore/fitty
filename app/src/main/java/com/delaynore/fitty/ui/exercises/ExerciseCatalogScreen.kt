@@ -43,7 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -54,10 +58,12 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.Equipment
+import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.domain.CATALOG_SEARCH_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.CatalogFilters
 import com.delaynore.fitty.domain.MuscleRole
@@ -65,6 +71,7 @@ import com.delaynore.fitty.domain.capGraphemes
 import com.delaynore.fitty.domain.dayReplacementCandidatesExcluding
 import com.delaynore.fitty.domain.graphemeCount
 import com.delaynore.fitty.domain.normalizeSingleLineInput
+import com.delaynore.fitty.domain.workoutReplacementCandidatesFor
 import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -80,6 +87,13 @@ internal sealed interface ExerciseCatalogMode {
         val excludeCatalogExerciseId: String? = null,
         val inDayExerciseIds: Set<String> = emptySet(),
     ) : ExerciseCatalogMode
+    data class WorkoutReplace(
+        val currentExerciseName: String,
+        val currentExerciseType: ExerciseType,
+        val excludeCatalogExerciseId: String? = null,
+        val inWorkoutExerciseIds: Set<String> = emptySet(),
+        val originalExerciseName: String? = null,
+    ) : ExerciseCatalogMode
 }
 
 @Composable
@@ -90,6 +104,7 @@ internal fun ExerciseCatalogScreen(
     mode: ExerciseCatalogMode = ExerciseCatalogMode.SettingsBrowse,
     onSelect: ((CatalogExercise) -> Unit)? = null,
     onCreate: ((String) -> Unit)? = null,
+    onRevertOriginal: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showFilters by rememberSaveable { mutableStateOf(false) }
@@ -135,18 +150,24 @@ internal fun ExerciseCatalogScreen(
         onOpenExercise = { onOpenExercise(it.id) },
         onBack = onBack,
         onSelectExercise = onSelect,
-        onCreateExercise = onCreate?.let { create ->
+        onCreateExercise = onCreate?.takeIf { mode !is ExerciseCatalogMode.WorkoutReplace }?.let { create ->
             { initialName ->
                 focusManager.clearFocus()
                 create(initialName)
             }
         },
+        onRevertOriginal = onRevertOriginal,
     )
 
     if (showFilters) {
         val baseExercises = when (mode) {
             is ExerciseCatalogMode.DayReplace ->
                 state.exercises.orEmpty().dayReplacementCandidatesExcluding(mode.excludeCatalogExerciseId)
+            is ExerciseCatalogMode.WorkoutReplace ->
+                state.exercises.orEmpty().workoutReplacementCandidatesFor(
+                    currentType = mode.currentExerciseType,
+                    currentCatalogExerciseId = mode.excludeCatalogExerciseId,
+                )
             else -> state.exercises.orEmpty()
         }
         CatalogFiltersSheet(
@@ -179,11 +200,17 @@ internal fun ExerciseCatalogContent(
     onBack: () -> Unit,
     onSelectExercise: ((CatalogExercise) -> Unit)?,
     onCreateExercise: ((String) -> Unit)?,
+    onRevertOriginal: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
 ) {
     val baseExercises = when (mode) {
         is ExerciseCatalogMode.DayReplace ->
             state.exercises?.dayReplacementCandidatesExcluding(mode.excludeCatalogExerciseId)
+        is ExerciseCatalogMode.WorkoutReplace ->
+            state.exercises?.workoutReplacementCandidatesFor(
+                currentType = mode.currentExerciseType,
+                currentCatalogExerciseId = mode.excludeCatalogExerciseId,
+            )
         else -> state.exercises
     }
     val results = baseExercises?.let { state.filters.applyTo(it, state.query) }
@@ -192,17 +219,28 @@ internal fun ExerciseCatalogContent(
         ExerciseCatalogMode.SettingsBrowse -> "Каталог упражнений"
         is ExerciseCatalogMode.DayPick -> "Выбор упражнения"
         is ExerciseCatalogMode.DayReplace -> "Замена · в дне"
+        is ExerciseCatalogMode.WorkoutReplace -> "Замена · на сегодня"
     }
-    val subtitle = (mode as? ExerciseCatalogMode.DayReplace)
-        ?.currentExerciseName
-        ?.takeIf(String::isNotBlank)
-        ?.let { "Вместо: $it" }
-    val inDayIds = when (mode) {
+    val subtitle = when (mode) {
+        is ExerciseCatalogMode.DayReplace ->
+            mode.currentExerciseName.takeIf(String::isNotBlank)?.let { "Вместо: $it" }
+        is ExerciseCatalogMode.WorkoutReplace ->
+            mode.currentExerciseName.takeIf(String::isNotBlank)?.let { "Вместо: $it" }
+        else -> null
+    }
+    val highlightedIds = when (mode) {
         ExerciseCatalogMode.SettingsBrowse -> emptySet()
         is ExerciseCatalogMode.DayPick -> mode.inDayExerciseIds
         is ExerciseCatalogMode.DayReplace -> mode.inDayExerciseIds
+        is ExerciseCatalogMode.WorkoutReplace -> mode.inWorkoutExerciseIds
     }
-    val showStickyCreate = onCreateExercise != null && results?.isNotEmpty() == true
+    val effectiveOnCreate = onCreateExercise?.takeIf { mode !is ExerciseCatalogMode.WorkoutReplace }
+    val showStickyCreate = effectiveOnCreate != null && results?.isNotEmpty() == true
+    val stickyRevertOriginalName = (mode as? ExerciseCatalogMode.WorkoutReplace)
+        ?.originalExerciseName
+        ?.takeIf(String::isNotBlank)
+    val showStickyRevert = stickyRevertOriginalName != null && onRevertOriginal != null
+    val noCompatibleWorkoutCandidates = mode is ExerciseCatalogMode.WorkoutReplace && baseExercises?.isEmpty() == true
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -235,6 +273,9 @@ internal fun ExerciseCatalogContent(
 
             CatalogChipsBar(
                 filters = state.filters,
+                lockedTypeLabel = (mode as? ExerciseCatalogMode.WorkoutReplace)
+                    ?.currentExerciseType
+                    ?.let(::compatibleTypeLockLabel),
                 onToggleCustomOnly = onToggleCustomOnly,
                 onResetDifficulty = onResetDifficulty,
                 onClearMuscle = onClearMuscle,
@@ -249,7 +290,7 @@ internal fun ExerciseCatalogContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (mode is ExerciseCatalogMode.DayReplace) {
+                        text = if (mode is ExerciseCatalogMode.DayReplace || mode is ExerciseCatalogMode.WorkoutReplace) {
                             "Доступно: ${results.size}"
                         } else {
                             "Найдено: ${results.size}"
@@ -260,7 +301,9 @@ internal fun ExerciseCatalogContent(
                     if (onSelectExercise != null) {
                         val hint = when (mode) {
                             is ExerciseCatalogMode.DayPick -> "Тап — карточка · + в день"
-                            is ExerciseCatalogMode.DayReplace -> "Тап — карточка · ⇄ заменить"
+                            is ExerciseCatalogMode.DayReplace,
+                            is ExerciseCatalogMode.WorkoutReplace,
+                            -> "Тап — карточка · ⇄ заменить"
                             ExerciseCatalogMode.SettingsBrowse -> null
                         }
                         if (hint != null) {
@@ -280,14 +323,21 @@ internal fun ExerciseCatalogContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 14.dp),
             ) {
-                if (results?.isEmpty() == true) {
+                if (noCompatibleWorkoutCandidates) {
+                    item(key = "workout-replace-empty") {
+                        WorkoutReplaceNoCompatibleEmptyState(
+                            typeLabel = compatibleTypeLockLabel((mode as ExerciseCatalogMode.WorkoutReplace).currentExerciseType),
+                            onBackToWorkout = onBack,
+                        )
+                    }
+                } else if (results?.isEmpty() == true) {
                     item(key = "empty-state") {
                         CatalogEmptyState(
                             query = state.query,
                             filters = state.filters,
                             hasAnyCustomExercises = hasAnyCustomExercises,
                             onClearAllFilters = onClearAllFilters,
-                            onCreateExercise = onCreateExercise,
+                            onCreateExercise = effectiveOnCreate,
                         )
                     }
                 }
@@ -295,7 +345,7 @@ internal fun ExerciseCatalogContent(
                     ExerciseCatalogRow(
                         exercise = exercise,
                         mode = mode,
-                        inDay = exercise.id in inDayIds,
+                        inContext = exercise.id in highlightedIds,
                         onOpen = { onOpenExercise(exercise) },
                         onQuickSelect = onSelectExercise?.let { select -> { select(exercise) } },
                     )
@@ -317,13 +367,54 @@ internal fun ExerciseCatalogContent(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                 ) {
                     Button(
-                        onClick = { onCreateExercise?.invoke(state.query.trim()) },
+                        onClick = { effectiveOnCreate?.invoke(state.query.trim()) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .testTag("catalog-sticky-create"),
                     ) {
                         Text("+ Создать упражнение")
+                    }
+                }
+            }
+        } else if (showStickyRevert) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .navigationBarsPadding(),
+            ) {
+                HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(role = Role.Button, onClick = onRevertOriginal)
+                            .testTag("catalog-sticky-revert"),
+                        color = FittyTheme.colors.revertBarBg,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "↺ Вернуть исходное: $stickyRevertOriginalName",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -477,6 +568,7 @@ private fun CatalogFilterButton(
 @Composable
 private fun CatalogChipsBar(
     filters: CatalogFilters,
+    lockedTypeLabel: String?,
     onToggleCustomOnly: () -> Unit,
     onResetDifficulty: () -> Unit,
     onClearMuscle: () -> Unit,
@@ -490,6 +582,9 @@ private fun CatalogChipsBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (lockedTypeLabel != null) {
+            LockedTypeChip(label = lockedTypeLabel)
+        }
         if (filters.customOnly) {
             ActiveFilterChip(
                 label = "Только свои",
@@ -567,6 +662,43 @@ private fun CatalogChipsBar(
 }
 
 @Composable
+private fun LockedTypeChip(label: String) {
+    val dashColor = FittyTheme.colors.lockChipBorder
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(FittyTheme.colors.lockChipBg)
+            .drawBehind {
+                val radius = size.height / 2f
+                drawRoundRect(
+                    color = dashColor,
+                    cornerRadius = CornerRadius(radius, radius),
+                    style = Stroke(
+                        width = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+                    ),
+                )
+            }
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .testTag("chip-compatible-type-lock"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        CatalogIcon(
+            glyph = CatalogGlyph.Lock,
+            size = 13.dp,
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.semantics { contentDescription = "Фильтр совместимого типа закреплён" },
+        )
+        CompactText(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+    }
+}
+
+@Composable
 private fun ActiveFilterChip(
     label: String,
     onRemove: () -> Unit,
@@ -605,7 +737,7 @@ private fun ActiveFilterChip(
 private fun ExerciseCatalogRow(
     exercise: CatalogExercise,
     mode: ExerciseCatalogMode,
-    inDay: Boolean,
+    inContext: Boolean,
     onOpen: () -> Unit,
     onQuickSelect: (() -> Unit)?,
 ) {
@@ -650,9 +782,9 @@ private fun ExerciseCatalogRow(
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (inDay) {
+                        if (inContext) {
                             QuietRowBadge(
-                                text = "В дне",
+                                text = if (mode is ExerciseCatalogMode.WorkoutReplace) "В тренировке" else "В дне",
                                 containerColor = FittyTheme.colors.badgeDone,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
@@ -700,7 +832,7 @@ private fun ExerciseCatalogRow(
             }
 
             if (onQuickSelect != null) {
-                val isReplace = mode is ExerciseCatalogMode.DayReplace
+                val isReplace = mode is ExerciseCatalogMode.DayReplace || mode is ExerciseCatalogMode.WorkoutReplace
                 val actionDescription = if (isReplace) {
                     "Заменить на ${exercise.name}"
                 } else {
@@ -807,6 +939,16 @@ private fun CatalogEmptyState(
                     ) {
                         Text("+ Создать упражнение")
                     }
+                } else {
+                    OutlinedButton(
+                        onClick = onClearAllFilters,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("empty-reset-filters"),
+                    ) {
+                        Text("Сбросить фильтры (1)")
+                    }
                 }
             } else {
                 Text(
@@ -858,6 +1000,53 @@ private fun CatalogEmptyState(
             }
         }
     }
+}
+
+@Composable
+private fun WorkoutReplaceNoCompatibleEmptyState(
+    typeLabel: String,
+    onBackToWorkout: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Других упражнений этого типа пока нет",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = "Во время тренировки можно заменить упражнение только на совместимый тип («$typeLabel»). Добавить своё упражнение можно в Настройках → Каталог.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = onBackToWorkout,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("workout-replace-empty-back"),
+            ) {
+                Text("Вернуться к тренировке")
+            }
+        }
+    }
+}
+
+private fun compatibleTypeLockLabel(type: ExerciseType): String = when (type) {
+    ExerciseType.WEIGHT_AND_REPS, ExerciseType.REPS -> "Вес и повторы · Повторы"
+    ExerciseType.DURATION -> "Только время"
+    ExerciseType.DISTANCE -> "Только дистанция"
 }
 
 private fun compactEquipmentText(equipment: Set<Equipment>): String? {

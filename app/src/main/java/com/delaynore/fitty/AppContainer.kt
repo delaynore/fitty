@@ -48,7 +48,6 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
         Settings.Global.getInt(application.contentResolver, Settings.Global.BOOT_COUNT, -1),
         application::workoutTimerElapsedRealtime,
         application.setTimerSignals,
-        catalog,
         scope,
         SharedPreferencesWorkoutTimerStore(application, application.databaseName),
     )

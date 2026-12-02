@@ -407,31 +407,15 @@ class RepositoryConsumerTest {
     }
 
     @Test
-    fun workoutMergesDraftFieldsBeforeSavingAndObservesReplacementsOnlyWhileOpen() = runTest {
+    fun workoutMergesDraftFieldsBeforeSaving() = runTest {
         val exercise = WorkoutExercise(8, "Жим", emptyList(), catalogExerciseId = "barbell-bench-press")
-        val replacement = CatalogExercise("dumbbell-bench-press", "Жим гантелей", ExerciseType.WEIGHT_AND_REPS)
         val workouts = FakeWorkoutsRepository(mapOf(4L to workout(exercise)))
-        val catalog = FakeExerciseCatalogRepository()
-        catalog.allExercises.value = listOf(CatalogExercise("barbell-bench-press", "Жим", exercise.type), replacement)
         val workoutId = requireNotNull(workouts.startWorkout(4))
         val viewModel = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, catalog, backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore,
         )
         viewModel.open(workoutId)
         runCurrent()
-        assertEquals(0, catalog.allExercises.subscriptionCount.value)
-        viewModel.openReplacement()
-        assertNull(viewModel.uiState.value.replacement?.options)
-        runCurrent()
-        assertEquals(listOf(replacement), viewModel.uiState.value.replacement?.options?.similar)
-        assertEquals(1, catalog.allExercises.subscriptionCount.value)
-        viewModel.closeReplacement()
-        viewModel.openReplacement()
-        assertNull(viewModel.uiState.value.replacement?.options)
-        viewModel.closeReplacement()
-        runCurrent()
-        assertNull(viewModel.uiState.value.replacement)
-        assertEquals(0, catalog.allExercises.subscriptionCount.value)
 
         viewModel.changeDraft(exercise, 1, SetInputField.Weight, "62,5")
         viewModel.changeDraft(exercise, 1, SetInputField.Measure, "8")
@@ -453,7 +437,7 @@ class RepositoryConsumerTest {
         val workouts = FakeWorkoutsRepository(mapOf(4L to workout(exercise)))
         val workoutId = requireNotNull(workouts.startWorkout(4))
         val active = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, FakeExerciseCatalogRepository(), backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore,
         )
         active.open(workoutId)
         runCurrent()
@@ -528,19 +512,17 @@ class RepositoryConsumerTest {
         }
         val workoutId = requireNotNull(workouts.startWorkout(4))
         val viewModel = ActiveWorkoutState(
-            repository, -1, { testScheduler.currentTime }, NoTimerSignals, catalog, backgroundScope, NoopWorkoutTimerStore,
+            repository, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore,
         )
         viewModel.open(workoutId)
         runCurrent()
         viewModel.changeDraft(exercise, 1, SetInputField.Weight, "62,5")
-        viewModel.openReplacement()
-        viewModel.replaceExercise(replacement)
+        viewModel.replaceExercise(exercise.id, replacement)
         runCurrent()
 
         val state = viewModel.uiState.value
         assertTrue(state.saving)
         assertEquals(replacement.id, state.session?.exercises?.single()?.catalogExerciseId)
-        assertNull(state.replacement)
         assertTrue(state.rows(exercise.id).inputs.isEmpty())
         complete.complete(Unit)
         runCurrent()

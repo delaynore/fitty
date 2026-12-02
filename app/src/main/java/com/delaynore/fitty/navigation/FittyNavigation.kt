@@ -95,6 +95,12 @@ internal sealed interface TabRoute
 @Serializable private data class PickExerciseCardRoute(val dayId: Long, val replaceId: Long?, val exerciseId: String)
 @Serializable private data class CreateExerciseRoute(val dayId: Long, val name: String, val replaceId: Long?)
 @Serializable private data class WorkoutRoute(val workoutId: Long)
+@Serializable private data class WorkoutReplaceRoute(val workoutId: Long, val exerciseId: Long)
+@Serializable private data class WorkoutReplaceCardRoute(
+    val workoutId: Long,
+    val exerciseId: Long,
+    val catalogExerciseId: String,
+)
 @Serializable internal object HistoryRoute : TabRoute
 @Serializable private data class WorkoutDetailsRoute(val workoutId: Long)
 @Serializable internal object SettingsRoute : TabRoute
@@ -292,7 +298,12 @@ internal fun FittyNavigation(container: AppContainer) {
             }
             composable<WorkoutRoute> { entry ->
                 val id = entry.toRoute<WorkoutRoute>().workoutId
-                WorkoutScreen(id, container.activeWorkout, back) {
+                WorkoutScreen(
+                    id = id,
+                    activeWorkout = container.activeWorkout,
+                    onBack = back,
+                    onOpenReplacement = { exerciseId -> nav.navigate(WorkoutReplaceRoute(id, exerciseId)) },
+                ) {
                     if (nav.currentBackStackEntry == entry) {
                         nav.popBackStack()
                         nav.selectTab(HistoryRoute)
@@ -300,6 +311,84 @@ internal fun FittyNavigation(container: AppContainer) {
                         nav.navigate(WorkoutDetailsRoute(id))
                     }
                 }
+            }
+            composable<WorkoutReplaceRoute> { entry ->
+                val (workoutId, exerciseId) = entry.toRoute<WorkoutReplaceRoute>()
+                LaunchedEffect(container.activeWorkout, workoutId) { container.activeWorkout.open(workoutId) }
+                val workoutState by container.activeWorkout.uiState.collectAsStateWithLifecycle()
+                val session = workoutState.session?.takeIf { it.summary.id == workoutId }
+                val slot = remember(session, exerciseId) {
+                    session?.exercises?.find { it.id == exerciseId }
+                }
+                val unavailable = workoutState.sessionLoaded && (
+                    session == null ||
+                        session.summary.finishedAtMillis != null ||
+                        slot == null ||
+                        slot.sets.isNotEmpty()
+                    )
+                var exited by remember { mutableStateOf(false) }
+                LaunchedEffect(unavailable) {
+                    if (unavailable && !exited) {
+                        exited = true
+                        nav.popBackStack(WorkoutRoute(workoutId), inclusive = false)
+                    }
+                }
+                if (session == null || slot == null) {
+                    CircularProgressIndicator()
+                    return@composable
+                }
+                val inWorkoutExerciseIds = remember(session, exerciseId) {
+                    session.exercises
+                        .filter { it.id != exerciseId }
+                        .mapNotNull { it.catalogExerciseId }
+                        .toSet()
+                }
+                val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
+                val mode = ExerciseCatalogMode.WorkoutReplace(
+                    currentExerciseName = slot.name,
+                    currentExerciseType = slot.type,
+                    excludeCatalogExerciseId = slot.catalogExerciseId,
+                    inWorkoutExerciseIds = inWorkoutExerciseIds,
+                    originalExerciseName = slot.originalExercise?.name,
+                )
+                ExerciseCatalogScreen(
+                    viewModel = catalog,
+                    onBack = back,
+                    onOpenExercise = { catalogExerciseId ->
+                        nav.navigate(WorkoutReplaceCardRoute(workoutId, exerciseId, catalogExerciseId))
+                    },
+                    mode = mode,
+                    onSelect = { chosen ->
+                        container.activeWorkout.replaceExercise(exerciseId, chosen)
+                        nav.popBackStack(WorkoutRoute(workoutId), inclusive = false)
+                    },
+                    onRevertOriginal = slot.originalExercise?.let {
+                        {
+                            container.activeWorkout.revertExercise(exerciseId)
+                            nav.popBackStack(WorkoutRoute(workoutId), inclusive = false)
+                        }
+                    },
+                )
+            }
+            composable<WorkoutReplaceCardRoute> { entry ->
+                val (workoutId, exerciseId, catalogExerciseId) = entry.toRoute<WorkoutReplaceCardRoute>()
+                val workoutState by container.activeWorkout.uiState.collectAsStateWithLifecycle()
+                val session = workoutState.session?.takeIf { it.summary.id == workoutId }
+                val alreadyInWorkout = remember(session, exerciseId, catalogExerciseId) {
+                    session?.exercises?.any {
+                        it.id != exerciseId && it.catalogExerciseId == catalogExerciseId
+                    } == true
+                }
+                val card = viewModel { ExerciseCardViewModel(catalogExerciseId, container.catalog) }
+                ExerciseCardScreen(
+                    viewModel = card,
+                    mode = ExerciseCardMode.WorkoutReplace(alreadyInWorkout = alreadyInWorkout),
+                    onBack = back,
+                    onSelect = { chosen ->
+                        container.activeWorkout.replaceExercise(exerciseId, chosen)
+                        nav.popBackStack(WorkoutRoute(workoutId), inclusive = false)
+                    },
+                )
             }
             composable<HistoryRoute> {
                 val history = viewModel { HistoryViewModel(container.workouts) }

@@ -1,9 +1,7 @@
 package com.delaynore.fitty.ui.workout
 
-import com.delaynore.fitty.data.exercises.BuiltInExercises
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseType
-import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
@@ -29,11 +27,11 @@ class WorkoutReplacementStateTest {
     @Test
     fun choosingADifferentTypeClearsTheDraftAndChangesTheFields() = runTest {
         val bench = WorkoutExercise(1, "Bench press", emptyList(), catalogExerciseId = "barbell-bench-press")
+        val pushup = CatalogExercise("push-up", "Отжимания", ExerciseType.REPS)
         val day = WorkoutSession(WorkoutSummary(0, "Strength", "Day A", null), listOf(bench))
         val workouts = FakeWorkoutsRepository(mapOf(1L to day))
-        val catalog = FakeExerciseCatalogRepository().apply { allExercises.value = BuiltInExercises.all }
         val active = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, catalog, backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore,
         )
         val id = requireNotNull(workouts.startWorkout(1L))
         active.open(id)
@@ -42,17 +40,9 @@ class WorkoutReplacementStateTest {
         active.changeDraft(bench, 1, SetInputField.Measure, "8")
         assertEquals(SetInput(ExerciseType.WEIGHT_AND_REPS, "60", "8"), active.uiState.value.rows(bench.id).inputs[1])
 
-        active.openReplacement()
-        runCurrent()
-        val recommendations = requireNotNull(active.uiState.value.replacement?.options)
-        assertEquals(listOf("dumbbell-bench-press", "chest-press"), recommendations.similar.map { it.id })
-        val pushup = recommendations.sameMuscle.first()
-        assertEquals("push-up", pushup.id)
-
-        active.replaceExercise(pushup)
+        active.replaceExercise(bench.id, pushup)
         runCurrent()
         val state = active.uiState.value
-        assertNull(state.replacement)
         assertTrue(state.rows(bench.id).inputs.isEmpty())
         val replacement = requireNotNull(state.session).exercises.single()
         assertEquals("push-up", replacement.catalogExerciseId)
@@ -66,9 +56,8 @@ class WorkoutReplacementStateTest {
         val plank = WorkoutExercise(1, "Планка", emptyList(), catalogExerciseId = "plank", type = ExerciseType.DURATION)
         val day = WorkoutSession(WorkoutSummary(0, "Core", "Day A", null), listOf(plank))
         val workouts = FakeWorkoutsRepository(mapOf(1L to day))
-        val catalog = FakeExerciseCatalogRepository().apply { allExercises.value = BuiltInExercises.all }
         val active = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, catalog, backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore,
         )
         val id = requireNotNull(workouts.startWorkout(1L))
         active.open(id)
@@ -82,10 +71,8 @@ class WorkoutReplacementStateTest {
         active.startSetTimer(id, plank.id, 2)
         assertTrue(active.uiState.value.setTimer != null)
 
-        active.openReplacement()
-        runCurrent()
         val replacement = CatalogExercise("side-plank", "Боковая планка", ExerciseType.DURATION)
-        active.replaceExercise(replacement)
+        active.replaceExercise(plank.id, replacement)
         runCurrent()
 
         assertNull(active.uiState.value.setTimer)
@@ -101,7 +88,7 @@ class WorkoutReplacementStateTest {
         val workouts = FakeWorkoutsRepository(mapOf(1L to day))
         val signals = RecordingTimerSignals()
         val active = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, signals, FakeExerciseCatalogRepository(), backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, signals, backgroundScope, NoopWorkoutTimerStore,
         )
         val id = requireNotNull(workouts.startWorkout(1L))
         active.open(id)
@@ -160,7 +147,7 @@ class WorkoutReplacementStateTest {
         val workouts = FakeWorkoutsRepository(mapOf(1L to day))
         val signals = RecordingTimerSignals()
         val active = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, signals, FakeExerciseCatalogRepository(), backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, signals, backgroundScope, NoopWorkoutTimerStore,
         )
         val id = requireNotNull(workouts.startWorkout(1L))
         active.open(id)
