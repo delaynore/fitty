@@ -10,6 +10,8 @@ import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.ui.launchPersistenceSave
 import com.delaynore.fitty.domain.DistanceUnit
+import com.delaynore.fitty.domain.LiveExerciseNotification
+import com.delaynore.fitty.domain.LiveRestNotification
 import com.delaynore.fitty.domain.SavedRestTimer
 import com.delaynore.fitty.domain.SavedSessionState
 import com.delaynore.fitty.domain.SetInput
@@ -286,6 +288,7 @@ internal class ActiveWorkoutState(
                 ),
             )
         }
+        setTimerSignals.showRestNotification(LiveRestNotification(id, deadline))
     }
 
     fun adjustRestTimer(deltaSeconds: Int) {
@@ -319,6 +322,7 @@ internal class ActiveWorkoutState(
                 ),
             )
         }
+        setTimerSignals.showRestNotification(LiveRestNotification(id, newDeadline))
     }
 
     fun setRestDefaultSeconds(seconds: Int) {
@@ -336,6 +340,7 @@ internal class ActiveWorkoutState(
     }
 
     fun resetRestTimer() {
+        val sessionId = state.value.sessionId
         clearRestGuard()
         state.update {
             it.copy(
@@ -344,6 +349,7 @@ internal class ActiveWorkoutState(
             )
         }
         saveTimers(timers.copy(restTimer = null))
+        if (sessionId != null) setTimerSignals.clearRestNotification(sessionId)
     }
 
     private fun clearRestGuard() {
@@ -416,6 +422,18 @@ internal class ActiveWorkoutState(
         )
         storeSetTimer(timer)
         scheduleFutureCue(timer)
+        setTimerSignals.showExerciseNotification(
+            LiveExerciseNotification(
+                token = timer.token,
+                workoutId = workoutId,
+                exerciseId = exerciseId,
+                exerciseName = exercise.name,
+                setNumber = exercise.sets.size + 1,
+                totalSets = exercise.recommendedSets,
+                startedAtMillis = startedAt,
+                goalAtMillis = goalAt,
+            ),
+        )
     }
 
     fun elapsedSetMillis(timer: SetTimer): Long = timer.elapsedMillis(timerClock())
@@ -482,8 +500,16 @@ internal class ActiveWorkoutState(
     }
 
     private fun clearSetTimer() {
+        val token = state.value.setTimer?.token
         state.update { it.copy(setTimer = null) }
         saveTimers(timers.copy(setTimer = null))
+        if (token != null) setTimerSignals.clearExerciseNotification(token)
+    }
+
+    fun focusExerciseById(workoutId: Long, exerciseId: Long) {
+        val workout = state.value.session?.takeIf { it.summary.id == workoutId } ?: return
+        val index = workout.exercises.indexOfFirst { it.id == exerciseId }
+        if (index >= 0) selectExercise(index)
     }
 
     private fun restoreRestTimer(id: Long): SavedRestTimer? {

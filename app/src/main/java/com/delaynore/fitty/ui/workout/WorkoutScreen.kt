@@ -1,6 +1,13 @@
 package com.delaynore.fitty.ui.workout
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -132,6 +139,23 @@ internal fun WorkoutScreen(
     onFinished: () -> Unit,
 ) {
     LaunchedEffect(activeWorkout, id) { activeWorkout.open(id) }
+    val context = LocalContext.current
+    var askedNotificationPermission by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { /* Graceful degradation: timers & sound keep working if denied. */ }
+    val requestNotificationPermissionIfNeeded: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= 33 && !askedNotificationPermission) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                askedNotificationPermission = true
+                runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        }
+    }
     val state by activeWorkout.uiState.collectAsStateWithLifecycle()
     val current = state.takeIf { it.sessionId == id } ?: WorkoutUiState()
     BackHandler(enabled = current.saving) {}
@@ -170,7 +194,10 @@ internal fun WorkoutScreen(
         suggestionFor = { targetExercise, position -> current.suggestionFor(targetExercise, position) },
         remainingRestMillis = activeWorkout::remainingRestMillis,
         setTimerNowMillis = activeWorkout::setTimerNowMillis,
-        onStartRest = { activeWorkout.startRestTimer() },
+        onStartRest = {
+            requestNotificationPermissionIfNeeded()
+            activeWorkout.startRestTimer()
+        },
         onResetRest = activeWorkout::resetRestTimer,
         onAdjustRest = activeWorkout::adjustRestTimer,
         onSelectRestDefaultSeconds = activeWorkout::setRestDefaultSeconds,
@@ -181,7 +208,10 @@ internal fun WorkoutScreen(
         onStepSessionDurationTarget = activeWorkout::stepSessionDurationTarget,
         onExpireRest = activeWorkout::expireRestTimer,
         onClearFocusRequest = activeWorkout::clearFocusRequest,
-        onStartSetTimer = { exerciseId, position -> activeWorkout.startSetTimer(id, exerciseId, position) },
+        onStartSetTimer = { exerciseId, position ->
+            requestNotificationPermissionIfNeeded()
+            activeWorkout.startSetTimer(id, exerciseId, position)
+        },
         onStopSetTimer = activeWorkout::stopSetTimer,
         onDeleteRow = { current, position, number, logged -> activeWorkout.deleteRow(id, current, position, number, logged) },
         onChangeDraft = activeWorkout::changeDraft,

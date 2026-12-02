@@ -4,6 +4,9 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.adjustSessionDurationTarget
+import com.delaynore.fitty.domain.formatExerciseNotificationText
+import com.delaynore.fitty.domain.formatRestNotificationText
+import com.delaynore.fitty.domain.formatTimerNotificationTitle
 import com.delaynore.fitty.domain.shouldDiscardAccidentalStop
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -67,5 +70,21 @@ class SetTimerTest {
         assertTrue(shouldDiscardAccidentalStop(0L))
         assertTrue(shouldDiscardAccidentalStop(999L))
         assertFalse(shouldDiscardAccidentalStop(1_000L))
+    }
+
+    @Test
+    fun notificationTitleTruncatesOnlyExerciseNameAndPreservesSetSuffix() {
+        assertEquals(
+            "Планка · подход 2 из 3",
+            formatTimerNotificationTitle("Планка", setNumber = 2, totalSets = 3),
+        )
+        val longName = "Боковая планка с подъёмом ноги на локте в упоре лёжа"
+        val formatted = formatTimerNotificationTitle(longName, setNumber = 2, totalSets = 4, maxChars = 36)
+        assertTrue(formatted.endsWith("… · подход 2 из 4"))
+        assertTrue(formatted.length <= 36)
+
+        val overtimeReadout = SetTimer("t", 1, 2, "plank", 1, 0L, 30_000L).readout(35_000L)
+        assertEquals("Цель ✓ · +0:05", formatExerciseNotificationText(overtimeReadout))
+        assertEquals("Отдых · 1:30", formatRestNotificationText(90))
     }
 }

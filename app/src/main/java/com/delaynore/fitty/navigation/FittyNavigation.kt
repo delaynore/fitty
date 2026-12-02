@@ -116,8 +116,17 @@ private val bottomTabs = listOf(
     BottomTab(SettingsRoute, "Настройки", FittyIcon.Settings),
 )
 
+internal data class WorkoutDeepLink(
+    val workoutId: Long,
+    val exerciseId: Long? = null,
+)
+
 @Composable
-internal fun FittyNavigation(container: AppContainer) {
+internal fun FittyNavigation(
+    container: AppContainer,
+    deepLink: WorkoutDeepLink? = null,
+    onConsumeDeepLink: (WorkoutDeepLink) -> Unit = {},
+) {
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
     val selected = current?.destination
@@ -128,6 +137,20 @@ internal fun FittyNavigation(container: AppContainer) {
     val scope = rememberCoroutineScope()
     UpdateInstallerEffect(container.updates, container.updateInstaller) {
         selected?.hasRoute<SettingsRoute>() == true
+    }
+
+    LaunchedEffect(deepLink) {
+        val link = deepLink ?: return@LaunchedEffect
+        container.activeWorkout.open(link.workoutId)
+        link.exerciseId?.let { container.activeWorkout.focusExerciseById(link.workoutId, it) }
+        val alreadyOnWorkout = nav.currentBackStackEntry?.destination?.hasRoute<WorkoutRoute>() == true
+        if (!alreadyOnWorkout) {
+            nav.navigate(WorkoutRoute(link.workoutId)) {
+                popUpTo<HomeRoute> { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+        onConsumeDeepLink(link)
     }
 
     Scaffold(

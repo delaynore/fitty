@@ -1,9 +1,14 @@
 package com.delaynore.fitty.platform.workout
 
+import android.Manifest
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.media.ToneGenerator
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.FittyApplication
 import com.delaynore.fitty.R
+import com.delaynore.fitty.domain.LiveExerciseNotification
+import com.delaynore.fitty.domain.LiveRestNotification
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -112,6 +117,68 @@ class SetTimerSignalServiceTest {
             val notification = shadowOf(service).lastForegroundNotification
             assertEquals(R.drawable.ic_notification_fitty, notification.smallIcon.resId)
         } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun manifestDeclaresPostNotificationsAndUpdatedSpecialUseSubtype() {
+        val application = ApplicationProvider.getApplicationContext<SignalServiceTestApplication>()
+        val packageInfo = application.packageManager.getPackageInfo(
+            application.packageName,
+            PackageManager.GET_PERMISSIONS,
+        )
+        assertTrue(
+            packageInfo.requestedPermissions?.contains(Manifest.permission.POST_NOTIFICATIONS) == true,
+        )
+        val serviceInfo = application.packageManager.getServiceInfo(
+            ComponentName(application, SetTimerSignalService::class.java),
+            PackageManager.GET_META_DATA,
+        )
+        assertEquals(
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            serviceInfo.foregroundServiceType,
+        )
+    }
+
+    @Test
+    fun exerciseAndRestLiveNotificationsExposeExpectedActionsAndWorkWithoutNotificationPermission() {
+        val application = ApplicationProvider.getApplicationContext<SignalServiceTestApplication>()
+        shadowOf(application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        val controller = Robolectric.buildService(SetTimerSignalService::class.java).create()
+        val service = controller.get()
+        try {
+            application.nowMillis = 35_000L
+            application.setTimerSignals.showExerciseNotification(
+                LiveExerciseNotification(
+                    token = "ex-1",
+                    workoutId = 42L,
+                    exerciseId = 7L,
+                    exerciseName = "Планка",
+                    setNumber = 2,
+                    totalSets = 3,
+                    startedAtMillis = 0L,
+                    goalAtMillis = 30_000L,
+                ),
+            )
+            val exerciseNotification = service.buildNotification()
+            assertEquals(R.drawable.ic_notification_fitty, exerciseNotification.smallIcon.resId)
+            assertEquals("Планка · подход 2 из 3", exerciseNotification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
+            assertEquals("Цель ✓ · +0:05", exerciseNotification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString())
+            assertEquals(listOf("■ Стоп"), exerciseNotification.actions.map { it.title.toString() })
+
+            application.setTimerSignals.clearExerciseNotification("ex-1")
+            application.nowMillis = 10_000L
+            application.setTimerSignals.showRestNotification(
+                LiveRestNotification(workoutId = 42L, deadlineMillis = 100_000L),
+            )
+            val restNotification = service.buildNotification()
+            assertEquals("Таймер отдыха", restNotification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
+            assertEquals("Отдых · 1:30", restNotification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString())
+            assertEquals(listOf("+30 с", "Сброс"), restNotification.actions.map { it.title.toString() })
+        } finally {
+            application.setTimerSignals.cancelWorkout(42L)
             controller.destroy()
         }
     }

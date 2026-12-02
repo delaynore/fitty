@@ -44,7 +44,16 @@ open class FittyApplication : Application() {
         }
     }
 
-    internal open suspend fun playSetTimerSignal() = playSetTimerCue(this)
+    internal open suspend fun playSetTimerSignal() {
+        val currentContainer = container
+        if (currentContainer != null) {
+            currentContainer.timerSignalPlayer.playTimerSignal(currentContainer.workoutPreferences.preferences.value)
+        } else {
+            val prefs = SharedPreferencesWorkoutPreferencesStore(this, databaseName).preferences.value
+            val player = createTimerSignalPlayer(kotlinx.coroutines.MainScope())
+            player.playTimerSignal(prefs)
+        }
+    }
 
     internal open fun createTimerSignalPlayer(scope: CoroutineScope): TimerSignalPlayer =
         AndroidTimerSignalPlayer(this, scope)

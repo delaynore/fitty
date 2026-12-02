@@ -27,6 +27,29 @@ internal fun formatMinSec(totalSeconds: Int): String {
     return "${safe / 60}:${(safe % 60).toString().padStart(2, '0')}"
 }
 
+internal fun formatTimerNotificationTitle(
+    exerciseName: String,
+    setNumber: Int,
+    totalSets: Int?,
+    maxChars: Int = 42,
+): String {
+    val suffix = if (totalSets != null && totalSets > 0) {
+        " · подход $setNumber из $totalSets"
+    } else {
+        " · подход $setNumber"
+    }
+    val trimmed = exerciseName.trim()
+    if (trimmed.length + suffix.length <= maxChars) return "$trimmed$suffix"
+    val availableForName = (maxChars - suffix.length - 1).coerceAtLeast(1)
+    return "${trimmed.take(availableForName).trimEnd()}…$suffix"
+}
+
+internal fun formatExerciseNotificationText(readout: ExerciseTimerReadout): String =
+    if (readout.isOvertime) "Цель ✓ · ${readout.displayText}" else readout.displayText
+
+internal fun formatRestNotificationText(remainingSeconds: Int): String =
+    "Отдых · ${formatMinSec(remainingSeconds)}"
+
 internal data class ExerciseTimerReadout(
     val displayText: String,
     val isOvertime: Boolean,
@@ -105,9 +128,29 @@ internal fun restoreSetTimer(state: SavedSetTimer?, workoutId: Long, bootCount: 
 
 internal data class SetTimerSignal(val token: String, val workoutId: Long, val deadlineMillis: Long)
 
+internal data class LiveExerciseNotification(
+    val token: String,
+    val workoutId: Long,
+    val exerciseId: Long,
+    val exerciseName: String,
+    val setNumber: Int,
+    val totalSets: Int?,
+    val startedAtMillis: Long,
+    val goalAtMillis: Long?,
+)
+
+internal data class LiveRestNotification(
+    val workoutId: Long,
+    val deadlineMillis: Long,
+)
+
 internal interface SetTimerSignalScheduler {
     val failures: Flow<SetTimerSignal> get() = emptyFlow()
     fun schedule(token: String, workoutId: Long, deadlineMillis: Long): Boolean
     fun cancel(token: String)
     fun cancelWorkout(workoutId: Long)
+    fun showExerciseNotification(info: LiveExerciseNotification): Boolean = true
+    fun clearExerciseNotification(token: String) = Unit
+    fun showRestNotification(info: LiveRestNotification): Boolean = true
+    fun clearRestNotification(workoutId: Long) = Unit
 }
