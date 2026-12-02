@@ -122,7 +122,7 @@ internal fun DraftTextField(
                 ) {
                     if (field.text.isEmpty() && placeholder != null) {
                         CompositionLocalProvider(
-                            LocalTextStyle provides textStyle,
+                            LocalTextStyle provides textStyle.copy(color = FittyTheme.colors.textPlaceholder),
                             LocalContentColor provides FittyTheme.colors.textPlaceholder,
                         ) {
                             placeholder()
