@@ -1,11 +1,5 @@
 package com.delaynore.fitty.ui.theme
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.IndicationNodeFactory
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -13,15 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.node.DelegatableNode
-import androidx.compose.ui.node.DrawModifierNode
-import androidx.compose.ui.node.invalidateDraw
-import kotlinx.coroutines.launch
 
 internal val FittyDarkColorScheme: ColorScheme = darkColorScheme(
     primary = BrandPrimary,
@@ -173,9 +160,6 @@ internal fun FittyTheme(
     extendedTypography: FittyExtendedTypography = FittyDefaultExtendedTypography,
     content: @Composable () -> Unit,
 ) {
-    val pressIndication = remember(colorScheme.onSurface) {
-        FittyPressIndication(colorScheme.onSurface)
-    }
     CompositionLocalProvider(
         LocalFittyExtendedColors provides extendedColors,
         LocalFittyExtendedTypography provides extendedTypography,
@@ -184,59 +168,7 @@ internal fun FittyTheme(
             colorScheme = colorScheme,
             typography = FittyMaterialTypography,
             shapes = FittyShapes,
-        ) {
-            CompositionLocalProvider(
-                LocalIndication provides pressIndication,
-                content = content,
-            )
-        }
-    }
-}
-
-private data class FittyPressIndication(
-    private val tint: Color,
-) : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode =
-        FittyPressIndicationNode(interactionSource, tint)
-}
-
-private class FittyPressIndicationNode(
-    private val interactionSource: InteractionSource,
-    private val tint: Color,
-) : Modifier.Node(), DrawModifierNode {
-    private val overlayAlpha = Animatable(0f)
-
-    override fun onAttach() {
-        coroutineScope.launch {
-            interactionSource.interactions.collect { interaction ->
-                when (interaction) {
-                    is PressInteraction.Press -> {
-                        launch {
-                            overlayAlpha.animateTo(PRESSED_ALPHA, tween(durationMillis = 80))
-                        }
-                    }
-                    is PressInteraction.Release,
-                    is PressInteraction.Cancel,
-                    -> {
-                        launch {
-                            overlayAlpha.animateTo(0f, tween(durationMillis = 150))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    override fun ContentDrawScope.draw() {
-        drawContent()
-        val alpha = overlayAlpha.value
-        if (alpha > 0f) {
-            drawRect(color = tint.copy(alpha = alpha))
-            invalidateDraw()
-        }
-    }
-
-    private companion object {
-        const val PRESSED_ALPHA = 0.10f
+            content = content,
+        )
     }
 }
