@@ -25,9 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +43,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -54,23 +50,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.ExerciseType
-import com.delaynore.fitty.domain.CATALOG_SEARCH_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.CatalogFilters
 import com.delaynore.fitty.domain.MuscleRole
 import com.delaynore.fitty.domain.capGraphemes
 import com.delaynore.fitty.domain.dayReplacementCandidatesExcluding
 import com.delaynore.fitty.domain.graphemeCount
-import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.domain.workoutReplacementCandidatesFor
 import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyGlyph
@@ -394,11 +385,11 @@ internal fun ExerciseCatalogContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(MaterialTheme.shapes.small)
                             .clickable(role = Role.Button, onClick = onRevertOriginal)
                             .testTag("catalog-sticky-revert"),
                         color = FittyTheme.colors.revertBarBg,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MaterialTheme.shapes.small,
                         border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
                     ) {
                         Box(
@@ -430,83 +421,18 @@ private fun CatalogSearchBar(
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var field by remember(queryVersion) { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
-    Surface(
-        modifier = modifier.height(48.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CatalogIcon(
-                glyph = CatalogGlyph.Search,
-                size = 18.dp,
-                tint = FittyTheme.colors.textDim,
-            )
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (field.text.isEmpty()) {
-                    Text(
-                        text = "Поиск по названию",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = FittyTheme.colors.textPlaceholder,
-                    )
-                }
-                BasicTextField(
-                    value = field,
-                    onValueChange = { rawNext ->
-                        val normalized = rawNext.text
-                            .normalizeSingleLineInput()
-                            .capGraphemes(CATALOG_SEARCH_MAX_GRAPHEMES)
-                        val next = if (normalized == rawNext.text) {
-                            rawNext
-                        } else {
-                            val start = rawNext.selection.start.coerceIn(0, normalized.length)
-                            val end = rawNext.selection.end.coerceIn(0, normalized.length)
-                            rawNext.copy(text = normalized, selection = TextRange(start, end))
-                        }
-                        val changed = next.text != field.text
-                        field = next
-                        if (changed) onQueryChange(next.text)
-                    },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("catalog-search-input"),
-                )
-            }
-            if (field.text.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onClear)
-                        .semantics { contentDescription = "Очистить поиск" }
-                        .testTag("catalog-search-clear"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CatalogIcon(
-                        glyph = CatalogGlyph.Close,
-                        size = 16.dp,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
+    CatalogSearchInput(
+        value = query,
+        resetVersion = queryVersion,
+        placeholder = "Поиск по названию",
+        onValueChange = onQueryChange,
+        onClear = onClear,
+        inputTag = "catalog-search-input",
+        clearTag = "catalog-search-clear",
+        clearContentDescription = "Очистить поиск",
+        modifier = modifier,
+        clearButtonSize = 32.dp,
+    )
 }
 
 @Composable
@@ -744,7 +670,7 @@ private fun ExerciseCatalogRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
@@ -881,7 +807,7 @@ private fun QuietRowBadge(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(MaterialTheme.shapes.extraSmall)
             .background(containerColor)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
@@ -911,7 +837,7 @@ private fun CatalogEmptyState(
             .fillMaxWidth()
             .padding(top = 8.dp),
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
@@ -1012,7 +938,7 @@ private fun WorkoutReplaceNoCompatibleEmptyState(
             .fillMaxWidth()
             .padding(top = 8.dp),
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(

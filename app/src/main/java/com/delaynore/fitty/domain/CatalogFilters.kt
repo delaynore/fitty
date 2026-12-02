@@ -84,10 +84,6 @@ internal data class CatalogFilters(
         if (muscle == null) this else copy(role = role)
 
     fun toggleEquipment(equipment: Equipment): CatalogFilters = copy(
-        availableEquipment = when {
-            equipment in availableEquipment -> availableEquipment - equipment
-            equipment == Equipment.NONE -> setOf(equipment)
-            else -> availableEquipment - Equipment.NONE + equipment
-        },
+        availableEquipment = toggleEquipmentSelection(availableEquipment, equipment),
     )
 }

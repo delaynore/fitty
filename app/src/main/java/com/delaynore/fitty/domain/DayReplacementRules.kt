@@ -110,7 +110,7 @@ internal fun transferDayReplaceTarget(
             heavySets = current.heavySets,
             heavyGoal = null,
             progressionEnabled = nextProgression,
-            lightManualOverride = false,
+            lightManualOverride = current.lightManualOverride,
             lightSets = if (current.lightManualOverride) current.lightSets else current.heavySets,
             lightGoal = null,
             lightHint = null,

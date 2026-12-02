@@ -6,6 +6,7 @@ import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.local.StoredExerciseProgramUsage
 import com.delaynore.fitty.data.local.runStorageOperation
 import com.delaynore.fitty.domain.catalogExerciseComparator
+import com.delaynore.fitty.domain.normalizeEquipmentSelection
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -34,7 +35,7 @@ internal class RoomExerciseCatalogRepository(private val database: FittyDatabase
             id = "$CUSTOM_EXERCISE_ID_PREFIX${UUID.randomUUID()}",
             name = trimmedName,
             type = type,
-            equipment = normalizeEquipment(equipment),
+            equipment = normalizeEquipmentSelection(equipment),
             primaryMuscle = primaryMuscle,
             assistingMuscles = primaryMuscle?.let { assistingMuscles - it } ?: assistingMuscles,
             difficulty = difficulty,
@@ -59,7 +60,7 @@ internal class RoomExerciseCatalogRepository(private val database: FittyDatabase
             }
             val normalized = exercise.copy(
                 name = trimmedName,
-                equipment = normalizeEquipment(exercise.equipment),
+                equipment = normalizeEquipmentSelection(exercise.equipment),
                 assistingMuscles = exercise.primaryMuscle?.let { exercise.assistingMuscles - it }
                     ?: exercise.assistingMuscles,
                 technique = exercise.technique?.trim()?.takeIf(String::isNotEmpty),
@@ -96,13 +97,6 @@ internal class RoomExerciseCatalogRepository(private val database: FittyDatabase
         }
     }
 }
-
-private fun normalizeEquipment(equipment: Set<Equipment>): Set<Equipment> =
-    if (Equipment.NONE in equipment && equipment.size > 1) {
-        equipment - Equipment.NONE
-    } else {
-        equipment
-    }
 
 private fun StoredExerciseProgramUsage.toUsage() = ExerciseProgramUsage(
     programId = programId,

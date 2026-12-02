@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
@@ -394,7 +393,7 @@ private fun WorkoutReplacementModule(
             .fillMaxWidth()
             .testTag("workout-replacement-module"),
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, borderColor),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -694,7 +693,7 @@ private fun UndoRemovedRows(rows: List<RemovedWorkoutRow>, saving: Boolean, onRe
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         items(rows, key = { "${it.exerciseId}-${it.position}" }) { removed ->
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(12.dp)) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.small) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                         Text(
@@ -769,7 +768,7 @@ private fun AllExercises(workout: WorkoutSession, onDismiss: () -> Unit, onSelec
                 Surface(
                     onClick = { onSelect(index) },
                     color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 ) {
                     Column(Modifier.padding(14.dp)) {
@@ -840,7 +839,7 @@ private fun LoggedSetRow(number: Int, set: LoggedSet, onEdit: () -> Unit) {
     Surface(
         onClick = onEdit,
         color = MaterialTheme.colorScheme.primaryContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier.semantics { contentDescription = "Изменить подход $number" },
     ) {
         Row(

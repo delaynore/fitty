@@ -1,5 +1,6 @@
 package com.delaynore.fitty.data.exercises
 
+import com.delaynore.fitty.domain.normalizeEquipmentSelection
 import kotlinx.coroutines.flow.MutableStateFlow
 
 internal class FakeExerciseCatalogRepository : ExerciseCatalogRepository {
@@ -18,16 +19,11 @@ internal class FakeExerciseCatalogRepository : ExerciseCatalogRepository {
         difficulty: TechniqueDifficulty?,
         technique: String?,
     ): CatalogExercise {
-        val normalizedEquipment = if (Equipment.NONE in equipment && equipment.size > 1) {
-            equipment - Equipment.NONE
-        } else {
-            equipment
-        }
         val exercise = CatalogExercise(
             id = "custom:${nextId++}",
             name = name.trim(),
             type = type,
-            equipment = normalizedEquipment,
+            equipment = normalizeEquipmentSelection(equipment),
             primaryMuscle = primaryMuscle,
             assistingMuscles = primaryMuscle?.let { assistingMuscles - it } ?: assistingMuscles,
             difficulty = difficulty,
@@ -42,14 +38,9 @@ internal class FakeExerciseCatalogRepository : ExerciseCatalogRepository {
         if (exercise.type != existing.type && usageByExerciseId[exercise.id]?.isTypeLocked == true) {
             return UpdateCustomExerciseResult.TypeLocked
         }
-        val normalizedEquipment = if (Equipment.NONE in exercise.equipment && exercise.equipment.size > 1) {
-            exercise.equipment - Equipment.NONE
-        } else {
-            exercise.equipment
-        }
         val normalized = exercise.copy(
             name = exercise.name.trim(),
-            equipment = normalizedEquipment,
+            equipment = normalizeEquipmentSelection(exercise.equipment),
             assistingMuscles = exercise.primaryMuscle?.let { exercise.assistingMuscles - it }
                 ?: exercise.assistingMuscles,
             technique = exercise.technique?.trim()?.takeIf(String::isNotEmpty),

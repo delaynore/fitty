@@ -424,10 +424,22 @@ class ProgramEditorViewModelTest {
         assertEquals("4", replaced.sets)
         assertEquals(null, replaced.goal)
         assertFalse(replaced.progressionEnabled)
-        assertFalse(replaced.lightManualOverride)
+        assertTrue(replaced.lightManualOverride)
         assertEquals(2, replaced.effectiveLightSets)
         assertEquals("2", replaced.lightSets)
         assertEquals(null, replaced.effectiveLightGoal)
         assertEquals("", replaced.lightTarget)
+
+        // Subsequent heavy-goal edits must not overwrite the preserved manual light sets.
+        viewModel.changeExercise(600L) { it.copy(target = "500") }
+        runCurrent()
+
+        val afterGoalEdit = viewModel.uiState.value.editingDay!!.exercises.single()
+        assertEquals(ExerciseGoal.Distance(500.0), afterGoalEdit.goal)
+        assertTrue(afterGoalEdit.lightManualOverride)
+        assertEquals(2, afterGoalEdit.effectiveLightSets)
+        assertEquals("2", afterGoalEdit.lightSets)
+        assertEquals(null, afterGoalEdit.effectiveLightGoal)
+        assertEquals("", afterGoalEdit.lightTarget)
     }
 }

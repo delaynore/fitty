@@ -45,7 +45,6 @@ import androidx.navigation.toRoute
 import com.delaynore.fitty.AppContainer
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.domain.DayReplacePreview
-import com.delaynore.fitty.domain.StorageException
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -463,12 +462,7 @@ internal fun FittyNavigation(container: AppContainer) {
                     else container.catalog.allExercises.first().find { it.id == id && it.isCustom }
                     if (stored == null) nav.popBackStack()
                     else {
-                        val typeLocked = try {
-                            container.catalog.usage(stored.id).isTypeLocked
-                        } catch (_: StorageException) {
-                            false
-                        }
-                        exercise.open(stored, typeLocked = typeLocked)
+                        exercise.open(stored)
                         entry.savedStateHandle[EDITOR_OPENED] = true
                     }
                 }

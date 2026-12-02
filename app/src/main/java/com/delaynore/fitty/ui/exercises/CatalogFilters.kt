@@ -15,9 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -40,16 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.Equipment
@@ -572,85 +564,18 @@ private fun MuscleSearchInput(
     onValueChange: (String) -> Unit,
     onClear: () -> Unit,
 ) {
-    var field by remember(resetVersion) { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp),
-        color = FittyTheme.colors.surfaceSlider,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CatalogIcon(
-                glyph = CatalogGlyph.Search,
-                size = 18.dp,
-                tint = FittyTheme.colors.textDim,
-            )
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (field.text.isEmpty()) {
-                    Text(
-                        text = "Поиск мышцы",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = FittyTheme.colors.textPlaceholder,
-                    )
-                }
-                BasicTextField(
-                    value = field,
-                    onValueChange = { rawNext ->
-                        val normalized = rawNext.text
-                            .normalizeSingleLineInput()
-                            .capGraphemes(CATALOG_SEARCH_MAX_GRAPHEMES)
-                        val next = if (normalized == rawNext.text) {
-                            rawNext
-                        } else {
-                            val start = rawNext.selection.start.coerceIn(0, normalized.length)
-                            val end = rawNext.selection.end.coerceIn(0, normalized.length)
-                            rawNext.copy(text = normalized, selection = TextRange(start, end))
-                        }
-                        val changed = next.text != field.text
-                        field = next
-                        if (changed) onValueChange(next.text)
-                    },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("filter-muscle-search"),
-                )
-            }
-            if (field.text.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onClear)
-                        .semantics { contentDescription = "Очистить поиск мышцы" }
-                        .testTag("filter-muscle-search-clear"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CatalogIcon(
-                        glyph = CatalogGlyph.Close,
-                        size = 16.dp,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
+    CatalogSearchInput(
+        value = value,
+        resetVersion = resetVersion,
+        placeholder = "Поиск мышцы",
+        onValueChange = onValueChange,
+        onClear = onClear,
+        inputTag = "filter-muscle-search",
+        clearTag = "filter-muscle-search-clear",
+        clearContentDescription = "Очистить поиск мышцы",
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = FittyTheme.colors.surfaceSlider,
+    )
 }
 
 @Composable

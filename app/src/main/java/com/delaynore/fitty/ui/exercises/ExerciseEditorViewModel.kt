@@ -10,8 +10,10 @@ import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.exercises.UpdateCustomExerciseResult
 import com.delaynore.fitty.domain.StorageException
+import com.delaynore.fitty.domain.normalizeEquipmentSelection
 import com.delaynore.fitty.domain.normalizeExerciseName
 import com.delaynore.fitty.domain.normalizeSingleLineInput
+import com.delaynore.fitty.domain.toggleEquipmentSelection
 import com.delaynore.fitty.domain.validateExerciseName
 import com.delaynore.fitty.domain.validateTechnique
 import com.delaynore.fitty.ui.consumePendingEvent
@@ -113,7 +115,7 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
         )
     }
 
-    fun open(exercise: CatalogExercise, typeLocked: Boolean = false) {
+    fun open(exercise: CatalogExercise) {
         val version = openDraft(
             ExerciseEditorState(
                 editingId = exercise.id,
@@ -125,7 +127,7 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
                 equipment = exercise.equipment,
                 difficulty = exercise.difficulty,
                 technique = exercise.technique.orEmpty(),
-                typeLocked = typeLocked,
+                typeLocked = false,
                 duplicateName = findDuplicateName(catalogExercises, exercise.name, editingId = exercise.id),
             ),
         )
@@ -133,7 +135,7 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
             val locked = try {
                 catalog.usage(exercise.id).isTypeLocked
             } catch (_: StorageException) {
-                typeLocked
+                false
             }
             state.update { current ->
                 if (current.draftVersion != version) return@update current
@@ -230,12 +232,7 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
     fun setEquipment(equipment: Set<Equipment>) {
         state.update { current ->
             val draft = current.draft ?: return@update current
-            val normalized = if (Equipment.NONE in equipment && equipment.size > 1) {
-                equipment - Equipment.NONE
-            } else {
-                equipment
-            }
-            current.copy(draft = draft.copy(equipment = normalized, error = null))
+            current.copy(draft = draft.copy(equipment = normalizeEquipmentSelection(equipment), error = null))
         }
     }
 
@@ -365,12 +362,6 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
     fun consumeEvent(event: ExerciseEditorEvent) {
         state.consumePendingEvent(event, ExerciseEditorUiState::pendingEvent) { it.copy(pendingEvent = null) }
     }
-}
-
-internal fun toggleEquipmentSelection(current: Set<Equipment>, equipment: Equipment): Set<Equipment> = when {
-    equipment in current -> current - equipment
-    equipment == Equipment.NONE -> setOf(Equipment.NONE)
-    else -> current - Equipment.NONE + equipment
 }
 
 private fun findDuplicateName(

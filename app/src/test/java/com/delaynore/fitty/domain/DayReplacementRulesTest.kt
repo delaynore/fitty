@@ -98,7 +98,11 @@ class DayReplacementRulesTest {
                         assertFalse(label, result.compatible)
                         assertNull(label, result.state.heavyGoal)
                         assertEquals(label, to.defaultProgressionEnabled(), result.state.progressionEnabled)
-                        assertFalse(label, result.state.lightManualOverride)
+                        if (rule == LightWeekRule.MANUAL) {
+                            assertTrue(label, result.state.lightManualOverride)
+                        } else {
+                            assertFalse(label, result.state.lightManualOverride)
+                        }
                         assertNull(label, result.state.lightGoal)
 
                         val expectedLightSets = when (rule) {
