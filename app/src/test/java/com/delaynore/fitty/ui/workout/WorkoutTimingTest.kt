@@ -10,12 +10,15 @@ import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
-import com.delaynore.fitty.domain.SetInputField
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.SavedRestTimer
+import com.delaynore.fitty.domain.SavedSessionState
 import com.delaynore.fitty.domain.SavedSetTimer
+import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimerSignal
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.domain.StorageException
+import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutTimerStore
 import com.delaynore.fitty.domain.WorkoutTimersSnapshot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -93,14 +96,43 @@ class WorkoutTimingTest {
     }
 
     @Test
-    fun restTimerStartsManuallyAndUsesElapsedTimeWhenTheWorkoutReopens() = runTest {
-        val (workout, id) = openWorkout()
+    fun restTimerAutoStartsWhenEnabledAndManualModeUsesElapsedTime() = runTest {
+        val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restDefaultSeconds = 90, restAutoStart = true))
+        val (workout, id) = openWorkout(preferencesStore = prefs)
         val exercise = workout.exercise()
         workout.changeDraft(exercise, 1, SetInputField.Measure, "12")
         workout.logSet(id, exercise, 1)
         runCurrent()
         assertEquals(listOf(SetResult.Duration(12)), workout.exercise().sets.map { it.result })
+        val autoDeadline = requireNotNull(workout.uiState.value.restDeadlineMillis)
+        assertEquals(90_000L, workout.remainingRestMillis(autoDeadline))
+        assertEquals(exercise.id, workout.uiState.value.restOwnerExerciseId)
+
+        workout.adjustRestTimer(30)
+        assertEquals(120_000L, workout.remainingRestMillis(requireNotNull(workout.uiState.value.restDeadlineMillis)))
+
+        workout.resetRestTimer()
         assertNull(workout.uiState.value.restDeadlineMillis)
+
+        // Editing an already logged set does not start rest timer
+        workout.openSetEditor(workout.exercise(), 1, workout.exercise().sets.first())
+        workout.changeSetEdit(SetInputField.Measure, "15")
+        workout.saveSetEdit(id)
+        runCurrent()
+        assertNull(workout.uiState.value.restDeadlineMillis)
+
+        // Turning auto-start off keeps rest timer manual
+        workout.setRestAutoStart(false)
+        workout.setRestDefaultSeconds(120)
+        runCurrent()
+        assertFalse(prefs.preferences.value.restAutoStart)
+        assertEquals(120, prefs.preferences.value.restDefaultSeconds)
+
+        workout.changeDraft(workout.exercise(), 2, SetInputField.Measure, "20")
+        workout.logSet(id, workout.exercise(), 2)
+        runCurrent()
+        assertNull(workout.uiState.value.restDeadlineMillis)
+
         workout.startRestTimer()
         val deadline = requireNotNull(workout.uiState.value.restDeadlineMillis)
         assertEquals(120_000L, workout.remainingRestMillis(deadline))
@@ -112,11 +144,31 @@ class WorkoutTimingTest {
         advanceTimeBy(75_000)
         workout.open(id)
         assertNull(workout.uiState.value.restDeadlineMillis)
+    }
 
-        workout.startRestTimer()
-        workout.resetRestTimer()
-        workout.open(id)
-        assertNull(workout.uiState.value.restDeadlineMillis)
+    @Test
+    fun activeExerciseIndexPersistsAcrossReopenAndClearsOnFinish() = runTest {
+        val store = FakeTimerStore()
+        val (workout, id) = openWorkout(secondExercise = true, timerStore = store, bootCount = 7)
+        workout.selectExercise(1)
+        assertEquals(1, workout.uiState.value.exerciseIndex)
+        assertEquals(SavedSessionState(id, activeExerciseIndex = 1), store.snapshot.sessionState)
+
+        // Simulate process restart with new ActiveWorkoutState reading the same store
+        val session = workout.uiState.value.session!!
+        val repo = FakeWorkoutsRepository(mapOf(1L to session))
+        val restartedId = requireNotNull(repo.startWorkout(1))
+        assertEquals(id, restartedId)
+        val restarted = ActiveWorkoutState(
+            repo, 7, { testScheduler.currentTime }, RecordingSignals(),
+            backgroundScope, store, { "fixed-token" },
+        )
+        restarted.open(id)
+        runCurrent()
+        assertEquals(1, restarted.uiState.value.exerciseIndex)
+
+        workout.clear(id)
+        assertNull(store.snapshot.sessionState)
     }
 
     @Test
@@ -360,6 +412,7 @@ class WorkoutTimingTest {
         secondExercise: Boolean = false,
         bootCount: Int = -1,
         timerStore: FakeTimerStore = FakeTimerStore(),
+        preferencesStore: InMemoryWorkoutPreferencesStore = InMemoryWorkoutPreferencesStore(),
     ): Pair<ActiveWorkoutState, Long> {
         val exercises = buildList {
             add(WorkoutExercise(1, "Plank", sets, type = ExerciseType.DURATION, goal = goal))
@@ -370,7 +423,7 @@ class WorkoutTimingTest {
         val id = requireNotNull(repository.startWorkout(1))
         val workout = ActiveWorkoutState(
             repository, bootCount, { testScheduler.currentTime }, signals, backgroundScope,
-            timerStore, { "fixed-token" },
+            timerStore, { "fixed-token" }, preferencesStore,
         )
         workout.open(id)
         runCurrent()

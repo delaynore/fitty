@@ -2,8 +2,11 @@ package com.delaynore.fitty.ui.workout
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,16 +52,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,8 +82,10 @@ import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
+import com.delaynore.fitty.ui.RestTimerSettingsSheet
 import com.delaynore.fitty.ui.SET_WEIGHT_LABEL
 import com.delaynore.fitty.ui.SetFields
+import com.delaynore.fitty.ui.formatRestDuration
 import com.delaynore.fitty.ui.exercises.CatalogGlyph
 import com.delaynore.fitty.ui.exercises.CatalogIcon
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -131,10 +139,17 @@ internal fun WorkoutScreen(
         pendingRemovals = current.pendingRemovals,
         editingSet = current.editingSet,
         restDeadlineMillis = current.restDeadlineMillis,
+        restTotalDurationMillis = current.restTotalDurationMillis,
+        restDefaultSeconds = current.restDefaultSeconds,
+        restAutoStart = current.restAutoStart,
         remainingRestMillis = activeWorkout::remainingRestMillis,
         elapsedSetMillis = activeWorkout::elapsedSetMillis,
-        onStartRest = activeWorkout::startRestTimer,
+        onStartRest = { activeWorkout.startRestTimer() },
         onResetRest = activeWorkout::resetRestTimer,
+        onAdjustRest = activeWorkout::adjustRestTimer,
+        onSelectRestDefaultSeconds = activeWorkout::setRestDefaultSeconds,
+        onStepRestDefaultSeconds = activeWorkout::stepRestDefaultSeconds,
+        onRestAutoStartChange = activeWorkout::setRestAutoStart,
         onExpireRest = activeWorkout::expireRestTimer,
         onClearFocusRequest = activeWorkout::clearFocusRequest,
         onStartSetTimer = { exerciseId, position -> activeWorkout.startSetTimer(id, exerciseId, position) },
@@ -169,10 +184,17 @@ private fun WorkoutContent(
     pendingRemovals: List<RemovedWorkoutRow>,
     editingSet: WorkoutSetEdit?,
     restDeadlineMillis: Long?,
+    restTotalDurationMillis: Long,
+    restDefaultSeconds: Int,
+    restAutoStart: Boolean,
     remainingRestMillis: (Long) -> Long,
     elapsedSetMillis: (SetTimer) -> Long,
     onStartRest: () -> Unit,
     onResetRest: () -> Unit,
+    onAdjustRest: (Int) -> Unit,
+    onSelectRestDefaultSeconds: (Int) -> Unit,
+    onStepRestDefaultSeconds: (Int) -> Unit,
+    onRestAutoStartChange: (Boolean) -> Unit,
     onExpireRest: (Long) -> Unit,
     onClearFocusRequest: () -> Unit,
     onStartSetTimer: (Long, Int) -> Unit,
@@ -193,8 +215,28 @@ private fun WorkoutContent(
     onRevertReplacement: (Long) -> Unit,
 ) {
     var showExercises by remember { mutableStateOf(false) }
+    var showRestSettings by remember { mutableStateOf(false) }
     var confirmFinish by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val currentOnExpireRest by rememberUpdatedState(onExpireRest)
+    var remainingRestMillisValue by remember(restDeadlineMillis, remainingRestMillis) {
+        mutableLongStateOf(restDeadlineMillis?.let(remainingRestMillis) ?: 0L)
+    }
+    LaunchedEffect(restDeadlineMillis, lifecycle, remainingRestMillis) {
+        if (restDeadlineMillis == null) {
+            remainingRestMillisValue = 0L
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            remainingRestMillisValue = remainingRestMillis(restDeadlineMillis)
+            while (remainingRestMillisValue > 0L) {
+                delay(minOf(remainingRestMillisValue, 100L))
+                remainingRestMillisValue = remainingRestMillis(restDeadlineMillis)
+            }
+            currentOnExpireRest(restDeadlineMillis)
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         if (workout == null || exercise == null) {
@@ -204,13 +246,15 @@ private fun WorkoutContent(
             val catalogId = exercise.catalogExerciseId
             WorkoutHeader(
                 exercise = exercise,
-                exerciseIndex = exerciseIndex,
-                exerciseCount = workout.exercises.size,
-                restDeadlineMillis = restDeadlineMillis,
-                remainingRestMillis = remainingRestMillis,
+                remainingRestMillis = remainingRestMillisValue,
+                restTotalDurationMillis = restTotalDurationMillis,
+                restDefaultSeconds = restDefaultSeconds,
                 onStartRest = onStartRest,
                 onResetRest = onResetRest,
-                onExpireRest = onExpireRest,
+                onLongPressRest = {
+                    focus.clearFocus()
+                    showRestSettings = true
+                },
                 onBack = onBack,
             )
             if (catalogId != null || exercise.originalExercise != null) {
@@ -292,6 +336,26 @@ private fun WorkoutContent(
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             }
+            if (showRestSettings) {
+                RestTimerSettingsSheet(
+                    restSeconds = restDefaultSeconds,
+                    autoStart = restAutoStart,
+                    onSelectRestSeconds = onSelectRestDefaultSeconds,
+                    onStepRestSeconds = onStepRestDefaultSeconds,
+                    onAutoStartChange = onRestAutoStartChange,
+                    onDismiss = { showRestSettings = false },
+                    activeTimerHeader = if (remainingRestMillisValue > 0L) {
+                        {
+                            ActiveRestQuickAdjustBar(
+                                remainingMillis = remainingRestMillisValue,
+                                onAdjust = onAdjustRest,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                )
+            }
             editingSet?.let { edit ->
                 key(workout.summary.id, edit.version) {
                     EditSetSheet(
@@ -311,61 +375,231 @@ private fun WorkoutContent(
 @Composable
 private fun WorkoutHeader(
     exercise: WorkoutExercise,
-    exerciseIndex: Int,
-    exerciseCount: Int,
-    restDeadlineMillis: Long?,
-    remainingRestMillis: (Long) -> Long,
+    remainingRestMillis: Long,
+    restTotalDurationMillis: Long,
+    restDefaultSeconds: Int,
     onStartRest: () -> Unit,
     onResetRest: () -> Unit,
-    onExpireRest: (Long) -> Unit,
+    onLongPressRest: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val currentOnExpireRest by rememberUpdatedState(onExpireRest)
-    var remainingMillis by remember(restDeadlineMillis, remainingRestMillis) {
-        mutableLongStateOf(restDeadlineMillis?.let(remainingRestMillis) ?: 0L)
-    }
-    LaunchedEffect(restDeadlineMillis, lifecycle, remainingRestMillis) {
-        if (restDeadlineMillis == null) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            remainingMillis = remainingRestMillis(restDeadlineMillis)
-            while (remainingMillis > 0) {
-                delay(minOf(remainingMillis, 100L))
-                remainingMillis = remainingRestMillis(restDeadlineMillis)
-            }
-            currentOnExpireRest(restDeadlineMillis)
-        }
-    }
-    Column(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Назад" }) {
-                    FittyGlyph(FittyIcon.Back)
-                }
-                Text(
-                    "Упражнение ${exerciseIndex + 1} из $exerciseCount",
-                    Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.semantics { contentDescription = "Назад" },
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(exercise.name, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    formatRecommendation(exercise.recommendedSets, exercise.goal)?.let {
-                        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                FittyGlyph(FittyIcon.Back)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AdaptiveExerciseTitle(name = exercise.name)
+                formatRecommendation(exercise.recommendedSets, exercise.goal)?.let { plan ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = CircleShape,
+                    ) {
+                        Text(
+                            text = plan,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
                     }
                 }
-                RestTimerControls(remainingMillis, onStartRest, onResetRest)
+            }
+            RestTimerRing(
+                remainingMillis = remainingRestMillis,
+                totalDurationMillis = restTotalDurationMillis,
+                defaultSeconds = restDefaultSeconds,
+                onTap = if (remainingRestMillis > 0L) onResetRest else onStartRest,
+                onLongPress = onLongPressRest,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveExerciseTitle(
+    name: String,
+    modifier: Modifier = Modifier,
+) {
+    val fontSizeSp = when {
+        name.length <= 18 -> 26
+        name.length <= 30 -> 22
+        name.length <= 44 -> 19
+        else -> 17
+    }
+    Text(
+        text = name,
+        modifier = modifier,
+        style = MaterialTheme.typography.displaySmall.copy(
+            fontSize = fontSizeSp.sp,
+            lineHeight = (fontSizeSp + 5).sp,
+            fontWeight = FontWeight.Bold,
+        ),
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RestTimerRing(
+    remainingMillis: Long,
+    totalDurationMillis: Long,
+    defaultSeconds: Int,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val running = remainingMillis > 0L
+    val displaySeconds = if (running) {
+        ((remainingMillis + 999L) / 1_000L).toInt()
+    } else {
+        defaultSeconds
+    }
+    val progress = if (running && totalDurationMillis > 0L) {
+        (remainingMillis.toFloat() / totalDurationMillis.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val trackColor = MaterialTheme.colorScheme.outlineVariant
+    val activeColor = MaterialTheme.colorScheme.primary
+    val bgColor = if (running) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val textColor = if (running) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Box(
+        modifier = modifier
+            .size(76.dp)
+            .clip(CircleShape)
+            .background(bgColor)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onTap,
+                onLongClick = onLongPress,
+            )
+            .testTag("workout-rest-ring")
+            .semantics {
+                contentDescription = if (running) "Сбросить таймер отдыха" else "Запустить таймер отдыха"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 4.dp.toPx()
+            val inset = strokePx / 2f
+            val arcSize = Size(size.width - strokePx, size.height - strokePx)
+            drawArc(
+                color = trackColor,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+            if (running && progress > 0f) {
+                drawArc(
+                    color = activeColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f * progress,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
             }
         }
-        Box(Modifier.fillMaxWidth().height(3.dp)) {
-            if (remainingMillis > 0) {
-                val fraction = remainingMillis.toFloat() / REST_DURATION_MILLIS
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.outlineVariant).progressSemantics(fraction)) {
-                    Box(Modifier.fillMaxWidth(fraction).height(3.dp).background(MaterialTheme.colorScheme.primary))
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = formatRestDuration(displaySeconds),
+                style = FittyTheme.typography.metric.copy(fontSize = 20.sp, lineHeight = 22.sp),
+                color = textColor,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(
+                text = if (running) "отдых" else "старт",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (running) MaterialTheme.colorScheme.onPrimaryContainer else FittyTheme.colors.textDim,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveRestQuickAdjustBar(
+    remainingMillis: Long,
+    onAdjust: (Int) -> Unit,
+) {
+    val seconds = ((remainingMillis + 999L) / 1_000L).toInt()
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Сейчас идёт отдых",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = formatRestDuration(seconds),
+                    style = FittyTheme.typography.metric,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            listOf(15, 30).forEach { delta ->
+                Surface(
+                    onClick = { onAdjust(delta) },
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
+                    modifier = Modifier.testTag("rest-quick-plus-$delta"),
+                ) {
+                    Text(
+                        text = "+$delta с",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
                 }
             }
         }
@@ -527,30 +761,6 @@ private fun WorkoutReplacementModule(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun RestTimerControls(remainingMillis: Long, onStart: () -> Unit, onReset: () -> Unit) {
-    val running = remainingMillis > 0
-    val seconds = (remainingMillis + 999) / 1_000
-    val digits = if (running) "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}" else "2:00"
-    Text(
-        text = digits,
-        modifier = if (running) Modifier else Modifier.clearAndSetSemantics {},
-        style = MaterialTheme.typography.titleLarge,
-        fontFamily = FontFamily.Monospace,
-        color = if (running) MaterialTheme.colorScheme.primary else Color.Transparent,
-        maxLines = 1,
-        softWrap = false,
-    )
-    FilledTonalIconButton(
-        onClick = if (running) onReset else onStart,
-        modifier = Modifier.semantics {
-            contentDescription = if (running) "Сбросить таймер отдыха" else "Запустить таймер отдыха"
-        },
-    ) {
-        FittyGlyph(if (running) FittyIcon.Stop else FittyIcon.Stopwatch)
     }
 }
 

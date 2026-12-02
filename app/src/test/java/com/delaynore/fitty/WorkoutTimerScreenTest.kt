@@ -308,7 +308,7 @@ class WorkoutTimerScreenTest {
         compose.onNode(hasText("Начать тренировку") or hasText("Продолжить тренировку"))
             .performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodes(hasText("Упражнение 1 из", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasTestTag("workout-rest-ring")).fetchSemanticsNodes().isNotEmpty()
         }
     }
 

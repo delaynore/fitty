@@ -3,6 +3,9 @@ package com.delaynore.fitty.ui.workout
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.domain.SavedRestTimer
+import com.delaynore.fitty.domain.SavedSessionState
+import com.delaynore.fitty.domain.WorkoutPreferences
+import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import com.delaynore.fitty.domain.WorkoutTimerStore
 import com.delaynore.fitty.domain.WorkoutTimersSnapshot
 import com.delaynore.fitty.data.exercises.ExerciseType
@@ -25,12 +28,23 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private const val UNDO_MILLIS = 5_000L
-internal const val REST_DURATION_MILLIS = 120_000L
+internal const val REST_DURATION_MILLIS = WorkoutPreferences.DEFAULT_REST_SECONDS * 1_000L
+
+private class EphemeralWorkoutPreferencesStore(
+    initial: WorkoutPreferences = WorkoutPreferences(),
+) : WorkoutPreferencesStore {
+    private val state = MutableStateFlow(initial.normalized())
+    override val preferences: StateFlow<WorkoutPreferences> = state.asStateFlow()
+    override fun update(transform: (WorkoutPreferences) -> WorkoutPreferences) {
+        state.update { transform(it).normalized() }
+    }
+}
 
 internal data class WorkoutRowDrafts(
     val addedThrough: Int = 0,
@@ -70,6 +84,11 @@ internal data class WorkoutUiState(
     val error: String? = null,
     val editingSet: WorkoutSetEdit? = null,
     val restDeadlineMillis: Long? = null,
+    val restTotalDurationMillis: Long = REST_DURATION_MILLIS,
+    val restOwnerExerciseId: Long? = null,
+    val restDefaultSeconds: Int = WorkoutPreferences.DEFAULT_REST_SECONDS,
+    val restAutoStart: Boolean = true,
+    val sessionDurationTargets: Map<Long, Int?> = emptyMap(),
     val setTimer: SetTimer? = null,
 ) {
     fun rows(exerciseId: Long) = rowsByExercise[exerciseId] ?: WorkoutRowDrafts()
@@ -85,9 +104,15 @@ internal class ActiveWorkoutState(
     private val scope: CoroutineScope,
     private val timerStore: WorkoutTimerStore,
     private val tokenGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val preferencesStore: WorkoutPreferencesStore = EphemeralWorkoutPreferencesStore(),
 ) {
     private var timers = timerStore.read()
-    private val state = MutableStateFlow(WorkoutUiState())
+    private val state = MutableStateFlow(
+        WorkoutUiState(
+            restDefaultSeconds = preferencesStore.preferences.value.restDefaultSeconds,
+            restAutoStart = preferencesStore.preferences.value.restAutoStart,
+        ),
+    )
     val uiState = state.asStateFlow()
     private var sessionJob: Job? = null
     private var nextEditVersion = 0L
@@ -97,6 +122,16 @@ internal class ActiveWorkoutState(
             setTimerSignals.failures.collect { failed ->
                 if (state.value.setTimer?.token == failed.token) {
                     state.update { it.copy(error = "Не удалось запустить сигнал цели") }
+                }
+            }
+        }
+        scope.launch {
+            preferencesStore.preferences.collect { prefs ->
+                state.update {
+                    it.copy(
+                        restDefaultSeconds = prefs.restDefaultSeconds,
+                        restAutoStart = prefs.restAutoStart,
+                    )
                 }
             }
         }
@@ -111,8 +146,20 @@ internal class ActiveWorkoutState(
         discardSetTimer()
         val timer = restoreSetTimer(timers.setTimer, id, bootCount, timerClock())
         if (timer == null && timers.setTimer != null) saveTimers(timers.copy(setTimer = null))
-        val restDeadline = restoreRestTimer(id)
-        state.value = WorkoutUiState(sessionId = id, restDeadlineMillis = restDeadline, setTimer = timer)
+        val restoredRest = restoreRestTimer(id)
+        val restoredSession = restoreSessionState(id)
+        val prefs = preferencesStore.preferences.value
+        state.value = WorkoutUiState(
+            sessionId = id,
+            exerciseIndex = restoredSession?.activeExerciseIndex ?: 0,
+            restDeadlineMillis = restoredRest?.deadlineMillis,
+            restTotalDurationMillis = restoredRest?.totalDurationMillis ?: (prefs.restDefaultSeconds * 1_000L),
+            restOwnerExerciseId = restoredRest?.ownerExerciseId,
+            restDefaultSeconds = prefs.restDefaultSeconds,
+            restAutoStart = prefs.restAutoStart,
+            sessionDurationTargets = restoredSession?.durationTargets.orEmpty(),
+            setTimer = timer,
+        )
         sessionJob = scope.launch {
             workouts.observeWorkout(id).collect { workout ->
                 validateSetTimer(id, workout)
@@ -123,7 +170,12 @@ internal class ActiveWorkoutState(
 
     private fun showSession(workout: WorkoutSession?) {
         val current = state.value
-        val selected = workout?.exercises?.getOrNull(current.exerciseIndex)
+        val clampedIndex = if (workout != null && workout.exercises.isNotEmpty()) {
+            current.exerciseIndex.coerceIn(0, workout.exercises.lastIndex)
+        } else {
+            0
+        }
+        val selected = workout?.exercises?.getOrNull(clampedIndex)
 
         // A new exercise can reach the collector before replaceExercise returns.
         val previousExercises = current.session?.exercises.orEmpty().associateBy(WorkoutExercise::id)
@@ -140,23 +192,90 @@ internal class ActiveWorkoutState(
             it.copy(
                 session = workout,
                 sessionLoaded = true,
+                exerciseIndex = clampedIndex,
                 rowsByExercise = it.rowsByExercise - replaced,
                 pendingRemovals = it.pendingRemovals.filterNot { row -> row.exerciseId in replaced },
                 savedPosition = if (selected?.id in replaced) null else it.savedPosition,
                 editingSet = it.editingSet?.takeUnless { edit -> edit.exerciseId in replaced },
+                sessionDurationTargets = it.sessionDurationTargets - replaced,
             )
         }
     }
 
-    fun startRestTimer() {
+    fun startRestTimer(ownerExerciseId: Long? = currentExerciseId()) {
         val id = state.value.sessionId ?: return
-        val deadline = timerClock() + REST_DURATION_MILLIS
-        state.update { it.copy(restDeadlineMillis = deadline) }
-        if (bootCount >= 0) saveTimers(timers.copy(restTimer = SavedRestTimer(id, deadline, bootCount)))
+        val durationMillis = preferencesStore.preferences.value.restDefaultSeconds * 1_000L
+        val deadline = timerClock() + durationMillis
+        state.update {
+            it.copy(
+                restDeadlineMillis = deadline,
+                restTotalDurationMillis = durationMillis,
+                restOwnerExerciseId = ownerExerciseId,
+            )
+        }
+        if (bootCount >= 0) {
+            saveTimers(
+                timers.copy(
+                    restTimer = SavedRestTimer(id, deadline, bootCount, durationMillis, ownerExerciseId),
+                ),
+            )
+        }
+    }
+
+    fun adjustRestTimer(deltaSeconds: Int) {
+        val current = state.value
+        val id = current.sessionId ?: return
+        val currentDeadline = current.restDeadlineMillis ?: return
+        val now = timerClock()
+        val remaining = (currentDeadline - now).coerceAtLeast(0L)
+        if (remaining == 0L) {
+            resetRestTimer()
+            return
+        }
+        val deltaMillis = deltaSeconds * 1_000L
+        val newRemaining = (remaining + deltaMillis).coerceAtLeast(0L)
+        if (newRemaining == 0L) {
+            resetRestTimer()
+            return
+        }
+        val newDeadline = now + newRemaining
+        val newTotal = maxOf(current.restTotalDurationMillis, newRemaining)
+        state.update {
+            it.copy(
+                restDeadlineMillis = newDeadline,
+                restTotalDurationMillis = newTotal,
+            )
+        }
+        if (bootCount >= 0) {
+            saveTimers(
+                timers.copy(
+                    restTimer = SavedRestTimer(id, newDeadline, bootCount, newTotal, current.restOwnerExerciseId),
+                ),
+            )
+        }
+    }
+
+    fun setRestDefaultSeconds(seconds: Int) {
+        preferencesStore.update { it.copy(restDefaultSeconds = seconds) }
+    }
+
+    fun stepRestDefaultSeconds(deltaSteps: Int) {
+        preferencesStore.update {
+            it.copy(restDefaultSeconds = WorkoutPreferences.stepRestSeconds(it.restDefaultSeconds, deltaSteps))
+        }
+    }
+
+    fun setRestAutoStart(enabled: Boolean) {
+        preferencesStore.update { it.copy(restAutoStart = enabled) }
     }
 
     fun resetRestTimer() {
-        state.update { it.copy(restDeadlineMillis = null) }
+        state.update {
+            it.copy(
+                restDeadlineMillis = null,
+                restOwnerExerciseId = null,
+            )
+        }
         saveTimers(timers.copy(restTimer = null))
     }
 
@@ -165,6 +284,11 @@ internal class ActiveWorkoutState(
     }
 
     fun remainingRestMillis(deadline: Long): Long = (deadline - timerClock()).coerceAtLeast(0L)
+
+    private fun currentExerciseId(): Long? {
+        val current = state.value
+        return current.session?.exercises?.getOrNull(current.exerciseIndex)?.id
+    }
 
     fun startSetTimer(workoutId: Long, exerciseId: Long, position: Int) {
         if (state.value.saving || state.value.setTimer != null) return
@@ -243,19 +367,35 @@ internal class ActiveWorkoutState(
         saveTimers(timers.copy(setTimer = null))
     }
 
-    private fun restoreRestTimer(id: Long): Long? {
+    private fun restoreRestTimer(id: Long): SavedRestTimer? {
         val timer = timers.restTimer
         if (timer != null) {
             if (timer.workoutId == id && bootCount >= 0 && timer.bootCount == bootCount &&
                 remainingRestMillis(timer.deadlineMillis) > 0L
-            ) return timer.deadlineMillis
+            ) return timer
         }
         if (timer != null) saveTimers(timers.copy(restTimer = null))
         return null
     }
 
+    private fun restoreSessionState(id: Long): SavedSessionState? {
+        val saved = timers.sessionState
+        if (saved != null && saved.workoutId == id) return saved
+        if (saved != null) saveTimers(timers.copy(sessionState = null))
+        return null
+    }
+
+    private fun persistSessionState(exerciseIndex: Int = state.value.exerciseIndex, targets: Map<Long, Int?> = state.value.sessionDurationTargets) {
+        val id = state.value.sessionId ?: return
+        saveTimers(timers.copy(sessionState = SavedSessionState(id, exerciseIndex, targets)))
+    }
+
     fun selectExercise(index: Int) {
-        state.update { it.copy(exerciseIndex = index, savedPosition = null, error = null) }
+        val clamped = state.value.session?.exercises?.takeIf { it.isNotEmpty() }?.let {
+            index.coerceIn(0, it.lastIndex)
+        } ?: index.coerceAtLeast(0)
+        state.update { it.copy(exerciseIndex = clamped, savedPosition = null, error = null) }
+        persistSessionState(exerciseIndex = clamped)
     }
 
     fun replaceExercise(exerciseId: Long, replacement: CatalogExercise) {
@@ -334,6 +474,11 @@ internal class ActiveWorkoutState(
         if (!workouts.logSet(sessionId, exercise, set)) return false
         if (state.value.sessionId == sessionId) {
             updateRows(exercise.id) { it.copy(inputs = it.inputs - set.position) }
+            if (preferencesStore.preferences.value.restAutoStart) {
+                startRestTimer(ownerExerciseId = exercise.id)
+            } else if (state.value.restDeadlineMillis != null) {
+                resetRestTimer()
+            }
         }
         return true
     }
@@ -456,10 +601,15 @@ internal class ActiveWorkoutState(
         saveTimers(snapshot.copy(
             restTimer = snapshot.restTimer?.takeUnless { it.workoutId == sessionId },
             setTimer = snapshot.setTimer?.takeUnless { it.workoutId == sessionId },
+            sessionState = snapshot.sessionState?.takeUnless { it.workoutId == sessionId },
         ))
         if (state.value.sessionId == sessionId) {
             sessionJob?.cancel()
-            state.value = nextState
+            val prefs = preferencesStore.preferences.value
+            state.value = nextState.copy(
+                restDefaultSeconds = prefs.restDefaultSeconds,
+                restAutoStart = prefs.restAutoStart,
+            )
         }
     }
 
