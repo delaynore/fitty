@@ -17,9 +17,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
@@ -654,6 +656,9 @@ class CatalogNavigationTest {
         compose.onNodeWithTag("workout-exercise-title").performClick()
         compose.awaitNode(hasTestTag("workout-revert-action"))
         compose.onNodeWithTag("workout-revert-action").performClick()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodes(hasTestTag("workout-revert-action")).fetchSemanticsNodes().isEmpty()
+        }
         awaitText("Жим штанги лёжа")
         compose.onNodeWithTag("workout-revert-action").assertDoesNotExist()
     }
@@ -783,7 +788,12 @@ class CatalogNavigationTest {
         compose.onNodeWithTag("workout-revert-action").assertDoesNotExist()
 
         // Dismiss technique sheet and finish workout -> Workout history records the actually performed exercise
-        compose.onNodeWithTag("workout-technique-sheet").performSemanticsAction(SemanticsActions.Dismiss)
+        compose.onNode(
+            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss),
+        ).performSemanticsAction(SemanticsActions.Dismiss)
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodes(hasTestTag("workout-technique-sheet")).fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
         awaitText("24 кг × 10")
         compose.onNodeWithText("Жим гантелей лёжа").assertIsDisplayed()
@@ -812,4 +822,9 @@ class CatalogNavigationTest {
 
 class CatalogNavigationTestApplication : FittyApplication() {
     override val databaseName = "catalog-navigation-test.db"
+
+    override fun buildDatabase(): FittyDatabase =
+        Room.inMemoryDatabaseBuilder(this, FittyDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
 }
