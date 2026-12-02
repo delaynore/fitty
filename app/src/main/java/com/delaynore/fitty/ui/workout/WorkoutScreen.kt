@@ -166,9 +166,10 @@ internal fun WorkoutScreen(
         restDefaultSeconds = current.restDefaultSeconds,
         restAutoStart = current.restAutoStart,
         distanceUnit = exercise?.let { current.distanceUnitFor(it) } ?: DistanceUnit.METERS,
+        sessionDurationTargetSeconds = exercise?.let { current.sessionDurationTargetFor(it) },
         suggestionFor = { targetExercise, position -> current.suggestionFor(targetExercise, position) },
         remainingRestMillis = activeWorkout::remainingRestMillis,
-        elapsedSetMillis = activeWorkout::elapsedSetMillis,
+        setTimerNowMillis = activeWorkout::setTimerNowMillis,
         onStartRest = { activeWorkout.startRestTimer() },
         onResetRest = activeWorkout::resetRestTimer,
         onAdjustRest = activeWorkout::adjustRestTimer,
@@ -177,6 +178,7 @@ internal fun WorkoutScreen(
         onRestAutoStartChange = activeWorkout::setRestAutoStart,
         onSetDistanceUnit = activeWorkout::setDistanceUnit,
         onQuickAdjustMeasure = activeWorkout::quickAdjustMeasure,
+        onStepSessionDurationTarget = activeWorkout::stepSessionDurationTarget,
         onExpireRest = activeWorkout::expireRestTimer,
         onClearFocusRequest = activeWorkout::clearFocusRequest,
         onStartSetTimer = { exerciseId, position -> activeWorkout.startSetTimer(id, exerciseId, position) },
@@ -217,9 +219,10 @@ private fun WorkoutContent(
     restDefaultSeconds: Int,
     restAutoStart: Boolean,
     distanceUnit: DistanceUnit,
+    sessionDurationTargetSeconds: Int?,
     suggestionFor: (WorkoutExercise, Int) -> SetInput?,
     remainingRestMillis: (Long) -> Long,
-    elapsedSetMillis: (SetTimer) -> Long,
+    setTimerNowMillis: () -> Long,
     onStartRest: () -> Unit,
     onResetRest: () -> Unit,
     onAdjustRest: (Int) -> Unit,
@@ -228,6 +231,7 @@ private fun WorkoutContent(
     onRestAutoStartChange: (Boolean) -> Unit,
     onSetDistanceUnit: (WorkoutExercise, DistanceUnit) -> Unit,
     onQuickAdjustMeasure: (WorkoutExercise, Int, Double) -> Unit,
+    onStepSessionDurationTarget: (WorkoutExercise, Int) -> Unit,
     onExpireRest: (Long) -> Unit,
     onClearFocusRequest: () -> Unit,
     onStartSetTimer: (Long, Int) -> Unit,
@@ -277,12 +281,14 @@ private fun WorkoutContent(
             CircularProgressIndicator(Modifier.padding(20.dp))
         } else {
             val catalogId = exercise.catalogExerciseId
+            val hideRestRing = timer?.matches(exercise) == true
             WorkoutHeader(
                 exercise = exercise,
                 remainingRestMillis = remainingRestMillisValue,
                 restTotalDurationMillis = restTotalDurationMillis,
                 restDefaultSeconds = restDefaultSeconds,
                 pulseRestRing = restGuardArmed != null && restGuardArmed.exerciseId == exercise.id,
+                showRestRing = !hideRestRing,
                 onStartRest = onStartRest,
                 onResetRest = onResetRest,
                 onLongPressRest = {
@@ -307,22 +313,30 @@ private fun WorkoutContent(
                 )
             }
             key(workout.summary.id, exercise.id, catalogId) {
-                val measuredExercise = workout.exercises.firstOrNull { current -> timer?.matches(current) == true }
+                val measuredIndex = workout.exercises.indexOfFirst { current -> timer?.matches(current) == true }
+                val measuredExercise = workout.exercises.getOrNull(measuredIndex)
                 WorkoutSetList(
                     exercise = exercise,
                     measuredExercise = measuredExercise,
+                    measuredExerciseIndex = measuredIndex,
                     rows = rows,
                     timer = timer,
                     savedPosition = savedPosition,
                     saving = saving,
                     distanceUnit = distanceUnit,
+                    sessionDurationTargetSeconds = sessionDurationTargetSeconds,
                     suggestionFor = { position -> suggestionFor(exercise, position) },
                     restGuardActive = remainingRestMillisValue > 0L && restOwnerExerciseId == exercise.id,
                     restGuardArmed = restGuardArmed?.takeIf { it.exerciseId == exercise.id },
                     remainingRestMillis = remainingRestMillisValue,
-                    elapsedSetMillis = elapsedSetMillis,
+                    setTimerNowMillis = setTimerNowMillis,
                     onStartTimer = { onStartSetTimer(exercise.id, it) },
                     onStopTimer = onStopSetTimer,
+                    onJumpToExercise = { idx ->
+                        focus.clearFocus()
+                        onSelectExercise(idx)
+                    },
+                    onStepSessionDurationTarget = { delta -> onStepSessionDurationTarget(exercise, delta) },
                     onClearFocusRequest = onClearFocusRequest,
                     onDeleteRow = { position, number, logged -> onDeleteRow(exercise, position, number, logged) },
                     onChangeDraft = { position, field, text -> onChangeDraft(exercise, position, field, text) },
@@ -399,6 +413,7 @@ private fun WorkoutContent(
             }
             editingSet?.let { edit ->
                 key(workout.summary.id, edit.version) {
+                    val editExercise = workout.exercises.firstOrNull { it.id == edit.exerciseId }
                     EditSetSheet(
                         edit = edit,
                         saving = saving,
@@ -406,6 +421,12 @@ private fun WorkoutContent(
                         onInput = onChangeSetEdit,
                         onDismiss = onCloseSetEditor,
                         onSave = onSaveSetEdit,
+                        onDelete = editExercise?.let { target ->
+                            {
+                                onCloseSetEditor()
+                                onDeleteRow(target, edit.position, edit.number, true)
+                            }
+                        },
                     )
                 }
             }
@@ -420,6 +441,7 @@ private fun WorkoutHeader(
     restTotalDurationMillis: Long,
     restDefaultSeconds: Int,
     pulseRestRing: Boolean,
+    showRestRing: Boolean,
     onStartRest: () -> Unit,
     onResetRest: () -> Unit,
     onLongPressRest: () -> Unit,
@@ -466,14 +488,16 @@ private fun WorkoutHeader(
                     }
                 }
             }
-            RestTimerRing(
-                remainingMillis = remainingRestMillis,
-                totalDurationMillis = restTotalDurationMillis,
-                defaultSeconds = restDefaultSeconds,
-                pulsing = pulseRestRing,
-                onTap = if (remainingRestMillis > 0L) onResetRest else onStartRest,
-                onLongPress = onLongPressRest,
-            )
+            if (showRestRing) {
+                RestTimerRing(
+                    remainingMillis = remainingRestMillis,
+                    totalDurationMillis = restTotalDurationMillis,
+                    defaultSeconds = restDefaultSeconds,
+                    pulsing = pulseRestRing,
+                    onTap = if (remainingRestMillis > 0L) onResetRest else onStartRest,
+                    onLongPress = onLongPressRest,
+                )
+            }
         }
     }
 }
@@ -831,18 +855,22 @@ private fun WorkoutReplacementModule(
 private fun WorkoutSetList(
     exercise: WorkoutExercise,
     measuredExercise: WorkoutExercise?,
+    measuredExerciseIndex: Int,
     rows: WorkoutRowDrafts,
     timer: SetTimer?,
     savedPosition: Int?,
     saving: Boolean,
     distanceUnit: DistanceUnit,
+    sessionDurationTargetSeconds: Int?,
     suggestionFor: (Int) -> SetInput?,
     restGuardActive: Boolean,
     restGuardArmed: RestGuardArmed?,
     remainingRestMillis: Long,
-    elapsedSetMillis: (SetTimer) -> Long,
+    setTimerNowMillis: () -> Long,
     onStartTimer: (Int) -> Unit,
     onStopTimer: (String) -> Unit,
+    onJumpToExercise: (Int) -> Unit,
+    onStepSessionDurationTarget: (Int) -> Unit,
     onClearFocusRequest: () -> Unit,
     onDeleteRow: (Int, Int, Boolean) -> Unit,
     onChangeDraft: (Int, SetInputField, String) -> Unit,
@@ -883,20 +911,49 @@ private fun WorkoutSetList(
             }
         }
     }
-    if (exercise.type == ExerciseType.DURATION || measuredExercise != null) {
-        WorkoutSetTimerControls(
+    if (timer != null && measuredExercise != null && measuredExercise.id != exercise.id && measuredExerciseIndex >= 0) {
+        RunningExerciseTimerBanner(
             timer = timer,
-            otherExerciseName = measuredExercise?.takeIf { it.id != exercise.id }?.name,
-            enabled = !saving && (timer != null || activePosition != null),
-            elapsedMillis = elapsedSetMillis,
-            onStart = {
-                if (activePosition != null) {
-                    focus.clearFocus()
-                    onStartTimer(activePosition)
-                }
-            },
+            exerciseName = measuredExercise.name,
+            nowMillis = setTimerNowMillis,
+            enabled = !saving,
+            onJumpToExercise = { onJumpToExercise(measuredExerciseIndex) },
             onStop = onStopTimer,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
         )
+    }
+    if (exercise.type == ExerciseType.DURATION) {
+        val manualPosition = activePosition
+        val manualInput = manualPosition?.let { rows.inputs[it] } ?: SetInput(ExerciseType.DURATION)
+        DurationExerciseWorkspace(
+            exercise = exercise,
+            timer = timer,
+            sessionTargetSeconds = sessionDurationTargetSeconds,
+            activePosition = activePosition,
+            manualInput = manualInput,
+            saving = saving,
+            nowMillis = setTimerNowMillis,
+            onStepSessionTarget = onStepSessionDurationTarget,
+            onStartTimer = { pos ->
+                focus.clearFocus()
+                onStartTimer(pos)
+            },
+            onStopTimer = onStopTimer,
+            onOpenSetEditor = { number, set ->
+                focus.clearFocus()
+                onOpenSetEditor(number, set)
+            },
+            onManualInputChange = { field, text ->
+                if (manualPosition != null) onChangeDraft(manualPosition, field, text)
+            },
+            onLogManualSet = { pos ->
+                focus.clearFocus()
+                onLogSet(pos)
+            },
+            onAddExtraSet = { onAddSetRow(lastPosition) },
+            modifier = modifier,
+        )
+        return
     }
     SetHeadings(
         type = exercise.type,
@@ -1557,6 +1614,7 @@ private fun EditSetSheet(
     onInput: (SetInputField, String) -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     FittyModalSheet(
         onDismissRequest = onDismiss,
@@ -1581,6 +1639,15 @@ private fun EditSetSheet(
                 enabled = !saving,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Сохранить") }
+            if (onDelete != null) {
+                TextButton(
+                    onClick = onDelete,
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Удалить подход", color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
     }
 }

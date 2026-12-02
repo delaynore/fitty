@@ -192,7 +192,7 @@ class WorkoutTimingTest {
     }
 
     @Test
-    fun stoppingInTheFirstSecondRecordsZeroWithoutSchedulingACue() = runTest {
+    fun stoppingInTheFirstSecondDiscardsAccidentalTapWithoutLogging() = runTest {
         val signals = RecordingSignals()
         val (workout, id) = openWorkout(signals = signals)
         workout.startSetTimer(id, 1, 1)
@@ -203,7 +203,44 @@ class WorkoutTimingTest {
         runCurrent()
 
         assertNull(signals.pending)
-        assertEquals(listOf(SetResult.Duration(0)), workout.exercise().sets.map { it.result })
+        assertNull(workout.uiState.value.setTimer)
+        assertEquals(emptyList<SetResult>(), workout.exercise().sets.map { it.result })
+    }
+
+    @Test
+    fun startingExerciseTimerCancelsRestTimerUsesSessionTargetAndAutoStartsRestOnStop() = runTest {
+        val store = FakeTimerStore()
+        val signals = RecordingSignals()
+        val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restDefaultSeconds = 90, restAutoStart = true))
+        val (workout, id) = openWorkout(
+            goal = ExerciseGoal.Duration(40),
+            signals = signals,
+            bootCount = 7,
+            timerStore = store,
+            preferencesStore = prefs,
+        )
+
+        // Adjust session target from 40s -> 45s (persisted in store, does not mutate program)
+        workout.stepSessionDurationTarget(workout.exercise(), +1)
+        assertEquals(45, workout.uiState.value.sessionDurationTargetFor(workout.exercise()))
+        assertEquals(mapOf(1L to 45), store.snapshot.sessionState?.durationTargets)
+
+        // Start rest timer, then starting exercise timer cancels rest timer and schedules 45s goal
+        workout.startRestTimer()
+        assertTrue(workout.uiState.value.restDeadlineMillis != null)
+
+        workout.startSetTimer(id, 1, 1)
+        assertNull(workout.uiState.value.restDeadlineMillis)
+        val timer = requireNotNull(workout.uiState.value.setTimer)
+        assertEquals(45_000L, timer.goalAtMillis)
+        assertEquals(SetTimerSignal(timer.token, id, 45_000L), signals.pending)
+
+        // Stop in overtime (50s) -> logs full 50s and auto-starts rest timer
+        advanceTimeBy(50_000L)
+        workout.stopSetTimer(timer.token)
+        runCurrent()
+        assertEquals(listOf(SetResult.Duration(50)), workout.exercise().sets.map { it.result })
+        assertEquals(90_000L, workout.remainingRestMillis(requireNotNull(workout.uiState.value.restDeadlineMillis)))
     }
 
     @Test

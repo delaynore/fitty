@@ -5,6 +5,35 @@ import com.delaynore.fitty.data.workouts.WorkoutExercise
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
+internal const val SESSION_DURATION_STEP_SECONDS = 5
+internal const val SESSION_DURATION_INITIAL_FROM_NONE_SECONDS = 15
+internal const val SESSION_DURATION_MAX_SECONDS = 3_600
+internal const val MIN_LOGGABLE_SET_TIMER_MILLIS = 1_000L
+
+internal fun adjustSessionDurationTarget(currentSeconds: Int?, deltaSteps: Int): Int? {
+    if (deltaSteps == 0) return currentSeconds
+    if (currentSeconds == null) {
+        return if (deltaSteps > 0) SESSION_DURATION_INITIAL_FROM_NONE_SECONDS else null
+    }
+    val next = currentSeconds + deltaSteps * SESSION_DURATION_STEP_SECONDS
+    return if (next < SESSION_DURATION_STEP_SECONDS) null else next.coerceAtMost(SESSION_DURATION_MAX_SECONDS)
+}
+
+internal fun shouldDiscardAccidentalStop(elapsedMillis: Long): Boolean =
+    elapsedMillis < MIN_LOGGABLE_SET_TIMER_MILLIS
+
+internal fun formatMinSec(totalSeconds: Int): String {
+    val safe = totalSeconds.coerceAtLeast(0)
+    return "${safe / 60}:${(safe % 60).toString().padStart(2, '0')}"
+}
+
+internal data class ExerciseTimerReadout(
+    val displayText: String,
+    val isOvertime: Boolean,
+    val progress: Float,
+    val elapsedSeconds: Int,
+)
+
 internal data class SetTimer(
     val token: String,
     val workoutId: Long,
@@ -18,6 +47,40 @@ internal data class SetTimer(
     fun matches(exercise: WorkoutExercise): Boolean =
         exerciseId == exercise.id && catalogExerciseId == exercise.catalogExerciseId && exercise.type == ExerciseType.DURATION
     fun elapsedMillis(now: Long): Long = ((stoppedAtMillis ?: now) - startedAtMillis).coerceAtLeast(0L)
+
+    fun readout(now: Long): ExerciseTimerReadout {
+        val elapsed = elapsedMillis(now)
+        val elapsedSec = (elapsed / 1_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val goal = goalAtMillis
+        if (goal == null) {
+            return ExerciseTimerReadout(
+                displayText = formatMinSec(elapsedSec),
+                isOvertime = false,
+                progress = ((elapsed % 60_000L).toFloat() / 60_000f).coerceIn(0f, 1f),
+                elapsedSeconds = elapsedSec,
+            )
+        }
+        val effectiveNow = stoppedAtMillis ?: now
+        val remaining = goal - effectiveNow
+        val totalGoal = (goal - startedAtMillis).coerceAtLeast(1_000L)
+        return if (remaining > 0L) {
+            val remainingSec = ((remaining + 999L) / 1_000L).toInt()
+            ExerciseTimerReadout(
+                displayText = formatMinSec(remainingSec),
+                isOvertime = false,
+                progress = (elapsed.toFloat() / totalGoal.toFloat()).coerceIn(0f, 1f),
+                elapsedSeconds = elapsedSec,
+            )
+        } else {
+            val overtimeSec = ((-remaining) / 1_000L).toInt()
+            ExerciseTimerReadout(
+                displayText = if (overtimeSec == 0) "0:00" else "+${formatMinSec(overtimeSec)}",
+                isOvertime = true,
+                progress = 1f,
+                elapsedSeconds = elapsedSec,
+            )
+        }
+    }
 }
 
 internal fun SetTimer.saved(bootCount: Int) = SavedSetTimer(

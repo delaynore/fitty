@@ -20,11 +20,13 @@ import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import com.delaynore.fitty.domain.WorkoutTimerStore
 import com.delaynore.fitty.domain.WorkoutTimersSnapshot
+import com.delaynore.fitty.domain.adjustSessionDurationTarget
 import com.delaynore.fitty.domain.applyQuickAdjust
 import com.delaynore.fitty.domain.convertDistanceDraft
 import com.delaynore.fitty.domain.parseDistanceMeters
 import com.delaynore.fitty.domain.restoreSetTimer
 import com.delaynore.fitty.domain.saved
+import com.delaynore.fitty.domain.shouldDiscardAccidentalStop
 import com.delaynore.fitty.domain.toInput
 import com.delaynore.fitty.ui.consumePendingEvent
 import java.util.UUID
@@ -115,6 +117,13 @@ internal data class WorkoutUiState(
             } else {
                 DistanceUnit.METERS
             }
+
+    fun sessionDurationTargetFor(exercise: WorkoutExercise): Int? =
+        if (exercise.id in sessionDurationTargets) {
+            sessionDurationTargets[exercise.id]
+        } else {
+            (exercise.goal as? ExerciseGoal.Duration)?.seconds
+        }
 
     fun suggestionFor(exercise: WorkoutExercise, position: Int): SetInput? {
         val unit = distanceUnitFor(exercise)
@@ -380,6 +389,16 @@ internal class ActiveWorkoutState(
         return current.session?.exercises?.getOrNull(current.exerciseIndex)?.id
     }
 
+    fun stepSessionDurationTarget(exercise: WorkoutExercise, deltaSteps: Int) {
+        if (exercise.type != ExerciseType.DURATION || state.value.saving) return
+        if (state.value.setTimer?.matches(exercise) == true) return
+        val currentTarget = state.value.sessionDurationTargetFor(exercise)
+        val nextTarget = adjustSessionDurationTarget(currentTarget, deltaSteps)
+        val updatedTargets = state.value.sessionDurationTargets + (exercise.id to nextTarget)
+        state.update { it.copy(sessionDurationTargets = updatedTargets) }
+        persistSessionState(targets = updatedTargets)
+    }
+
     fun startSetTimer(workoutId: Long, exerciseId: Long, position: Int) {
         if (state.value.saving || state.value.setTimer != null) return
         val workout = state.value.session?.takeIf { it.summary.id == workoutId && it.summary.finishedAtMillis == null } ?: return
@@ -387,9 +406,11 @@ internal class ActiveWorkoutState(
         if (exercise.id != exerciseId || exercise.type != ExerciseType.DURATION ||
             position in exercise.removedPositions || exercise.sets.any { it.position == position }
         ) return
+        if (state.value.restDeadlineMillis != null) resetRestTimer()
         state.update { it.copy(error = null) }
         val startedAt = timerClock()
-        val goalAt = (exercise.goal as? ExerciseGoal.Duration)?.let { startedAt + it.seconds * 1_000L }
+        val targetSeconds = state.value.sessionDurationTargetFor(exercise)
+        val goalAt = targetSeconds?.let { startedAt + it * 1_000L }
         val timer = SetTimer(
             tokenGenerator(), workoutId, exerciseId, exercise.catalogExerciseId, position, startedAt, goalAt,
         )
@@ -398,6 +419,8 @@ internal class ActiveWorkoutState(
     }
 
     fun elapsedSetMillis(timer: SetTimer): Long = timer.elapsedMillis(timerClock())
+
+    fun setTimerNowMillis(): Long = timerClock()
 
     fun stopSetTimer(token: String) {
         val timer = state.value.setTimer?.takeIf { it.token == token } ?: return
@@ -409,10 +432,16 @@ internal class ActiveWorkoutState(
             return
         }
         val stoppedAt = timer.stoppedAtMillis ?: timerClock()
+        val elapsedMillis = timer.elapsedMillis(stoppedAt)
+        if (shouldDiscardAccidentalStop(elapsedMillis)) {
+            setTimerSignals.cancel(token)
+            clearSetTimer()
+            return
+        }
         val stopped = timer.copy(stoppedAtMillis = stoppedAt)
         storeSetTimer(stopped)
         if (timer.goalAtMillis == null || stoppedAt < timer.goalAtMillis) setTimerSignals.cancel(token)
-        val seconds = (stopped.elapsedMillis(stoppedAt) / 1_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val seconds = (elapsedMillis / 1_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val set = LoggedSet(timer.position, SetResult.Duration(seconds))
         save("Не удалось записать подход") {
             if (!persistSet(timer.workoutId, exercise, set)) return@save false
