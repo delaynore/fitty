@@ -23,12 +23,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import com.delaynore.fitty.ui.UNDO_SNACKBAR_DURATION_MS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -270,6 +273,358 @@ class HomeViewModelTest {
             assertEquals(TrainingWeekVariant.LIGHT, rolledWeek.proposedVariant)
             assertEquals(10L, home.uiState.value.activeDayId)
             assertTrue(home.uiState.value.selectedDayExercises.single().isLightTarget)
+        }
+    }
+
+    @Test
+    fun skippingTodoDayOpensSheetUpdatesPassUndoRestoresAndManualRestoreReturnsToTodo() = runTest {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val program = TrainingProgram(
+            id = 1,
+            name = "Фулбоди",
+            alternatingWeeks = true,
+            days = listOf(
+                day(10, "День А", exercise(101, "Жим", 3, ExerciseGoal.Repetitions(8))),
+                day(20, "День Б", exercise(201, "Тяга", 3, ExerciseGoal.Repetitions(8))),
+                day(30, "День В", exercise(301, "Присед", 3, ExerciseGoal.Repetitions(8))),
+            ),
+        )
+        programs.saveProgram(program)
+
+        withViewModel({ HomeViewModel(programs, workouts) {} }) { home ->
+            backgroundScope.launch { home.uiState.collect() }
+            runCurrent()
+
+            // Select Day B (TODO) and open skip sheet
+            home.selectDay(20L)
+            runCurrent()
+            home.openSkipDaySheet()
+            runCurrent()
+
+            val skipSheet = home.uiState.value.sheet as? HomeSheet.SkipDay
+            assertNotNull(skipSheet)
+            assertEquals(20L, skipSheet!!.dayId)
+            assertEquals("День Б", skipSheet.dayName)
+            assertEquals(TrainingWeekVariant.HEAVY, skipSheet.variant)
+            assertFalse(skipSheet.willClosePass)
+            assertEquals("День А", skipSheet.nextPassFirstDayName)
+
+            // Confirm skip -> Day B skipped, progress 1/3, suggests Day C, sheet closes, Undo shown
+            home.confirmSkipDay()
+            runCurrent()
+
+            assertNull(home.uiState.value.sheet)
+            val afterSkip = requireNotNull(home.uiState.value.trainingWeek)
+            assertEquals(TrainingWeekDayStatus.SKIPPED, afterSkip.statusOf(20L))
+            assertEquals(1, afterSkip.resolvedCount)
+            assertEquals(2, afterSkip.todoCount)
+            assertTrue(afterSkip.isLocked)
+            assertEquals(30L, home.uiState.value.activeDayId)
+
+            val undo = requireNotNull(home.uiState.value.undoBanner)
+            assertEquals("День Б пропущен в этой неделе", undo.message)
+
+            // Undo restores Day B to TODO, unlocks 0/3 pass, selects Day B, clears Undo
+            home.undo()
+            runCurrent()
+
+            assertNull(home.uiState.value.undoBanner)
+            val afterUndo = requireNotNull(home.uiState.value.trainingWeek)
+            assertEquals(TrainingWeekDayStatus.TODO, afterUndo.statusOf(20L))
+            assertEquals(0, afterUndo.resolvedCount)
+            assertFalse(afterUndo.isLocked)
+            assertEquals(20L, home.uiState.value.activeDayId)
+
+            // Skip Day B again, then select Day B and restore manually via "Вернуть в неделю"
+            home.openSkipDaySheet()
+            runCurrent()
+            home.confirmSkipDay()
+            runCurrent()
+            assertEquals(TrainingWeekDayStatus.SKIPPED, home.uiState.value.trainingWeek?.statusOf(20L))
+            assertNotNull(home.uiState.value.undoBanner)
+
+            home.selectDay(20L)
+            runCurrent()
+            home.restoreSkippedDay()
+            runCurrent()
+
+            assertEquals(TrainingWeekDayStatus.TODO, home.uiState.value.trainingWeek?.statusOf(20L))
+            assertEquals(0, home.uiState.value.trainingWeek?.resolvedCount)
+            assertEquals(20L, home.uiState.value.activeDayId)
+            assertNull(home.uiState.value.undoBanner)
+        }
+    }
+
+    @Test
+    fun skippingLastRemainingTodoDayWarnsClosesPassAndUndoRestoresPreviousPass() = runTest {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val program = TrainingProgram(
+            id = 1,
+            name = "Сплит",
+            alternatingWeeks = true,
+            days = listOf(
+                day(10, "День А", exercise(101, "Жим", 3, ExerciseGoal.Repetitions(8))),
+                day(20, "День Б", exercise(201, "Тяга", 3, ExerciseGoal.Repetitions(8))),
+                day(30, "День В", exercise(301, "Присед", 3, ExerciseGoal.Repetitions(8))),
+            ),
+        )
+        programs.saveProgram(program)
+        completeDay(workouts, dayId = 10L)
+        programs.skipTrainingDay(program.id, 20L)
+
+        withViewModel({ HomeViewModel(programs, workouts) {} }) { home ->
+            backgroundScope.launch { home.uiState.collect() }
+            runCurrent()
+
+            assertEquals(30L, home.uiState.value.activeDayId)
+            assertEquals(1, home.uiState.value.trainingWeek?.todoCount)
+
+            home.openSkipDaySheet()
+            runCurrent()
+            val sheet = home.uiState.value.sheet as? HomeSheet.SkipDay
+            assertNotNull(sheet)
+            assertTrue(sheet!!.willClosePass)
+            assertEquals("День А", sheet.nextPassFirstDayName)
+            assertEquals(TrainingWeekVariant.HEAVY, sheet.variant)
+
+            // Confirming closes pass -> 0/3 proposing LIGHT, selects first day, shows Undo
+            home.confirmSkipDay()
+            runCurrent()
+
+            assertNull(home.uiState.value.sheet)
+            val rolled = requireNotNull(home.uiState.value.trainingWeek)
+            assertFalse(rolled.isLocked)
+            assertEquals(0, rolled.resolvedCount)
+            assertEquals(3, rolled.todoCount)
+            assertEquals(TrainingWeekVariant.LIGHT, rolled.variant)
+            assertEquals(TrainingWeekVariant.LIGHT, rolled.proposedVariant)
+            assertEquals(10L, home.uiState.value.activeDayId)
+            assertEquals("День В пропущен в этой неделе", home.uiState.value.undoBanner?.message)
+
+            // Undo restores previous 2/3 HEAVY pass with Day A completed, Day B skipped, Day C TODO
+            home.undo()
+            runCurrent()
+
+            assertNull(home.uiState.value.undoBanner)
+            val restored = requireNotNull(home.uiState.value.trainingWeek)
+            assertTrue(restored.isLocked)
+            assertEquals(TrainingWeekVariant.HEAVY, restored.variant)
+            assertEquals(TrainingWeekVariant.HEAVY, restored.proposedVariant)
+            assertEquals(2, restored.resolvedCount)
+            assertEquals(1, restored.todoCount)
+            assertEquals(TrainingWeekDayStatus.COMPLETED, restored.statusOf(10L))
+            assertEquals(TrainingWeekDayStatus.SKIPPED, restored.statusOf(20L))
+            assertEquals(TrainingWeekDayStatus.TODO, restored.statusOf(30L))
+            assertEquals(30L, home.uiState.value.activeDayId)
+        }
+    }
+
+    @Test
+    fun lockedWeekSheetTwoStepEarlyFinishOpensOppositePassUndoRestoresAndActiveWorkoutBlocksEarlyFinish() = runTest {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val program = TrainingProgram(
+            id = 1,
+            name = "Фулбоди",
+            alternatingWeeks = true,
+            days = listOf(
+                day(10, "День А", exercise(101, "Жим", 3, ExerciseGoal.Repetitions(8))),
+                day(20, "День Б", exercise(201, "Тяга", 3, ExerciseGoal.Repetitions(8))),
+                day(30, "День В", exercise(301, "Присед", 3, ExerciseGoal.Repetitions(8))),
+            ),
+        )
+        programs.saveProgram(program)
+        completeDay(workouts, dayId = 10L)
+
+        withViewModel({ HomeViewModel(programs, workouts) {} }) { home ->
+            backgroundScope.launch { home.uiState.collect() }
+            runCurrent()
+
+            // Mid-pass (1/3, no active workout) -> open locked week sheet
+            home.openLockedWeekSheet()
+            runCurrent()
+            val lockedSheet = home.uiState.value.sheet as? HomeSheet.LockedWeek
+            assertNotNull(lockedSheet)
+            assertEquals(TrainingWeekVariant.HEAVY, lockedSheet!!.variant)
+            assertEquals(1, lockedSheet.resolvedCount)
+            assertEquals(2, lockedSheet.todoCount)
+            assertEquals(3, lockedSheet.totalCount)
+            assertFalse(lockedSheet.hasActiveWorkout)
+
+            // Step 2: ConfirmEndWeekEarly
+            home.openConfirmEndWeekEarly()
+            runCurrent()
+            val confirmSheet = home.uiState.value.sheet as? HomeSheet.ConfirmEndWeekEarly
+            assertNotNull(confirmSheet)
+            assertEquals(TrainingWeekVariant.HEAVY, confirmSheet!!.variant)
+            assertEquals(2, confirmSheet.todoCount)
+
+            // Confirm early finish -> fresh 0/3 LIGHT pass, selects first day, shows Undo
+            home.confirmEndWeekEarly()
+            runCurrent()
+            assertNull(home.uiState.value.sheet)
+            val afterEnd = requireNotNull(home.uiState.value.trainingWeek)
+            assertFalse(afterEnd.isLocked)
+            assertEquals(0, afterEnd.resolvedCount)
+            assertEquals(3, afterEnd.todoCount)
+            assertEquals(TrainingWeekVariant.LIGHT, afterEnd.variant)
+            assertEquals(TrainingWeekVariant.LIGHT, afterEnd.proposedVariant)
+            assertEquals(10L, home.uiState.value.activeDayId)
+            assertEquals("Тяжёлая неделя завершена досрочно", home.uiState.value.undoBanner?.message)
+
+            // Undo restores exact pre-finish 1/3 HEAVY pass
+            home.undo()
+            runCurrent()
+            assertNull(home.uiState.value.undoBanner)
+            val restored = requireNotNull(home.uiState.value.trainingWeek)
+            assertTrue(restored.isLocked)
+            assertEquals(TrainingWeekVariant.HEAVY, restored.variant)
+            assertEquals(1, restored.resolvedCount)
+            assertEquals(2, restored.todoCount)
+            assertEquals(TrainingWeekDayStatus.COMPLETED, restored.statusOf(10L))
+            assertEquals(TrainingWeekDayStatus.TODO, restored.statusOf(20L))
+
+            // Start an active workout -> locked week sheet shows hasActiveWorkout = true and blocks early finish & skip
+            home.startWorkout()
+            runCurrent()
+            home.openLockedWeekSheet()
+            runCurrent()
+            val activeLockedSheet = home.uiState.value.sheet as? HomeSheet.LockedWeek
+            assertNotNull(activeLockedSheet)
+            assertTrue(activeLockedSheet!!.hasActiveWorkout)
+
+            home.openConfirmEndWeekEarly()
+            runCurrent()
+            assertTrue(home.uiState.value.sheet is HomeSheet.LockedWeek)
+
+            home.dismissSheet()
+            runCurrent()
+            assertNull(home.uiState.value.sheet)
+
+            home.openSkipDaySheet()
+            runCurrent()
+            assertNull(home.uiState.value.sheet)
+        }
+    }
+
+    @Test
+    fun singleSlotUndoReplacesAndRestartsTimerClearsOnDismissProgramSwitchOrWorkoutAndIgnoresNormalFinish() = runTest {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val program1 = TrainingProgram(
+            id = 1,
+            name = "Фулбоди",
+            alternatingWeeks = true,
+            days = listOf(
+                day(10, "День А", exercise(101, "Жим", 3, ExerciseGoal.Repetitions(8))),
+                day(20, "День Б", exercise(201, "Тяга", 3, ExerciseGoal.Repetitions(8))),
+                day(30, "День В", exercise(301, "Присед", 3, ExerciseGoal.Repetitions(8))),
+            ),
+        )
+        val program2 = TrainingProgram(
+            id = 2,
+            name = "Вторая",
+            alternatingWeeks = true,
+            days = listOf(
+                day(40, "День 1", exercise(401, "Отжимания", 3, ExerciseGoal.Repetitions(12), ExerciseType.REPS)),
+            ),
+        )
+        programs.saveProgram(program1)
+        programs.saveProgram(program2)
+        programs.selectProgram(program1.id)
+
+        withViewModel({ HomeViewModel(programs, workouts) {} }) { home ->
+            backgroundScope.launch { home.uiState.collect() }
+            runCurrent()
+
+            // Action 1: Skip Day A -> undo key k1
+            home.openSkipDaySheet()
+            runCurrent()
+            home.confirmSkipDay()
+            runCurrent()
+            val undo1 = requireNotNull(home.uiState.value.undoBanner)
+            assertEquals("День А пропущен в этой неделе", undo1.message)
+
+            // Wait 2000ms (still active)
+            advanceTimeBy(2_000L)
+            runCurrent()
+            assertEquals(undo1.key, home.uiState.value.undoBanner?.key)
+
+            // Action 2: Skip Day B -> replaces slot with monotonic key k2 > k1 and restarts timer
+            home.openSkipDaySheet()
+            runCurrent()
+            home.confirmSkipDay()
+            runCurrent()
+            val undo2 = requireNotNull(home.uiState.value.undoBanner)
+            assertTrue(undo2.key > undo1.key)
+            assertEquals("День Б пропущен в этой неделе", undo2.message)
+
+            // 2000ms after Action 2 (4000ms after Action 1) -> still active because timer restarted
+            advanceTimeBy(2_000L)
+            runCurrent()
+            assertEquals(undo2.key, home.uiState.value.undoBanner?.key)
+
+            // Remaining 1000ms -> auto-dismisses cleanly
+            advanceTimeBy(1_000L)
+            runCurrent()
+            assertNull(home.uiState.value.undoBanner)
+
+            // End week early after skipping -> Undo reverts only to the pre-end-early snapshot (Day A & B still skipped)
+            home.openLockedWeekSheet()
+            runCurrent()
+            home.openConfirmEndWeekEarly()
+            runCurrent()
+            home.confirmEndWeekEarly()
+            runCurrent()
+            val undo3 = requireNotNull(home.uiState.value.undoBanner)
+            assertTrue(undo3.key > undo2.key)
+            assertEquals("Тяжёлая неделя завершена досрочно", undo3.message)
+
+            // Explicit dismiss clears Undo
+            home.dismissUndo()
+            runCurrent()
+            assertNull(home.uiState.value.undoBanner)
+
+            // Skip Day A on new pass, then switch Home program -> clears Undo permanently (even if switching back)
+            home.openSkipDaySheet()
+            runCurrent()
+            home.confirmSkipDay()
+            runCurrent()
+            assertNotNull(home.uiState.value.undoBanner)
+
+            programs.selectProgram(program2.id)
+            runCurrent()
+            assertNull(home.uiState.value.undoBanner)
+            programs.selectProgram(program1.id)
+            runCurrent()
+            assertNull(home.uiState.value.undoBanner)
+
+            // Skip Day B, then start a workout -> clears Undo; normal finish & rollover never show Undo
+            home.openSkipDaySheet()
+            runCurrent()
+            home.confirmSkipDay()
+            runCurrent()
+            assertNotNull(home.uiState.value.undoBanner)
+
+            home.startWorkout()
+            runCurrent()
+            assertNull(home.uiState.value.undoBanner)
+            val event = home.uiState.value.pendingEvent as HomeEvent.OpenWorkout
+            home.consumeEvent(event)
+            finishSession(workouts, event.id)
+            runCurrent()
+
+            // Pass rolled over silently after finishing last TODO day (Day C) -> no Undo snackbar!
+            assertEquals(0, home.uiState.value.trainingWeek?.resolvedCount)
+            assertEquals(TrainingWeekVariant.HEAVY, home.uiState.value.trainingWeek?.proposedVariant)
+            assertNull(home.uiState.value.undoBanner)
+            assertEquals(3_000L, UNDO_SNACKBAR_DURATION_MS)
         }
     }
 

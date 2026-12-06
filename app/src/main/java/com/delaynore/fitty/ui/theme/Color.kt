@@ -60,8 +60,10 @@ internal val SemanticAmberBorder = Color(0xFF554524)
 internal val SemanticOnAmberContainer = Color(0xFFFFE0A3)
 
 internal val SemanticWarn = Color(0xFFF7D16B)
+internal val SemanticOnWarn = Color(0xFF231B04)
 internal val SemanticWarnContainer = Color(0xFF2C2514)
 internal val SemanticWarnBorder = Color(0xFF594A22)
+internal val SemanticOnWarnContainer = Color(0xFFFBE4A4)
 
 internal val SemanticDownContainer = Color(0xFF25221D)
 internal val SemanticOnDownContainer = Color(0xFFD7B98E)

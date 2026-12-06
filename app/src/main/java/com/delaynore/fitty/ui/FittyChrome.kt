@@ -95,6 +95,7 @@ internal enum class FittyIcon {
     Flag,
     Info,
     Lock,
+    Skip,
 }
 
 @Composable
@@ -298,6 +299,13 @@ internal fun FittyGlyph(
                 path.cubicTo(8 * scale, 5.5f * scale, 9.8f * scale, 4 * scale, 12 * scale, 4 * scale)
                 path.cubicTo(14.2f * scale, 4 * scale, 16 * scale, 5.5f * scale, 16 * scale, 8 * scale)
                 path.lineTo(16 * scale, 11 * scale)
+            }
+            FittyIcon.Skip -> {
+                path.moveTo(5 * scale, 4 * scale)
+                path.lineTo(15 * scale, 12 * scale)
+                path.lineTo(5 * scale, 20 * scale)
+                path.close()
+                drawLine(color, Offset(19 * scale, 5 * scale), Offset(19 * scale, 19 * scale), stroke.width, StrokeCap.Round)
             }
         }
         drawPath(path, color, style = stroke)

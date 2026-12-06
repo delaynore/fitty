@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -56,6 +57,7 @@ import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyUndoSnackbar
 import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.LoadLamp
@@ -87,7 +89,14 @@ internal fun HomeScreen(
         scrollState = scrollState,
         onSelectDay = viewModel::selectDay,
         onSelectWeekVariant = viewModel::selectWeekVariant,
-        onLockedWeekClick = {},
+        onLockedWeekClick = viewModel::openLockedWeekSheet,
+        onSkipDayClick = viewModel::openSkipDaySheet,
+        onRestoreSkippedDay = viewModel::restoreSkippedDay,
+        onDismissSheet = viewModel::dismissSheet,
+        onConfirmSkipDay = viewModel::confirmSkipDay,
+        onOpenConfirmEndWeekEarly = viewModel::openConfirmEndWeekEarly,
+        onConfirmEndWeekEarly = viewModel::confirmEndWeekEarly,
+        onUndo = viewModel::undo,
         onStartWorkout = viewModel::startWorkout,
         onConfirmCancelWorkout = viewModel::confirmCancelWorkout,
         onDismissCancelWorkout = viewModel::dismissCancelWorkout,
@@ -105,106 +114,146 @@ private fun HomeContent(
     onSelectDay: (Long) -> Unit,
     onSelectWeekVariant: (TrainingWeekVariant) -> Unit,
     onLockedWeekClick: () -> Unit,
+    onSkipDayClick: () -> Unit,
+    onRestoreSkippedDay: () -> Unit,
+    onDismissSheet: () -> Unit,
+    onConfirmSkipDay: () -> Unit,
+    onOpenConfirmEndWeekEarly: () -> Unit,
+    onConfirmEndWeekEarly: () -> Unit,
+    onUndo: () -> Unit,
     onStartWorkout: () -> Unit,
     onConfirmCancelWorkout: (Long) -> Unit,
     onDismissCancelWorkout: () -> Unit,
     onCancelWorkout: (Long) -> Unit,
 ) {
-    ScreenColumn(scrollState = scrollState) {
-        PageHeader("Fitty")
-        val program = state.program
-        val inProgress = state.inProgressWorkout
-        if (inProgress != null) {
-            InProgressWorkoutCard(
-                workout = inProgress,
-                starting = state.starting,
-                error = state.error,
-                confirmingCancel = state.confirmingCancelWorkoutId == inProgress.id,
-                onWorkout = onWorkout,
-                onConfirmCancelWorkout = onConfirmCancelWorkout,
-                onDismissCancelWorkout = onDismissCancelWorkout,
-                onCancelWorkout = onCancelWorkout,
-            )
-        }
-        when {
-            state.loading -> CircularProgressIndicator()
-            program == null -> EmptyProgramsCard(onCreateProgram = onCreateProgram)
-            else -> {
-                val selectedDay = state.selectedDay
-                val trainingWeek = state.trainingWeek
-                val isLightWeek = state.isLightWeek
-
-                HomeProgramCard(
-                    program = program,
-                    trainingWeek = trainingWeek,
-                    inProgressWorkout = inProgress,
-                    busy = state.starting,
-                    onPrograms = onPrograms,
-                    onSelectWeekVariant = onSelectWeekVariant,
-                    onLockedWeekClick = onLockedWeekClick,
+    Column(Modifier.fillMaxSize()) {
+        ScreenColumn(
+            modifier = Modifier.weight(1f),
+            scrollState = scrollState,
+        ) {
+            PageHeader("Fitty")
+            val program = state.program
+            val inProgress = state.inProgressWorkout
+            if (inProgress != null) {
+                InProgressWorkoutCard(
+                    workout = inProgress,
+                    starting = state.starting,
+                    error = state.error,
+                    confirmingCancel = state.confirmingCancelWorkoutId == inProgress.id,
+                    onWorkout = onWorkout,
+                    onConfirmCancelWorkout = onConfirmCancelWorkout,
+                    onDismissCancelWorkout = onDismissCancelWorkout,
+                    onCancelWorkout = onCancelWorkout,
                 )
+            }
+            when {
+                state.loading -> CircularProgressIndicator()
+                program == null -> EmptyProgramsCard(onCreateProgram = onCreateProgram)
+                else -> {
+                    val selectedDay = state.selectedDay
+                    val trainingWeek = state.trainingWeek
+                    val isLightWeek = state.isLightWeek
 
-                val sectionTitle = if (trainingWeek != null) {
-                    "Тренировочный день · ${trainingWeek.todoCount} осталось"
-                } else {
-                    "Тренировочный день · ${program.days.size}"
-                }
-                Text(
-                    text = sectionTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(program.days, key = { it.id }) { day ->
-                        HomeDayChip(
-                            day = day,
-                            selected = day.id == selectedDay?.id,
-                            status = trainingWeek?.statusOf(day.id),
-                            isLightWeek = isLightWeek,
-                            onClick = { onSelectDay(day.id) },
-                        )
-                    }
-                }
-
-                if (selectedDay != null) {
-                    HomeExercisePreviewCard(
-                        day = selectedDay,
-                        exercises = state.selectedDayExercises,
+                    HomeProgramCard(
+                        program = program,
                         trainingWeek = trainingWeek,
-                        dayStatus = state.selectedDayStatus,
+                        inProgressWorkout = inProgress,
+                        busy = state.busy,
+                        onPrograms = onPrograms,
+                        onSelectWeekVariant = onSelectWeekVariant,
+                        onLockedWeekClick = onLockedWeekClick,
                     )
 
-                    if (inProgress == null) {
-                        val ctaLabel = homeStartCtaLabel(
-                            alternatingWeeks = program.alternatingWeeks,
-                            dayName = selectedDay.name,
-                            dayStatus = state.selectedDayStatus,
-                        )
-                        val buttonColors = if (isLightWeek) {
-                            ButtonDefaults.buttonColors(
-                                containerColor = FittyTheme.colors.loadLight,
-                                contentColor = FittyTheme.colors.onLoadLight,
+                    val sectionTitle = if (trainingWeek != null) {
+                        "Тренировочный день · ${trainingWeek.todoCount} осталось"
+                    } else {
+                        "Тренировочный день · ${program.days.size}"
+                    }
+                    Text(
+                        text = sectionTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(program.days, key = { it.id }) { day ->
+                            HomeDayChip(
+                                day = day,
+                                selected = day.id == selectedDay?.id,
+                                status = trainingWeek?.statusOf(day.id),
+                                isLightWeek = isLightWeek,
+                                onClick = { onSelectDay(day.id) },
                             )
-                        } else {
-                            ButtonDefaults.buttonColors()
                         }
-                        Button(
-                            onClick = onStartWorkout,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .testTag("home-start-workout-button"),
-                            enabled = !state.starting && selectedDay.exercises.isNotEmpty(),
-                            colors = buttonColors,
-                        ) {
-                            CompactText(ctaLabel)
+                    }
+
+                    if (selectedDay != null) {
+                        HomeExercisePreviewCard(
+                            day = selectedDay,
+                            exercises = state.selectedDayExercises,
+                            trainingWeek = trainingWeek,
+                            dayStatus = state.selectedDayStatus,
+                            hasActiveWorkout = inProgress != null,
+                            busy = state.busy,
+                            onSkipDayClick = onSkipDayClick,
+                            onRestoreSkippedDay = onRestoreSkippedDay,
+                        )
+
+                        if (inProgress == null) {
+                            val ctaLabel = homeStartCtaLabel(
+                                alternatingWeeks = program.alternatingWeeks,
+                                dayName = selectedDay.name,
+                                dayStatus = state.selectedDayStatus,
+                            )
+                            val buttonColors = if (isLightWeek) {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = FittyTheme.colors.loadLight,
+                                    contentColor = FittyTheme.colors.onLoadLight,
+                                )
+                            } else {
+                                ButtonDefaults.buttonColors()
+                            }
+                            Button(
+                                onClick = onStartWorkout,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("home-start-workout-button"),
+                                enabled = !state.busy && selectedDay.exercises.isNotEmpty(),
+                                colors = buttonColors,
+                            ) {
+                                CompactText(ctaLabel)
+                            }
                         }
                     }
                 }
             }
+            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+        state.undoBanner?.let { undo ->
+            FittyUndoSnackbar(
+                undoKey = undo.key,
+                message = undo.message,
+                enabled = !state.busy,
+                onUndo = onUndo,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("home-undo-snackbar"),
+            )
+        }
+    }
+
+    state.sheet?.let { activeSheet ->
+        HomeTrainingWeekSheet(
+            sheet = activeSheet,
+            busy = state.busy,
+            error = state.error,
+            onDismiss = onDismissSheet,
+            onConfirmSkipDay = onConfirmSkipDay,
+            onOpenConfirmEndWeekEarly = onOpenConfirmEndWeekEarly,
+            onConfirmEndWeekEarly = onConfirmEndWeekEarly,
+        )
     }
 }
 
@@ -699,6 +748,10 @@ private fun HomeExercisePreviewCard(
     exercises: List<HomeExercisePreview>,
     trainingWeek: HomeTrainingWeekUi?,
     dayStatus: TrainingWeekDayStatus?,
+    hasActiveWorkout: Boolean,
+    busy: Boolean,
+    onSkipDayClick: () -> Unit,
+    onRestoreSkippedDay: () -> Unit,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -745,12 +798,58 @@ private fun HomeExercisePreviewCard(
                         }
                     }
                 }
-                if (trainingWeek != null && dayStatus == TrainingWeekDayStatus.COMPLETED) {
-                    Text(
-                        text = "Выполнен в проходе",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = FittyTheme.colors.doneCheckTint,
-                    )
+                if (trainingWeek != null) {
+                    when {
+                        dayStatus == TrainingWeekDayStatus.COMPLETED -> {
+                            Text(
+                                text = "Выполнен в проходе",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = FittyTheme.colors.doneCheckTint,
+                            )
+                        }
+                        !hasActiveWorkout && dayStatus == TrainingWeekDayStatus.TODO -> {
+                            Surface(
+                                color = Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                shape = MaterialTheme.shapes.extraSmall,
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.extraSmall)
+                                    .clickable(enabled = !busy, role = Role.Button, onClick = onSkipDayClick)
+                                    .testTag("home-skip-day-button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    FittyGlyph(FittyIcon.Skip, size = 13.dp)
+                                    CompactText(
+                                        text = "Пропустить день",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        !hasActiveWorkout && dayStatus == TrainingWeekDayStatus.SKIPPED -> {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(enabled = !busy, role = Role.Button, onClick = onRestoreSkippedDay)
+                                    .testTag("home-restore-day-button"),
+                            ) {
+                                CompactText(
+                                    text = "Вернуть в неделю",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
