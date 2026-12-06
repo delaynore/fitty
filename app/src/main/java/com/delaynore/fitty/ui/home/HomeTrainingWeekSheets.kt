@@ -23,6 +23,7 @@ import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FittySheetContent
 import com.delaynore.fitty.ui.FullWrapText
+import com.delaynore.fitty.ui.toLoadLampKind
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
@@ -157,12 +158,15 @@ private fun LockedWeekSheetContent(
     onEndWeekEarlyClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    FittySheetContent(title = "${trainingWeekLabel(sheet.variant)} уже идёт") {
+    FittySheetContent(title = "${sheet.variant.toLoadLampKind().label} уже идёт") {
         if (sheet.hasActiveWorkout) {
-            val message = if (sheet.resolvedCount == 0) {
-                "Сейчас запущена первая тренировка прохода — сменить вариант недели можно после её отмены."
-            } else {
-                "Завершить неделю досрочно можно после того, как текущая тренировка будет завершена или отменена."
+            val message = when {
+                sheet.resolvedCount == 0 && sheet.isActiveWorkoutInCurrentProgram ->
+                    "Сейчас запущена первая тренировка прохода — сменить вариант недели можно после её отмены."
+                sheet.resolvedCount == 0 ->
+                    "Сменить вариант недели можно после того, как текущая тренировка будет завершена или отменена."
+                else ->
+                    "Завершить неделю досрочно можно после того, как текущая тренировка будет завершена или отменена."
             }
             FullWrapText(
                 text = message,
@@ -189,8 +193,7 @@ private fun LockedWeekSheetContent(
                 TrainingWeekVariant.LIGHT ->
                     "Если силы вернулись раньше — можно завершить лёгкую неделю досрочно и открыть новую тяжёлую."
                 TrainingWeekVariant.HEAVY ->
-                    "Чтобы облегчить только одно занятие, используйте разовое облегчение. " +
-                        "Если нужна полная разгрузка — можно завершить неделю досрочно."
+                    "Если нужна полная разгрузка — можно завершить неделю досрочно и открыть новую лёгкую."
             }
             FullWrapText(
                 text = hint,

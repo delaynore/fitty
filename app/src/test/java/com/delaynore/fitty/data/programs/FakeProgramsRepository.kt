@@ -4,6 +4,8 @@ import com.delaynore.fitty.domain.TrainingWeekDayStatus
 import com.delaynore.fitty.domain.TrainingWeekPass
 import com.delaynore.fitty.domain.TrainingWeekPassSnapshot
 import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.restoreTrainingWeekPass as restorePassFromSnapshot
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -149,11 +151,12 @@ internal class FakeProgramsRepository(
         return updated
     }
 
-    internal fun completeDayInPass(programId: Long, dayId: Long) {
+    internal fun completeDayInPass(programId: Long, dayId: Long, sessionWeekVariant: WeekVariant) {
         val program = programs.value[programId] ?: return
         if (!program.alternatingWeeks) return
         val dayIds = program.days.map { it.id }
         val current = currentPass(programId, dayIds)
+        if (sessionWeekVariant != current.variant.toWeekVariant()) return
         passes.value += programId to current.completeDay(dayId, dayIds).pass
     }
 

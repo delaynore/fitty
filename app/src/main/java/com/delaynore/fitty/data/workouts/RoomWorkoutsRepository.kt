@@ -268,8 +268,10 @@ internal class RoomWorkoutsRepository(
                 val currentPass = trainingWeeks.pass(programId)
                     .toDomain()
                     .reconcileWithProgram(dayIds, alternatingWeeks = true)
-                val updated = currentPass.completeDay(dayId, dayIds).pass
-                trainingWeeks.saveDomainPass(programId, updated)
+                if (session.weekVariant == currentPass.variant.toWeekVariant()) {
+                    val updated = currentPass.completeDay(dayId, dayIds).pass
+                    trainingWeeks.saveDomainPass(programId, updated)
+                }
             }
         }
         true

@@ -25,12 +25,25 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 internal enum class LoadLampKind(val label: String) {
     Heavy("Тяжёлая неделя"),
     PlannedLight("Лёгкая неделя"),
     Lightened("Разовое облегчение"),
+}
+
+internal fun WeekVariant.toLoadLampKind(): LoadLampKind? = when (this) {
+    WeekVariant.REGULAR -> null
+    WeekVariant.HEAVY -> LoadLampKind.Heavy
+    WeekVariant.LIGHT -> LoadLampKind.PlannedLight
+}
+
+internal fun TrainingWeekVariant.toLoadLampKind(): LoadLampKind = when (this) {
+    TrainingWeekVariant.HEAVY -> LoadLampKind.Heavy
+    TrainingWeekVariant.LIGHT -> LoadLampKind.PlannedLight
 }
 
 @Composable

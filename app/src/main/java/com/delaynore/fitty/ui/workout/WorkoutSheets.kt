@@ -571,7 +571,7 @@ internal fun AllExercisesSheet(
 ) {
     val totalExercises = workout.exercises.size
     val totalSets = workout.exercises.sumOf { it.sets.size }
-    val completedExercises = workout.exercises.count(::isExerciseDone)
+    val completedExercises = workout.exercises.count(::isWorkoutExerciseDone)
 
     FittyModalSheet(onDismissRequest = onDismiss) {
         Column(
@@ -608,7 +608,7 @@ internal fun AllExercisesSheet(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 workout.exercises.forEachIndexed { idx, ex ->
-                    val isDone = isExerciseDone(ex)
+                    val isDone = isWorkoutExerciseDone(ex)
                     val isCurrent = idx == currentIndex
                     Box(
                         modifier = Modifier
@@ -654,9 +654,9 @@ internal fun AllExercisesSheet(
             ) {
                 itemsIndexed(workout.exercises, key = { _, ex -> ex.id }) { idx, ex ->
                     val planned = ex.recommendedSets
-                    val isDone = isExerciseDone(ex)
+                    val isDone = isWorkoutExerciseDone(ex)
                     val isCurrent = idx == currentIndex
-                    val prevDone = idx > 0 && isExerciseDone(workout.exercises[idx - 1])
+                    val prevDone = idx > 0 && isWorkoutExerciseDone(workout.exercises[idx - 1])
                     val isLive = runningTimer?.matches(ex) == true
                     val planText = formatRecommendation(ex.recommendedSets, ex.goal)
                     val counterText = if (planned != null && planned > 0) {
@@ -887,8 +887,6 @@ internal fun AllExercisesSheet(
         }
     }
 }
-
-private fun isExerciseDone(exercise: WorkoutExercise): Boolean = isWorkoutExerciseDone(exercise)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

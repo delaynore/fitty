@@ -206,7 +206,7 @@ internal class FakeWorkoutsRepository(
         val programId = session.summary.programId
         val dayId = session.summary.trainingDayId
         if (programId != null && dayId != null && session.summary.weekVariant != WeekVariant.REGULAR) {
-            programs?.completeDayInPass(programId, dayId)
+            programs?.completeDayInPass(programId, dayId, session.summary.weekVariant)
         }
         return true
     }

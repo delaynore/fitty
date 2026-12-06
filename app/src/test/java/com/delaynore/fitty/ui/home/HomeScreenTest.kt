@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -483,6 +484,9 @@ class HomeScreenTest {
         rule.waitForIdle()
         rule.onNodeWithText("Тяжёлая неделя уже идёт").assertIsDisplayed()
         rule.onNodeWithText("Пройдено 1 из 3 дн.", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Если нужна полная разгрузка — можно завершить неделю досрочно и открыть новую лёгкую.")
+            .assertIsDisplayed()
+        rule.onNodeWithText("разовое облегчение", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Понятно").assertIsDisplayed()
         rule.onNodeWithText("Завершить неделю досрочно").assertIsDisplayed().performClick()
         rule.waitForIdle()
@@ -906,6 +910,71 @@ class HomeScreenTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun crossProgramSwitchAtZeroOfNUsesNeutralLockedWeekCopyInsteadOfFirstDayCopy() {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val programA = TrainingProgram(
+            id = 1,
+            name = "Программа А",
+            alternatingWeeks = true,
+            days = listOf(
+                TrainingDay(10, "День А", listOf(TrainingExercise(101, "Жим", 3, ExerciseGoal.Repetitions(8)))),
+            ),
+        )
+        val programB = TrainingProgram(
+            id = 2,
+            name = "Программа Б",
+            alternatingWeeks = true,
+            days = listOf(
+                TrainingDay(20, "Верх", listOf(TrainingExercise(201, "Тяга", 3, ExerciseGoal.Repetitions(10)))),
+                TrainingDay(21, "Низ", listOf(TrainingExercise(202, "Присед", 3, ExerciseGoal.Repetitions(8)))),
+            ),
+        )
+        runBlocking {
+            programs.saveProgram(programA)
+            programs.saveProgram(programB)
+            programs.selectProgram(programA.id)
+            workouts.startWorkout(10L)
+        }
+        val viewModel = HomeViewModel(programs, workouts) {}
+
+        rule.setContent {
+            FittyTheme {
+                HomeScreen(viewModel = viewModel, onCreateProgram = {}, onPrograms = {}, onWorkout = {})
+            }
+        }
+        rule.waitForIdle()
+
+        // Same program at 0/1 shows "идёт 1-й день" pill and first-workout cancel copy
+        rule.onNodeWithText("Тяжёлая · идёт 1-й день", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("home-week-locked-row").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Сейчас запущена первая тренировка прохода — сменить вариант недели можно после её отмены.")
+            .assertIsDisplayed()
+        rule.onNodeWithText("Понятно").performClick()
+        rule.waitForIdle()
+
+        // Switch Home to Program B (another 0/2 alternating program) while Program A's workout is still active
+        runBlocking { programs.selectProgram(programB.id) }
+        rule.waitUntil(timeoutMillis = 3_000) {
+            rule.onAllNodes(hasText("Программа Б")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        rule.onNodeWithText("Тяжёлая · идёт 1-й день", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNode(
+            hasText("Тяжёлая неделя") and hasAnyAncestor(hasTestTag("home-week-locked-row")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        rule.onNodeWithTag("home-week-progress-count", useUnmergedTree = true).assertTextEquals("0/2").assertIsDisplayed()
+        rule.onNodeWithTag("home-week-locked-row").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Сменить вариант недели можно после того, как текущая тренировка будет завершена или отменена.")
+            .assertIsDisplayed()
+        rule.onNodeWithText("Сейчас запущена первая тренировка прохода", substring = true).assertDoesNotExist()
     }
 
     private object NoTimerSignals : SetTimerSignalScheduler {

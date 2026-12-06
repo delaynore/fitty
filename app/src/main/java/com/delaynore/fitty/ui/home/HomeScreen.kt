@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +62,7 @@ import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.PulsingLiveDot
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.UiEventEffect
+import com.delaynore.fitty.ui.toLoadLampKind
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
@@ -158,6 +158,7 @@ private fun HomeContent(
                         program = program,
                         trainingWeek = trainingWeek,
                         hasActiveWorkout = hasActiveWorkout,
+                        isActiveWorkoutInCurrentProgram = state.isActiveWorkoutInCurrentProgram,
                         runningDayId = state.runningDayId,
                         busy = state.busy,
                         onPrograms = onPrograms,
@@ -231,7 +232,7 @@ private fun HomeContent(
                         } else if (!state.isViewingActiveWorkoutDay) {
                             Surface(
                                 color = MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(13.dp),
+                                shape = MaterialTheme.shapes.small,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("home-readonly-browse-note"),
@@ -285,7 +286,7 @@ private fun HomeContent(
 private fun EmptyProgramsCard(onCreateProgram: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.large,
     ) {
         Column(
             Modifier.fillMaxWidth().padding(20.dp),
@@ -308,6 +309,7 @@ private fun HomeProgramCard(
     program: TrainingProgram,
     trainingWeek: HomeTrainingWeekUi?,
     hasActiveWorkout: Boolean,
+    isActiveWorkoutInCurrentProgram: Boolean,
     runningDayId: Long?,
     busy: Boolean,
     onPrograms: () -> Unit,
@@ -317,7 +319,7 @@ private fun HomeProgramCard(
     Surface(
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.large,
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -351,6 +353,7 @@ private fun HomeProgramCard(
                     days = program.days,
                     trainingWeek = trainingWeek,
                     hasActiveWorkout = hasActiveWorkout,
+                    isActiveWorkoutInCurrentProgram = isActiveWorkoutInCurrentProgram,
                     runningDayId = runningDayId,
                     busy = busy,
                     onSelectWeekVariant = onSelectWeekVariant,
@@ -366,6 +369,7 @@ private fun TrainingWeekFooter(
     days: List<TrainingDay>,
     trainingWeek: HomeTrainingWeekUi,
     hasActiveWorkout: Boolean,
+    isActiveWorkoutInCurrentProgram: Boolean,
     runningDayId: Long?,
     busy: Boolean,
     onSelectWeekVariant: (TrainingWeekVariant) -> Unit,
@@ -388,6 +392,7 @@ private fun TrainingWeekFooter(
                 days = days,
                 trainingWeek = trainingWeek,
                 hasActiveWorkout = hasActiveWorkout,
+                isActiveWorkoutInCurrentProgram = isActiveWorkoutInCurrentProgram,
                 runningDayId = runningDayId,
                 onLockedWeekClick = onLockedWeekClick,
             )
@@ -421,7 +426,7 @@ private fun UnlockedWeekToggleFooter(
     Spacer(Modifier.height(6.dp))
     Surface(
         color = MaterialTheme.colorScheme.background.copy(alpha = 0.42f),
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.small,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f)),
     ) {
         Row(
@@ -476,7 +481,7 @@ private fun WeekVariantSegment(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(9.dp)
+    val shape = MaterialTheme.shapes.extraSmall
     val containerColor = if (selected) activeContainerColor else Color.Transparent
     val contentColor = if (selected) {
         activeContentColor
@@ -513,15 +518,16 @@ private fun LockedWeekProgressFooter(
     days: List<TrainingDay>,
     trainingWeek: HomeTrainingWeekUi,
     hasActiveWorkout: Boolean,
+    isActiveWorkoutInCurrentProgram: Boolean,
     runningDayId: Long?,
     onLockedWeekClick: () -> Unit,
 ) {
     val isLight = trainingWeek.variant == TrainingWeekVariant.LIGHT
+    val weekLamp = trainingWeek.variant.toLoadLampKind()
     val pillLabel = when {
-        trainingWeek.resolvedCount == 0 && hasActiveWorkout ->
+        trainingWeek.resolvedCount == 0 && isActiveWorkoutInCurrentProgram ->
             if (isLight) "Лёгкая · идёт 1-й день" else "Тяжёлая · идёт 1-й день"
-        isLight -> "Лёгкая неделя"
-        else -> "Тяжёлая неделя"
+        else -> weekLamp.label
     }
     val pillContainer = if (isLight) {
         FittyTheme.colors.loadLightContainer.copy(alpha = 0.88f)
@@ -542,7 +548,7 @@ private fun LockedWeekProgressFooter(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(MaterialTheme.shapes.extraSmall)
             .clickable(onClick = onLockedWeekClick)
             .padding(vertical = 2.dp)
             .testTag("home-week-locked-row"),
@@ -552,7 +558,7 @@ private fun LockedWeekProgressFooter(
         Surface(
             color = pillContainer,
             contentColor = pillContentColor,
-            shape = RoundedCornerShape(999.dp),
+            shape = CircleShape,
             border = BorderStroke(1.dp, pillBorder),
             modifier = Modifier.weight(1f, fill = false),
         ) {
@@ -562,7 +568,7 @@ private fun LockedWeekProgressFooter(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FittyGlyph(FittyIcon.Lock, size = 13.dp)
-                LoadLamp(kind = if (isLight) LoadLampKind.PlannedLight else LoadLampKind.Heavy)
+                LoadLamp(kind = weekLamp)
                 CompactText(
                     text = pillLabel,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -649,7 +655,7 @@ private fun HomeDayChip(
     isRunning: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = MaterialTheme.shapes.small
     val containerColor = when {
         selected && hasActiveWorkout -> MaterialTheme.colorScheme.surfaceContainer
         selected && isLightWeek -> FittyTheme.colors.loadLight
@@ -680,7 +686,7 @@ private fun HomeDayChip(
     val dashedModifier = if (!selected && !isRunning && status == TrainingWeekDayStatus.SKIPPED) {
         Modifier.drawBehind {
             val strokePx = 1.5.dp.toPx()
-            val radiusPx = 14.dp.toPx()
+            val radiusPx = 12.dp.toPx()
             drawRoundRect(
                 color = skippedBorderColor,
                 cornerRadius = CornerRadius(radiusPx, radiusPx),
@@ -799,7 +805,7 @@ private fun HomeExercisePreviewCard(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.large,
     ) {
         Column(
             modifier = Modifier
@@ -838,13 +844,7 @@ private fun HomeExercisePreviewCard(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         } else if (trainingWeek != null) {
-                            LoadLamp(
-                                kind = if (trainingWeek.variant == TrainingWeekVariant.LIGHT) {
-                                    LoadLampKind.PlannedLight
-                                } else {
-                                    LoadLampKind.Heavy
-                                },
-                            )
+                            LoadLamp(kind = trainingWeek.variant.toLoadLampKind())
                         }
                     }
                 }
@@ -992,7 +992,7 @@ private fun HomeTargetTag(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        shape = RoundedCornerShape(8.dp),
+        shape = MaterialTheme.shapes.extraSmall,
         border = if (isLight) BorderStroke(1.dp, FittyTheme.colors.loadLightBorder) else null,
     ) {
         CompactText(

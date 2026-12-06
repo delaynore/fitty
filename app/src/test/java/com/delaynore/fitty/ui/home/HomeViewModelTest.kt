@@ -181,6 +181,16 @@ class HomeViewModelTest {
             home.startWorkout()
             runCurrent()
             assertTrue(requireNotNull(home.uiState.value.trainingWeek).isLocked)
+            assertTrue(home.uiState.value.isActiveWorkoutInCurrentProgram)
+            home.openLockedWeekSheet()
+            runCurrent()
+            val sameProgramLocked = home.uiState.value.sheet as? HomeSheet.LockedWeek
+            assertNotNull(sameProgramLocked)
+            assertEquals(0, sameProgramLocked!!.resolvedCount)
+            assertTrue(sameProgramLocked.hasActiveWorkout)
+            assertTrue(sameProgramLocked.isActiveWorkoutInCurrentProgram)
+            home.dismissSheet()
+            runCurrent()
             val event = home.uiState.value.pendingEvent as HomeEvent.OpenWorkout
             val session = requireNotNull(workouts.observeWorkout(event.id).first())
             assertEquals(WeekVariant.LIGHT, session.summary.weekVariant)
@@ -527,7 +537,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun singleSlotUndoReplacesAndRestartsTimerClearsOnDismissProgramSwitchOrWorkoutAndIgnoresNormalFinish() = runTest {
+    fun singleSlotUndoReplacesAndRestartsTimerClearsOnExpiryProgramSwitchOrWorkoutAndIgnoresNormalFinish() = runTest {
         lateinit var workouts: FakeWorkoutsRepository
         val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
         workouts = FakeWorkoutsRepository(programs = programs)
@@ -600,8 +610,8 @@ class HomeViewModelTest {
             assertTrue(undo3.key > undo2.key)
             assertEquals("Тяжёлая неделя завершена досрочно", undo3.message)
 
-            // Explicit dismiss clears Undo
-            home.dismissUndo()
+            // Auto-expiry clears Undo
+            advanceTimeBy(UNDO_SNACKBAR_DURATION_MS)
             runCurrent()
             assertNull(home.uiState.value.undoBanner)
 
@@ -698,7 +708,7 @@ class HomeViewModelTest {
                 listOf(HeroProgressSegment.CURRENT, HeroProgressSegment.UPCOMING, HeroProgressSegment.UPCOMING),
                 initialHero.segments,
             )
-            assertNull(initialHero.timer)
+            assertNull(initialHero.timerAt(10_000L))
             assertEquals(10L, home.uiState.value.runningDayId)
             assertTrue(home.uiState.value.isViewingActiveWorkoutDay)
             assertEquals(
@@ -866,8 +876,10 @@ class HomeViewModelTest {
             assertNull(afterStopHero.timerAt(200_000L))
             home.expireRestTimer(requireNotNull(afterStopHero.restDeadlineMillis))
             runCurrent()
-            assertNull(home.uiState.value.activeWorkoutHero?.timer)
-            assertFalse(requireNotNull(home.uiState.value.activeWorkoutHero).hasLiveTimer)
+            val afterExpireHero = requireNotNull(home.uiState.value.activeWorkoutHero)
+            assertNull(afterExpireHero.timerAt(200_000L))
+            assertNull(afterExpireHero.setTimer)
+            assertNull(afterExpireHero.restDeadlineMillis)
         }
     }
 
@@ -900,6 +912,7 @@ class HomeViewModelTest {
             runCurrent()
             assertNull(home.uiState.value.activeWorkoutHero?.crossProgramName)
             assertEquals(WeekVariant.REGULAR, home.uiState.value.activeWorkoutHero?.weekVariant)
+            assertTrue(home.uiState.value.isActiveWorkoutInCurrentProgram)
             assertTrue(home.uiState.value.isViewingActiveWorkoutDay)
 
             // Switch Home to Program B -> cross-program badge appears even for REGULAR workout, week locked
@@ -908,9 +921,19 @@ class HomeViewModelTest {
             val hero = requireNotNull(home.uiState.value.activeWorkoutHero)
             assertEquals("Базовая силовая", hero.crossProgramName)
             assertEquals(WeekVariant.REGULAR, hero.weekVariant)
+            assertFalse(home.uiState.value.isActiveWorkoutInCurrentProgram)
             assertFalse(home.uiState.value.isViewingActiveWorkoutDay)
             assertNull(home.uiState.value.runningDayId)
             assertTrue(requireNotNull(home.uiState.value.trainingWeek).isLocked)
+
+            // Locked week sheet on another 0/N alternating program distinguishes cross-program active workout
+            home.openLockedWeekSheet()
+            runCurrent()
+            val crossProgramLocked = home.uiState.value.sheet as? HomeSheet.LockedWeek
+            assertNotNull(crossProgramLocked)
+            assertEquals(0, crossProgramLocked!!.resolvedCount)
+            assertTrue(crossProgramLocked.hasActiveWorkout)
+            assertFalse(crossProgramLocked.isActiveWorkoutInCurrentProgram)
         }
     }
 

@@ -150,74 +150,59 @@ internal class RoomProgramsRepository(private val database: FittyDatabase) : Pro
     }
 
     override suspend fun selectWeekVariant(programId: Long, variant: TrainingWeekVariant): Boolean =
-        runStorageOperation { database.withTransaction {
-            if (workouts.inProgressWorkoutId() != null) return@withTransaction false
-            val stored = dao.trainingProgram(programId) ?: return@withTransaction false
-            if (!stored.program.alternatingWeeks) return@withTransaction false
-            val dayIds = stored.days.orderedDays().map { it.day.id }
-            val current = trainingWeeks.pass(programId)
-                .toDomain()
-                .reconcileWithProgram(dayIds, alternatingWeeks = true)
-            if (current.isLocked(dayIds, hasActiveWorkout = false)) return@withTransaction false
+        mutateTrainingWeekPass(programId, fallback = false) { dayIds, current ->
+            if (current.isLocked(dayIds, hasActiveWorkout = false)) return@mutateTrainingWeekPass false
             trainingWeeks.saveDomainPass(programId, current.selectVariant(variant, dayIds, hasActiveWorkout = false))
             true
-        } }
+        }
 
     override suspend fun skipTrainingDay(programId: Long, dayId: Long): TrainingWeekPassSnapshot? =
-        runStorageOperation { database.withTransaction {
-            if (workouts.inProgressWorkoutId() != null) return@withTransaction null
-            val stored = dao.trainingProgram(programId) ?: return@withTransaction null
-            if (!stored.program.alternatingWeeks) return@withTransaction null
-            val dayIds = stored.days.orderedDays().map { it.day.id }
-            val current = trainingWeeks.pass(programId)
-                .toDomain()
-                .reconcileWithProgram(dayIds, alternatingWeeks = true)
+        mutateTrainingWeekPass(programId, fallback = null) { dayIds, current ->
             val transition = current.skipDay(dayId, dayIds, hasActiveWorkout = false)
-                ?: return@withTransaction null
+                ?: return@mutateTrainingWeekPass null
             trainingWeeks.saveDomainPass(programId, transition.pass)
             transition.undoSnapshot
-        } }
+        }
 
     override suspend fun restoreSkippedTrainingDay(programId: Long, dayId: Long): Boolean =
-        runStorageOperation { database.withTransaction {
-            if (workouts.inProgressWorkoutId() != null) return@withTransaction false
-            val stored = dao.trainingProgram(programId) ?: return@withTransaction false
-            if (!stored.program.alternatingWeeks) return@withTransaction false
-            val dayIds = stored.days.orderedDays().map { it.day.id }
-            val current = trainingWeeks.pass(programId)
-                .toDomain()
-                .reconcileWithProgram(dayIds, alternatingWeeks = true)
-            if (current.statusOf(dayId) != TrainingWeekDayStatus.SKIPPED) return@withTransaction false
+        mutateTrainingWeekPass(programId, fallback = false) { dayIds, current ->
+            if (current.statusOf(dayId) != TrainingWeekDayStatus.SKIPPED) return@mutateTrainingWeekPass false
             trainingWeeks.saveDomainPass(programId, current.restoreSkippedDay(dayId, dayIds, hasActiveWorkout = false))
             true
-        } }
+        }
 
     override suspend fun endTrainingWeekEarly(programId: Long): TrainingWeekPassSnapshot? =
-        runStorageOperation { database.withTransaction {
-            if (workouts.inProgressWorkoutId() != null) return@withTransaction null
-            val stored = dao.trainingProgram(programId) ?: return@withTransaction null
-            if (!stored.program.alternatingWeeks) return@withTransaction null
-            val dayIds = stored.days.orderedDays().map { it.day.id }
-            val current = trainingWeeks.pass(programId)
-                .toDomain()
-                .reconcileWithProgram(dayIds, alternatingWeeks = true)
+        mutateTrainingWeekPass(programId, fallback = null) { dayIds, current ->
             val transition = current.endEarly(dayIds, hasActiveWorkout = false)
-                ?: return@withTransaction null
+                ?: return@mutateTrainingWeekPass null
             trainingWeeks.saveDomainPass(programId, transition.pass)
             transition.undoSnapshot
-        } }
+        }
 
     override suspend fun restoreTrainingWeekPass(
         programId: Long,
         snapshot: TrainingWeekPassSnapshot,
-    ): Boolean = runStorageOperation { database.withTransaction {
-        if (workouts.inProgressWorkoutId() != null) return@withTransaction false
-        val stored = dao.trainingProgram(programId) ?: return@withTransaction false
-        if (!stored.program.alternatingWeeks) return@withTransaction false
-        val dayIds = stored.days.orderedDays().map { it.day.id }
+    ): Boolean = mutateTrainingWeekPass(programId, fallback = false) { dayIds, _ ->
         trainingWeeks.saveDomainPass(programId, restorePassFromSnapshot(snapshot, dayIds))
         true
-    } }
+    }
+
+    private suspend fun <T> mutateTrainingWeekPass(
+        programId: Long,
+        fallback: T,
+        action: suspend (dayIds: List<Long>, current: TrainingWeekPass) -> T,
+    ): T = runStorageOperation {
+        database.withTransaction {
+            if (workouts.inProgressWorkoutId() != null) return@withTransaction fallback
+            val stored = dao.trainingProgram(programId) ?: return@withTransaction fallback
+            if (!stored.program.alternatingWeeks) return@withTransaction fallback
+            val dayIds = stored.days.orderedDays().map { it.day.id }
+            val current = trainingWeeks.pass(programId)
+                .toDomain()
+                .reconcileWithProgram(dayIds, alternatingWeeks = true)
+            action(dayIds, current)
+        }
+    }
 
     private fun StoredTrainingProgram.toProgram() = TrainingProgram(
         id = program.id,

@@ -59,6 +59,7 @@ import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.LoadLamp
 import com.delaynore.fitty.ui.LoadLampKind
+import com.delaynore.fitty.ui.toLoadLampKind
 import com.delaynore.fitty.ui.exercises.CatalogGlyph
 import com.delaynore.fitty.ui.exercises.CatalogIcon
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -95,11 +96,7 @@ internal fun WorkoutHeader(
             ) {
                 FittyGlyph(FittyIcon.Back)
             }
-            val weekLamp = when (weekVariant) {
-                WeekVariant.REGULAR -> null
-                WeekVariant.HEAVY -> LoadLampKind.Heavy
-                WeekVariant.LIGHT -> LoadLampKind.PlannedLight
-            }
+            val weekLamp = weekVariant.toLoadLampKind()
             if (weekLamp != null) {
                 val labelColor = when (weekLamp) {
                     LoadLampKind.Heavy -> FittyTheme.colors.loadHeavy

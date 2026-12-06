@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -53,9 +52,9 @@ import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittySheetContent
 import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
-import com.delaynore.fitty.ui.LoadLampKind
 import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.PulsingLiveDot
+import com.delaynore.fitty.ui.toLoadLampKind
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.delay
 
@@ -108,8 +107,9 @@ internal fun HomeActiveWorkoutHeroCard(
         FittyTheme.colors.primaryBorder
     }
     val shape = MaterialTheme.shapes.large
-    val lamps = hero.weekVariant.toLoadLamps()
-    val weekLabel = hero.weekVariant.toHeroWeekLabel()
+    val weekLamp = hero.weekVariant.toLoadLampKind()
+    val lamps = listOfNotNull(weekLamp)
+    val weekLabel = weekLamp?.label
 
     Surface(
         color = Color.Transparent,
@@ -332,7 +332,7 @@ private fun HeroTimerTile(
 
     Surface(
         color = containerColor,
-        shape = RoundedCornerShape(13.dp),
+        shape = MaterialTheme.shapes.small,
         border = BorderStroke(1.dp, borderColor),
         modifier = Modifier
             .widthIn(min = 84.dp, max = 128.dp)
@@ -382,7 +382,7 @@ internal fun CancelWorkoutHomeSheetContent(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val lamps = sheet.weekVariant.toLoadLamps()
+    val lamps = listOfNotNull(sheet.weekVariant.toLoadLampKind())
     FittySheetContent(
         title = "Отменить тренировку?",
         modifier = Modifier.testTag("home-cancel-workout-sheet"),
@@ -477,16 +477,4 @@ internal fun CancelWorkoutHomeSheetContent(
             }
         }
     }
-}
-
-private fun WeekVariant.toLoadLamps(): List<LoadLampKind> = when (this) {
-    WeekVariant.HEAVY -> listOf(LoadLampKind.Heavy)
-    WeekVariant.LIGHT -> listOf(LoadLampKind.PlannedLight)
-    WeekVariant.REGULAR -> emptyList()
-}
-
-private fun WeekVariant.toHeroWeekLabel(): String? = when (this) {
-    WeekVariant.HEAVY -> "Тяжёлая неделя"
-    WeekVariant.LIGHT -> "Лёгкая неделя"
-    WeekVariant.REGULAR -> null
 }

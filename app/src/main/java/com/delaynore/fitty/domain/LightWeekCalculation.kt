@@ -46,14 +46,18 @@ internal fun resolveEffectiveLightTarget(
     if (lightSets != null || lightGoal != null) {
         return ResolvedExerciseTarget(sets = lightSets, goal = lightGoal)
     }
-    val computed = calculateLightTarget(
-        type = type,
-        heavySets = heavySets,
-        heavyGoal = heavyGoal,
-        rule = lightWeekRule,
-        progressionEnabled = progressionEnabled,
-    ) as LightTargetResult.Computed
-    return ResolvedExerciseTarget(sets = computed.sets, goal = computed.goal)
+    return when (
+        val result = calculateLightTarget(
+            type = type,
+            heavySets = heavySets,
+            heavyGoal = heavyGoal,
+            rule = lightWeekRule,
+            progressionEnabled = progressionEnabled,
+        )
+    ) {
+        is LightTargetResult.Computed -> ResolvedExerciseTarget(sets = result.sets, goal = result.goal)
+        LightTargetResult.PausedInvalidHeavy -> ResolvedExerciseTarget(sets = heavySets, goal = heavyGoal)
+    }
 }
 
 internal fun autoDistanceDisplayUnit(meters: Double): DistanceDisplayUnit =

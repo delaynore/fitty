@@ -182,6 +182,38 @@ class TrainingWeekRoomTest {
     }
 
     @Test
+    fun finishingOlderLightWorkoutAfterPassResetToHeavyDoesNotCreditNewHeavyPass() = runBlocking {
+        val program = saveAlternatingProgram("Fullbody", dayNames = listOf("Day A"))
+        val dayId = program.days.single().id
+
+        // Start a LIGHT session while alternatingWeeks is enabled.
+        val lightSessionId = requireNotNull(workouts.startWorkout(dayId, weekVariant = TrainingWeekVariant.LIGHT))
+        assertEquals(WeekVariant.LIGHT, requireNotNull(workouts.inProgressWorkout.first()).weekVariant)
+        logOneSet(lightSessionId)
+
+        // Toggle alternatingWeeks off then back on mid-workout -> pass resets to fresh 0/1 HEAVY.
+        programs.saveProgram(program.copy(alternatingWeeks = false))
+        programs.saveProgram(program.copy(alternatingWeeks = true))
+        val resetPass = programs.observeTrainingWeekPass(program.id).first()
+        assertEquals(TrainingWeekVariant.HEAVY, resetPass.variant)
+        assertEquals(TrainingWeekVariant.HEAVY, resetPass.proposedVariant)
+        assertEquals(0, resetPass.resolvedCount(listOf(dayId)))
+
+        // Finish the older LIGHT session -> saved to history as LIGHT, new HEAVY pass remains 0/1 HEAVY.
+        assertTrue(workouts.finishWorkout(lightSessionId))
+
+        val completed = workouts.history.first().single()
+        assertEquals(lightSessionId, completed.id)
+        assertEquals(WeekVariant.LIGHT, completed.weekVariant)
+
+        val passAfterFinish = programs.observeTrainingWeekPass(program.id).first()
+        assertEquals(TrainingWeekVariant.HEAVY, passAfterFinish.variant)
+        assertEquals(TrainingWeekVariant.HEAVY, passAfterFinish.proposedVariant)
+        assertEquals(0, passAfterFinish.resolvedCount(listOf(dayId)))
+        assertEquals(TrainingWeekDayStatus.TODO, passAfterFinish.statusOf(dayId))
+    }
+
+    @Test
     fun startWorkoutSnapshotsRegularHeavyAndLightTargetsPlusProgressionAndRepRange() = runBlocking {
         val manualExercise = TrainingExercise(
             id = 0,

@@ -28,6 +28,7 @@ import com.delaynore.fitty.domain.suggestNextDayId
 import com.delaynore.fitty.domain.truncateHeroTimerLabel
 import com.delaynore.fitty.ui.UNDO_SNACKBAR_DURATION_MS
 import com.delaynore.fitty.ui.launchPersistenceSave
+import com.delaynore.fitty.ui.toLoadLampKind
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState
 import com.delaynore.fitty.ui.workout.WorkoutUiState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -89,11 +90,7 @@ internal data class HomeActiveWorkoutHero(
     val setTimer: SetTimer?,
     val setTimerExerciseName: String?,
     val restDeadlineMillis: Long?,
-    val timer: HomeHeroTimer?,
 ) {
-    val hasLiveTimer: Boolean
-        get() = setTimer != null || restDeadlineMillis != null
-
     fun timerAt(nowMillis: Long): HomeHeroTimer? = resolveHeroTimer(
         setTimer = setTimer,
         setTimerExerciseName = setTimerExerciseName,
@@ -134,6 +131,7 @@ internal sealed interface HomeSheet {
         val todoCount: Int,
         val totalCount: Int,
         val hasActiveWorkout: Boolean,
+        val isActiveWorkoutInCurrentProgram: Boolean,
     ) : HomeSheet
 
     data class ConfirmEndWeekEarly(
@@ -166,7 +164,6 @@ internal data class HomeUiState(
     val inProgressWorkout: InProgressWorkout? = null,
     val activeWorkoutHero: HomeActiveWorkoutHero? = null,
     val runningDayId: Long? = null,
-    val isViewingActiveWorkoutDay: Boolean = false,
     val selectedDayId: Long? = null,
     val suggestedDayId: Long? = null,
     val selectedDayExercises: List<HomeExercisePreview> = emptyList(),
@@ -193,6 +190,14 @@ internal data class HomeUiState(
 
     val isLightWeek: Boolean
         get() = trainingWeek?.variant == TrainingWeekVariant.LIGHT
+
+    val isActiveWorkoutInCurrentProgram: Boolean
+        get() = inProgressWorkout != null &&
+            program != null &&
+            inProgressWorkout.matchesProgram(program.id, program.name)
+
+    val isViewingActiveWorkoutDay: Boolean
+        get() = inProgressWorkout != null && runningDayId != null && activeDayId == runningDayId
 }
 
 private data class SelectionAnchor(
@@ -339,7 +344,6 @@ internal class HomeViewModel(
                 session = source.activeSession,
                 activeWorkoutState = source.activeWorkoutState,
                 homeProgram = program,
-                nowMillis = nowMillis,
             )
         }
         val runningDayId = resolveRunningDayId(program, workout)
@@ -348,6 +352,8 @@ internal class HomeViewModel(
             ?: suggestedDayId
             ?: program?.days?.firstOrNull()?.id
         val selectedDay = program?.days?.firstOrNull { it.id == activeDayId }
+        val isActiveWorkoutInCurrentProgram =
+            workout != null && program != null && workout.matchesProgram(program.id, program.name)
         val isViewingActiveWorkoutDay = workout != null && runningDayId != null && activeDayId == runningDayId
         val useLightTargets = trainingWeek?.variant == TrainingWeekVariant.LIGHT
         val exercises = if (isViewingActiveWorkoutDay && source.activeSession != null) {
@@ -370,6 +376,7 @@ internal class HomeViewModel(
             trainingWeek = trainingWeek,
             hero = hero,
             hasActiveWorkout = workout != null,
+            isActiveWorkoutInCurrentProgram = isActiveWorkoutInCurrentProgram,
             nowMillis = nowMillis,
         )
         val visibleUndo = local.undoBanner?.takeIf {
@@ -382,7 +389,6 @@ internal class HomeViewModel(
             inProgressWorkout = workout,
             activeWorkoutHero = hero,
             runningDayId = runningDayId,
-            isViewingActiveWorkoutDay = isViewingActiveWorkoutDay,
             selectedDayId = manualDayId,
             suggestedDayId = suggestedDayId,
             selectedDayExercises = exercises,
@@ -523,7 +529,7 @@ internal class HomeViewModel(
                     ?: return@launchPersistenceSave false
                 showUndoBanner(
                     programId = confirmSheet.programId,
-                    message = "${trainingWeekLabel(confirmSheet.variant)} завершена досрочно",
+                    message = "${confirmSheet.variant.toLoadLampKind().label} завершена досрочно",
                     snapshot = snapshot,
                     restoreDayId = restoreDayId,
                 )
@@ -540,10 +546,6 @@ internal class HomeViewModel(
             localState.update { it.copy(localSheet = null) }
             true
         }
-    }
-
-    fun dismissUndo() {
-        clearUndoSlot()
     }
 
     fun restoreSkippedDay() {
@@ -710,11 +712,6 @@ internal class HomeViewModel(
     }
 }
 
-internal fun trainingWeekLabel(variant: TrainingWeekVariant): String = when (variant) {
-    TrainingWeekVariant.HEAVY -> "Тяжёлая неделя"
-    TrainingWeekVariant.LIGHT -> "Лёгкая неделя"
-}
-
 internal fun resolveHeroTimer(
     setTimer: SetTimer?,
     setTimerExerciseName: String?,
@@ -751,7 +748,6 @@ private fun buildActiveWorkoutHero(
     session: WorkoutSession?,
     activeWorkoutState: WorkoutUiState?,
     homeProgram: TrainingProgram?,
-    nowMillis: Long,
 ): HomeActiveWorkoutHero {
     val exercises = session?.exercises.orEmpty()
     val matchingWorkoutUi = activeWorkoutState?.takeIf { it.sessionId == inProgress.id }
@@ -780,12 +776,6 @@ private fun buildActiveWorkoutHero(
     }
     val activeSetTimer = candidateSetTimer.takeIf { timerExercise != null }
     val restDeadlineMillis = matchingWorkoutUi?.restDeadlineMillis
-    val timer = resolveHeroTimer(
-        setTimer = activeSetTimer,
-        setTimerExerciseName = timerExercise?.name,
-        restDeadlineMillis = restDeadlineMillis,
-        nowMillis = nowMillis,
-    )
     return HomeActiveWorkoutHero(
         sessionId = inProgress.id,
         dayName = session?.summary?.dayName ?: inProgress.dayName,
@@ -800,7 +790,6 @@ private fun buildActiveWorkoutHero(
         setTimer = activeSetTimer,
         setTimerExerciseName = timerExercise?.name,
         restDeadlineMillis = restDeadlineMillis,
-        timer = timer,
     )
 }
 
@@ -855,6 +844,7 @@ private fun resolveSheet(
     trainingWeek: HomeTrainingWeekUi?,
     hero: HomeActiveWorkoutHero?,
     hasActiveWorkout: Boolean,
+    isActiveWorkoutInCurrentProgram: Boolean,
     nowMillis: Long,
 ): HomeSheet? {
     if (localSheet == null) return null
@@ -892,6 +882,7 @@ private fun resolveSheet(
                 todoCount = trainingWeek.todoCount,
                 totalCount = trainingWeek.totalCount,
                 hasActiveWorkout = hasActiveWorkout,
+                isActiveWorkoutInCurrentProgram = isActiveWorkoutInCurrentProgram,
             )
         }
         is LocalHomeSheet.ConfirmEndWeekEarly -> {
