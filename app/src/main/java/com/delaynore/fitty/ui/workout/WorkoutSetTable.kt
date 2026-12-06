@@ -629,101 +629,91 @@ private fun SingleMeasureCapsuleInput(
         textAlign = TextAlign.Center,
     )
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .clip(capsuleShape)
-                .background(containerColor)
-                .draftInputBorder(
-                    dashed = useDashed,
-                    color = borderColor,
-                    shape = capsuleShape,
-                    cornerRadius = 12.dp,
-                )
-                .clickable(
-                    enabled = enabled,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { localFocusRequester.requestFocus() },
-                )
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(capsuleShape)
+            .background(containerColor)
+            .draftInputBorder(
+                dashed = useDashed,
+                color = borderColor,
+                shape = capsuleShape,
+                cornerRadius = 12.dp,
+            )
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { localFocusRequester.requestFocus() },
+            )
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val measureText = field.text.ifEmpty { placeholderText.ifBlank { "—" } }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
         ) {
-            val measureText = field.text.ifEmpty { placeholderText.ifBlank { "—" } }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            Box(
+                modifier = Modifier
+                    .height(32.dp)
+                    .widthIn(min = 24.dp, max = 160.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .height(32.dp)
-                        .widthIn(min = 24.dp, max = 160.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    // Invisible sizing text so BasicTextField expands dynamically for 3+ digits without clipping.
-                    Text(
-                        text = measureText,
-                        style = valueStyle,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .alpha(0f)
-                            .padding(horizontal = 4.dp),
-                    )
-                    BasicTextField(
-                        value = field,
-                        onValueChange = { rawNext ->
-                            val next = normalizeDraftTextFieldValue(rawNext, singleLine = true)
-                            val changed = next.text != field.text
-                            field = next
-                            if (changed) onValueChange(next.text)
-                        },
-                        enabled = enabled,
-                        singleLine = true,
-                        textStyle = valueStyle,
-                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
-                        interactionSource = interactionSource,
-                        cursorBrush = SolidColor(if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
-                        modifier = fieldModifier
-                            .focusRequester(localFocusRequester)
-                            .matchParentSize(),
-                        decorationBox = { innerTextField ->
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (field.text.isEmpty()) {
-                                    Text(
-                                        text = placeholderText.ifBlank { "—" },
-                                        style = valueStyle.copy(color = FittyTheme.colors.textPlaceholder),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        },
-                    )
-                }
+                // Invisible sizing text so BasicTextField expands dynamically for 3+ digits without clipping.
                 Text(
-                    text = unitLabel,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = unitColor,
+                    text = measureText,
+                    style = valueStyle,
                     maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .alpha(0f)
+                        .padding(horizontal = 4.dp),
+                )
+                BasicTextField(
+                    value = field,
+                    onValueChange = { rawNext ->
+                        val next = normalizeDraftTextFieldValue(rawNext, singleLine = true)
+                        val changed = next.text != field.text
+                        field = next
+                        if (changed) onValueChange(next.text)
+                    },
+                    enabled = enabled,
+                    singleLine = true,
+                    textStyle = valueStyle,
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
+                    interactionSource = interactionSource,
+                    cursorBrush = SolidColor(if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
+                    modifier = fieldModifier
+                        .focusRequester(localFocusRequester)
+                        .matchParentSize(),
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (field.text.isEmpty()) {
+                                Text(
+                                    text = placeholderText.ifBlank { "—" },
+                                    style = valueStyle.copy(color = FittyTheme.colors.textPlaceholder),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
                 )
             }
-        }
-        if (error != null) {
             Text(
-                text = error,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                text = unitLabel,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = unitColor,
+                maxLines = 1,
             )
         }
     }
@@ -834,6 +824,7 @@ private fun DraftSetRow(
                     showLabels = false,
                     suggestion = suggestion,
                     centeredNumeric = true,
+                    showInlineErrors = false,
                 )
             }
             Box(
@@ -851,6 +842,42 @@ private fun DraftSetRow(
                     buttonSize = metrics.confirmButtonSize,
                     onClick = onLog,
                 )
+            }
+        }
+        val weightError = input.errors?.weight
+        val measureError = input.errors?.measure
+        if (weightError != null || measureError != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd),
+                horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(Modifier.width(metrics.numberColWidth))
+                if (input.type.hasWeightField) {
+                    Box(Modifier.weight(1f)) {
+                        if (weightError != null) {
+                            Text(
+                                text = weightError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    if (measureError != null) {
+                        Text(
+                            text = measureError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+                Box(Modifier.width(metrics.actionColWidth))
             }
         }
         if (isSingleMeasure && enabled) {

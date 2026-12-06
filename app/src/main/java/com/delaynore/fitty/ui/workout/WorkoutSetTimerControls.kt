@@ -637,30 +637,45 @@ internal fun DurationExerciseWorkspace(
                         .fillMaxWidth()
                         .padding(top = 4.dp),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        SetFields(
-                            input = manualInput,
-                            onFieldChange = onManualInputChange,
-                            enabled = !saving,
-                            weightModifier = Modifier,
-                            measureModifier = Modifier
-                                .weight(1f)
-                                .testTag("workout-duration-$number")
-                                .semantics { contentDescription = "Время, сек, подход $number" },
-                            showLabels = true,
-                        )
-                        Button(
-                            onClick = { activePosition?.let(onLogManualSet) },
-                            enabled = !saving,
-                            modifier = Modifier.semantics { contentDescription = "Записать подход $number" },
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("✓")
+                            SetFields(
+                                input = manualInput,
+                                onFieldChange = onManualInputChange,
+                                enabled = !saving,
+                                weightModifier = Modifier,
+                                measureModifier = Modifier
+                                    .weight(1f)
+                                    .testTag("workout-duration-$number")
+                                    .semantics { contentDescription = "Время, сек, подход $number" },
+                                showLabels = true,
+                                showInlineErrors = false,
+                            )
+                            Button(
+                                onClick = { activePosition?.let(onLogManualSet) },
+                                enabled = !saving,
+                                modifier = Modifier
+                                    .height(52.dp)
+                                    .semantics { contentDescription = "Записать подход $number" },
+                            ) {
+                                Text("✓")
+                            }
+                        }
+                        manualInput.errors?.measure?.let { manualError ->
+                            Text(
+                                text = manualError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
                 }
