@@ -322,7 +322,7 @@ internal class ActiveWorkoutState(
                 firstSetSuggestions = it.firstSetSuggestions - replaced,
             )
         }
-        if (targetsChanged) {
+        if (targetsChanged || focusedIndex != null) {
             persistSessionState(exerciseIndex = clampedIndex, targets = updatedTargets)
         }
         if (replaced.isNotEmpty() && timers.restTimer?.ownerExerciseId in replaced) {

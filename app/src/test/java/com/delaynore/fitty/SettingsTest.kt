@@ -529,7 +529,7 @@ class SettingsTest {
     }
 
     private fun awaitLoggedSet() {
-        compose.awaitText("Записано подходов: 1")
+        compose.awaitText("1 подход")
     }
 
     private fun assertProgress(progress: ProgressBarRangeInfo) {

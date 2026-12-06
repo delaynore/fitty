@@ -2,6 +2,7 @@ package com.delaynore.fitty.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
@@ -11,10 +12,19 @@ import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.NoopWorkoutTimerStore
+import com.delaynore.fitty.domain.SavedRestTimer
+import com.delaynore.fitty.domain.SavedSessionState
+import com.delaynore.fitty.domain.SavedSetTimer
+import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.domain.TrainingWeekDayStatus
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.WorkoutTimerStore
+import com.delaynore.fitty.domain.WorkoutTimersSnapshot
+import com.delaynore.fitty.ui.workout.ActiveWorkoutState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -179,8 +189,12 @@ class HomeViewModelTest {
             assertEquals(ExerciseGoal.Duration(40), session.exercises[1].goal)
 
             // Cancelling the 0/N workout unlocks the week again and keeps LIGHT selected
-            home.cancelWorkout(event.id)
+            home.openCancelWorkoutSheet()
             runCurrent()
+            assertTrue(home.uiState.value.sheet is HomeSheet.CancelWorkout)
+            home.confirmCancelWorkout()
+            runCurrent()
+            assertNull(home.uiState.value.sheet)
             assertFalse(requireNotNull(home.uiState.value.trainingWeek).isLocked)
             assertEquals(TrainingWeekVariant.LIGHT, home.uiState.value.trainingWeek?.variant)
         }
@@ -628,6 +642,372 @@ class HomeViewModelTest {
         }
     }
 
+    @Test
+    fun heroCardTracksProgressPluralizedSetsLiveActiveDayWithReplacementsAndReadOnlyOtherDay() = runTest {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val program = TrainingProgram(
+            id = 1,
+            name = "Силовая",
+            alternatingWeeks = true,
+            days = listOf(
+                day(
+                    10,
+                    "День А",
+                    exercise(101, "Жим штанги лёжа", 2, ExerciseGoal.Repetitions(8)),
+                    exercise(102, "Тяга в наклоне", 3, ExerciseGoal.Repetitions(10)),
+                    exercise(103, "Приседания", null, ExerciseGoal.Repetitions(8)),
+                ),
+                day(
+                    20,
+                    "День Б",
+                    exercise(201, "Становая тяга", 3, ExerciseGoal.Repetitions(5)),
+                ),
+            ),
+        )
+        programs.saveProgram(program)
+        val activeWorkout = ActiveWorkoutState(
+            workouts = workouts,
+            bootCount = 1,
+            timerClock = { 10_000L },
+            setTimerSignals = NoTimerSignals,
+            scope = backgroundScope,
+            timerStore = NoopWorkoutTimerStore,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
+        )
+
+        withViewModel({ HomeViewModel(programs, workouts, activeWorkout) }) { home ->
+            backgroundScope.launch { home.uiState.collect() }
+            runCurrent()
+
+            val sessionId = requireNotNull(workouts.startWorkout(10L))
+            runCurrent()
+
+            // Initial active state: 0 подходов, exercise 1/3 current, viewing active day
+            val initialHero = requireNotNull(home.uiState.value.activeWorkoutHero)
+            assertEquals("День А", initialHero.dayName)
+            assertEquals(WeekVariant.HEAVY, initialHero.weekVariant)
+            assertNull(initialHero.crossProgramName)
+            assertEquals(0, initialHero.currentExerciseIndex)
+            assertEquals(3, initialHero.exerciseCount)
+            assertEquals("Жим штанги лёжа", initialHero.currentExerciseName)
+            assertEquals(0, initialHero.totalLoggedSets)
+            assertEquals("0 подходов", initialHero.formattedSetCount)
+            assertEquals(
+                listOf(HeroProgressSegment.CURRENT, HeroProgressSegment.UPCOMING, HeroProgressSegment.UPCOMING),
+                initialHero.segments,
+            )
+            assertNull(initialHero.timer)
+            assertEquals(10L, home.uiState.value.runningDayId)
+            assertTrue(home.uiState.value.isViewingActiveWorkoutDay)
+            assertEquals(
+                HomeExerciseLiveBadge.Current("0/2 · сейчас"),
+                home.uiState.value.selectedDayExercises[0].liveBadge,
+            )
+
+            // Log 2/2 sets on ex 0 (done), move to ex 1 and log 1/3 set, replace ex 2 temporarily
+            val session = requireNotNull(workouts.observeWorkout(sessionId).first())
+            workouts.logSet(sessionId, session.exercises[0], LoggedSet(1, SetResult.WeightAndReps(60.0, 8)))
+            runCurrent()
+            assertEquals("1 подход", home.uiState.value.activeWorkoutHero?.formattedSetCount)
+
+            workouts.logSet(sessionId, session.exercises[0], LoggedSet(2, SetResult.WeightAndReps(60.0, 8)))
+            activeWorkout.selectExercise(1)
+            workouts.logSet(sessionId, session.exercises[1], LoggedSet(1, SetResult.WeightAndReps(50.0, 10)))
+            workouts.replaceExercise(
+                sessionId,
+                session.exercises[2].id,
+                CatalogExercise("front-squat", "Фронтальные приседания", ExerciseType.WEIGHT_AND_REPS),
+            )
+            runCurrent()
+
+            val updatedHero = requireNotNull(home.uiState.value.activeWorkoutHero)
+            assertEquals(1, updatedHero.currentExerciseIndex)
+            assertEquals("Тяга в наклоне", updatedHero.currentExerciseName)
+            assertEquals(3, updatedHero.totalLoggedSets)
+            assertEquals("3 подхода", updatedHero.formattedSetCount)
+            assertEquals(
+                listOf(HeroProgressSegment.DONE, HeroProgressSegment.CURRENT, HeroProgressSegment.UPCOMING),
+                updatedHero.segments,
+            )
+
+            // Active day preview reflects live exercises including temporary replacement and badges
+            val activePreview = home.uiState.value.selectedDayExercises
+            assertEquals(listOf("Жим штанги лёжа", "Тяга в наклоне", "Фронтальные приседания"), activePreview.map { it.name })
+            assertEquals(HomeExerciseLiveBadge.Done("2/2 ✓"), activePreview[0].liveBadge)
+            assertEquals(HomeExerciseLiveBadge.Current("1/3 · сейчас"), activePreview[1].liveBadge)
+            assertNull(activePreview[2].liveBadge)
+            assertEquals("8 повт.", activePreview[2].formattedTarget)
+
+            // Unplanned exercise (plan == null) formats without "/plan"
+            activeWorkout.selectExercise(2)
+            runCurrent()
+            assertEquals(
+                HomeExerciseLiveBadge.Current("0 · сейчас"),
+                home.uiState.value.selectedDayExercises[2].liveBadge,
+            )
+            val replacedEx = requireNotNull(workouts.observeWorkout(sessionId).first()).exercises[2]
+            workouts.logSet(sessionId, replacedEx, LoggedSet(1, SetResult.WeightAndReps(40.0, 8)))
+            workouts.logSet(sessionId, replacedEx, LoggedSet(2, SetResult.WeightAndReps(40.0, 8)))
+            runCurrent()
+            assertEquals("5 подходов", home.uiState.value.activeWorkoutHero?.formattedSetCount)
+            assertEquals(
+                HomeExerciseLiveBadge.Done("2 ✓"),
+                home.uiState.value.selectedDayExercises[2].liveBadge,
+            )
+
+            // Browsing Day B switches to read-only template preview
+            home.selectDay(20L)
+            runCurrent()
+            assertFalse(home.uiState.value.isViewingActiveWorkoutDay)
+            assertEquals(listOf("Становая тяга"), home.uiState.value.selectedDayExercises.map { it.name })
+            assertTrue(home.uiState.value.selectedDayExercises.all { it.liveBadge == null })
+        }
+    }
+
+    @Test
+    fun coldStartHydratesActiveExerciseIndexAndTimersWithPriorityAndOvertime() = runTest {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        programs.saveProgram(
+            TrainingProgram(
+                id = 1,
+                name = "Кор",
+                alternatingWeeks = false,
+                days = listOf(
+                    day(
+                        10,
+                        "День А",
+                        exercise(101, "Жим штанги лёжа", 3, ExerciseGoal.Repetitions(8)),
+                        exercise(102, "Планка на предплечьях", 3, ExerciseGoal.Duration(40), type = ExerciseType.DURATION),
+                    ),
+                ),
+            ),
+        )
+        val sessionId = requireNotNull(workouts.startWorkout(10L))
+        val session = requireNotNull(workouts.observeWorkout(sessionId).first())
+        val plank = session.exercises[1]
+
+        // Simulate process death: timer store has persisted activeExerciseIndex=1 + running set timer + rest timer
+        var nowMillis = 25_000L
+        val timerStore = InMemoryTimerStore(
+            WorkoutTimersSnapshot(
+                restTimer = SavedRestTimer(
+                    workoutId = sessionId,
+                    deadlineMillis = 100_000L,
+                    bootCount = 1,
+                    totalDurationMillis = 90_000L,
+                ),
+                setTimer = SavedSetTimer(
+                    token = "tok-1",
+                    workoutId = sessionId,
+                    exerciseId = plank.id,
+                    catalogExerciseId = plank.catalogExerciseId,
+                    position = 1,
+                    startedAtMillis = 10_000L,
+                    goalAtMillis = 50_000L,
+                    stoppedAtMillis = null,
+                    bootCount = 1,
+                ),
+                sessionState = SavedSessionState(
+                    workoutId = sessionId,
+                    activeExerciseIndex = 1,
+                ),
+            ),
+        )
+        // Fresh ActiveWorkoutState after cold launch: open() has NOT been called manually!
+        val coldActiveWorkout = ActiveWorkoutState(
+            workouts = workouts,
+            bootCount = 1,
+            timerClock = { nowMillis },
+            setTimerSignals = NoTimerSignals,
+            scope = backgroundScope,
+            timerStore = timerStore,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
+        )
+
+        withViewModel({ HomeViewModel(programs, workouts, coldActiveWorkout) }) { home ->
+            backgroundScope.launch { home.uiState.collect() }
+            runCurrent()
+
+            val hero = requireNotNull(home.uiState.value.activeWorkoutHero)
+            assertEquals(1, hero.currentExerciseIndex)
+            assertEquals("Планка на предплечьях", hero.currentExerciseName)
+
+            // Exercise timer takes priority over rest timer
+            val beforeGoal = requireNotNull(hero.timerAt(25_000L))
+            assertEquals(HeroTimerKind.EXERCISE, beforeGoal.kind)
+            assertEquals("Планка на пре…", beforeGoal.label)
+            assertEquals("0:25", beforeGoal.displayText)
+            assertFalse(beforeGoal.isOvertime)
+
+            // Overtime shows "ЦЕЛЬ ✓" and "+m:ss"
+            val overtime = requireNotNull(hero.timerAt(57_000L))
+            assertEquals(HeroTimerKind.EXERCISE, overtime.kind)
+            assertEquals("ЦЕЛЬ ✓", overtime.label)
+            assertEquals("+0:07", overtime.displayText)
+            assertTrue(overtime.isOvertime)
+
+            // When exercise timer stops, rest timer takes over
+            nowMillis = 55_000L
+            coldActiveWorkout.stopSetTimer("tok-1")
+            runCurrent()
+            val afterStopHero = requireNotNull(home.uiState.value.activeWorkoutHero)
+            val restTimer = requireNotNull(afterStopHero.timerAt(55_000L))
+            assertEquals(HeroTimerKind.REST, restTimer.kind)
+            assertEquals("ОТДЫХ", restTimer.label)
+            // Rest auto-started at 55_000 with default 120s -> 2:00
+            assertEquals("2:00", restTimer.displayText)
+
+            // When rest timer expires, tile is omitted (null)
+            nowMillis = 200_000L
+            assertNull(afterStopHero.timerAt(200_000L))
+            home.expireRestTimer(requireNotNull(afterStopHero.restDeadlineMillis))
+            runCurrent()
+            assertNull(home.uiState.value.activeWorkoutHero?.timer)
+            assertFalse(requireNotNull(home.uiState.value.activeWorkoutHero).hasLiveTimer)
+        }
+    }
+
+    @Test
+    fun crossProgramBadgeAppearsWhenHomeShowsDifferentProgramIncludingRegularSessions() = runTest {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val programA = TrainingProgram(
+            id = 1,
+            name = "Базовая силовая",
+            alternatingWeeks = false,
+            days = listOf(day(10, "День А", exercise(101, "Жим", 3, ExerciseGoal.Repetitions(8)))),
+        )
+        val programB = TrainingProgram(
+            id = 2,
+            name = "Верх / Низ",
+            alternatingWeeks = true,
+            days = listOf(day(20, "Верх", exercise(201, "Подтягивания", 3, ExerciseGoal.Repetitions(10), ExerciseType.REPS))),
+        )
+        programs.saveProgram(programA)
+        programs.saveProgram(programB)
+        programs.selectProgram(programA.id)
+
+        withViewModel({ HomeViewModel(programs, workouts) {} }) { home ->
+            backgroundScope.launch { home.uiState.collect() }
+            runCurrent()
+
+            workouts.startWorkout(10L)
+            runCurrent()
+            assertNull(home.uiState.value.activeWorkoutHero?.crossProgramName)
+            assertEquals(WeekVariant.REGULAR, home.uiState.value.activeWorkoutHero?.weekVariant)
+            assertTrue(home.uiState.value.isViewingActiveWorkoutDay)
+
+            // Switch Home to Program B -> cross-program badge appears even for REGULAR workout, week locked
+            programs.selectProgram(programB.id)
+            runCurrent()
+            val hero = requireNotNull(home.uiState.value.activeWorkoutHero)
+            assertEquals("Базовая силовая", hero.crossProgramName)
+            assertEquals(WeekVariant.REGULAR, hero.weekVariant)
+            assertFalse(home.uiState.value.isViewingActiveWorkoutDay)
+            assertNull(home.uiState.value.runningDayId)
+            assertTrue(requireNotNull(home.uiState.value.trainingWeek).isLocked)
+        }
+    }
+
+    @Test
+    fun cancelWorkoutSheetReflectsRunningTimerClearsSessionAndTimersAndPreservesPass() = runTest {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val program = TrainingProgram(
+            id = 1,
+            name = "Фулбоди",
+            alternatingWeeks = true,
+            days = listOf(
+                day(10, "День А", exercise(101, "Жим", 3, ExerciseGoal.Repetitions(8))),
+                day(20, "День Б", exercise(201, "Планка", 3, ExerciseGoal.Duration(40), type = ExerciseType.DURATION)),
+            ),
+        )
+        programs.saveProgram(program)
+        completeDay(workouts, 10L) // Pass is now 1/2 (Day A COMPLETED, Day B TODO)
+
+        val nowMillis = 10_000L
+        val timerStore = InMemoryTimerStore()
+        var cancelledId: Long? = null
+        val activeWorkout = ActiveWorkoutState(
+            workouts = workouts,
+            bootCount = 1,
+            timerClock = { nowMillis },
+            setTimerSignals = NoTimerSignals,
+            scope = backgroundScope,
+            timerStore = timerStore,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
+        )
+
+        withViewModel({
+            HomeViewModel(
+                programs = programs,
+                workouts = workouts,
+                onWorkoutCancelled = { id ->
+                    cancelledId = id
+                    activeWorkout.clear(id)
+                },
+                activeWorkout = activeWorkout,
+            )
+        }) { home ->
+            backgroundScope.launch { home.uiState.collect() }
+            runCurrent()
+
+            val sessionId = requireNotNull(workouts.startWorkout(20L))
+            runCurrent()
+            val plank = requireNotNull(workouts.observeWorkout(sessionId).first()).exercises.single()
+
+            // Open cancel sheet with no timer running
+            home.openCancelWorkoutSheet()
+            runCurrent()
+            val noTimerSheet = home.uiState.value.sheet as HomeSheet.CancelWorkout
+            assertEquals(sessionId, noTimerSheet.workoutId)
+            assertEquals("День Б", noTimerSheet.dayName)
+            assertEquals(WeekVariant.HEAVY, noTimerSheet.weekVariant)
+            assertEquals(0, noTimerSheet.loggedSetCount)
+            assertNull(noTimerSheet.runningTimerKind)
+
+            // Start rest timer -> sheet reflects REST timer
+            activeWorkout.startRestTimer()
+            runCurrent()
+            assertEquals(HeroTimerKind.REST, (home.uiState.value.sheet as HomeSheet.CancelWorkout).runningTimerKind)
+
+            // Start exercise timer -> sheet reflects EXERCISE timer
+            activeWorkout.startSetTimer(sessionId, plank.id, 1)
+            runCurrent()
+            assertEquals(HeroTimerKind.EXERCISE, (home.uiState.value.sheet as HomeSheet.CancelWorkout).runningTimerKind)
+
+            // Dismissing keeps workout running
+            home.dismissSheet()
+            runCurrent()
+            assertNull(home.uiState.value.sheet)
+            assertNotNull(home.uiState.value.inProgressWorkout)
+
+            // Confirm cancel -> deletes workout, clears timers, preserves 1/2 pass (Day B still TODO)
+            home.openCancelWorkoutSheet()
+            runCurrent()
+            home.confirmCancelWorkout()
+            runCurrent()
+
+            assertNull(home.uiState.value.inProgressWorkout)
+            assertNull(home.uiState.value.activeWorkoutHero)
+            assertNull(home.uiState.value.sheet)
+            assertEquals(sessionId, cancelledId)
+            assertNull(timerStore.read().setTimer)
+            assertNull(timerStore.read().restTimer)
+            assertNull(timerStore.read().sessionState)
+            val passAfter = requireNotNull(home.uiState.value.trainingWeek)
+            assertEquals(1, passAfter.resolvedCount)
+            assertEquals(TrainingWeekDayStatus.COMPLETED, passAfter.statusOf(10L))
+            assertEquals(TrainingWeekDayStatus.TODO, passAfter.statusOf(20L))
+        }
+    }
+
     private suspend fun completeDay(workouts: FakeWorkoutsRepository, dayId: Long) {
         val sessionId = requireNotNull(workouts.startWorkout(dayId))
         finishSession(workouts, sessionId)
@@ -685,5 +1065,20 @@ class HomeViewModelTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    private class InMemoryTimerStore(
+        private var snapshot: WorkoutTimersSnapshot = WorkoutTimersSnapshot(),
+    ) : WorkoutTimerStore {
+        override fun read(): WorkoutTimersSnapshot = snapshot
+        override fun save(snapshot: WorkoutTimersSnapshot) {
+            this.snapshot = snapshot
+        }
+    }
+
+    private object NoTimerSignals : SetTimerSignalScheduler {
+        override fun schedule(token: String, workoutId: Long, deadlineMillis: Long) = true
+        override fun cancel(token: String) = Unit
+        override fun cancelWorkout(workoutId: Long) = Unit
     }
 }

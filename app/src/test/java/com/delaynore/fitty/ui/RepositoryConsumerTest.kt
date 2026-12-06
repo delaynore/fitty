@@ -41,6 +41,7 @@ import com.delaynore.fitty.ui.history.HistoryViewModel
 import com.delaynore.fitty.ui.history.WorkoutDetailsViewModel
 import com.delaynore.fitty.ui.home.HomeViewModel
 import com.delaynore.fitty.ui.home.HomeEvent
+import com.delaynore.fitty.ui.home.HomeSheet
 import com.delaynore.fitty.ui.programs.ProgramEditorViewModel
 import com.delaynore.fitty.ui.programs.ProgramEditorEvent
 import com.delaynore.fitty.ui.programs.ProgramsViewModel
@@ -127,14 +128,14 @@ class RepositoryConsumerTest {
             home.consumeEvent(HomeEvent.OpenWorkout(active.id))
             runCurrent()
             assertNull(home.uiState.value.pendingEvent)
-            home.confirmCancelWorkout(active.id)
+            home.openCancelWorkoutSheet()
             runCurrent()
-            assertEquals(active.id, home.uiState.value.confirmingCancelWorkoutId)
-            home.cancelWorkout(active.id)
+            assertEquals(active.id, (home.uiState.value.sheet as? HomeSheet.CancelWorkout)?.workoutId)
+            home.confirmCancelWorkout()
             runCurrent()
             assertNull(home.uiState.value.inProgressWorkout)
             assertEquals(active.id, cancelledId)
-            assertNull(home.uiState.value.confirmingCancelWorkoutId)
+            assertNull(home.uiState.value.sheet)
         }
     }
 

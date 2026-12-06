@@ -96,6 +96,7 @@ internal enum class FittyIcon {
     Info,
     Lock,
     Skip,
+    Play,
 }
 
 @Composable
@@ -306,6 +307,15 @@ internal fun FittyGlyph(
                 path.lineTo(5 * scale, 20 * scale)
                 path.close()
                 drawLine(color, Offset(19 * scale, 5 * scale), Offset(19 * scale, 19 * scale), stroke.width, StrokeCap.Round)
+            }
+            FittyIcon.Play -> {
+                val fillPath = Path().apply {
+                    moveTo(7 * scale, 5 * scale)
+                    lineTo(19 * scale, 12 * scale)
+                    lineTo(7 * scale, 19 * scale)
+                    close()
+                }
+                drawPath(fillPath, color)
             }
         }
         drawPath(path, color, style = stroke)

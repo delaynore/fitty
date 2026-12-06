@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
@@ -24,9 +25,17 @@ import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.NoopWorkoutTimerStore
+import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.ui.theme.FittyTheme
+import com.delaynore.fitty.ui.workout.ActiveWorkoutState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -559,6 +568,350 @@ class HomeScreenTest {
         }
         rule.onNodeWithTag("home-week-progress-count", useUnmergedTree = true).assertTextEquals("1/3")
         rule.onNodeWithTag("home-day-chip-20").assertIsSelected()
+    }
+
+    @Test
+    fun activeWorkoutRendersCompactHeroCardA2WithProgressReadOnlyBrowsingAndReplacedExercise() {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        try {
+            val activeWorkout = ActiveWorkoutState(
+                workouts = workouts,
+                bootCount = 1,
+                timerClock = { 10_000L },
+                setTimerSignals = NoTimerSignals,
+                scope = scope,
+                timerStore = NoopWorkoutTimerStore,
+                preferencesStore = InMemoryWorkoutPreferencesStore(),
+            )
+            val sessionId = runBlocking {
+                programs.saveProgram(
+                    TrainingProgram(
+                        id = 1,
+                        name = "Базовая силовая",
+                        alternatingWeeks = true,
+                        days = listOf(
+                            TrainingDay(
+                                id = 10,
+                                name = "День А",
+                                exercises = listOf(
+                                    TrainingExercise(101, "Жим штанги лёжа", 2, ExerciseGoal.Repetitions(8)),
+                                    TrainingExercise(102, "Тяга в наклоне", 3, ExerciseGoal.Repetitions(10)),
+                                    TrainingExercise(103, "Приседания", 4, ExerciseGoal.Repetitions(6)),
+                                ),
+                            ),
+                            TrainingDay(
+                                id = 20,
+                                name = "День Б",
+                                exercises = listOf(
+                                    TrainingExercise(201, "Становая тяга", 3, ExerciseGoal.Repetitions(5)),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+                val id = requireNotNull(workouts.startWorkout(10L))
+                val session = requireNotNull(workouts.observeWorkout(id).first())
+                workouts.logSet(id, session.exercises[0], LoggedSet(1, SetResult.WeightAndReps(60.0, 8)))
+                workouts.logSet(id, session.exercises[0], LoggedSet(2, SetResult.WeightAndReps(60.0, 8)))
+                workouts.logSet(id, session.exercises[1], LoggedSet(1, SetResult.WeightAndReps(50.0, 10)))
+                workouts.replaceExercise(
+                    id,
+                    session.exercises[2].id,
+                    CatalogExercise("front-squat", "Фронтальные приседания", ExerciseType.WEIGHT_AND_REPS),
+                )
+                id
+            }
+            activeWorkout.open(sessionId)
+            activeWorkout.selectExercise(1)
+            val viewModel = HomeViewModel(programs, workouts, activeWorkout)
+            var resumedId: Long? = null
+
+            rule.setContent {
+                FittyTheme {
+                    HomeScreen(
+                        viewModel = viewModel,
+                        onCreateProgram = {},
+                        onPrograms = {},
+                        onWorkout = { resumedId = it },
+                    )
+                }
+            }
+            rule.waitForIdle()
+
+            // Hero Card A2
+            rule.onNodeWithTag("home-active-hero-card").assertIsDisplayed()
+            rule.onNodeWithText("Идёт тренировка").assertIsDisplayed()
+            rule.onNodeWithTag("home-hero-cancel-button").assertIsDisplayed()
+            rule.onNodeWithTag("home-hero-day-name").assertTextEquals("День А").assertIsDisplayed()
+            rule.onNodeWithText("Тяжёлая неделя").assertIsDisplayed()
+            rule.onNodeWithTag("home-hero-timer-tile").assertDoesNotExist()
+            rule.onNodeWithText("2/3").assertIsDisplayed()
+            rule.onNodeWithText("3 подхода").assertIsDisplayed()
+            rule.onNodeWithTag("home-hero-segments").assertIsDisplayed()
+
+            // Locked week footer at 0/2
+            rule.onNodeWithText("Тяжёлая · идёт 1-й день", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("home-week-toggle-heavy").assertDoesNotExist()
+
+            // Read-only browsing header, live dot on running chip, hidden Start button
+            rule.onNodeWithText("Дни программы · просмотр").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("home-day-chip-live-dot-10", useUnmergedTree = true).assertExists()
+            rule.onNodeWithTag("home-start-workout-button").assertDoesNotExist()
+
+            // Viewing active day shows live progress pills & temporary replacement
+            rule.onNodeWithText("· идёт сейчас").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText("2/2 ✓").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText("1/3 · сейчас").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText("Фронтальные приседания").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("home-readonly-browse-note").assertDoesNotExist()
+
+            // Browsing another day shows template preview & read-only notice
+            rule.onNodeWithTag("home-day-chip-20").performScrollTo().performClick()
+            rule.waitForIdle()
+            rule.onNodeWithText("· идёт сейчас").assertDoesNotExist()
+            rule.onNodeWithText("Становая тяга").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("home-readonly-browse-note").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText(
+                "Режим просмотра · чтобы начать День Б, завершите или отмените текущую тренировку",
+            ).assertIsDisplayed()
+
+            // Continue CTA opens active session
+            rule.onNodeWithTag("home-hero-continue-button").performScrollTo().performClick()
+            assertEquals(sessionId, resumedId)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun heroCardDisplaysLiveExerciseTimerOvertimeRestTimerAndCrossProgramBadge() {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var nowMillis = 10_000L
+        try {
+            val activeWorkout = ActiveWorkoutState(
+                workouts = workouts,
+                bootCount = 1,
+                timerClock = { nowMillis },
+                setTimerSignals = NoTimerSignals,
+                scope = scope,
+                timerStore = NoopWorkoutTimerStore,
+                preferencesStore = InMemoryWorkoutPreferencesStore(),
+            )
+            val (sessionId, plankId) = runBlocking {
+                programs.saveProgram(
+                    TrainingProgram(
+                        id = 1,
+                        name = "Базовая силовая",
+                        alternatingWeeks = false,
+                        days = listOf(
+                            TrainingDay(
+                                id = 10,
+                                name = "День А",
+                                exercises = listOf(
+                                    TrainingExercise(
+                                        id = 101,
+                                        name = "Планка",
+                                        recommendedSets = 3,
+                                        goal = ExerciseGoal.Duration(40),
+                                        type = ExerciseType.DURATION,
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+                programs.saveProgram(
+                    TrainingProgram(
+                        id = 2,
+                        name = "Другая программа",
+                        alternatingWeeks = false,
+                        days = listOf(
+                            TrainingDay(
+                                id = 20,
+                                name = "День 1",
+                                exercises = listOf(
+                                    TrainingExercise(201, "Отжимания", 3, ExerciseGoal.Repetitions(15), type = ExerciseType.REPS),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+                val id = requireNotNull(workouts.startWorkout(10L))
+                val plank = requireNotNull(workouts.observeWorkout(id).first()).exercises.single()
+                programs.selectProgram(2L)
+                id to plank.id
+            }
+            val viewModel = HomeViewModel(programs, workouts, activeWorkout)
+            var resumedId: Long? = null
+
+            rule.setContent {
+                FittyTheme {
+                    HomeScreen(
+                        viewModel = viewModel,
+                        onCreateProgram = {},
+                        onPrograms = {},
+                        onWorkout = { resumedId = it },
+                    )
+                }
+            }
+            rule.waitForIdle()
+
+            // Cross-program badge shown even for REGULAR workout; no timer tile when idle
+            rule.onNodeWithText("из «Базовая силовая»").assertIsDisplayed()
+            rule.onNodeWithTag("home-hero-timer-tile").assertDoesNotExist()
+            rule.onNodeWithTag("home-readonly-browse-note").performScrollTo().assertIsDisplayed()
+
+            // Rest timer appears with "ОТДЫХ" and live countdown
+            rule.runOnIdle { activeWorkout.startRestTimer() }
+            rule.waitUntil(timeoutMillis = 3_000) {
+                rule.onAllNodes(hasTestTag("home-hero-timer-tile")).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithTag("home-hero-timer-tile").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("home-hero-timer-label").assertTextEquals("ОТДЫХ").assertIsDisplayed()
+            rule.onNodeWithTag("home-hero-timer-value").assertTextEquals("2:00").assertIsDisplayed()
+
+            // Exercise timer takes priority over rest timer
+            rule.runOnIdle { activeWorkout.startSetTimer(sessionId, plankId, 1) }
+            rule.waitUntil(timeoutMillis = 3_000) {
+                rule.onAllNodes(hasText("0:40")).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithTag("home-hero-timer-label").assertTextEquals("Планка").assertIsDisplayed()
+            rule.onNodeWithTag("home-hero-timer-value").assertTextEquals("0:40").assertIsDisplayed()
+
+            // Ticks live into overtime -> "ЦЕЛЬ ✓" and "+0:07"
+            nowMillis = 57_000L
+            rule.waitUntil(timeoutMillis = 3_000) {
+                rule.onAllNodes(hasText("ЦЕЛЬ ✓")).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithTag("home-hero-timer-label").assertTextEquals("ЦЕЛЬ ✓").assertIsDisplayed()
+            rule.onNodeWithTag("home-hero-timer-value").assertTextEquals("+0:07").assertIsDisplayed()
+
+            // Continue CTA still resumes Program A's active workout
+            rule.onNodeWithTag("home-hero-continue-button").performScrollTo().performClick()
+            assertEquals(sessionId, resumedId)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun cancelWorkoutSheetShowsSummaryLoadLampAndTimerWarningAndClearsWorkoutPreservingPass() {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var cancelledId: Long? = null
+        try {
+            val activeWorkout = ActiveWorkoutState(
+                workouts = workouts,
+                bootCount = 1,
+                timerClock = { 10_000L },
+                setTimerSignals = NoTimerSignals,
+                scope = scope,
+                timerStore = NoopWorkoutTimerStore,
+                preferencesStore = InMemoryWorkoutPreferencesStore(),
+            )
+            val (sessionId, plankId) = runBlocking {
+                programs.saveProgram(
+                    TrainingProgram(
+                        id = 1,
+                        name = "Сплит 2 дня",
+                        alternatingWeeks = true,
+                        days = listOf(
+                            TrainingDay(10, "День А", listOf(TrainingExercise(101, "Жим", 3, ExerciseGoal.Repetitions(8)))),
+                            TrainingDay(
+                                20,
+                                "День Б",
+                                listOf(
+                                    TrainingExercise(
+                                        201,
+                                        "Планка",
+                                        3,
+                                        ExerciseGoal.Duration(40),
+                                        type = ExerciseType.DURATION,
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+                completeDay(workouts, 10L) // Pass is now 1/2
+                val id = requireNotNull(workouts.startWorkout(20L))
+                val plank = requireNotNull(workouts.observeWorkout(id).first()).exercises.single()
+                workouts.logSet(id, plank, LoggedSet(1, SetResult.Duration(40)))
+                id to plank.id
+            }
+            val viewModel = HomeViewModel(
+                programs = programs,
+                workouts = workouts,
+                activeWorkout = activeWorkout,
+                onWorkoutCancelled = { id ->
+                    cancelledId = id
+                    activeWorkout.clear(id)
+                },
+            )
+
+            rule.setContent {
+                FittyTheme {
+                    HomeScreen(
+                        viewModel = viewModel,
+                        onCreateProgram = {},
+                        onPrograms = {},
+                        onWorkout = {},
+                    )
+                }
+            }
+            rule.waitForIdle()
+
+            // Start rest timer, tap "Отменить" -> sheet shows summary, load lamp, and rest timer warning
+            rule.runOnIdle { activeWorkout.startRestTimer() }
+            rule.waitForIdle()
+            rule.onNodeWithTag("home-hero-cancel-button").performClick()
+            rule.waitForIdle()
+
+            rule.onNodeWithTag("home-cancel-workout-sheet").assertIsDisplayed()
+            rule.onNodeWithText("Отменить тренировку?").assertIsDisplayed()
+            rule.onNodeWithText("Записано подходов: 1 · они удалятся без сохранения в историю").assertIsDisplayed()
+            rule.onNodeWithTag("home-cancel-timer-warning").assertIsDisplayed()
+            rule.onNodeWithText("Идущий таймер отдыха будет остановлен.").assertIsDisplayed()
+
+            // Dismiss keeps workout active
+            rule.onNodeWithText("Оставить тренировку").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithTag("home-cancel-workout-sheet").assertDoesNotExist()
+            rule.onNodeWithTag("home-active-hero-card").assertIsDisplayed()
+
+            // Start exercise timer -> warning updates to exercise timer copy, then confirm cancel
+            rule.runOnIdle { activeWorkout.startSetTimer(sessionId, plankId, 2) }
+            rule.waitForIdle()
+            rule.onNodeWithTag("home-hero-cancel-button").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithText("Идущий таймер упражнения будет остановлен без записи подхода.").assertIsDisplayed()
+
+            rule.onNodeWithTag("home-cancel-workout-confirm").performClick()
+            rule.waitUntil(timeoutMillis = 3_000) {
+                rule.onAllNodes(hasTestTag("home-active-hero-card")).fetchSemanticsNodes().isEmpty()
+            }
+
+            assertEquals(sessionId, cancelledId)
+            rule.onNodeWithTag("home-cancel-workout-sheet").assertDoesNotExist()
+            rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("home-week-progress-count", useUnmergedTree = true).assertTextEquals("1/2")
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    private object NoTimerSignals : SetTimerSignalScheduler {
+        override fun schedule(token: String, workoutId: Long, deadlineMillis: Long) = true
+        override fun cancel(token: String) = Unit
+        override fun cancelWorkout(workoutId: Long) = Unit
     }
 
     private fun threeDayAlternatingProgram() = TrainingProgram(

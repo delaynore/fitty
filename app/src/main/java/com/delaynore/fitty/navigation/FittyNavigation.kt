@@ -191,7 +191,14 @@ internal fun FittyNavigation(
             exitTransition = { ExitTransition.None },
         ) {
             composable<HomeRoute> {
-                val home = viewModel { HomeViewModel(container.programs, container.workouts, container.activeWorkout::clear) }
+                val home = viewModel {
+                    HomeViewModel(
+                        programs = container.programs,
+                        workouts = container.workouts,
+                        onWorkoutCancelled = container.activeWorkout::clear,
+                        activeWorkout = container.activeWorkout,
+                    )
+                }
                 HomeScreen(
                     viewModel = home,
                     onCreateProgram = { nav.navigate(ProgramEditorGraph()) },

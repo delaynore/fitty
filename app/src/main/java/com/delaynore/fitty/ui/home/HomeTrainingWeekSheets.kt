@@ -34,6 +34,7 @@ internal fun HomeTrainingWeekSheet(
     onConfirmSkipDay: () -> Unit,
     onOpenConfirmEndWeekEarly: () -> Unit,
     onConfirmEndWeekEarly: () -> Unit,
+    onConfirmCancelWorkout: () -> Unit,
 ) {
     FittyModalSheet(
         onDismissRequest = onDismiss,
@@ -58,6 +59,13 @@ internal fun HomeTrainingWeekSheet(
                 busy = busy,
                 error = error,
                 onConfirm = onConfirmEndWeekEarly,
+                onDismiss = onDismiss,
+            )
+            is HomeSheet.CancelWorkout -> CancelWorkoutHomeSheetContent(
+                sheet = sheet,
+                busy = busy,
+                error = error,
+                onConfirm = onConfirmCancelWorkout,
                 onDismiss = onDismiss,
             )
         }

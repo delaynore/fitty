@@ -81,6 +81,7 @@ import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatRecommendation
+import com.delaynore.fitty.domain.isWorkoutExerciseDone
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyModalSheet
@@ -887,10 +888,7 @@ internal fun AllExercisesSheet(
     }
 }
 
-private fun isExerciseDone(exercise: WorkoutExercise): Boolean {
-    val planned = exercise.recommendedSets
-    return if (planned != null && planned > 0) exercise.sets.size >= planned else exercise.sets.isNotEmpty()
-}
+private fun isExerciseDone(exercise: WorkoutExercise): Boolean = isWorkoutExerciseDone(exercise)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
