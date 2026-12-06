@@ -60,6 +60,7 @@ internal data class FittyExtendedColors(
     val errorBorder: Color,
     val loadHeavy: Color,
     val loadLight: Color,
+    val onLoadLight: Color,
     val loadLightContainer: Color,
     val loadLightBorder: Color,
     val onLoadLightContainer: Color,
@@ -103,6 +104,15 @@ internal data class FittyExtendedColors(
     val quickChipBorder: Color,
     val overtimeDialBg: Color,
     val doneCheckTint: Color,
+    val homeLockedHeavyText: Color,
+    val homeChipDoneBg: Color,
+    val homeChipDoneBorder: Color,
+    val homeChipDoneText: Color,
+    val homeChipSkippedBg: Color,
+    val homeChipSkippedBorder: Color,
+    val homeChipSkippedText: Color,
+    val homeChipSkippedBadgeBg: Color,
+    val homeChipSkippedBadgeText: Color,
 )
 
 internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
@@ -115,6 +125,7 @@ internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
     errorBorder = SemanticErrorBorder,
     loadHeavy = SemanticLoadHeavy,
     loadLight = SemanticLoadLight,
+    onLoadLight = SemanticOnLoadLight,
     loadLightContainer = SemanticLoadLightContainer,
     loadLightBorder = SemanticLoadLightBorder,
     onLoadLightContainer = SemanticOnLoadLightContainer,
@@ -158,6 +169,15 @@ internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
     quickChipBorder = QuickChipBorder,
     overtimeDialBg = OvertimeDialBg,
     doneCheckTint = DoneCheckTint,
+    homeLockedHeavyText = HomeLockedHeavyText,
+    homeChipDoneBg = HomeChipDoneBg,
+    homeChipDoneBorder = HomeChipDoneBorder,
+    homeChipDoneText = HomeChipDoneText,
+    homeChipSkippedBg = HomeChipSkippedBg,
+    homeChipSkippedBorder = HomeChipSkippedBorder,
+    homeChipSkippedText = HomeChipSkippedText,
+    homeChipSkippedBadgeBg = HomeChipSkippedBadgeBg,
+    homeChipSkippedBadgeText = HomeChipSkippedBadgeText,
 )
 
 private val LocalFittyExtendedColors = staticCompositionLocalOf { FittyDarkExtendedColors }

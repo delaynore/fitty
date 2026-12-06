@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -92,13 +94,18 @@ internal enum class FittyIcon {
     Plan,
     Flag,
     Info,
+    Lock,
 }
 
 @Composable
-internal fun FittyGlyph(icon: FittyIcon) {
+internal fun FittyGlyph(
+    icon: FittyIcon,
+    modifier: Modifier = Modifier,
+    size: Dp = 22.dp,
+) {
     val color = LocalContentColor.current
-    Canvas(Modifier.size(22.dp)) {
-        val scale = size.width / 24
+    Canvas(modifier.size(size)) {
+        val scale = this.size.width / 24
         val stroke = Stroke(1.8f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val path = Path()
         when (icon) {
@@ -277,6 +284,20 @@ internal fun FittyGlyph(icon: FittyIcon) {
                 path.lineTo(19 * scale, 12.5f * scale)
                 path.lineTo(20.5f * scale, 14.5f * scale)
                 path.lineTo(19 * scale, 16 * scale)
+            }
+            FittyIcon.Lock -> {
+                drawRoundRect(
+                    color,
+                    topLeft = Offset(5 * scale, 11 * scale),
+                    size = Size(14 * scale, 10 * scale),
+                    cornerRadius = CornerRadius(2.5f * scale),
+                    style = stroke,
+                )
+                path.moveTo(8 * scale, 11 * scale)
+                path.lineTo(8 * scale, 8 * scale)
+                path.cubicTo(8 * scale, 5.5f * scale, 9.8f * scale, 4 * scale, 12 * scale, 4 * scale)
+                path.cubicTo(14.2f * scale, 4 * scale, 16 * scale, 5.5f * scale, 16 * scale, 8 * scale)
+                path.lineTo(16 * scale, 11 * scale)
             }
         }
         drawPath(path, color, style = stroke)
