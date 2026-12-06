@@ -72,6 +72,7 @@ import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.domain.ExerciseTimerReadout
 import com.delaynore.fitty.domain.SESSION_DURATION_MAX_SECONDS
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
@@ -370,13 +371,11 @@ internal fun DurationExerciseWorkspace(
                     .testTag("workout-duration-dial"),
                 contentAlignment = Alignment.Center,
             ) {
-                val ringSweep = when {
-                    !isRunningForThis -> 360f
-                    readout == null -> 360f
-                    activeTimer.goalAtMillis == null -> (readout.progress.coerceIn(0.05f, 1f)) * 360f
-                    readout.isOvertime -> 360f
-                    else -> ((1f - readout.progress).coerceIn(0.03f, 1f)) * 360f
-                }
+                val ringSweep = durationDialSweepDegrees(
+                    isRunning = isRunningForThis,
+                    hasGoal = activeTimer?.goalAtMillis != null,
+                    readout = readout,
+                )
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val strokePx = 10.dp.toPx()
                     val inset = strokePx / 2f
@@ -390,15 +389,17 @@ internal fun DurationExerciseWorkspace(
                         size = arcSize,
                         style = Stroke(width = strokePx, cap = StrokeCap.Round),
                     )
-                    drawArc(
-                        color = primaryColor,
-                        startAngle = -90f,
-                        sweepAngle = ringSweep,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    )
+                    if (ringSweep > 0.5f) {
+                        drawArc(
+                            color = primaryColor,
+                            startAngle = -90f,
+                            sweepAngle = ringSweep,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                        )
+                    }
                 }
 
                 if (activeTimer != null && readout != null) {
@@ -666,6 +667,17 @@ internal fun DurationExerciseWorkspace(
             }
         }
     }
+}
+
+internal fun durationDialSweepDegrees(
+    isRunning: Boolean,
+    hasGoal: Boolean,
+    readout: ExerciseTimerReadout?,
+): Float = when {
+    !isRunning || readout == null -> 360f
+    !hasGoal -> readout.progress.coerceIn(0f, 1f) * 360f
+    readout.isOvertime -> 360f
+    else -> (1f - readout.progress).coerceIn(0f, 1f) * 360f
 }
 
 @Composable

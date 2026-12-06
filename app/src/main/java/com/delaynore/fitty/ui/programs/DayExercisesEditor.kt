@@ -979,6 +979,7 @@ private fun TargetWeekBlock(
                     onValueChange = callbacks.onSetsChange,
                     label = { Text("Подходы", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
+                    compact = true,
                     isError = !side.validation.sets.isValid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
@@ -996,6 +997,7 @@ private fun TargetWeekBlock(
                                     onValueChange = callbacks.onTargetChange,
                                     label = { Text(side.type.measureLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
+                                    compact = true,
                                     isError = !side.validation.goal.isValid,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier
@@ -1012,6 +1014,7 @@ private fun TargetWeekBlock(
                                     onValueChange = callbacks.onTargetChange,
                                     label = { Text("От", maxLines = 1) },
                                     singleLine = true,
+                                    compact = true,
                                     isError = !side.validation.goal.isValid,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier
@@ -1024,6 +1027,7 @@ private fun TargetWeekBlock(
                                     onValueChange = callbacks.onTargetMaxChange,
                                     label = { Text("До", maxLines = 1) },
                                     singleLine = true,
+                                    compact = true,
                                     isError = !side.validation.goal.isValid,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier
@@ -1196,6 +1200,7 @@ private fun TargetWeekBlock(
                                 )
                             },
                             singleLine = true,
+                            compact = true,
                             isError = !side.validation.goal.isValid,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier

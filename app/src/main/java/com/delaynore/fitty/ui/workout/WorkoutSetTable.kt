@@ -124,18 +124,17 @@ internal data class SetTableMetrics(
     val rowPadEnd: Dp,
 )
 
-private fun setTableMetricsFor(isSingleMeasureTable: Boolean, compactScreen: Boolean) = SetTableMetrics(
-    numberColWidth = if (compactScreen && isSingleMeasureTable) 30.dp else 32.dp,
-    actionColWidth = when {
-        isSingleMeasureTable && compactScreen -> 48.dp
-        isSingleMeasureTable -> 52.dp
-        else -> 44.dp
-    },
-    confirmButtonSize = if (isSingleMeasureTable && !compactScreen) 48.dp else 44.dp,
-    colGap = if (isSingleMeasureTable && !compactScreen) 10.dp else 8.dp,
-    rowPadStart = if (isSingleMeasureTable && compactScreen) 6.dp else 8.dp,
-    rowPadEnd = 6.dp,
-)
+internal fun setTableMetricsFor(isSingleMeasureTable: Boolean, compactScreen: Boolean): SetTableMetrics {
+    val confirmButtonSize = if (isSingleMeasureTable && !compactScreen) 48.dp else 44.dp
+    return SetTableMetrics(
+        numberColWidth = if (compactScreen && isSingleMeasureTable) 30.dp else 32.dp,
+        actionColWidth = confirmButtonSize + 8.dp,
+        confirmButtonSize = confirmButtonSize,
+        colGap = if (isSingleMeasureTable && !compactScreen) 10.dp else 8.dp,
+        rowPadStart = if (isSingleMeasureTable && compactScreen) 6.dp else 8.dp,
+        rowPadEnd = 6.dp,
+    )
+}
 
 @Composable
 internal fun WorkoutSetList(
@@ -183,18 +182,16 @@ internal fun WorkoutSetList(
     val rowCount = lastPosition - removedPositions.size
     val activePosition = (1..lastPosition).firstOrNull { it !in logged && it !in exercise.removedPositions }
     val listState = rememberLazyListState()
-    val focusRequester = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val advanceFocus = savedPosition != null && savedPosition in logged
     LaunchedEffect(advanceFocus, activePosition) {
         if (advanceFocus) {
             withFrameNanos { }
-            if (activePosition == null) {
-                focus.clearFocus()
-                onClearFocusRequest()
-            } else {
+            focus.clearFocus()
+            if (activePosition != null) {
                 listState.requestScrollToItem(activePosition - 1 - removedPositions.count { it < activePosition })
             }
+            onClearFocusRequest()
         }
     }
     if (timer != null && measuredExercise != null && measuredExercise.id != exercise.id && measuredExerciseIndex >= 0) {
@@ -293,15 +290,7 @@ internal fun WorkoutSetList(
                                 onInput = { field, text -> onChangeDraft(position, field, text) },
                                 onQuickAdjust = { delta -> onQuickAdjustMeasure(position, delta) },
                                 onLog = { onLogSet(position) },
-                                firstFieldModifier = Modifier.focusRequester(focusRequester),
                             )
-                        }
-                        if (advanceFocus && !measuring && !saving) {
-                            LaunchedEffect(position) {
-                                withFrameNanos { }
-                                focusRequester.requestFocus()
-                                onClearFocusRequest()
-                            }
                         }
                     } else {
                         FutureSetRow(
@@ -756,9 +745,7 @@ private fun DraftSetRow(
     onInput: (SetInputField, String) -> Unit,
     onQuickAdjust: (Double) -> Unit,
     onLog: () -> Unit,
-    firstFieldModifier: Modifier,
 ) {
-    val hasWeight = input.type.hasWeightField
     val isSingleMeasure = input.type == ExerciseType.DISTANCE || input.type == ExerciseType.REPS
     val hasManualEdit = input.weight.isNotBlank() || input.measure.isNotBlank()
     val hasUntouchedSuggestion = suggestion != null && !hasManualEdit
@@ -827,7 +814,7 @@ private fun DraftSetRow(
                     error = input.errors?.measure,
                     onValueChange = { onInput(SetInputField.Measure, it) },
                     modifier = Modifier.weight(1f),
-                    fieldModifier = firstFieldModifier
+                    fieldModifier = Modifier
                         .testTag("workout-${input.type.measureTag}-$number")
                         .semantics { contentDescription = "${input.type.measureLabel(distanceUnit)}, подход $number" },
                 )
@@ -838,12 +825,10 @@ private fun DraftSetRow(
                     enabled = enabled,
                     weightModifier = Modifier
                         .weight(1f)
-                        .then(firstFieldModifier)
                         .testTag("workout-weight-$number")
                         .semantics { contentDescription = "Вес, подход $number" },
                     measureModifier = Modifier
                         .weight(1f)
-                        .then(if (hasWeight) Modifier else firstFieldModifier)
                         .testTag("workout-${input.type.measureTag}-$number")
                         .semantics { contentDescription = "${input.type.measureLabel(distanceUnit)}, подход $number" },
                     showLabels = false,
@@ -1033,7 +1018,7 @@ internal fun SetConfirmButton(
     val fgColor by animateColorAsState(targetFg, tween(240), label = "confirm-fg")
     val borderColor by animateColorAsState(targetBorder, tween(240), label = "confirm-border")
     val buttonScale by animateFloatAsState(
-        targetValue = if (restGuardArmed) 1.04f else 1f,
+        targetValue = if (restGuardArmed) 1.02f else 1f,
         animationSpec = tween(220, easing = FastOutSlowInEasing),
         label = "confirm-scale",
     )
@@ -1047,26 +1032,33 @@ internal fun SetConfirmButton(
             .drawBehind {
                 if (restGuardArmed && armedFraction > 0f) {
                     val strokePx = 2.6.dp.toPx()
-                    val inset = strokePx / 2f
-                    val arcSize = Size(size.width - strokePx, size.height - strokePx)
+                    val diameter = (minOf(size.width, size.height) - strokePx).coerceAtLeast(0f)
+                    val topLeft = Offset(
+                        x = (size.width - diameter) / 2f,
+                        y = (size.height - diameter) / 2f,
+                    )
+                    val arcSize = Size(diameter, diameter)
                     drawArc(
                         color = ringTrackColor,
                         startAngle = -90f,
                         sweepAngle = 360f,
                         useCenter = false,
-                        topLeft = Offset(inset, inset),
+                        topLeft = topLeft,
                         size = arcSize,
                         style = Stroke(width = strokePx, cap = StrokeCap.Round),
                     )
-                    drawArc(
-                        color = ringColor,
-                        startAngle = -90f,
-                        sweepAngle = 360f * armedFraction.coerceIn(0f, 1f),
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    )
+                    val sweep = 360f * armedFraction.coerceIn(0f, 1f)
+                    if (sweep > 0.5f) {
+                        drawArc(
+                            color = ringColor,
+                            startAngle = -90f,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                        )
+                    }
                 }
             },
         contentAlignment = Alignment.Center,
