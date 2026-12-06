@@ -21,6 +21,7 @@ import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.SystemSoundMode
 import com.delaynore.fitty.domain.TimerSound
+import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.ui.formatTimerSignalSummary
 import java.io.File
@@ -336,7 +337,7 @@ private class StubWorkoutsRepository : WorkoutsRepository {
     override val inProgressWorkout: Flow<InProgressWorkout?> = flowOf(null)
     override val history: Flow<List<WorkoutSummary>> = flowOf(emptyList())
     override suspend fun hasInProgressWorkout() = false
-    override suspend fun startWorkout(dayId: Long): Long? = null
+    override suspend fun startWorkout(dayId: Long, weekVariant: TrainingWeekVariant?): Long? = null
     override fun observeWorkout(id: Long): Flow<WorkoutSession?> = emptyFlow()
     override suspend fun logSet(sessionId: Long, expectedExercise: WorkoutExercise, set: LoggedSet) = false
     override suspend fun replaceExercise(

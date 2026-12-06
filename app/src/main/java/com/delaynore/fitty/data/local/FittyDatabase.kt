@@ -17,8 +17,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LoggedSetEntity::class,
         RemovedSetPositionEntity::class,
         CustomExerciseEntity::class,
+        TrainingWeekPassEntity::class,
+        TrainingWeekPassDayEntity::class,
     ],
-    version = 10,
+    version = 11,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -29,12 +31,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 7, to = 8, spec = PreserveWorkoutReplacementLocks::class),
         AutoMigration(from = 8, to = 9, spec = SetDefaultProgressionByExerciseType::class),
         AutoMigration(from = 9, to = 10),
+        AutoMigration(from = 10, to = 11),
     ],
 )
 internal abstract class FittyDatabase : RoomDatabase() {
     abstract fun programs(): ProgramDao
     abstract fun workouts(): WorkoutDao
     abstract fun customExercises(): CustomExerciseDao
+    abstract fun trainingWeeks(): TrainingWeekDao
 }
 
 internal class PreserveLegacySetTypes : AutoMigrationSpec {

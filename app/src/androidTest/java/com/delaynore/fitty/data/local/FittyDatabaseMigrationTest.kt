@@ -15,6 +15,10 @@ import com.delaynore.fitty.data.programs.RoomProgramsRepository
 import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.TrainingWeekDayStatus
+import com.delaynore.fitty.domain.TrainingWeekPass
+import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.WeekVariant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -43,12 +47,12 @@ class FittyDatabaseMigrationTest {
 
     @Test
     @MigrationTest
-    fun migratesEveryVersionFromOneToTenAndPreservesWorkoutData() = runBlocking {
+    fun migratesEveryVersionFromOneToElevenAndPreservesWorkoutData() = runBlocking {
         helper.createDatabase(databaseName, 1).let { database ->
             try { insertVersionOneRecords(database) } finally { database.close() }
         }
 
-        for (targetVersion in 2..10) {
+        for (targetVersion in 2..11) {
             helper.runMigrationsAndValidate(databaseName, targetVersion, true, *migrations)
         }
 
@@ -266,6 +270,74 @@ class FittyDatabaseMigrationTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    @MigrationTest
+    fun migrationTenToElevenPreservesDataAndInitializesTrainingWeekSchema() = runBlocking {
+        helper.createDatabase(databaseName, 10).let { database ->
+            try {
+                database.execSQL("INSERT INTO training_programs (name, id, alternatingWeeks, lightWeekRule) VALUES ('Strength', 1, 1, 'EASIER_SETS')")
+                database.execSQL("INSERT INTO training_days (programId, name, id, position) VALUES (1, 'Day A', 10, 0)")
+                database.execSQL("INSERT INTO training_days (programId, name, id, position) VALUES (1, 'Day B', 11, 1)")
+                database.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, recommendedSets, recommendedRepetitions, recommendedRepetitionsMax, catalogExerciseId, type, progressionEnabled, id) " +
+                        "VALUES (10, 'Bench', 3, 8, 12, 'barbell-bench-press', 'WEIGHT_AND_REPS', 1, 100)",
+                )
+                database.execSQL("INSERT INTO home_program (programId, id) VALUES (1, 0)")
+                database.execSQL(
+                    "INSERT INTO workout_sessions (programName, dayName, startedAtMillis, finishedAtMillis, id, programId) " +
+                        "VALUES ('Strength', 'Day A', 1000, 2000, 200, 1)",
+                )
+                database.execSQL(
+                    "INSERT INTO workout_sessions (programName, dayName, startedAtMillis, finishedAtMillis, id, programId) " +
+                        "VALUES ('Strength', 'Day A', 3000, NULL, 201, 1)",
+                )
+                database.execSQL(
+                    "INSERT INTO workout_exercises (sessionId, position, name, recommendedSets, recommendedRepetitions, catalogExerciseId, type, hasEverLoggedSet, id) " +
+                        "VALUES (200, 0, 'Bench', 3, 8, 'barbell-bench-press', 'WEIGHT_AND_REPS', 1, 300)",
+                )
+                database.execSQL(
+                    "INSERT INTO workout_exercises (sessionId, position, name, recommendedSets, recommendedRepetitions, catalogExerciseId, type, hasEverLoggedSet, id) " +
+                        "VALUES (201, 0, 'Bench', 3, 8, 'barbell-bench-press', 'WEIGHT_AND_REPS', 0, 301)",
+                )
+                database.execSQL("INSERT INTO logged_sets (exerciseId, position, weightKg, repetitions, id) VALUES (300, 1, 80, 5, 400)")
+            } finally { database.close() }
+        }
+
+        helper.runMigrationsAndValidate(databaseName, 11, true, *migrations)
+
+        withOpenDatabase { database ->
+            val programs = RoomProgramsRepository(database)
+            val program = requireNotNull(programs.homeProgram.first())
+            assertEquals("Strength", program.name)
+            assertTrue(program.alternatingWeeks)
+            assertEquals(TrainingWeekPass.initial(), programs.observeTrainingWeekPass(1L).first())
+
+            val workouts = RoomWorkoutsRepository(database)
+            val completed = requireNotNull(workouts.observeWorkout(200).first())
+            assertNull(completed.summary.trainingDayId)
+            assertEquals(WeekVariant.REGULAR, completed.summary.weekVariant)
+            assertTrue(completed.exercises.single().progressionEnabled)
+            assertEquals(SetResult.WeightAndReps(80.0, 5), completed.exercises.single().sets.single().result)
+
+            val active = requireNotNull(workouts.inProgressWorkout.first())
+            assertEquals(201L, active.id)
+            assertNull(active.trainingDayId)
+            assertEquals(WeekVariant.REGULAR, active.weekVariant)
+            val activeSession = requireNotNull(workouts.observeWorkout(201).first())
+            assertTrue(activeSession.exercises.single().progressionEnabled)
+
+            // Verify new training_week_passes & training_week_pass_days tables work cleanly.
+            assertTrue(workouts.cancelWorkout(201L))
+            assertTrue(programs.selectWeekVariant(1L, TrainingWeekVariant.LIGHT))
+            assertNotNull(programs.skipTrainingDay(1L, 10L))
+            val pass = programs.observeTrainingWeekPass(1L).first()
+            assertEquals(TrainingWeekVariant.LIGHT, pass.variant)
+            assertEquals(TrainingWeekDayStatus.SKIPPED, pass.statusOf(10L))
+            assertEquals(1, database.rowCount("training_week_passes"))
+            assertEquals(1, database.rowCount("training_week_pass_days"))
         }
     }
 

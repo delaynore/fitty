@@ -116,7 +116,7 @@ class InProgressWorkoutRoomTest {
         assertTrue(workouts.logSet(id, exercise(id), LoggedSet(1, SetResult.WeightAndReps(60.0, 6))))
 
         reopen()
-        assertEquals(InProgressWorkout(id, "День А", 1, 1L, "Силовая"), workouts.inProgressWorkout.first())
+        assertEquals(InProgressWorkout(id, "День А", 1, 1L, "Силовая", dayId), workouts.inProgressWorkout.first())
         assertTrue(workouts.cancelWorkout(id))
 
         reopen()
@@ -125,7 +125,7 @@ class InProgressWorkoutRoomTest {
         assertEquals(emptyList<WorkoutSummary>(), workouts.history.first())
         val nextId = requireNotNull(workouts.startWorkout(dayId))
         assertNotEquals(id, nextId)
-        assertEquals(InProgressWorkout(nextId, "День А", 0, 1L, "Силовая"), workouts.inProgressWorkout.first())
+        assertEquals(InProgressWorkout(nextId, "День А", 0, 1L, "Силовая", dayId), workouts.inProgressWorkout.first())
         assertEquals(emptyList<LoggedSet>(), exercise(nextId).sets)
     }
 
