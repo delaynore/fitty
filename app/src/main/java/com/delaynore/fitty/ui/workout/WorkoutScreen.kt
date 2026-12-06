@@ -265,6 +265,7 @@ private fun WorkoutContent(
             val hideRestRing = timer?.matches(exercise) == true
             WorkoutHeader(
                 exercise = exercise,
+                weekVariant = workout.summary.weekVariant,
                 remainingRestMillis = remainingRestMillisValue,
                 restTotalDurationMillis = uiState.restTotalDurationMillis,
                 restDefaultSeconds = uiState.restDefaultSeconds,

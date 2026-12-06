@@ -52,10 +52,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.LoadLamp
+import com.delaynore.fitty.ui.LoadLampKind
 import com.delaynore.fitty.ui.exercises.CatalogGlyph
 import com.delaynore.fitty.ui.exercises.CatalogIcon
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -63,6 +66,7 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 @Composable
 internal fun WorkoutHeader(
     exercise: WorkoutExercise,
+    weekVariant: WeekVariant = WeekVariant.REGULAR,
     remainingRestMillis: Long,
     restTotalDurationMillis: Long,
     restDefaultSeconds: Int,
@@ -83,12 +87,44 @@ internal fun WorkoutHeader(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             IconButton(
                 onClick = onBack,
                 modifier = Modifier.semantics { contentDescription = "Назад" },
             ) {
                 FittyGlyph(FittyIcon.Back)
+            }
+            val weekLamp = when (weekVariant) {
+                WeekVariant.REGULAR -> null
+                WeekVariant.HEAVY -> LoadLampKind.Heavy
+                WeekVariant.LIGHT -> LoadLampKind.PlannedLight
+            }
+            if (weekLamp != null) {
+                val labelColor = when (weekLamp) {
+                    LoadLampKind.Heavy -> FittyTheme.colors.loadHeavy
+                    LoadLampKind.PlannedLight -> FittyTheme.colors.loadLight
+                    LoadLampKind.Lightened -> FittyTheme.colors.loadEase
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .testTag("workout-header-week-badge"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LoadLamp(kind = weekLamp)
+                    Text(
+                        text = weekLamp.label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Row(
@@ -109,14 +145,29 @@ internal fun WorkoutHeader(
             ) {
                 AdaptiveExerciseTitle(name = exercise.name)
                 formatRecommendation(exercise.recommendedSets, exercise.goal)?.let { plan ->
+                    val isLightWeek = weekVariant == WeekVariant.LIGHT
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = if (isLightWeek) {
+                            FittyTheme.colors.loadLightContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
                         shape = CircleShape,
+                        border = if (isLightWeek) {
+                            BorderStroke(1.dp, FittyTheme.colors.loadLightBorder)
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.testTag("workout-plan-chip"),
                     ) {
                         Text(
                             text = plan,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isLightWeek) {
+                                FittyTheme.colors.onLoadLightContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
