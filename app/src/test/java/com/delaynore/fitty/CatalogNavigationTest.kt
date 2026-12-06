@@ -805,7 +805,7 @@ class CatalogNavigationTest {
         awaitText("Создать программу")
         tap("Создать программу")
         compose.onNodeWithTag("program-name").performTextReplacement("Силовая")
-        tap("Добавить день")
+        compose.onNodeWithText("Добавить день").performScrollTo().performClick()
         compose.onNodeWithTag("day-name").performTextReplacement(name)
     }
 

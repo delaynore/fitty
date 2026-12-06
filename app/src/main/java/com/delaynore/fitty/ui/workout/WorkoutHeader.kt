@@ -133,19 +133,21 @@ internal fun WorkoutHeader(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onOpenTechnique,
-                    )
-                    .testTag("workout-exercise-title")
-                    .semantics { contentDescription = "Карточка техники: ${exercise.name}" },
+                modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                AdaptiveExerciseTitle(name = exercise.name)
+                AdaptiveExerciseTitle(
+                    name = exercise.name,
+                    modifier = Modifier
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onOpenTechnique,
+                        )
+                        .testTag("workout-exercise-title")
+                        .semantics { contentDescription = "Карточка техники: ${exercise.name}" },
+                )
                 formatRecommendation(exercise.recommendedSets, exercise.goal)?.let { plan ->
                     val isLightWeek = weekVariant == WeekVariant.LIGHT
                     Surface(
