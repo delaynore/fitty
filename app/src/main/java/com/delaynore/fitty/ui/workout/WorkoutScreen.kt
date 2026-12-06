@@ -251,7 +251,8 @@ private fun WorkoutContent(
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             remainingRestMillisValue = currentRemainingRestMillis(restDeadlineMillis)
             while (remainingRestMillisValue > 0L) {
-                delay(minOf(remainingRestMillisValue, 50L))
+                val nextTickDelay = ((remainingRestMillisValue - 1L) % 1_000L) + 1L
+                delay(nextTickDelay)
                 remainingRestMillisValue = currentRemainingRestMillis(restDeadlineMillis)
             }
             currentOnExpireRest(restDeadlineMillis)
@@ -269,6 +270,8 @@ private fun WorkoutContent(
                 exercise = exercise,
                 weekVariant = workout.summary.weekVariant,
                 remainingRestMillis = remainingRestMillisValue,
+                restDeadlineMillis = restDeadlineMillis,
+                remainingRestMillisNow = callbacks.remainingRestMillis,
                 restTotalDurationMillis = uiState.restTotalDurationMillis,
                 restDefaultSeconds = uiState.restDefaultSeconds,
                 pulseTrigger = uiState.restGuardArmed?.takeIf { it.exerciseId == exercise.id }?.armedAtMillis,
