@@ -6,11 +6,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.Button
@@ -71,7 +76,7 @@ internal fun FittyModalSheet(
     }
     ModalBottomSheet(
         onDismissRequest = { if (currentDismissible) onDismissRequest() },
-        modifier = modifier,
+        modifier = modifier.statusBarsPadding(),
         sheetState = sheetState,
         sheetGesturesEnabled = dismissible && sheetGesturesEnabled,
         shape = MaterialTheme.shapes.extraLarge.copy(
@@ -81,6 +86,7 @@ internal fun FittyModalSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = { FittySheetHandle() },
+        contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissible),
     ) {
         Column(

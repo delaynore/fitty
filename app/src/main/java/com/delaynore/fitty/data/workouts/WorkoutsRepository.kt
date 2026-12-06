@@ -3,6 +3,8 @@ package com.delaynore.fitty.data.workouts
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.WeekVariant
 import kotlinx.coroutines.flow.Flow
 
 internal data class WorkoutSummary(
@@ -11,6 +13,8 @@ internal data class WorkoutSummary(
     val dayName: String,
     val finishedAtMillis: Long?,
     val programId: Long? = null,
+    val trainingDayId: Long? = null,
+    val weekVariant: WeekVariant = WeekVariant.REGULAR,
 ) {
     fun matchesProgram(programId: Long, programName: String): Boolean =
         matchesProgramIdentity(this.programId, this.programName, programId, programName)
@@ -37,6 +41,7 @@ internal data class WorkoutExercise(
     val type: ExerciseType = ExerciseType.WEIGHT_AND_REPS,
     val hasEverLoggedSet: Boolean = false,
     val originalExercise: OriginalWorkoutExercise? = null,
+    val progressionEnabled: Boolean = true,
 )
 
 internal data class RemovedWorkoutSet(val set: LoggedSet?)
@@ -49,6 +54,8 @@ internal data class InProgressWorkout(
     val setCount: Int,
     val programId: Long? = null,
     val programName: String = "",
+    val trainingDayId: Long? = null,
+    val weekVariant: WeekVariant = WeekVariant.REGULAR,
 ) {
     fun matchesProgram(programId: Long, programName: String): Boolean =
         matchesProgramIdentity(this.programId, this.programName, programId, programName)
@@ -67,7 +74,7 @@ internal interface WorkoutsRepository {
     suspend fun hasInProgressWorkout(): Boolean
     fun observeWorkout(id: Long): Flow<WorkoutSession?>
     suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> = emptyMap()
-    suspend fun startWorkout(dayId: Long): Long?
+    suspend fun startWorkout(dayId: Long, weekVariant: TrainingWeekVariant? = null): Long?
     suspend fun replaceExercise(
         sessionId: Long,
         exerciseId: Long,

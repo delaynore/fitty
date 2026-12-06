@@ -12,10 +12,18 @@ import com.delaynore.fitty.data.local.StoredWorkout
 import com.delaynore.fitty.data.local.WorkoutExerciseEntity
 import com.delaynore.fitty.data.local.WorkoutSessionEntity
 import com.delaynore.fitty.data.local.goal
+import com.delaynore.fitty.data.local.lightGoal
+import com.delaynore.fitty.data.local.orderedDays
 import com.delaynore.fitty.data.local.orderedExercises
 import com.delaynore.fitty.data.local.runStorageOperation
+import com.delaynore.fitty.data.local.saveDomainPass
+import com.delaynore.fitty.data.local.toDomain
+import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
+import com.delaynore.fitty.domain.resolveEffectiveLightTarget
 import com.delaynore.fitty.domain.resolveFirstSetSuggestions
+import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.transferWorkoutGoal
 import kotlinx.coroutines.flow.map
 
@@ -25,9 +33,20 @@ internal class RoomWorkoutsRepository(
 ) : WorkoutsRepository {
     private val workouts = database.workouts()
     private val programs = database.programs()
+    private val trainingWeeks = database.trainingWeeks()
 
     override val inProgressWorkout = workouts.observeInProgressWorkout().map { workout ->
-        workout?.let { InProgressWorkout(it.id, it.dayName, it.setCount, it.programId, it.programName) }
+        workout?.let {
+            InProgressWorkout(
+                id = it.id,
+                dayName = it.dayName,
+                setCount = it.setCount,
+                programId = it.programId,
+                programName = it.programName,
+                trainingDayId = it.trainingDayId,
+                weekVariant = it.weekVariant,
+            )
+        }
     }
 
     override val history = workouts.observeHistory().map { history -> history.map { it.toSummary() } }
@@ -42,32 +61,69 @@ internal class RoomWorkoutsRepository(
         resolveFirstSetSuggestions(current, completed)
     }
 
-    override suspend fun startWorkout(dayId: Long): Long? = runStorageOperation { database.withTransaction {
-        val activeWorkoutId = workouts.inProgressWorkoutId()
-        if (activeWorkoutId != null) return@withTransaction activeWorkoutId
-        val day = programs.trainingDay(dayId) ?: return@withTransaction null
-        if (day.exercises.isEmpty()) return@withTransaction null
+    override suspend fun startWorkout(dayId: Long, weekVariant: TrainingWeekVariant?): Long? =
+        runStorageOperation { database.withTransaction {
+            val activeWorkoutId = workouts.inProgressWorkoutId()
+            if (activeWorkoutId != null) return@withTransaction activeWorkoutId
+            val day = programs.trainingDay(dayId) ?: return@withTransaction null
+            if (day.exercises.isEmpty()) return@withTransaction null
+            val storedProgram = programs.trainingProgram(day.day.programId) ?: return@withTransaction null
 
-        val sessionId = workouts.insertSession(
-            WorkoutSessionEntity(
-                programName = programs.programName(day.day.programId),
-                dayName = day.day.name,
-                startedAtMillis = nowMillis(),
-                programId = day.day.programId,
-            ),
-        )
-        workouts.insertExercises(day.orderedExercises().mapIndexed { position, exercise ->
-            WorkoutExerciseEntity(
-                sessionId = sessionId,
-                position = position,
-                name = exercise.name,
-                recommendedSets = exercise.recommendedSets,
-                catalogExerciseId = exercise.catalogExerciseId,
-                type = exercise.type,
-            ).withGoal(exercise.goal)
-        })
-        sessionId
-    } }
+            val sessionWeekVariant = if (storedProgram.program.alternatingWeeks) {
+                val dayIds = storedProgram.days.orderedDays().map { it.day.id }
+                val currentPass = trainingWeeks.pass(storedProgram.program.id)
+                    .toDomain()
+                    .reconcileWithProgram(dayIds, alternatingWeeks = true)
+                val effectivePass = if (weekVariant != null && !currentPass.isLocked(dayIds, hasActiveWorkout = false)) {
+                    currentPass.selectVariant(weekVariant, dayIds, hasActiveWorkout = false).also { updated ->
+                        trainingWeeks.saveDomainPass(storedProgram.program.id, updated)
+                    }
+                } else {
+                    currentPass
+                }
+                effectivePass.variant.toWeekVariant()
+            } else {
+                WeekVariant.REGULAR
+            }
+
+            val sessionId = workouts.insertSession(
+                WorkoutSessionEntity(
+                    programName = storedProgram.program.name,
+                    dayName = day.day.name,
+                    startedAtMillis = nowMillis(),
+                    programId = day.day.programId,
+                    trainingDayId = day.day.id,
+                    weekVariant = sessionWeekVariant,
+                ),
+            )
+            workouts.insertExercises(day.orderedExercises().mapIndexed { position, exercise ->
+                val (sets, goal) = if (sessionWeekVariant == WeekVariant.LIGHT) {
+                    val target = resolveEffectiveLightTarget(
+                        type = exercise.type,
+                        heavySets = exercise.recommendedSets,
+                        heavyGoal = exercise.goal,
+                        lightWeekRule = storedProgram.program.lightWeekRule,
+                        progressionEnabled = exercise.progressionEnabled,
+                        lightManualOverride = exercise.lightManualOverride,
+                        lightSets = exercise.lightRecommendedSets,
+                        lightGoal = exercise.lightGoal,
+                    )
+                    target.sets to target.goal
+                } else {
+                    exercise.recommendedSets to exercise.goal
+                }
+                WorkoutExerciseEntity(
+                    sessionId = sessionId,
+                    position = position,
+                    name = exercise.name,
+                    recommendedSets = sets,
+                    catalogExerciseId = exercise.catalogExerciseId,
+                    type = exercise.type,
+                    progressionEnabled = exercise.progressionEnabled,
+                ).withGoal(goal)
+            })
+            sessionId
+        } }
 
     override suspend fun replaceExercise(
         sessionId: Long,
@@ -198,8 +254,27 @@ internal class RoomWorkoutsRepository(
 
     override suspend fun finishWorkout(sessionId: Long): Boolean = runStorageOperation { database.withTransaction {
         if (!workouts.hasLoggedSets(sessionId)) return@withTransaction false
+        val session = workouts.session(sessionId) ?: return@withTransaction false
+        if (session.finishedAtMillis != null) return@withTransaction false
         workouts.deleteExercisesWithoutLoggedSets(sessionId)
-        workouts.finishWorkout(sessionId, nowMillis()) == 1
+        if (workouts.finishWorkout(sessionId, nowMillis()) != 1) return@withTransaction false
+
+        val programId = session.programId
+        val dayId = session.trainingDayId
+        if (programId != null && dayId != null && session.weekVariant != WeekVariant.REGULAR) {
+            val storedProgram = programs.trainingProgram(programId)
+            if (storedProgram != null && storedProgram.program.alternatingWeeks) {
+                val dayIds = storedProgram.days.orderedDays().map { it.day.id }
+                val currentPass = trainingWeeks.pass(programId)
+                    .toDomain()
+                    .reconcileWithProgram(dayIds, alternatingWeeks = true)
+                if (session.weekVariant == currentPass.variant.toWeekVariant()) {
+                    val updated = currentPass.completeDay(dayId, dayIds).pass
+                    trainingWeeks.saveDomainPass(programId, updated)
+                }
+            }
+        }
+        true
     } }
 
     override suspend fun cancelWorkout(sessionId: Long): Boolean = runStorageOperation { workouts.cancelWorkout(sessionId) == 1 }
@@ -290,9 +365,18 @@ internal class RoomWorkoutsRepository(
                 type = exercise.exercise.type,
                 hasEverLoggedSet = exercise.exercise.hasEverLoggedSet,
                 originalExercise = exercise.exercise.originalExercise,
+                progressionEnabled = exercise.exercise.progressionEnabled,
             )
         },
     )
 
-    private fun WorkoutSessionEntity.toSummary() = WorkoutSummary(id, programName, dayName, finishedAtMillis, programId)
+    private fun WorkoutSessionEntity.toSummary() = WorkoutSummary(
+        id = id,
+        programName = programName,
+        dayName = dayName,
+        finishedAtMillis = finishedAtMillis,
+        programId = programId,
+        trainingDayId = trainingDayId,
+        weekVariant = weekVariant,
+    )
 }

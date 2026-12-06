@@ -81,6 +81,8 @@ import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatRecommendation
+import com.delaynore.fitty.domain.formatRussianSetCount
+import com.delaynore.fitty.domain.isWorkoutExerciseDone
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyModalSheet
@@ -570,7 +572,7 @@ internal fun AllExercisesSheet(
 ) {
     val totalExercises = workout.exercises.size
     val totalSets = workout.exercises.sumOf { it.sets.size }
-    val completedExercises = workout.exercises.count(::isExerciseDone)
+    val completedExercises = workout.exercises.count(::isWorkoutExerciseDone)
 
     FittyModalSheet(onDismissRequest = onDismiss) {
         Column(
@@ -580,22 +582,17 @@ internal fun AllExercisesSheet(
                 .testTag("workout-all-exercises-sheet"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "ВСЕ УПРАЖНЕНИЯ",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.4.sp,
-                    ),
+                    text = "Все упражнения",
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "$completedExercises из $totalExercises выполн. · $totalSets подх.",
+                    text = "$completedExercises из $totalExercises выполнено · ${formatRussianSetCount(totalSets)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -607,7 +604,7 @@ internal fun AllExercisesSheet(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 workout.exercises.forEachIndexed { idx, ex ->
-                    val isDone = isExerciseDone(ex)
+                    val isDone = isWorkoutExerciseDone(ex)
                     val isCurrent = idx == currentIndex
                     Box(
                         modifier = Modifier
@@ -653,9 +650,9 @@ internal fun AllExercisesSheet(
             ) {
                 itemsIndexed(workout.exercises, key = { _, ex -> ex.id }) { idx, ex ->
                     val planned = ex.recommendedSets
-                    val isDone = isExerciseDone(ex)
+                    val isDone = isWorkoutExerciseDone(ex)
                     val isCurrent = idx == currentIndex
-                    val prevDone = idx > 0 && isExerciseDone(workout.exercises[idx - 1])
+                    val prevDone = idx > 0 && isWorkoutExerciseDone(workout.exercises[idx - 1])
                     val isLive = runningTimer?.matches(ex) == true
                     val planText = formatRecommendation(ex.recommendedSets, ex.goal)
                     val counterText = if (planned != null && planned > 0) {
@@ -885,11 +882,6 @@ internal fun AllExercisesSheet(
             }
         }
     }
-}
-
-private fun isExerciseDone(exercise: WorkoutExercise): Boolean {
-    val planned = exercise.recommendedSets
-    return if (planned != null && planned > 0) exercise.sets.size >= planned else exercise.sets.isNotEmpty()
 }
 
 @OptIn(ExperimentalLayoutApi::class)

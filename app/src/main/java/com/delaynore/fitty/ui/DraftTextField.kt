@@ -94,6 +94,7 @@ internal fun DraftTextField(
     dashedBorder: Boolean = false,
     highlightedBorder: Boolean = false,
     centeredNumeric: Boolean = false,
+    compact: Boolean = false,
 ) {
     // The field owns selection and IME composition. Only a new draft resets the buffer.
     var field by remember(resetKey) { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
@@ -126,10 +127,17 @@ internal fun DraftTextField(
     val cursorColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val boxShape = MaterialTheme.shapes.small
     val boxMinHeight = when {
-        effectiveMinLines > 1 -> (effectiveMinLines * 24 + 14).dp
+        effectiveMinLines > 1 -> (effectiveMinLines * 24 + 24).dp
         centeredNumeric -> 48.dp
-        else -> 38.dp
+        compact -> 38.dp
+        else -> 52.dp
     }
+    val horizontalPadding = when {
+        centeredNumeric -> 6.dp
+        compact -> 10.dp
+        else -> 14.dp
+    }
+    val verticalPadding = if (centeredNumeric || compact) 7.dp else 12.dp
 
     BasicTextField(
         value = field,
@@ -149,7 +157,7 @@ internal fun DraftTextField(
         interactionSource = interactionSource,
         cursorBrush = SolidColor(cursorColor),
         decorationBox = { innerTextField ->
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (compact || centeredNumeric) 2.dp else 6.dp)) {
                 if (label != null) {
                     CompositionLocalProvider(
                         LocalTextStyle provides MaterialTheme.typography.labelMedium,
@@ -174,7 +182,7 @@ internal fun DraftTextField(
                             shape = boxShape,
                             cornerRadius = 12.dp,
                         )
-                        .padding(horizontal = if (centeredNumeric) 6.dp else 12.dp, vertical = 7.dp),
+                        .padding(horizontal = horizontalPadding, vertical = verticalPadding),
                     contentAlignment = when {
                         effectiveMinLines > 1 -> Alignment.TopStart
                         centeredNumeric -> Alignment.Center

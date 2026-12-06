@@ -48,6 +48,7 @@ internal fun SetFields(
     keepDraftBuffer: Boolean = true,
     suggestion: SetInput? = null,
     centeredNumeric: Boolean = false,
+    showInlineErrors: Boolean = true,
 ) {
     if (input.type.hasWeightField) {
         val suggestedWeight = suggestion?.weight?.takeIf { it.isNotBlank() }
@@ -59,6 +60,7 @@ internal fun SetFields(
             label = if (showLabels) ({ Text(SET_WEIGHT_LABEL) }) else null,
             placeholder = (suggestedWeight ?: if (centeredNumeric) "—" else null)?.let { { Text(it) } },
             error = input.errors?.weight,
+            showInlineError = showInlineErrors,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
             modifier = weightModifier,
             keepDraftBuffer = keepDraftBuffer,
@@ -76,6 +78,7 @@ internal fun SetFields(
         label = if (showLabels) ({ Text(input.type.measureLabel(input.distanceUnit)) }) else null,
         placeholder = (suggestedMeasure ?: if (centeredNumeric) "—" else null)?.let { { Text(it) } },
         error = input.errors?.measure,
+        showInlineError = showInlineErrors,
         keyboardOptions = KeyboardOptions(
             keyboardType = if (input.type == ExerciseType.DISTANCE) KeyboardType.Decimal else KeyboardType.Number,
             imeAction = ImeAction.Done,
@@ -96,6 +99,7 @@ private fun SetField(
     label: @Composable (() -> Unit)?,
     placeholder: @Composable (() -> Unit)?,
     error: String?,
+    showInlineError: Boolean,
     keyboardOptions: KeyboardOptions,
     modifier: Modifier,
     keepDraftBuffer: Boolean,
@@ -103,7 +107,11 @@ private fun SetField(
     highlightedBorder: Boolean = false,
     centeredNumeric: Boolean = false,
 ) {
-    val supportingText: @Composable (() -> Unit)? = error?.let { { Text(it) } }
+    val supportingText: @Composable (() -> Unit)? = if (showInlineError) {
+        error?.let { { Text(it) } }
+    } else {
+        null
+    }
     if (keepDraftBuffer) {
         DraftTextField(
             value = value,

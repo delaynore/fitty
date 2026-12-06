@@ -201,6 +201,7 @@ internal class ActiveWorkoutState(
     )
     val uiState = state.asStateFlow()
     private var sessionJob: Job? = null
+    private var suggestionJob: Job? = null
     private var restGuardJob: Job? = null
     private var pendingFocusExerciseId: Long? = null
     private var nextEditVersion = 0L
@@ -231,6 +232,7 @@ internal class ActiveWorkoutState(
             return
         }
         sessionJob?.cancel()
+        suggestionJob?.cancel()
         discardSetTimer()
         val timer = restoreSetTimer(timers.setTimer, id, bootCount, timerClock())
         if (timer == null && timers.setTimer != null) saveTimers(timers.copy(setTimer = null))
@@ -317,15 +319,20 @@ internal class ActiveWorkoutState(
                 editingSet = it.editingSet?.takeUnless { edit -> edit.exerciseId in replaced },
                 restOwnerExerciseId = if (it.restOwnerExerciseId in replaced) null else it.restOwnerExerciseId,
                 sessionDurationTargets = updatedTargets,
+                firstSetSuggestions = it.firstSetSuggestions - replaced,
             )
         }
-        if (targetsChanged) {
+        if (targetsChanged || focusedIndex != null) {
             persistSessionState(exerciseIndex = clampedIndex, targets = updatedTargets)
         }
         if (replaced.isNotEmpty() && timers.restTimer?.ownerExerciseId in replaced) {
             timers.restTimer?.let { savedRest ->
                 saveTimers(timers.copy(restTimer = savedRest.copy(ownerExerciseId = null)))
             }
+        }
+        if (replaced.isNotEmpty() && workout != null) {
+            suggestionJob?.cancel()
+            suggestionJob = scope.launch { refreshFirstSetSuggestions(workout.summary.id) }
         }
     }
 
@@ -663,6 +670,7 @@ internal class ActiveWorkoutState(
             if (!workouts.replaceExercise(sessionId, exerciseId, replacement)) return@save false
             if (state.value.sessionId != sessionId) return@save true
             clearReplacedSlotState(exerciseId)
+            suggestionJob?.cancel()
             refreshFirstSetSuggestions(sessionId)
             true
         }
@@ -674,6 +682,7 @@ internal class ActiveWorkoutState(
             if (!workouts.revertWorkoutExercise(sessionId, exerciseId)) return@save false
             if (state.value.sessionId != sessionId) return@save true
             clearReplacedSlotState(exerciseId)
+            suggestionJob?.cancel()
             refreshFirstSetSuggestions(sessionId)
             true
         }
@@ -695,6 +704,7 @@ internal class ActiveWorkoutState(
                 editingSet = it.editingSet?.takeUnless { edit -> edit.exerciseId == exerciseId },
                 restOwnerExerciseId = if (it.restOwnerExerciseId == exerciseId) null else it.restOwnerExerciseId,
                 sessionDurationTargets = updatedTargets,
+                firstSetSuggestions = it.firstSetSuggestions - exerciseId,
             )
         }
         persistSessionState(targets = updatedTargets)
@@ -988,6 +998,7 @@ internal class ActiveWorkoutState(
         ))
         if (state.value.sessionId == sessionId) {
             sessionJob?.cancel()
+            suggestionJob?.cancel()
             val prefs = preferencesStore.preferences.value
             state.value = nextState.copy(
                 restDefaultSeconds = prefs.restDefaultSeconds,

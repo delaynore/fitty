@@ -2,6 +2,7 @@ package com.delaynore.fitty.ui.workout
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -9,6 +10,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +30,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -51,11 +55,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.LoadLamp
+import com.delaynore.fitty.ui.LoadLampKind
+import com.delaynore.fitty.ui.toLoadLampKind
 import com.delaynore.fitty.ui.exercises.CatalogGlyph
 import com.delaynore.fitty.ui.exercises.CatalogIcon
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -63,6 +74,7 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 @Composable
 internal fun WorkoutHeader(
     exercise: WorkoutExercise,
+    weekVariant: WeekVariant = WeekVariant.REGULAR,
     remainingRestMillis: Long,
     restTotalDurationMillis: Long,
     restDefaultSeconds: Int,
@@ -73,6 +85,8 @@ internal fun WorkoutHeader(
     onResetRest: () -> Unit,
     onLongPressRest: () -> Unit,
     onBack: () -> Unit,
+    restDeadlineMillis: Long? = null,
+    remainingRestMillisNow: (Long) -> Long = { remainingRestMillis },
 ) {
     Column(
         modifier = Modifier
@@ -83,12 +97,40 @@ internal fun WorkoutHeader(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             IconButton(
                 onClick = onBack,
                 modifier = Modifier.semantics { contentDescription = "Назад" },
             ) {
                 FittyGlyph(FittyIcon.Back)
+            }
+            val weekLamp = weekVariant.toLoadLampKind()
+            if (weekLamp != null) {
+                val labelColor = when (weekLamp) {
+                    LoadLampKind.Heavy -> FittyTheme.colors.loadHeavy
+                    LoadLampKind.PlannedLight -> FittyTheme.colors.loadLight
+                    LoadLampKind.Lightened -> FittyTheme.colors.loadEase
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .testTag("workout-header-week-badge"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LoadLamp(kind = weekLamp)
+                    Text(
+                        text = weekLamp.label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Row(
@@ -99,24 +141,45 @@ internal fun WorkoutHeader(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(MaterialTheme.shapes.small)
-                    .clickable(role = Role.Button, onClick = onOpenTechnique)
-                    .testTag("workout-exercise-title")
-                    .semantics { contentDescription = "Карточка техники: ${exercise.name}" },
+                modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                AdaptiveExerciseTitle(name = exercise.name)
+                AdaptiveExerciseTitle(
+                    name = exercise.name,
+                    modifier = Modifier
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onOpenTechnique,
+                        )
+                        .testTag("workout-exercise-title")
+                        .semantics { contentDescription = "Карточка техники: ${exercise.name}" },
+                )
                 formatRecommendation(exercise.recommendedSets, exercise.goal)?.let { plan ->
+                    val isLightWeek = weekVariant == WeekVariant.LIGHT
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = if (isLightWeek) {
+                            FittyTheme.colors.loadLightContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
                         shape = CircleShape,
+                        border = if (isLightWeek) {
+                            BorderStroke(1.dp, FittyTheme.colors.loadLightBorder)
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.testTag("workout-plan-chip"),
                     ) {
                         Text(
                             text = plan,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isLightWeek) {
+                                FittyTheme.colors.onLoadLightContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
@@ -129,6 +192,8 @@ internal fun WorkoutHeader(
                 if (showRestRing) {
                     RestTimerRing(
                         remainingMillis = remainingRestMillis,
+                        restDeadlineMillis = restDeadlineMillis,
+                        remainingRestMillisNow = remainingRestMillisNow,
                         totalDurationMillis = restTotalDurationMillis,
                         defaultSeconds = restDefaultSeconds,
                         pulseTrigger = pulseTrigger,
@@ -170,6 +235,8 @@ private fun AdaptiveExerciseTitle(
 @Composable
 private fun RestTimerRing(
     remainingMillis: Long,
+    restDeadlineMillis: Long?,
+    remainingRestMillisNow: (Long) -> Long,
     totalDurationMillis: Long,
     defaultSeconds: Int,
     pulseTrigger: Long?,
@@ -178,6 +245,34 @@ private fun RestTimerRing(
     modifier: Modifier = Modifier,
 ) {
     val running = remainingMillis > 0L
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val currentRemainingRestMillisNow by rememberUpdatedState(remainingRestMillisNow)
+    val initialProgress = if (running && totalDurationMillis > 0L) {
+        (remainingMillis.toFloat() / totalDurationMillis.toFloat()).coerceIn(0f, 1f)
+    } else {
+        1f
+    }
+    val ringProgress = remember { Animatable(initialProgress) }
+    LaunchedEffect(restDeadlineMillis, totalDurationMillis, lifecycle) {
+        if (restDeadlineMillis == null || totalDurationMillis <= 0L) {
+            ringProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val remaining = currentRemainingRestMillisNow(restDeadlineMillis).coerceAtLeast(0L)
+            val start = (remaining.toFloat() / totalDurationMillis.toFloat()).coerceIn(0f, 1f)
+            ringProgress.snapTo(start)
+            if (remaining > 0L) {
+                ringProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                        easing = LinearEasing,
+                    ),
+                )
+            }
+        }
+    }
     val waveProgress = remember { Animatable(0f) }
     LaunchedEffect(pulseTrigger) {
         if (pulseTrigger != null && running) {
@@ -202,11 +297,6 @@ private fun RestTimerRing(
         ((remainingMillis + 999L) / 1_000L).toInt()
     } else {
         defaultSeconds
-    }
-    val progress = if (running && totalDurationMillis > 0L) {
-        (remainingMillis.toFloat() / totalDurationMillis.toFloat()).coerceIn(0f, 1f)
-    } else {
-        1f
     }
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val activeColor = MaterialTheme.colorScheme.primary
@@ -285,15 +375,22 @@ private fun RestTimerRing(
                     size = arcSize,
                     style = Stroke(width = strokePx, cap = StrokeCap.Round),
                 )
-                drawArc(
-                    color = if (running) activeColor else idleRingColor,
-                    startAngle = -90f,
-                    sweepAngle = 360f * progress,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                )
+                val sweepDegrees = 360f * if (running) {
+                    if (restDeadlineMillis != null) ringProgress.value else initialProgress
+                } else {
+                    1f
+                }
+                if (sweepDegrees > 0.5f) {
+                    drawArc(
+                        color = if (running) activeColor else idleRingColor,
+                        startAngle = -90f,
+                        sweepAngle = sweepDegrees,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    )
+                }
             }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,

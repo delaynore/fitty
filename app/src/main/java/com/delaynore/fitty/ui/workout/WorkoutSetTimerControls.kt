@@ -3,7 +3,13 @@ package com.delaynore.fitty.ui.workout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -43,6 +49,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +62,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
@@ -72,6 +81,7 @@ import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.domain.ExerciseTimerReadout
 import com.delaynore.fitty.domain.SESSION_DURATION_MAX_SECONDS
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
@@ -370,36 +380,14 @@ internal fun DurationExerciseWorkspace(
                     .testTag("workout-duration-dial"),
                 contentAlignment = Alignment.Center,
             ) {
-                val ringSweep = when {
-                    !isRunningForThis -> 360f
-                    readout == null -> 360f
-                    activeTimer.goalAtMillis == null -> (readout.progress.coerceIn(0.05f, 1f)) * 360f
-                    readout.isOvertime -> 360f
-                    else -> ((1f - readout.progress).coerceIn(0.03f, 1f)) * 360f
-                }
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokePx = 10.dp.toPx()
-                    val inset = strokePx / 2f
-                    val arcSize = Size(size.width - strokePx, size.height - strokePx)
-                    drawArc(
-                        color = trackColor,
-                        startAngle = -90f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    )
-                    drawArc(
-                        color = primaryColor,
-                        startAngle = -90f,
-                        sweepAngle = ringSweep,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    )
-                }
+                DurationDialCanvas(
+                    activeTimer = activeTimer,
+                    isRunning = isRunningForThis,
+                    isOvertime = isOvertime,
+                    nowMillis = nowMillis,
+                    trackColor = trackColor,
+                    primaryColor = primaryColor,
+                )
 
                 if (activeTimer != null && readout != null) {
                     // Running state: dark inner circle (green-tinted + lime border in overtime)
@@ -636,35 +624,213 @@ internal fun DurationExerciseWorkspace(
                         .fillMaxWidth()
                         .padding(top = 4.dp),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        SetFields(
-                            input = manualInput,
-                            onFieldChange = onManualInputChange,
-                            enabled = !saving,
-                            weightModifier = Modifier,
-                            measureModifier = Modifier
-                                .weight(1f)
-                                .testTag("workout-duration-$number")
-                                .semantics { contentDescription = "Время, сек, подход $number" },
-                            showLabels = true,
-                        )
-                        Button(
-                            onClick = { activePosition?.let(onLogManualSet) },
-                            enabled = !saving,
-                            modifier = Modifier.semantics { contentDescription = "Записать подход $number" },
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("✓")
+                            SetFields(
+                                input = manualInput,
+                                onFieldChange = onManualInputChange,
+                                enabled = !saving,
+                                weightModifier = Modifier,
+                                measureModifier = Modifier
+                                    .weight(1f)
+                                    .testTag("workout-duration-$number")
+                                    .semantics { contentDescription = "Время, сек, подход $number" },
+                                showLabels = true,
+                                showInlineErrors = false,
+                            )
+                            Button(
+                                onClick = { activePosition?.let(onLogManualSet) },
+                                enabled = !saving,
+                                modifier = Modifier
+                                    .height(52.dp)
+                                    .semantics { contentDescription = "Записать подход $number" },
+                            ) {
+                                Text("✓")
+                            }
+                        }
+                        manualInput.errors?.measure?.let { manualError ->
+                            Text(
+                                text = manualError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DurationDialCanvas(
+    activeTimer: SetTimer?,
+    isRunning: Boolean,
+    isOvertime: Boolean,
+    nowMillis: () -> Long,
+    trackColor: Color,
+    primaryColor: Color,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val currentNow by rememberUpdatedState(nowMillis)
+
+    // Free count-up mode (no goal): use rememberInfiniteTransition keyed on RESUMED cycles
+    // so Compose renders at native display Hz in Draw phase without blocking Compose test idle checks.
+    if (isRunning && activeTimer != null && activeTimer.goalAtMillis == null && activeTimer.stoppedAtMillis == null) {
+        var resumeCount by remember(activeTimer.token) { mutableIntStateOf(0) }
+        var isResumed by remember(activeTimer.token) { mutableStateOf(false) }
+        LaunchedEffect(activeTimer.token, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                resumeCount++
+                isResumed = true
+                try {
+                    kotlinx.coroutines.awaitCancellation()
+                } finally {
+                    isResumed = false
+                }
+            }
+        }
+        val startDegrees = remember(activeTimer.token, resumeCount) {
+            ((activeTimer.elapsedMillis(currentNow()) % 60_000L).toFloat() / 60_000f).coerceIn(0f, 1f) * 360f
+        }
+        if (isResumed) {
+            key(activeTimer.token, resumeCount) {
+                val infiniteTransition = rememberInfiniteTransition(label = "duration-free-dial")
+                val lapOffset = infiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 60_000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "duration-free-sweep",
+                )
+                DialArcCanvas(
+                    trackColor = trackColor,
+                    primaryColor = primaryColor,
+                    sweepProvider = { (startDegrees + lapOffset.value) % 360f },
+                )
+            }
+        } else {
+            DialArcCanvas(
+                trackColor = trackColor,
+                primaryColor = primaryColor,
+                sweepProvider = { startDegrees },
+            )
+        }
+        return
+    }
+
+    val initialSweep = remember(activeTimer, isRunning, isOvertime) {
+        durationDialSweepDegrees(
+            isRunning = isRunning,
+            hasGoal = activeTimer?.goalAtMillis != null,
+            readout = activeTimer?.readout(currentNow()),
+        )
+    }
+    val sweepAnim = remember { Animatable(initialSweep) }
+
+    LaunchedEffect(activeTimer, isRunning, isOvertime, lifecycle) {
+        if (!isRunning || activeTimer == null || isOvertime || activeTimer.stoppedAtMillis != null) {
+            sweepAnim.snapTo(
+                durationDialSweepDegrees(
+                    isRunning = isRunning,
+                    hasGoal = activeTimer?.goalAtMillis != null,
+                    readout = activeTimer?.readout(currentNow()),
+                ),
+            )
+            return@LaunchedEffect
+        }
+        val goalAt = activeTimer.goalAtMillis ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val totalGoal = (goalAt - activeTimer.startedAtMillis).coerceAtLeast(1_000L)
+            val remaining = (goalAt - currentNow()).coerceAtLeast(0L)
+            val startSweep = (remaining.toFloat() / totalGoal.toFloat()).coerceIn(0f, 1f) * 360f
+            sweepAnim.snapTo(startSweep)
+            if (remaining > 0L) {
+                sweepAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                        easing = LinearEasing,
+                    ),
+                )
+            }
+        }
+    }
+
+    DialArcCanvas(
+        trackColor = trackColor,
+        primaryColor = primaryColor,
+        sweepProvider = { sweepAnim.value },
+    )
+}
+
+@Composable
+private fun DialArcCanvas(
+    trackColor: Color,
+    primaryColor: Color,
+    sweepProvider: () -> Float,
+) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val strokePx = 10.dp.toPx()
+        val inset = strokePx / 2f
+        val arcSize = Size(size.width - strokePx, size.height - strokePx)
+        drawArc(
+            color = trackColor,
+            startAngle = -90f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = arcSize,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+        )
+        val ringSweep = sweepProvider()
+        if (ringSweep > 0.5f) {
+            drawArc(
+                color = primaryColor,
+                startAngle = -90f,
+                sweepAngle = ringSweep,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+        }
+    }
+}
+
+internal fun durationDialSweepDegrees(
+    isRunning: Boolean,
+    hasGoal: Boolean,
+    readout: ExerciseTimerReadout?,
+): Float = when {
+    !isRunning || readout == null -> 360f
+    !hasGoal -> readout.progress.coerceIn(0f, 1f) * 360f
+    readout.isOvertime -> 360f
+    else -> (1f - readout.progress).coerceIn(0f, 1f) * 360f
+}
+
+internal fun millisUntilNextTimerSecondTick(timer: SetTimer, now: Long): Long {
+    val goal = timer.goalAtMillis
+    if (goal == null) {
+        val elapsed = timer.elapsedMillis(now)
+        return (1_000L - (elapsed % 1_000L)).coerceIn(16L, 1_000L)
+    }
+    val remaining = goal - now
+    return if (remaining > 0L) {
+        (((remaining - 1L) % 1_000L) + 1L).coerceIn(16L, 1_000L)
+    } else {
+        (1_000L - ((-remaining) % 1_000L)).coerceIn(16L, 1_000L)
     }
 }
 
@@ -680,8 +846,9 @@ private fun rememberTimerTick(timer: SetTimer?, nowMillis: () -> Long): Long {
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
-                now = currentNow()
-                delay(50L)
+                val current = currentNow()
+                now = current
+                delay(millisUntilNextTimerSecondTick(timer, current))
             }
         }
     }

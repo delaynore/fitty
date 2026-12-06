@@ -1,10 +1,16 @@
 package com.delaynore.fitty.ui.programs
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
@@ -53,13 +61,16 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.domain.DURATION_STEP_SECONDS
@@ -979,6 +990,7 @@ private fun TargetWeekBlock(
                     onValueChange = callbacks.onSetsChange,
                     label = { Text("Подходы", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
+                    compact = true,
                     isError = !side.validation.sets.isValid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
@@ -996,6 +1008,7 @@ private fun TargetWeekBlock(
                                     onValueChange = callbacks.onTargetChange,
                                     label = { Text(side.type.measureLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
+                                    compact = true,
                                     isError = !side.validation.goal.isValid,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier
@@ -1012,6 +1025,7 @@ private fun TargetWeekBlock(
                                     onValueChange = callbacks.onTargetChange,
                                     label = { Text("От", maxLines = 1) },
                                     singleLine = true,
+                                    compact = true,
                                     isError = !side.validation.goal.isValid,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier
@@ -1024,6 +1038,7 @@ private fun TargetWeekBlock(
                                     onValueChange = callbacks.onTargetMaxChange,
                                     label = { Text("До", maxLines = 1) },
                                     singleLine = true,
+                                    compact = true,
                                     isError = !side.validation.goal.isValid,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier
@@ -1196,6 +1211,7 @@ private fun TargetWeekBlock(
                                 )
                             },
                             singleLine = true,
+                            compact = true,
                             isError = !side.validation.goal.isValid,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier
@@ -1204,30 +1220,13 @@ private fun TargetWeekBlock(
                                     if (side.isHeavy) "recommendation-${side.type.measureTag}" else "light-target",
                                 ),
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.height(40.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ModeChip(
-                                label = "м",
-                                selected = side.distanceUnit == DistanceDisplayUnit.METERS,
-                                modifier = Modifier.testTag(
-                                    if (side.isHeavy) "distance-unit-m-heavy" else "distance-unit-m-light",
-                                ),
-                            ) {
-                                callbacks.onDistanceUnitChange(DistanceDisplayUnit.METERS)
-                            }
-                            ModeChip(
-                                label = "км",
-                                selected = side.distanceUnit == DistanceDisplayUnit.KILOMETERS,
-                                modifier = Modifier.testTag(
-                                    if (side.isHeavy) "distance-unit-km-heavy" else "distance-unit-km-light",
-                                ),
-                            ) {
-                                callbacks.onDistanceUnitChange(DistanceDisplayUnit.KILOMETERS)
-                            }
-                        }
+                        EditorDistanceUnitToggle(
+                            selected = side.distanceUnit,
+                            isLight = !side.isHeavy,
+                            onSelect = callbacks.onDistanceUnitChange,
+                            metersTestTag = if (side.isHeavy) "distance-unit-m-heavy" else "distance-unit-m-light",
+                            kilometersTestTag = if (side.isHeavy) "distance-unit-km-heavy" else "distance-unit-km-light",
+                        )
                     }
                 }
             }
@@ -1253,6 +1252,81 @@ private fun TargetWeekBlock(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorDistanceUnitToggle(
+    selected: DistanceDisplayUnit,
+    isLight: Boolean,
+    onSelect: (DistanceDisplayUnit) -> Unit,
+    metersTestTag: String,
+    kilometersTestTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val segmentWidth = 38.dp
+    val segmentHeight = 30.dp
+    val segmentGap = 2.dp
+    val pillOffset by animateDpAsState(
+        targetValue = if (selected == DistanceDisplayUnit.KILOMETERS) segmentWidth + segmentGap else 0.dp,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "editor-distance-unit-pill",
+    )
+    val activeBg = if (isLight) FittyTheme.colors.loadLight else MaterialTheme.colorScheme.primary
+    val activeFg = if (isLight) FittyTheme.colors.onLoadLight else MaterialTheme.colorScheme.onPrimary
+
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier,
+    ) {
+        Box(modifier = Modifier.padding(3.dp)) {
+            Box(
+                modifier = Modifier
+                    .offset(x = pillOffset)
+                    .size(width = segmentWidth, height = segmentHeight)
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .background(activeBg),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(segmentGap)) {
+                val options = listOf(
+                    Triple(DistanceDisplayUnit.METERS, "м", metersTestTag),
+                    Triple(DistanceDisplayUnit.KILOMETERS, "км", kilometersTestTag),
+                )
+                options.forEach { (unit, label, tag) ->
+                    val isSelected = unit == selected
+                    val textColor by animateColorAsState(
+                        targetValue = if (isSelected) activeFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(durationMillis = 180),
+                        label = "editor-distance-unit-text-${unit.name}",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = segmentWidth, height = segmentHeight)
+                            .clip(MaterialTheme.shapes.extraSmall)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(unit) },
+                            )
+                            .testTag(tag),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = textColor,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

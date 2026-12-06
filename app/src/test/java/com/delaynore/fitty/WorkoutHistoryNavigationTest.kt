@@ -60,14 +60,14 @@ class WorkoutHistoryNavigationTest {
     fun cancellingWorkoutRequiresConfirmationAndReturnsToTheTrainingDay() {
         createWorkout()
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.awaitText("Записано подходов: 1")
-            compose.onNodeWithText("Отменить тренировку").performClick()
+            compose.awaitText("1 подход")
+            compose.onNodeWithText("Отменить").performClick()
             compose.onNodeWithText("Отменить тренировку?").assertIsDisplayed()
             compose.onNodeWithText("Оставить тренировку").performClick()
             compose.onNodeWithText("Продолжить тренировку").assertIsDisplayed()
 
-            compose.onNodeWithText("Отменить тренировку").performClick()
             compose.onNodeWithText("Отменить").performClick()
+            compose.onNodeWithText("Отменить тренировку").performClick()
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose.onAllNodes(hasText("Начать тренировку") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             }

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,13 +23,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 internal enum class LoadLampKind(val label: String) {
     Heavy("Тяжёлая неделя"),
     PlannedLight("Лёгкая неделя"),
     Lightened("Разовое облегчение"),
+}
+
+internal fun WeekVariant.toLoadLampKind(): LoadLampKind? = when (this) {
+    WeekVariant.REGULAR -> null
+    WeekVariant.HEAVY -> LoadLampKind.Heavy
+    WeekVariant.LIGHT -> LoadLampKind.PlannedLight
+}
+
+internal fun TrainingWeekVariant.toLoadLampKind(): LoadLampKind = when (this) {
+    TrainingWeekVariant.HEAVY -> LoadLampKind.Heavy
+    TrainingWeekVariant.LIGHT -> LoadLampKind.PlannedLight
 }
 
 @Composable
@@ -88,4 +103,34 @@ internal fun PulsingStatusDot(
         color = color,
         modifier = modifier.alpha(dotAlpha),
     )
+}
+
+@Composable
+internal fun PulsingLiveDot(
+    color: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 7.dp,
+) {
+    val transition = rememberInfiniteTransition(label = "pulsing-live-dot")
+    val pulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_800),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "pulsing-live-dot-progress",
+    )
+    Canvas(modifier = modifier.size(size)) {
+        val coreRadius = this.size.minDimension / 2f
+        val haloProgress = (pulse / 0.7f).coerceIn(0f, 1f)
+        val haloAlpha = (1f - haloProgress) * 0.55f
+        if (haloAlpha > 0.01f) {
+            drawCircle(
+                color = color.copy(alpha = haloAlpha),
+                radius = coreRadius + 4.dp.toPx() * haloProgress,
+            )
+        }
+        drawCircle(color = color, radius = coreRadius)
+    }
 }

@@ -25,6 +25,41 @@ internal sealed interface LightTargetResult {
     data object PausedInvalidHeavy : LightTargetResult
 }
 
+internal data class ResolvedExerciseTarget(
+    val sets: Int?,
+    val goal: ExerciseGoal?,
+)
+
+internal fun resolveEffectiveLightTarget(
+    type: ExerciseType,
+    heavySets: Int?,
+    heavyGoal: ExerciseGoal?,
+    lightWeekRule: LightWeekRule,
+    progressionEnabled: Boolean,
+    lightManualOverride: Boolean,
+    lightSets: Int?,
+    lightGoal: ExerciseGoal?,
+): ResolvedExerciseTarget {
+    if (lightManualOverride) {
+        return ResolvedExerciseTarget(sets = lightSets, goal = lightGoal)
+    }
+    if (lightSets != null || lightGoal != null) {
+        return ResolvedExerciseTarget(sets = lightSets, goal = lightGoal)
+    }
+    return when (
+        val result = calculateLightTarget(
+            type = type,
+            heavySets = heavySets,
+            heavyGoal = heavyGoal,
+            rule = lightWeekRule,
+            progressionEnabled = progressionEnabled,
+        )
+    ) {
+        is LightTargetResult.Computed -> ResolvedExerciseTarget(sets = result.sets, goal = result.goal)
+        LightTargetResult.PausedInvalidHeavy -> ResolvedExerciseTarget(sets = heavySets, goal = heavyGoal)
+    }
+}
+
 internal fun autoDistanceDisplayUnit(meters: Double): DistanceDisplayUnit =
     if (meters < 1000.0) DistanceDisplayUnit.METERS else DistanceDisplayUnit.KILOMETERS
 

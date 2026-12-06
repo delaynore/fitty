@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -58,6 +59,7 @@ import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.RestTimerSettingsSheet
 import com.delaynore.fitty.ui.SetFields
 import com.delaynore.fitty.ui.UiEventEffect
+import com.delaynore.fitty.ui.hasWeightField
 import com.delaynore.fitty.ui.measureTag
 import kotlinx.coroutines.delay
 
@@ -249,7 +251,8 @@ private fun WorkoutContent(
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             remainingRestMillisValue = currentRemainingRestMillis(restDeadlineMillis)
             while (remainingRestMillisValue > 0L) {
-                delay(minOf(remainingRestMillisValue, 50L))
+                val nextTickDelay = ((remainingRestMillisValue - 1L) % 1_000L) + 1L
+                delay(nextTickDelay)
                 remainingRestMillisValue = currentRemainingRestMillis(restDeadlineMillis)
             }
             currentOnExpireRest(restDeadlineMillis)
@@ -265,7 +268,10 @@ private fun WorkoutContent(
             val hideRestRing = timer?.matches(exercise) == true
             WorkoutHeader(
                 exercise = exercise,
+                weekVariant = workout.summary.weekVariant,
                 remainingRestMillis = remainingRestMillisValue,
+                restDeadlineMillis = restDeadlineMillis,
+                remainingRestMillisNow = callbacks.remainingRestMillis,
                 restTotalDurationMillis = uiState.restTotalDurationMillis,
                 restDefaultSeconds = uiState.restDefaultSeconds,
                 pulseTrigger = uiState.restGuardArmed?.takeIf { it.exerciseId == exercise.id }?.armedAtMillis,
@@ -521,7 +527,10 @@ private fun EditSetSheet(
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(edit.exerciseName, style = MaterialTheme.typography.titleLarge)
             Text("Подход ${edit.number}", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
                 SetFields(
                     edit.input,
                     onFieldChange = onInput,
@@ -529,7 +538,38 @@ private fun EditSetSheet(
                     weightModifier = Modifier.weight(1f).testTag("workout-edit-weight"),
                     measureModifier = Modifier.weight(1f).testTag("workout-edit-${edit.input.type.measureTag}"),
                     showLabels = true,
+                    showInlineErrors = false,
                 )
+            }
+            val editWeightError = edit.input.errors?.weight
+            val editMeasureError = edit.input.errors?.measure
+            if (editWeightError != null || editMeasureError != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    if (edit.input.type.hasWeightField) {
+                        Box(Modifier.weight(1f)) {
+                            if (editWeightError != null) {
+                                Text(
+                                    text = editWeightError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                    Box(Modifier.weight(1f)) {
+                        if (editMeasureError != null) {
+                            Text(
+                                text = editMeasureError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(

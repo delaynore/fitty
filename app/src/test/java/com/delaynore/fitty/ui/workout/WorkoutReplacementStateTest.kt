@@ -3,16 +3,22 @@ package com.delaynore.fitty.ui.workout
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
+import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
+import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.ui.hasWeightField
 import com.delaynore.fitty.ui.measureLabel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -175,6 +181,78 @@ class WorkoutReplacementStateTest {
         assertEquals(plankTimer, active.uiState.value.setTimer)
         assertTrue(signals.cancelledTokens.isEmpty())
         assertEquals("barbell-bench-press", active.uiState.value.session?.exercises?.get(1)?.catalogExerciseId)
+    }
+
+    @Test
+    fun replacingAndRevertingInAlternatingWeekClearsStaleSuggestionAndLoadsSameVariantCrossDayHistory() = runTest {
+        val bench = WorkoutExercise(1, "Жим штанги", emptyList(), catalogExerciseId = "barbell-bench")
+        val dumbbellBench = WorkoutExercise(2, "Жим гантелей", emptyList(), catalogExerciseId = "dumbbell-bench")
+        val day1 = WorkoutSession(
+            WorkoutSummary(0, "Силовая", "День А", null, programId = 1L, trainingDayId = 10L, weekVariant = WeekVariant.LIGHT),
+            listOf(bench),
+        )
+        val day2 = WorkoutSession(
+            WorkoutSummary(0, "Силовая", "День Б", null, programId = 1L, trainingDayId = 20L, weekVariant = WeekVariant.LIGHT),
+            listOf(dumbbellBench),
+        )
+        val fake = FakeWorkoutsRepository(mapOf(10L to day1, 20L to day2))
+
+        // Seed completed LIGHT history on Day 1 (bench 60x10), Day 2 LIGHT (dumbbell 22x10), and Day 2 HEAVY (dumbbell 32x8).
+        val pastDay1Light = requireNotNull(fake.startWorkout(10L, TrainingWeekVariant.LIGHT))
+        fake.logSet(pastDay1Light, bench, LoggedSet(1, SetResult.WeightAndReps(60.0, 10)))
+        fake.finishWorkout(pastDay1Light)
+
+        val pastDay2Light = requireNotNull(fake.startWorkout(20L, TrainingWeekVariant.LIGHT))
+        fake.logSet(pastDay2Light, dumbbellBench, LoggedSet(1, SetResult.WeightAndReps(22.0, 10)))
+        fake.finishWorkout(pastDay2Light)
+
+        val pastDay2Heavy = requireNotNull(fake.startWorkout(20L, TrainingWeekVariant.HEAVY))
+        fake.logSet(pastDay2Heavy, dumbbellBench, LoggedSet(1, SetResult.WeightAndReps(32.0, 8)))
+        fake.finishWorkout(pastDay2Heavy)
+
+        var gate: CompletableDeferred<Unit>? = null
+        val workouts = object : WorkoutsRepository by fake {
+            override suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> {
+                gate?.await()
+                return fake.firstSetSuggestions(sessionId)
+            }
+        }
+        val active = ActiveWorkoutState(
+            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
+        )
+        val activeId = requireNotNull(workouts.startWorkout(10L, TrainingWeekVariant.LIGHT))
+        active.open(activeId)
+        runCurrent()
+
+        val initialExercise = requireNotNull(active.uiState.value.session).exercises.single()
+        val initialSuggestion = requireNotNull(active.uiState.value.suggestionFor(initialExercise, 1))
+        assertEquals("60" to "10", initialSuggestion.weight to initialSuggestion.measure)
+
+        // Pause refreshFirstSetSuggestions mid-flight to verify no stale suggestion leaks after replacement.
+        val replacementGate = CompletableDeferred<Unit>()
+        gate = replacementGate
+        active.replaceExercise(initialExercise.id, CatalogExercise("dumbbell-bench", "Жим гантелей", ExerciseType.WEIGHT_AND_REPS))
+        runCurrent()
+
+        val replacedMidFlight = requireNotNull(active.uiState.value.session).exercises.single()
+        assertEquals("dumbbell-bench", replacedMidFlight.catalogExerciseId)
+        assertNull(active.uiState.value.suggestionFor(replacedMidFlight, 1))
+
+        replacementGate.complete(Unit)
+        gate = null
+        runCurrent()
+
+        val replaced = requireNotNull(active.uiState.value.session).exercises.single()
+        val replacedSuggestion = requireNotNull(active.uiState.value.suggestionFor(replaced, 1))
+        assertEquals("22" to "10", replacedSuggestion.weight to replacedSuggestion.measure)
+
+        // Reverting restores the original Day 1 LIGHT suggestion.
+        active.revertExercise(replaced.id)
+        runCurrent()
+        val reverted = requireNotNull(active.uiState.value.session).exercises.single()
+        assertEquals("barbell-bench", reverted.catalogExerciseId)
+        val revertedSuggestion = requireNotNull(active.uiState.value.suggestionFor(reverted, 1))
+        assertEquals("60" to "10", revertedSuggestion.weight to revertedSuggestion.measure)
     }
 
     private class RecordingTimerSignals : SetTimerSignalScheduler {

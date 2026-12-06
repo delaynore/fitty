@@ -1,19 +1,28 @@
 package com.delaynore.fitty.data.workouts
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.data.programs.FakeProgramsRepository
+import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
+import com.delaynore.fitty.domain.resolveEffectiveLightTarget
 import com.delaynore.fitty.domain.resolveFirstSetSuggestions
+import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.transferWorkoutGoal
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
 internal class FakeWorkoutsRepository(
     private val trainingDays: Map<Long, WorkoutSession> = emptyMap(),
+    private val programs: FakeProgramsRepository? = null,
 ) : WorkoutsRepository {
     private val sessions = MutableStateFlow(emptyMap<Long, WorkoutSession>())
     private var nextSetId = 1L
+    private var nextExerciseId = 1L
 
     private fun activeSession() = sessions.value.values.firstOrNull { it.summary.finishedAtMillis == null }
+
+    internal fun hasActiveWorkoutNow(): Boolean = activeSession() != null
 
     override val inProgressWorkout = sessions.map { saved ->
         saved.values.firstOrNull { it.summary.finishedAtMillis == null }?.let {
@@ -23,6 +32,8 @@ internal class FakeWorkoutsRepository(
                 setCount = it.exercises.sumOf { exercise -> exercise.sets.size },
                 programId = it.summary.programId,
                 programName = it.summary.programName,
+                trainingDayId = it.summary.trainingDayId,
+                weekVariant = it.summary.weekVariant,
             )
         }
     }
@@ -38,11 +49,73 @@ internal class FakeWorkoutsRepository(
         return resolveFirstSetSuggestions(current, completed)
     }
 
-    override suspend fun startWorkout(dayId: Long): Long? {
+    override suspend fun startWorkout(dayId: Long, weekVariant: TrainingWeekVariant?): Long? {
         activeSession()?.let { return it.summary.id }
-        val workout = trainingDays[dayId] ?: return null
+        val template = trainingDays[dayId]
         val id = (sessions.value.keys.maxOrNull() ?: 0L) + 1
-        sessions.value += id to workout.copy(summary = workout.summary.copy(id = id, finishedAtMillis = null))
+        if (template != null) {
+            val resolvedVariant = weekVariant?.toWeekVariant() ?: template.summary.weekVariant
+            sessions.value += id to template.copy(
+                summary = template.summary.copy(
+                    id = id,
+                    finishedAtMillis = null,
+                    trainingDayId = template.summary.trainingDayId ?: dayId,
+                    weekVariant = resolvedVariant,
+                ),
+            )
+            return id
+        }
+        val (program, day) = programs?.programForDay(dayId) ?: return null
+        if (day.exercises.isEmpty()) return null
+        val sessionWeekVariant = if (program.alternatingWeeks) {
+            val effectivePass = if (weekVariant != null) {
+                programs.syncVariantAtPassStart(program.id, weekVariant)
+            } else {
+                programs.currentPassSnapshot(program.id)
+            }
+            effectivePass.variant.toWeekVariant()
+        } else {
+            WeekVariant.REGULAR
+        }
+        val exercises = day.exercises.map { exercise ->
+            val (sets, goal) = if (sessionWeekVariant == WeekVariant.LIGHT) {
+                val target = resolveEffectiveLightTarget(
+                    type = exercise.type,
+                    heavySets = exercise.recommendedSets,
+                    heavyGoal = exercise.goal,
+                    lightWeekRule = program.lightWeekRule,
+                    progressionEnabled = exercise.progressionEnabled,
+                    lightManualOverride = exercise.lightManualOverride,
+                    lightSets = exercise.lightRecommendedSets,
+                    lightGoal = exercise.lightGoal,
+                )
+                target.sets to target.goal
+            } else {
+                exercise.recommendedSets to exercise.goal
+            }
+            WorkoutExercise(
+                id = nextExerciseId++,
+                name = exercise.name,
+                sets = emptyList(),
+                recommendedSets = sets,
+                goal = goal,
+                catalogExerciseId = exercise.catalogExerciseId,
+                type = exercise.type,
+                progressionEnabled = exercise.progressionEnabled,
+            )
+        }
+        sessions.value += id to WorkoutSession(
+            summary = WorkoutSummary(
+                id = id,
+                programName = program.name,
+                dayName = day.name,
+                finishedAtMillis = null,
+                programId = program.id,
+                trainingDayId = day.id,
+                weekVariant = sessionWeekVariant,
+            ),
+            exercises = exercises,
+        )
         return id
     }
 
@@ -123,12 +196,18 @@ internal class FakeWorkoutsRepository(
 
     override suspend fun finishWorkout(sessionId: Long): Boolean {
         val session = sessions.value[sessionId] ?: return false
+        if (session.summary.finishedAtMillis != null) return false
         val withSets = session.exercises.filter { it.sets.isNotEmpty() }
         if (withSets.isEmpty()) return false
         sessions.value += sessionId to session.copy(
             summary = session.summary.copy(finishedAtMillis = nextSetId++),
             exercises = withSets,
         )
+        val programId = session.summary.programId
+        val dayId = session.summary.trainingDayId
+        if (programId != null && dayId != null && session.summary.weekVariant != WeekVariant.REGULAR) {
+            programs?.completeDayInPass(programId, dayId, session.summary.weekVariant)
+        }
         return true
     }
 

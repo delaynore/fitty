@@ -14,6 +14,7 @@ import androidx.room.Relation
 import androidx.room.Transaction
 import androidx.room.Update
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.domain.WeekVariant
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "workout_sessions")
@@ -24,6 +25,8 @@ internal data class WorkoutSessionEntity(
     val finishedAtMillis: Long? = null,
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val programId: Long? = null,
+    val trainingDayId: Long? = null,
+    @ColumnInfo(defaultValue = "'REGULAR'") val weekVariant: WeekVariant = WeekVariant.REGULAR,
 )
 
 @Entity(
@@ -57,6 +60,7 @@ internal data class WorkoutExerciseEntity(
     val originalRecommendedRepetitionsMax: Int? = null,
     val originalRecommendedDurationSeconds: Int? = null,
     val originalRecommendedDistanceMeters: Double? = null,
+    @ColumnInfo(defaultValue = "1") val progressionEnabled: Boolean = true,
 )
 
 @Entity(
@@ -110,6 +114,8 @@ internal data class StoredInProgressWorkout(
     val setCount: Int,
     val programId: Long?,
     val programName: String,
+    val trainingDayId: Long?,
+    val weekVariant: WeekVariant,
 )
 
 internal data class StoredCompletedSet(@Embedded val set: LoggedSetEntity, val type: ExerciseType)
@@ -117,7 +123,7 @@ internal data class StoredCompletedSet(@Embedded val set: LoggedSetEntity, val t
 @Dao
 internal interface WorkoutDao {
     @Query("""
-        SELECT workout_sessions.id, dayName, programId, programName, (
+        SELECT workout_sessions.id, dayName, programId, programName, trainingDayId, weekVariant, (
             SELECT COUNT(*) FROM logged_sets
             JOIN workout_exercises ON logged_sets.exerciseId = workout_exercises.id
             WHERE workout_exercises.sessionId = workout_sessions.id
@@ -125,6 +131,9 @@ internal interface WorkoutDao {
         FROM workout_sessions WHERE finishedAtMillis IS NULL LIMIT 1
     """)
     fun observeInProgressWorkout(): Flow<StoredInProgressWorkout?>
+
+    @Query("SELECT * FROM workout_sessions WHERE id = :id")
+    suspend fun session(id: Long): WorkoutSessionEntity?
 
     @Query("SELECT id FROM workout_sessions WHERE finishedAtMillis IS NULL LIMIT 1")
     suspend fun inProgressWorkoutId(): Long?

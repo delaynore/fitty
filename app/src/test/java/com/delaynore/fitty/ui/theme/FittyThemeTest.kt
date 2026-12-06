@@ -73,6 +73,11 @@ class FittyThemeTest {
         assertEquals(Color(0xFFF5C469), extended.amber)
         assertEquals(Color(0xFF2B2416), extended.amberContainer)
         assertEquals(Color(0xFF6E3631), extended.errorBorder)
+        assertEquals(Color(0xFFF7D16B), extended.warn)
+        assertEquals(Color(0xFF231B04), extended.onWarn)
+        assertEquals(Color(0xFF2C2514), extended.warnContainer)
+        assertEquals(Color(0xFF594A22), extended.warnBorder)
+        assertEquals(Color(0xFFFBE4A4), extended.onWarnContainer)
 
         assertEquals(RoundedCornerShape(8.dp), shapes.extraSmall)
         assertEquals(RoundedCornerShape(12.dp), shapes.small)

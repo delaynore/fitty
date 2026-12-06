@@ -124,18 +124,17 @@ internal data class SetTableMetrics(
     val rowPadEnd: Dp,
 )
 
-private fun setTableMetricsFor(isSingleMeasureTable: Boolean, compactScreen: Boolean) = SetTableMetrics(
-    numberColWidth = if (compactScreen && isSingleMeasureTable) 30.dp else 32.dp,
-    actionColWidth = when {
-        isSingleMeasureTable && compactScreen -> 48.dp
-        isSingleMeasureTable -> 52.dp
-        else -> 44.dp
-    },
-    confirmButtonSize = if (isSingleMeasureTable && !compactScreen) 48.dp else 44.dp,
-    colGap = if (isSingleMeasureTable && !compactScreen) 10.dp else 8.dp,
-    rowPadStart = if (isSingleMeasureTable && compactScreen) 6.dp else 8.dp,
-    rowPadEnd = 6.dp,
-)
+internal fun setTableMetricsFor(isSingleMeasureTable: Boolean, compactScreen: Boolean): SetTableMetrics {
+    val confirmButtonSize = if (isSingleMeasureTable && !compactScreen) 48.dp else 44.dp
+    return SetTableMetrics(
+        numberColWidth = if (compactScreen && isSingleMeasureTable) 30.dp else 32.dp,
+        actionColWidth = confirmButtonSize + 8.dp,
+        confirmButtonSize = confirmButtonSize,
+        colGap = if (isSingleMeasureTable && !compactScreen) 10.dp else 8.dp,
+        rowPadStart = if (isSingleMeasureTable && compactScreen) 6.dp else 8.dp,
+        rowPadEnd = 6.dp,
+    )
+}
 
 @Composable
 internal fun WorkoutSetList(
@@ -183,18 +182,16 @@ internal fun WorkoutSetList(
     val rowCount = lastPosition - removedPositions.size
     val activePosition = (1..lastPosition).firstOrNull { it !in logged && it !in exercise.removedPositions }
     val listState = rememberLazyListState()
-    val focusRequester = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val advanceFocus = savedPosition != null && savedPosition in logged
     LaunchedEffect(advanceFocus, activePosition) {
         if (advanceFocus) {
             withFrameNanos { }
-            if (activePosition == null) {
-                focus.clearFocus()
-                onClearFocusRequest()
-            } else {
+            focus.clearFocus()
+            if (activePosition != null) {
                 listState.requestScrollToItem(activePosition - 1 - removedPositions.count { it < activePosition })
             }
+            onClearFocusRequest()
         }
     }
     if (timer != null && measuredExercise != null && measuredExercise.id != exercise.id && measuredExerciseIndex >= 0) {
@@ -293,15 +290,7 @@ internal fun WorkoutSetList(
                                 onInput = { field, text -> onChangeDraft(position, field, text) },
                                 onQuickAdjust = { delta -> onQuickAdjustMeasure(position, delta) },
                                 onLog = { onLogSet(position) },
-                                firstFieldModifier = Modifier.focusRequester(focusRequester),
                             )
-                        }
-                        if (advanceFocus && !measuring && !saving) {
-                            LaunchedEffect(position) {
-                                withFrameNanos { }
-                                focusRequester.requestFocus()
-                                onClearFocusRequest()
-                            }
                         }
                     } else {
                         FutureSetRow(
@@ -640,101 +629,91 @@ private fun SingleMeasureCapsuleInput(
         textAlign = TextAlign.Center,
     )
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .clip(capsuleShape)
-                .background(containerColor)
-                .draftInputBorder(
-                    dashed = useDashed,
-                    color = borderColor,
-                    shape = capsuleShape,
-                    cornerRadius = 12.dp,
-                )
-                .clickable(
-                    enabled = enabled,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { localFocusRequester.requestFocus() },
-                )
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(capsuleShape)
+            .background(containerColor)
+            .draftInputBorder(
+                dashed = useDashed,
+                color = borderColor,
+                shape = capsuleShape,
+                cornerRadius = 12.dp,
+            )
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { localFocusRequester.requestFocus() },
+            )
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val measureText = field.text.ifEmpty { placeholderText.ifBlank { "—" } }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
         ) {
-            val measureText = field.text.ifEmpty { placeholderText.ifBlank { "—" } }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            Box(
+                modifier = Modifier
+                    .height(32.dp)
+                    .widthIn(min = 24.dp, max = 160.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .height(32.dp)
-                        .widthIn(min = 24.dp, max = 160.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    // Invisible sizing text so BasicTextField expands dynamically for 3+ digits without clipping.
-                    Text(
-                        text = measureText,
-                        style = valueStyle,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .alpha(0f)
-                            .padding(horizontal = 4.dp),
-                    )
-                    BasicTextField(
-                        value = field,
-                        onValueChange = { rawNext ->
-                            val next = normalizeDraftTextFieldValue(rawNext, singleLine = true)
-                            val changed = next.text != field.text
-                            field = next
-                            if (changed) onValueChange(next.text)
-                        },
-                        enabled = enabled,
-                        singleLine = true,
-                        textStyle = valueStyle,
-                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
-                        interactionSource = interactionSource,
-                        cursorBrush = SolidColor(if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
-                        modifier = fieldModifier
-                            .focusRequester(localFocusRequester)
-                            .matchParentSize(),
-                        decorationBox = { innerTextField ->
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (field.text.isEmpty()) {
-                                    Text(
-                                        text = placeholderText.ifBlank { "—" },
-                                        style = valueStyle.copy(color = FittyTheme.colors.textPlaceholder),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        },
-                    )
-                }
+                // Invisible sizing text so BasicTextField expands dynamically for 3+ digits without clipping.
                 Text(
-                    text = unitLabel,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = unitColor,
+                    text = measureText,
+                    style = valueStyle,
                     maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .alpha(0f)
+                        .padding(horizontal = 4.dp),
+                )
+                BasicTextField(
+                    value = field,
+                    onValueChange = { rawNext ->
+                        val next = normalizeDraftTextFieldValue(rawNext, singleLine = true)
+                        val changed = next.text != field.text
+                        field = next
+                        if (changed) onValueChange(next.text)
+                    },
+                    enabled = enabled,
+                    singleLine = true,
+                    textStyle = valueStyle,
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
+                    interactionSource = interactionSource,
+                    cursorBrush = SolidColor(if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
+                    modifier = fieldModifier
+                        .focusRequester(localFocusRequester)
+                        .matchParentSize(),
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (field.text.isEmpty()) {
+                                Text(
+                                    text = placeholderText.ifBlank { "—" },
+                                    style = valueStyle.copy(color = FittyTheme.colors.textPlaceholder),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
                 )
             }
-        }
-        if (error != null) {
             Text(
-                text = error,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                text = unitLabel,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = unitColor,
+                maxLines = 1,
             )
         }
     }
@@ -756,9 +735,7 @@ private fun DraftSetRow(
     onInput: (SetInputField, String) -> Unit,
     onQuickAdjust: (Double) -> Unit,
     onLog: () -> Unit,
-    firstFieldModifier: Modifier,
 ) {
-    val hasWeight = input.type.hasWeightField
     val isSingleMeasure = input.type == ExerciseType.DISTANCE || input.type == ExerciseType.REPS
     val hasManualEdit = input.weight.isNotBlank() || input.measure.isNotBlank()
     val hasUntouchedSuggestion = suggestion != null && !hasManualEdit
@@ -827,7 +804,7 @@ private fun DraftSetRow(
                     error = input.errors?.measure,
                     onValueChange = { onInput(SetInputField.Measure, it) },
                     modifier = Modifier.weight(1f),
-                    fieldModifier = firstFieldModifier
+                    fieldModifier = Modifier
                         .testTag("workout-${input.type.measureTag}-$number")
                         .semantics { contentDescription = "${input.type.measureLabel(distanceUnit)}, подход $number" },
                 )
@@ -838,17 +815,16 @@ private fun DraftSetRow(
                     enabled = enabled,
                     weightModifier = Modifier
                         .weight(1f)
-                        .then(firstFieldModifier)
                         .testTag("workout-weight-$number")
                         .semantics { contentDescription = "Вес, подход $number" },
                     measureModifier = Modifier
                         .weight(1f)
-                        .then(if (hasWeight) Modifier else firstFieldModifier)
                         .testTag("workout-${input.type.measureTag}-$number")
                         .semantics { contentDescription = "${input.type.measureLabel(distanceUnit)}, подход $number" },
                     showLabels = false,
                     suggestion = suggestion,
                     centeredNumeric = true,
+                    showInlineErrors = false,
                 )
             }
             Box(
@@ -866,6 +842,42 @@ private fun DraftSetRow(
                     buttonSize = metrics.confirmButtonSize,
                     onClick = onLog,
                 )
+            }
+        }
+        val weightError = input.errors?.weight
+        val measureError = input.errors?.measure
+        if (weightError != null || measureError != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd),
+                horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(Modifier.width(metrics.numberColWidth))
+                if (input.type.hasWeightField) {
+                    Box(Modifier.weight(1f)) {
+                        if (weightError != null) {
+                            Text(
+                                text = weightError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    if (measureError != null) {
+                        Text(
+                            text = measureError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+                Box(Modifier.width(metrics.actionColWidth))
             }
         }
         if (isSingleMeasure && enabled) {
@@ -1033,7 +1045,7 @@ internal fun SetConfirmButton(
     val fgColor by animateColorAsState(targetFg, tween(240), label = "confirm-fg")
     val borderColor by animateColorAsState(targetBorder, tween(240), label = "confirm-border")
     val buttonScale by animateFloatAsState(
-        targetValue = if (restGuardArmed) 1.04f else 1f,
+        targetValue = if (restGuardArmed) 1.02f else 1f,
         animationSpec = tween(220, easing = FastOutSlowInEasing),
         label = "confirm-scale",
     )
@@ -1047,26 +1059,33 @@ internal fun SetConfirmButton(
             .drawBehind {
                 if (restGuardArmed && armedFraction > 0f) {
                     val strokePx = 2.6.dp.toPx()
-                    val inset = strokePx / 2f
-                    val arcSize = Size(size.width - strokePx, size.height - strokePx)
+                    val diameter = (minOf(size.width, size.height) - strokePx).coerceAtLeast(0f)
+                    val topLeft = Offset(
+                        x = (size.width - diameter) / 2f,
+                        y = (size.height - diameter) / 2f,
+                    )
+                    val arcSize = Size(diameter, diameter)
                     drawArc(
                         color = ringTrackColor,
                         startAngle = -90f,
                         sweepAngle = 360f,
                         useCenter = false,
-                        topLeft = Offset(inset, inset),
+                        topLeft = topLeft,
                         size = arcSize,
                         style = Stroke(width = strokePx, cap = StrokeCap.Round),
                     )
-                    drawArc(
-                        color = ringColor,
-                        startAngle = -90f,
-                        sweepAngle = 360f * armedFraction.coerceIn(0f, 1f),
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    )
+                    val sweep = 360f * armedFraction.coerceIn(0f, 1f)
+                    if (sweep > 0.5f) {
+                        drawArc(
+                            color = ringColor,
+                            startAngle = -90f,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                        )
+                    }
                 }
             },
         contentAlignment = Alignment.Center,
