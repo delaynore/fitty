@@ -9,6 +9,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -134,8 +135,12 @@ internal fun WorkoutHeader(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(MaterialTheme.shapes.small)
-                    .clickable(role = Role.Button, onClick = onOpenTechnique)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onOpenTechnique,
+                    )
                     .testTag("workout-exercise-title")
                     .semantics { contentDescription = "Карточка техники: ${exercise.name}" },
                 verticalArrangement = Arrangement.spacedBy(6.dp),

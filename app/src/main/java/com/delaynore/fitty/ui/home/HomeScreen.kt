@@ -1,12 +1,18 @@
 package com.delaynore.fitty.ui.home
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -424,47 +432,71 @@ private fun UnlockedWeekToggleFooter(
         )
     }
     Spacer(Modifier.height(6.dp))
+    val isLightSelected = trainingWeek.variant == TrainingWeekVariant.LIGHT
+    val pillColor by animateColorAsState(
+        targetValue = if (isLightSelected) FittyTheme.colors.loadLight else MaterialTheme.colorScheme.primary,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "home-week-pill-color",
+    )
     Surface(
         color = MaterialTheme.colorScheme.background.copy(alpha = 0.42f),
         shape = MaterialTheme.shapes.small,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f)),
     ) {
-        Row(
+        val segmentGap = 4.dp
+        val segmentHeight = 36.dp
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            WeekVariantSegment(
-                label = if (trainingWeek.proposedVariant == TrainingWeekVariant.HEAVY) {
-                    "Тяжёлая · план"
-                } else {
-                    "Тяжёлая"
-                },
-                lampKind = LoadLampKind.Heavy,
-                selected = trainingWeek.variant == TrainingWeekVariant.HEAVY,
-                activeContainerColor = MaterialTheme.colorScheme.primary,
-                activeContentColor = MaterialTheme.colorScheme.onPrimary,
-                enabled = !busy,
-                testTag = "home-week-toggle-heavy",
-                modifier = Modifier.weight(1f),
-                onClick = { onSelectWeekVariant(TrainingWeekVariant.HEAVY) },
+            val segmentWidth = ((maxWidth - segmentGap) / 2f).coerceAtLeast(0.dp)
+            val pillOffset by animateDpAsState(
+                targetValue = if (isLightSelected) segmentWidth + segmentGap else 0.dp,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                label = "home-week-pill-offset",
             )
-            WeekVariantSegment(
-                label = if (trainingWeek.proposedVariant == TrainingWeekVariant.LIGHT) {
-                    "Лёгкая · план"
-                } else {
-                    "Лёгкая"
-                },
-                lampKind = LoadLampKind.PlannedLight,
-                selected = trainingWeek.variant == TrainingWeekVariant.LIGHT,
-                activeContainerColor = FittyTheme.colors.loadLight,
-                activeContentColor = FittyTheme.colors.onLoadLight,
-                enabled = !busy,
-                testTag = "home-week-toggle-light",
-                modifier = Modifier.weight(1f),
-                onClick = { onSelectWeekVariant(TrainingWeekVariant.LIGHT) },
+            Box(
+                modifier = Modifier
+                    .offset(x = pillOffset)
+                    .width(segmentWidth)
+                    .height(segmentHeight)
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .background(pillColor),
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(segmentGap),
+            ) {
+                WeekVariantSegment(
+                    label = if (trainingWeek.proposedVariant == TrainingWeekVariant.HEAVY) {
+                        "Тяжёлая · план"
+                    } else {
+                        "Тяжёлая"
+                    },
+                    lampKind = LoadLampKind.Heavy,
+                    selected = !isLightSelected,
+                    activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                    enabled = !busy,
+                    testTag = "home-week-toggle-heavy",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectWeekVariant(TrainingWeekVariant.HEAVY) },
+                )
+                WeekVariantSegment(
+                    label = if (trainingWeek.proposedVariant == TrainingWeekVariant.LIGHT) {
+                        "Лёгкая · план"
+                    } else {
+                        "Лёгкая"
+                    },
+                    lampKind = LoadLampKind.PlannedLight,
+                    selected = isLightSelected,
+                    activeContentColor = FittyTheme.colors.onLoadLight,
+                    enabled = !busy,
+                    testTag = "home-week-toggle-light",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectWeekVariant(TrainingWeekVariant.LIGHT) },
+                )
+            }
         }
     }
 }
@@ -474,31 +506,33 @@ private fun WeekVariantSegment(
     label: String,
     lampKind: LoadLampKind,
     selected: Boolean,
-    activeContainerColor: Color,
     activeContentColor: Color,
     enabled: Boolean,
     testTag: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.extraSmall
-    val containerColor = if (selected) activeContainerColor else Color.Transparent
-    val contentColor = if (selected) {
-        activeContentColor
-    } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f)
-    }
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) {
+            activeContentColor
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f)
+        },
+        animationSpec = tween(durationMillis = 180),
+        label = "home-week-segment-text-$testTag",
+    )
     Row(
         modifier = modifier
-            .clip(shape)
-            .background(containerColor)
+            .clip(MaterialTheme.shapes.extraSmall)
             .selectable(
                 selected = selected,
                 enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .heightIn(min = 36.dp)
+            .height(36.dp)
             .padding(horizontal = 6.dp)
             .testTag(testTag),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
