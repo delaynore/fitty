@@ -12,6 +12,8 @@ Once these rules justify a Compose test, use [Compose UI testing patterns](../.a
 
 Set up JDK 21 and the Android SDK as described below. Gradle and the Kotlin toolchain use JDK 21 and target Java 17 bytecode for app code. If your Windows shell defaults to an older Java runtime, set `$env:JAVA_HOME` to your JDK 21 directory before invoking `.\gradlew.bat`.
 
+When working in a separate Git worktree on Windows, copy `local.properties` from the main checkout so Gradle finds the Android SDK. Before running `git worktree remove`, clear `app/build` (via `.\gradlew.bat clean` or `robocopy <emptyDir> <worktree> /MIR`) so nested Gradle output paths do not fail with `Filename too long` (`MAX_PATH`).
+
 From the repository root, run one JVM class while you work. This example reruns the Robolectric cursor test on API 36. A targeted run should take at most 15 seconds once Gradle is warm.
 
 ```powershell

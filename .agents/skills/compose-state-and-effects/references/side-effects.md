@@ -23,6 +23,7 @@ Composable bodies render; external work belongs to the smallest effect whose lif
 | Suspending, deferred, or keyed work | `LaunchedEffect(keys...)` |
 | Suspend work caused by a user event | `rememberCoroutineScope()` |
 | Turn snapshot reads into a Flow | `snapshotFlow { ... }` in `LaunchedEffect` |
+| Unbounded looping animation (pulsing dot, count-up arc) | `rememberInfiniteTransition()` (read in Draw phase) |
 
 ```kotlin
 import androidx.compose.runtime.getValue // required by `by`; add setValue for `var`
@@ -48,3 +49,4 @@ DisposableEffect(owner, observer) {
 - `SideEffect` publishes after every successful recomposition; use a keyed `LaunchedEffect` for one-shot work.
 - Use lifecycle-aware state collection on Android where available; use `collectAsState()` where it is not.
 - For focus-derived side work, use a keyed effect or `snapshotFlow`, never an `if` in the composable body.
+- Use `rememberInfiniteTransition` for unbounded looping animations rather than `while (true) { Animatable.animateTo(...) }` so Compose test idle checks (`InfiniteAnimationPolicy`) do not hang; read high-frequency animation values inside `Canvas` / `drawBehind` / `graphicsLayer` (Draw phase) while ticking second-level text at 1 Hz.

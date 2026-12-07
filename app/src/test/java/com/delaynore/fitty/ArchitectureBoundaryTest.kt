@@ -70,6 +70,34 @@ class ArchitectureBoundaryTest {
         )
     }
 
+    @Test
+    fun adHocRoundedCornerShapesAreConfinedToUiThemeShapeKt() {
+        val root = sourceRoot()
+        val roundedShapeCall = Regex("""\bRoundedCornerShape\s*\(""")
+        val violations = root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filterNot { file ->
+                val normalized = file.invariantSeparatorsPath
+                normalized.endsWith("/ui/theme/Shape.kt") ||
+                    normalized.endsWith("/ui/exercises/ExerciseVisuals.kt")
+            }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { index, rawLine ->
+                    val line = rawLine.substringBefore("//")
+                    if (roundedShapeCall.containsMatchIn(line)) {
+                        "${file.name}:${index + 1}: ${rawLine.trim()}"
+                    } else {
+                        null
+                    }
+                }.asSequence()
+            }
+            .toList()
+        assertTrue(
+            "Ad-hoc RoundedCornerShape(...) outside ui/theme/Shape.kt (use MaterialTheme.shapes or CircleShape):\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     private fun sourceRoot(): File =
         listOf(File("src/main/java/com/delaynore/fitty"), File("app/src/main/java/com/delaynore/fitty"))
             .first(File::isDirectory)
