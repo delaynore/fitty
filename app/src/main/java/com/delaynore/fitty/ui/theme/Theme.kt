@@ -118,6 +118,7 @@ internal data class FittyExtendedColors(
     val homeHeroDefaultGradientStart: Color,
     val homeChipRunningBg: Color,
     val calibrationJustRightBg: Color,
+    val calibrationEstimateBoxBg: Color,
     val calibrationErrorCalloutText: Color,
 )
 
@@ -189,6 +190,7 @@ internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
     homeHeroDefaultGradientStart = HomeHeroDefaultGradientStart,
     homeChipRunningBg = HomeChipRunningBg,
     calibrationJustRightBg = CalibrationJustRightBg,
+    calibrationEstimateBoxBg = CalibrationEstimateBoxBg,
     calibrationErrorCalloutText = CalibrationErrorCalloutText,
 )
 

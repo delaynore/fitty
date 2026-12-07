@@ -107,4 +107,130 @@ class WeightCalibrationTest {
         assertTrue(fractionalReps is CalibrationTrialParseResult.Invalid)
         assertNotNull((fractionalReps as CalibrationTrialParseResult.Invalid).errors.repetitions)
     }
+
+    @Test
+    fun repMaxCalibrationBlocksAboveFifteenRepsForAllFormulas() {
+        OneRmFormula.entries.forEach { formula ->
+            val result = evaluateRepMaxCalibration(
+                weightText = "60",
+                repetitionsText = "16",
+                goal = ExerciseGoal.Repetitions(8, 12),
+                formula = formula,
+            )
+            assertEquals(RepMaxCalibrationResult.TooManyReps(16), result)
+        }
+
+        // Also blocks >15 reps even when weight is empty so warning appears immediately.
+        val emptyWeightOverCap = evaluateRepMaxCalibration(
+            weightText = "",
+            repetitionsText = "20",
+            goal = null,
+            formula = OneRmFormula.EPLEY,
+        )
+        assertEquals(RepMaxCalibrationResult.TooManyReps(20), emptyWeightOverCap)
+
+        // Exactly 15 reps is still allowed.
+        val atCap = evaluateRepMaxCalibration(
+            weightText = "50",
+            repetitionsText = "15",
+            goal = ExerciseGoal.Repetitions(10),
+            formula = OneRmFormula.EPLEY,
+        )
+        assertTrue(atCap is RepMaxCalibrationResult.Estimate)
+        val estimate = atCap as RepMaxCalibrationResult.Estimate
+        // Epley: 1RM = 50 * (1 + 15/30) = 75.0; work(10 + 2 = 12) = 75 / (1 + 12/30) = 53.5714...
+        assertEquals(75.0, estimate.oneRmKg, 1e-4)
+        assertEquals(53.5714, estimate.workingWeightKg, 1e-4)
+        assertEquals(10, estimate.targetRepetitions)
+    }
+
+    @Test
+    fun repMaxCalibrationUsesWeightAsOneRmAtSingleRepAcrossAllFormulas() {
+        val expectedWorkingForTen = mapOf(
+            OneRmFormula.EPLEY to 71.4286,
+            OneRmFormula.BRZYCKI to 69.4444,
+            OneRmFormula.OCONNER to 76.9231,
+            OneRmFormula.LOMBARDI to 77.9977,
+            OneRmFormula.LANDER to 69.2452,
+            OneRmFormula.MAYHEW to 73.8562,
+            OneRmFormula.WATHAN to 70.6736,
+        )
+
+        expectedWorkingForTen.forEach { (formula, expectedWorking) ->
+            val result = evaluateRepMaxCalibration(
+                weightText = "100",
+                repetitionsText = "1",
+                goal = ExerciseGoal.Repetitions(10),
+                formula = formula,
+            )
+            assertTrue("Expected Estimate for ${formula.name}", result is RepMaxCalibrationResult.Estimate)
+            val estimate = result as RepMaxCalibrationResult.Estimate
+            assertEquals("1RM must equal weight for 1 rep (${formula.name})", 100.0, estimate.oneRmKg, 1e-9)
+            assertEquals("Working weight mismatch (${formula.name})", expectedWorking, estimate.workingWeightKg, 1e-3)
+            assertEquals(10, estimate.targetRepetitions)
+            assertEquals(formula, estimate.formula)
+        }
+    }
+
+    @Test
+    fun repMaxCalibrationInvertsToTargetPlusTwoForAllSevenFormulasAndDefaultsUnsetGoalToTen() {
+        // 60 kg × 8 reps under unset goal (defaults to target = 10 -> inverted at 12 reps).
+        val expectedWorking = mapOf(
+            OneRmFormula.EPLEY to 54.2857,
+            OneRmFormula.BRZYCKI to 51.7241,
+            OneRmFormula.OCONNER to 55.3846,
+            OneRmFormula.LOMBARDI to 57.6159,
+            OneRmFormula.LANDER to 51.9793,
+            OneRmFormula.MAYHEW to 55.9621,
+            OneRmFormula.WATHAN to 54.1379,
+        )
+
+        expectedWorking.forEach { (formula, expected) ->
+            val result = evaluateRepMaxCalibration(
+                weightText = "60",
+                repetitionsText = "8",
+                goal = null,
+                formula = formula,
+            )
+            assertTrue("Expected Estimate for ${formula.name}", result is RepMaxCalibrationResult.Estimate)
+            val estimate = result as RepMaxCalibrationResult.Estimate
+            assertEquals(10, estimate.targetRepetitions)
+            assertEquals("Working weight mismatch for ${formula.name}", expected, estimate.workingWeightKg, 1e-3)
+        }
+
+        // Range goal 8-12 uses upper bound 12 (inverted at 14 reps):
+        // Epley: 60 * (1 + 8/30) = 76.0; 76.0 / (1 + 14/30) = 51.8182
+        val rangeResult = evaluateRepMaxCalibration(
+            weightText = "60,0",
+            repetitionsText = "8",
+            goal = ExerciseGoal.Repetitions(8, 12),
+            formula = OneRmFormula.EPLEY,
+        )
+        assertTrue(rangeResult is RepMaxCalibrationResult.Estimate)
+        val rangeEstimate = rangeResult as RepMaxCalibrationResult.Estimate
+        assertEquals(12, rangeEstimate.targetRepetitions)
+        assertEquals(76.0, rangeEstimate.oneRmKg, 1e-4)
+        assertEquals(51.8182, rangeEstimate.workingWeightKg, 1e-4)
+        assertEquals(51.82, rangeEstimate.roundedWorkingWeightKg, 1e-9)
+    }
+
+    @Test
+    fun repMaxCalibrationReturnsIncompleteForMissingOrNonPositiveInputs() {
+        assertEquals(
+            RepMaxCalibrationResult.Incomplete,
+            evaluateRepMaxCalibration("", "8", null, OneRmFormula.EPLEY),
+        )
+        assertEquals(
+            RepMaxCalibrationResult.Incomplete,
+            evaluateRepMaxCalibration("0", "8", null, OneRmFormula.EPLEY),
+        )
+        assertEquals(
+            RepMaxCalibrationResult.Incomplete,
+            evaluateRepMaxCalibration("60", "", null, OneRmFormula.EPLEY),
+        )
+        assertEquals(
+            RepMaxCalibrationResult.Incomplete,
+            evaluateRepMaxCalibration("60", "0", null, OneRmFormula.EPLEY),
+        )
+    }
 }

@@ -3,9 +3,11 @@ package com.delaynore.fitty.domain
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import kotlin.math.round
 
 internal const val DEFAULT_CALIBRATION_TARGET_RANGE = "8–12"
 internal const val DEFAULT_CALIBRATION_FORMULA_TARGET_REPS = 10
+internal const val MAX_CALIBRATION_REPS = 15
 
 private val calibrationWeightPattern = Regex("[0-9]+([.,][0-9]{1,4})?")
 
@@ -32,6 +34,23 @@ internal sealed interface CalibrationTrialParseResult {
     data class Valid(val values: CalibrationTrialValues) : CalibrationTrialParseResult
     data class Invalid(val errors: CalibrationTrialErrors) : CalibrationTrialParseResult
 }
+
+internal sealed interface RepMaxCalibrationResult {
+    data object Incomplete : RepMaxCalibrationResult
+    data class TooManyReps(val repetitions: Int) : RepMaxCalibrationResult
+    data class Estimate(
+        val oneRmKg: Double,
+        val workingWeightKg: Double,
+        val targetRepetitions: Int,
+        val formula: OneRmFormula,
+    ) : RepMaxCalibrationResult {
+        val roundedWorkingWeightKg: Double
+            get() = roundCalibrationWeightKg(workingWeightKg)
+    }
+}
+
+internal fun roundCalibrationWeightKg(weightKg: Double): Double =
+    round(weightKg * 100.0) / 100.0
 
 internal fun canCalibrateExercise(
     exercise: WorkoutExercise,
@@ -87,5 +106,53 @@ internal fun parseCalibrationTrial(
             weight = if (weight == null) "Введи вес, например 20" else null,
             repetitions = if (reps == null) "Целое число от 1" else null,
         ),
+    )
+}
+
+internal fun evaluateRepMaxCalibration(
+    weightText: String,
+    repetitionsText: String,
+    goal: ExerciseGoal?,
+    formula: OneRmFormula,
+): RepMaxCalibrationResult {
+    val reps = parseCalibrationRepetitions(repetitionsText) ?: return RepMaxCalibrationResult.Incomplete
+    if (reps > MAX_CALIBRATION_REPS) {
+        return RepMaxCalibrationResult.TooManyReps(reps)
+    }
+    val weight = parseCalibrationWeightKg(weightText)?.takeIf { it > 0.0 }
+        ?: return RepMaxCalibrationResult.Incomplete
+    val targetReps = resolveCalibrationTargetReps(goal).formulaTargetReps
+    return calculateRepMaxCalibration(
+        weightKg = weight,
+        repetitions = reps,
+        targetReps = targetReps,
+        formula = formula,
+    )
+}
+
+internal fun calculateRepMaxCalibration(
+    weightKg: Double,
+    repetitions: Int,
+    targetReps: Int,
+    formula: OneRmFormula,
+): RepMaxCalibrationResult {
+    if (repetitions > MAX_CALIBRATION_REPS) {
+        return RepMaxCalibrationResult.TooManyReps(repetitions)
+    }
+    if (!weightKg.isFinite() || weightKg <= 0.0 || repetitions < 1 || targetReps < 1) {
+        return RepMaxCalibrationResult.Incomplete
+    }
+    val oneRm = formula.calculateOneRm(weightKg = weightKg, reps = repetitions)
+        ?: return RepMaxCalibrationResult.Incomplete
+    val workingWeight = formula.estimateWorkingWeight(
+        weightKg = weightKg,
+        reps = repetitions,
+        targetReps = targetReps,
+    ) ?: return RepMaxCalibrationResult.Incomplete
+    return RepMaxCalibrationResult.Estimate(
+        oneRmKg = oneRm,
+        workingWeightKg = workingWeight,
+        targetRepetitions = targetReps,
+        formula = formula,
     )
 }

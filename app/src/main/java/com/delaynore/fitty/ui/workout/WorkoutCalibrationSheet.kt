@@ -21,16 +21,21 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -52,33 +57,63 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.domain.CalibrationTargetReps
+import com.delaynore.fitty.domain.MAX_CALIBRATION_REPS
+import com.delaynore.fitty.domain.OneRmFormula
+import com.delaynore.fitty.domain.RepMaxCalibrationResult
+import com.delaynore.fitty.domain.evaluateRepMaxCalibration
+import com.delaynore.fitty.domain.parseCalibrationRepetitions
+import com.delaynore.fitty.domain.parseCalibrationWeightKg
 import com.delaynore.fitty.domain.resolveCalibrationTargetReps
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittySheetHandle
+import com.delaynore.fitty.ui.FittyUndoSnackbar
+import com.delaynore.fitty.ui.OneRmFormulaOptionCard
+import com.delaynore.fitty.ui.displayName
+import com.delaynore.fitty.ui.formatEstimatedWeight
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 private const val DISMISS_VELOCITY_PX = 800f
+private const val SNACKBAR_DISMISS_VELOCITY_PX = 400f
 
 @Composable
 internal fun WorkoutCalibrationSheet(
     exercise: WorkoutExercise,
     state: WeightCalibrationSheetState,
+    formula: OneRmFormula,
     saving: Boolean,
     error: String?,
+    onSelectMode: (CalibrationMode) -> Unit,
     onWeightChange: (String) -> Unit,
     onRepsChange: (String) -> Unit,
     onTooLight: () -> Unit,
     onJustRight: () -> Unit,
     onTooHeavy: () -> Unit,
+    onRepMaxWeightChange: (String) -> Unit,
+    onRepMaxRepsChange: (String) -> Unit,
+    onOpenFormulaPicker: () -> Unit,
+    onCloseFormulaPicker: () -> Unit,
+    onSelectFormula: (OneRmFormula) -> Unit,
+    onApplyRepMaxEstimate: () -> Unit,
     onOpenReplacement: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(enabled = !saving, onBack = onDismiss)
+    BackHandler(enabled = !saving) {
+        if (state.formulaPickerOpen) {
+            onCloseFormulaPicker()
+        } else {
+            onDismiss()
+        }
+    }
 
     val density = LocalDensity.current
     val dismissThresholdPx = with(density) { 56.dp.toPx() }
     var dragOffsetPx by remember(state.exerciseId) { mutableFloatStateOf(0f) }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(state.exerciseId, state.mode, state.formulaPickerOpen) {
+        scrollState.scrollTo(0)
+    }
     val dragState = rememberDraggableState { delta ->
         if (!saving) {
             dragOffsetPx = (dragOffsetPx + delta).coerceAtLeast(0f)
@@ -145,68 +180,103 @@ internal fun WorkoutCalibrationSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(scrollState)
                             .navigationBarsPadding()
                             .padding(horizontal = 20.dp)
                             .padding(bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "Подобрать рабочий вес",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .semantics { heading() },
+                        if (state.formulaPickerOpen) {
+                            CalibrationFormulaPickerContent(
+                                state = state,
+                                selectedFormula = formula,
+                                targetReps = targetReps,
+                                saving = saving,
+                                onSelectFormula = onSelectFormula,
+                                onBack = onCloseFormulaPicker,
                             )
-                            IconButton(
-                                onClick = onDismiss,
-                                enabled = !saving,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .semantics { contentDescription = "Закрыть" }
-                                    .testTag("calibration-close-button"),
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "✕",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = "Подобрать рабочий вес",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .semantics { heading() },
+                                )
+                                IconButton(
+                                    onClick = onDismiss,
+                                    enabled = !saving,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .semantics { contentDescription = "Закрыть" }
+                                        .testTag("calibration-close-button"),
+                                ) {
+                                    Text(
+                                        text = "✕",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+
+                            CalibrationModeSwitch(
+                                mode = state.mode,
+                                saving = saving,
+                                onSelectMode = onSelectMode,
+                            )
+
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = CircleShape,
+                                modifier = Modifier.testTag("calibration-target-guideline"),
+                            ) {
+                                Text(
+                                    text = if (targetReps.isDefaultGuideline) {
+                                        "Ориентир: ${targetReps.displayText} повт."
+                                    } else {
+                                        "Цель дня: ${targetReps.displayText} повт."
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }
-                        }
 
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface,
-                            shape = CircleShape,
-                            modifier = Modifier.testTag("calibration-target-guideline"),
-                        ) {
-                            Text(
-                                text = if (targetReps.isDefaultGuideline) {
-                                    "Ориентир: ${targetReps.displayText} повт."
-                                } else {
-                                    "Цель дня: ${targetReps.displayText} повт."
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
+                            when (state.mode) {
+                                CalibrationMode.FEEL -> {
+                                    CalibrationFeelContent(
+                                        state = state,
+                                        saving = saving,
+                                        onWeightChange = onWeightChange,
+                                        onRepsChange = onRepsChange,
+                                        onTooLight = onTooLight,
+                                        onJustRight = onJustRight,
+                                        onTooHeavy = onTooHeavy,
+                                        onOpenReplacement = onOpenReplacement,
+                                    )
+                                }
+                                CalibrationMode.REP_MAX -> {
+                                    CalibrationRepMaxContent(
+                                        exercise = exercise,
+                                        state = state,
+                                        formula = formula,
+                                        targetReps = targetReps,
+                                        saving = saving,
+                                        onWeightChange = onRepMaxWeightChange,
+                                        onRepsChange = onRepMaxRepsChange,
+                                        onOpenFormulaPicker = onOpenFormulaPicker,
+                                        onSwitchToFeel = { onSelectMode(CalibrationMode.FEEL) },
+                                        onApplyEstimate = onApplyRepMaxEstimate,
+                                    )
+                                }
+                            }
                         }
-
-                        CalibrationFeelContent(
-                            state = state,
-                            saving = saving,
-                            onWeightChange = onWeightChange,
-                            onRepsChange = onRepsChange,
-                            onTooLight = onTooLight,
-                            onJustRight = onJustRight,
-                            onTooHeavy = onTooHeavy,
-                            onOpenReplacement = onOpenReplacement,
-                        )
 
                         if (error != null) {
                             Text(
@@ -220,6 +290,456 @@ internal fun WorkoutCalibrationSheet(
             }
         }
     }
+}
+
+@Composable
+private fun CalibrationModeSwitch(
+    mode: CalibrationMode,
+    saving: Boolean,
+    onSelectMode: (CalibrationMode) -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = CircleShape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectableGroup()
+            .testTag("calibration-mode-switch"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val feelSelected = mode == CalibrationMode.FEEL
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 36.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (feelSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    )
+                    .selectable(
+                        selected = feelSelected,
+                        enabled = !saving,
+                        role = Role.Tab,
+                        onClick = { onSelectMode(CalibrationMode.FEEL) },
+                    )
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .testTag("calibration-mode-feel"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "По ощущениям",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (feelSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = CircleShape,
+                    ) {
+                        Text(
+                            text = "Рек.",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+
+            val repMaxSelected = mode == CalibrationMode.REP_MAX
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 36.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (repMaxSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    )
+                    .selectable(
+                        selected = repMaxSelected,
+                        enabled = !saving,
+                        role = Role.Tab,
+                        onClick = { onSelectMode(CalibrationMode.REP_MAX) },
+                    )
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .testTag("calibration-mode-rep-max"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "По повторениям",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (repMaxSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalibrationRepMaxContent(
+    exercise: WorkoutExercise,
+    state: WeightCalibrationSheetState,
+    formula: OneRmFormula,
+    targetReps: CalibrationTargetReps,
+    saving: Boolean,
+    onWeightChange: (String) -> Unit,
+    onRepsChange: (String) -> Unit,
+    onOpenFormulaPicker: () -> Unit,
+    onSwitchToFeel: () -> Unit,
+    onApplyEstimate: () -> Unit,
+) {
+    val result = remember(state.repMaxWeight, state.repMaxReps, exercise.goal, formula) {
+        evaluateRepMaxCalibration(
+            weightText = state.repMaxWeight,
+            repetitionsText = state.repMaxReps,
+            goal = exercise.goal,
+            formula = formula,
+        )
+    }
+    val overCap = result is RepMaxCalibrationResult.TooManyReps
+    val estimate = result as? RepMaxCalibrationResult.Estimate
+
+    Text(
+        text = "Один чистый подход до потери техники (не выше $MAX_CALIBRATION_REPS повт.). Замер не попадёт в историю — подставим ориентир в строку 1.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        DraftTextField(
+            value = state.repMaxWeight,
+            onValueChange = onWeightChange,
+            resetKey = Triple(state.exerciseId, state.mode, state.draftResetVersion),
+            enabled = !saving,
+            label = {
+                Text(
+                    text = "Вес, кг",
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            },
+            placeholder = { Text("—") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Decimal,
+                imeAction = ImeAction.Next,
+            ),
+            centeredNumeric = true,
+            highlightedBorder = state.repMaxWeight.isNotBlank(),
+            modifier = Modifier
+                .weight(1f)
+                .testTag("calibration-repmax-weight"),
+        )
+        DraftTextField(
+            value = state.repMaxReps,
+            onValueChange = onRepsChange,
+            resetKey = Triple(state.exerciseId, state.mode, state.draftResetVersion),
+            enabled = !saving,
+            label = {
+                Text(
+                    text = "Повторения (до $MAX_CALIBRATION_REPS)",
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            },
+            placeholder = { Text("—") },
+            singleLine = true,
+            isError = overCap,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+            ),
+            centeredNumeric = true,
+            highlightedBorder = state.repMaxReps.isNotBlank(),
+            modifier = Modifier
+                .weight(1f)
+                .testTag("calibration-repmax-reps"),
+        )
+    }
+
+    Surface(
+        onClick = onOpenFormulaPicker,
+        enabled = !saving,
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("calibration-formula-trigger"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Формула: ${formula.displayName}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                val oneRmLabel = estimate?.let { "${formatEstimatedWeight(it.oneRmKg)} кг" } ?: "—"
+                Text(
+                    text = "1RM ≈ $oneRmLabel · пересчёт под цель + ${OneRmFormula.WORKING_WEIGHT_REP_BUFFER}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = "Сменить",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+
+    if (overCap) {
+        Surface(
+            color = FittyTheme.colors.amberContainer,
+            border = BorderStroke(1.dp, FittyTheme.colors.amberBorder),
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("calibration-repmax-over-cap-callout"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Выше $MAX_CALIBRATION_REPS повторений формула 1RM неточна — возьмите вес тяжелее или перейдите в подбор «По ощущениям».",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FittyTheme.colors.onAmberContainer,
+                )
+                OutlinedButton(
+                    onClick = onSwitchToFeel,
+                    enabled = !saving,
+                    border = BorderStroke(1.dp, FittyTheme.colors.amberBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 42.dp)
+                        .testTag("calibration-switch-to-feel"),
+                ) {
+                    Text(
+                        text = "Перейти «По ощущениям»",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = FittyTheme.colors.onAmberContainer,
+                    )
+                }
+            }
+        }
+    } else {
+        Surface(
+            color = FittyTheme.colors.calibrationEstimateBoxBg,
+            border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("calibration-repmax-estimate-box"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        Text(
+                            text = estimate?.let { "≈ ${formatEstimatedWeight(it.workingWeightKg)}" } ?: "—",
+                            style = FittyTheme.typography.displayMedium,
+                            color = if (estimate != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                FittyTheme.colors.textDim
+                            },
+                            modifier = Modifier.testTag("calibration-repmax-estimate-value"),
+                        )
+                        Text(
+                            text = "кг × ${targetReps.formulaTargetReps}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                    }
+                    Text(
+                        text = "округлите к снаряду",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+                Button(
+                    onClick = onApplyEstimate,
+                    enabled = estimate != null && !saving,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .testTag("calibration-repmax-apply"),
+                ) {
+                    Text(
+                        text = "Подставить ориентир в подход 1",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalibrationFormulaPickerContent(
+    state: WeightCalibrationSheetState,
+    selectedFormula: OneRmFormula,
+    targetReps: CalibrationTargetReps,
+    saving: Boolean,
+    onSelectFormula: (OneRmFormula) -> Unit,
+    onBack: () -> Unit,
+) {
+    val parsedWeight = remember(state.repMaxWeight) {
+        parseCalibrationWeightKg(state.repMaxWeight)?.takeIf { it > 0.0 }
+    }
+    val parsedReps = remember(state.repMaxReps) {
+        parseCalibrationRepetitions(state.repMaxReps)?.takeIf { it in 1..MAX_CALIBRATION_REPS }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = "Формула расчёта 1RM",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
+        )
+        TextButton(
+            onClick = onBack,
+            enabled = !saving,
+            modifier = Modifier.testTag("calibration-formula-back"),
+        ) {
+            Text(
+                text = "Назад",
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+
+    Text(
+        text = "Изменение здесь обновит формулу и в Настройках.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        OneRmFormula.entries.forEach { formula ->
+            val previewKg = if (parsedWeight != null && parsedReps != null) {
+                formula.estimateWorkingWeight(
+                    weightKg = parsedWeight,
+                    reps = parsedReps,
+                    targetReps = targetReps.formulaTargetReps,
+                )
+            } else {
+                null
+            }
+            OneRmFormulaOptionCard(
+                formula = formula,
+                selected = formula == selectedFormula,
+                estimatedWeightKg = previewKg,
+                onClick = { if (!saving) onSelectFormula(formula) },
+                modifier = Modifier.testTag("calibration-formula-${formula.name}"),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CalibrationEstimateSnackbar(
+    snackbar: CalibrationSnackbar,
+    saving: Boolean,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 28.dp.toPx() }
+    var dragOffsetPx by remember(snackbar.key) { mutableFloatStateOf(0f) }
+    val dragState = rememberDraggableState { delta ->
+        dragOffsetPx = (dragOffsetPx + delta).coerceAtLeast(0f)
+    }
+
+    FittyUndoSnackbar(
+        undoKey = snackbar.key,
+        message = snackbar.message,
+        actionLabel = "Сбросить",
+        actionContentDescription = "Сбросить ориентир",
+        enabled = !saving,
+        durationMillis = CALIBRATION_SNACKBAR_DURATION_MS,
+        maxLines = 2,
+        onUndo = onReset,
+        modifier = modifier
+            .graphicsLayer { translationY = dragOffsetPx }
+            .draggable(
+                state = dragState,
+                orientation = Orientation.Vertical,
+                onDragStopped = { velocity ->
+                    if (dragOffsetPx >= dismissThresholdPx || velocity > SNACKBAR_DISMISS_VELOCITY_PX) {
+                        dragOffsetPx = 0f
+                        onDismiss()
+                    } else {
+                        dragOffsetPx = 0f
+                    }
+                },
+            )
+            .testTag("calibration-estimate-snackbar"),
+    )
 }
 
 @Composable

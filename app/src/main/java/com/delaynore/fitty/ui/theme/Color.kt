@@ -107,4 +107,5 @@ internal val HomeChipRunningBg = Color(0xFF172213)
 
 // Weight calibration surface tokens
 internal val CalibrationJustRightBg = Color(0xFF162010)
+internal val CalibrationEstimateBoxBg = Color(0xFF151E0F)
 internal val CalibrationErrorCalloutText = Color(0xFFFFD6D2)

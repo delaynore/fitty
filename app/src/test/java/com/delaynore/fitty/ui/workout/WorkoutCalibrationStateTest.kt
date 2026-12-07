@@ -11,13 +11,17 @@ import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
+import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.SessionLighteningMode
+import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutTimerStore
 import com.delaynore.fitty.domain.WorkoutTimersSnapshot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -297,6 +301,206 @@ class WorkoutCalibrationStateTest {
         runCurrent()
         assertNull(restarted.uiState.value.calibration)
         assertTrue(requireNotNull(restarted.uiState.value.session).exercises[0].sets.isEmpty())
+    }
+
+    @Test
+    fun oneRmFormulaSyncsBidirectionallyWithPreferencesStore() = runTest {
+        val exercise = WorkoutExercise(
+            id = 1L,
+            name = "Жим гантелей",
+            sets = emptyList(),
+            goal = ExerciseGoal.Repetitions(8, 12),
+            catalogExerciseId = "dumbbell-press",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val day = WorkoutSession(WorkoutSummary(0L, "Силовая", "День А", null), listOf(exercise))
+        val workouts = FakeWorkoutsRepository(mapOf(10L to day))
+        val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(oneRmFormula = OneRmFormula.OCONNER))
+        val active = ActiveWorkoutState(
+            workouts, 1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, prefs,
+        )
+        val sessionId = requireNotNull(workouts.startWorkout(10L))
+        active.open(sessionId)
+        runCurrent()
+
+        assertEquals(OneRmFormula.OCONNER, active.uiState.value.oneRmFormula)
+
+        val currentEx = requireNotNull(active.uiState.value.session).exercises.single()
+        active.openCalibration(currentEx)
+        active.selectCalibrationMode(CalibrationMode.REP_MAX)
+        active.openCalibrationFormulaPicker()
+        assertTrue(active.uiState.value.calibration?.formulaPickerOpen == true)
+
+        active.setOneRmFormula(OneRmFormula.BRZYCKI)
+        runCurrent()
+        assertEquals(OneRmFormula.BRZYCKI, active.uiState.value.oneRmFormula)
+        assertEquals(OneRmFormula.BRZYCKI, prefs.preferences.value.oneRmFormula)
+        assertFalse(active.uiState.value.calibration?.formulaPickerOpen == true)
+
+        // Updating externally (as Settings would) reflects in active workout state.
+        prefs.update { it.copy(oneRmFormula = OneRmFormula.WATHAN) }
+        runCurrent()
+        assertEquals(OneRmFormula.WATHAN, active.uiState.value.oneRmFormula)
+    }
+
+    @Test
+    fun applyCalibrationEstimatePrefillsRowOneAndShowsAutoHidingSnackbarWithoutLoggingHistory() = runTest {
+        val exercise = WorkoutExercise(
+            id = 1L,
+            name = "Жим гантелей",
+            sets = emptyList(),
+            goal = null, // Unset day target -> defaults to target = 10
+            catalogExerciseId = "dumbbell-press",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val day = WorkoutSession(WorkoutSummary(0L, "Силовая", "День А", null), listOf(exercise))
+        val workouts = FakeWorkoutsRepository(mapOf(10L to day))
+        val active = ActiveWorkoutState(
+            workouts, 1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
+        )
+        val sessionId = requireNotNull(workouts.startWorkout(10L))
+        active.open(sessionId)
+        runCurrent()
+
+        val currentEx = requireNotNull(active.uiState.value.session).exercises.single()
+        // Seed a partial draft on row 1 to ensure applying an estimate clears it cleanly.
+        active.changeDraft(currentEx, 1, SetInputField.Weight, "40")
+        assertEquals("40", active.uiState.value.rows(currentEx.id).inputs[1]?.weight)
+
+        active.openCalibration(currentEx)
+        assertEquals(CalibrationMode.FEEL, active.uiState.value.calibration?.mode)
+        active.selectCalibrationMode(CalibrationMode.REP_MAX)
+        active.changeCalibrationRepMaxWeight("60")
+        active.changeCalibrationRepMaxReps("8")
+        active.submitCalibrationRepMaxEstimate(currentEx)
+        runCurrent()
+
+        val state = active.uiState.value
+        assertNull(state.calibration)
+        assertTrue(requireNotNull(state.session).exercises.single().sets.isEmpty())
+        assertNull(state.rows(currentEx.id).inputs[1])
+        val row1Suggestion = requireNotNull(state.suggestionFor(currentEx, 1))
+        assertEquals("54,29", row1Suggestion.weight)
+        assertEquals("10", row1Suggestion.measure)
+        val snackbar = requireNotNull(state.calibrationSnackbar)
+        assertEquals("Ориентир ≈ 54,29 кг × 10 в подходе 1 · замер не записан", snackbar.message)
+
+        // Snackbar auto-hides after duration while row-1 suggestion remains available.
+        advanceTimeBy(CALIBRATION_SNACKBAR_DURATION_MS + 1L)
+        runCurrent()
+        assertNull(active.uiState.value.calibrationSnackbar)
+        assertEquals("54,29", active.uiState.value.suggestionFor(currentEx, 1)?.weight)
+    }
+
+    @Test
+    fun resetCalibrationEstimateClearsSuggestionDismissesSnackbarAndReopensRepMaxTab() = runTest {
+        val exercise = WorkoutExercise(
+            id = 1L,
+            name = "Жим гантелей",
+            sets = emptyList(),
+            goal = ExerciseGoal.Repetitions(8, 12),
+            catalogExerciseId = "dumbbell-press",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val day = WorkoutSession(WorkoutSummary(0L, "Силовая", "День А", null), listOf(exercise))
+        val workouts = FakeWorkoutsRepository(mapOf(10L to day))
+        val active = ActiveWorkoutState(
+            workouts, 1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
+        )
+        val sessionId = requireNotNull(workouts.startWorkout(10L))
+        active.open(sessionId)
+        runCurrent()
+
+        val currentEx = requireNotNull(active.uiState.value.session).exercises.single()
+        active.openCalibration(currentEx)
+        active.selectCalibrationMode(CalibrationMode.REP_MAX)
+        active.changeCalibrationRepMaxWeight("60")
+        active.changeCalibrationRepMaxReps("8")
+        active.submitCalibrationRepMaxEstimate(currentEx)
+        runCurrent()
+
+        assertNotNull(active.uiState.value.suggestionFor(currentEx, 1))
+        assertNotNull(active.uiState.value.calibrationSnackbar)
+
+        active.resetCalibrationEstimate(currentEx.id)
+        runCurrent()
+
+        val state = active.uiState.value
+        assertNull(state.suggestionFor(currentEx, 1))
+        assertNull(state.calibrationSnackbar)
+        val reopened = requireNotNull(state.calibration)
+        assertEquals(currentEx.id, reopened.exerciseId)
+        assertEquals(CalibrationMode.REP_MAX, reopened.mode)
+        assertEquals("60", reopened.repMaxWeight)
+        assertEquals("8", reopened.repMaxReps)
+    }
+
+    @Test
+    fun manualSetOneLogAndReplaceRevertClearCalibratedSuggestionAndSnackbarCleanly() = runTest {
+        val firstEx = WorkoutExercise(
+            id = 1L,
+            name = "Жим гантелей",
+            sets = emptyList(),
+            goal = ExerciseGoal.Repetitions(10),
+            catalogExerciseId = "dumbbell-press",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val secondEx = WorkoutExercise(
+            id = 2L,
+            name = "Тяга гантели",
+            sets = emptyList(),
+            goal = ExerciseGoal.Repetitions(10),
+            catalogExerciseId = "dumbbell-row",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val day = WorkoutSession(WorkoutSummary(0L, "Силовая", "День А", null), listOf(firstEx, secondEx))
+        val workouts = FakeWorkoutsRepository(mapOf(10L to day))
+        val active = ActiveWorkoutState(
+            workouts, 1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
+        )
+        val sessionId = requireNotNull(workouts.startWorkout(10L))
+        active.open(sessionId)
+        runCurrent()
+
+        val ex1 = requireNotNull(active.uiState.value.session).exercises[0]
+        active.applyCalibrationEstimate(ex1, weightKg = 54.2857, targetReps = 10)
+        runCurrent()
+        assertNotNull(active.uiState.value.calibrationSnackbar)
+        assertEquals("54,29", active.uiState.value.suggestionFor(ex1, 1)?.weight)
+
+        // Logging set 1 manually (accepting calibrated suggestion) clears snackbar & calibrated suggestion.
+        active.logSet(sessionId, ex1, 1)
+        runCurrent()
+        val afterLog = active.uiState.value
+        assertNull(afterLog.calibrationSnackbar)
+        assertTrue(ex1.id !in afterLog.calibratedSuggestions)
+        val loggedEx1 = requireNotNull(afterLog.session).exercises[0]
+        assertEquals(listOf(LoggedSet(1, SetResult.WeightAndReps(54.29, 10), id = 1L)), loggedEx1.sets)
+
+        // On second exercise: apply estimate, then replace -> clears suggestion & snackbar.
+        active.selectExercise(1)
+        val ex2 = requireNotNull(active.uiState.value.session).exercises[1]
+        active.applyCalibrationEstimate(ex2, weightKg = 32.5, targetReps = 10)
+        runCurrent()
+        assertNotNull(active.uiState.value.calibrationSnackbar)
+        assertTrue(ex2.id in active.uiState.value.calibratedSuggestions)
+
+        active.replaceExercise(ex2.id, CatalogExercise("cable-row", "Тяга нижнего блока", ExerciseType.WEIGHT_AND_REPS))
+        runCurrent()
+        assertNull(active.uiState.value.calibrationSnackbar)
+        assertTrue(ex2.id !in active.uiState.value.calibratedSuggestions)
+
+        // Apply estimate on replaced exercise, then revert -> clears suggestion & snackbar again.
+        val replacedEx2 = requireNotNull(active.uiState.value.session).exercises[1]
+        active.applyCalibrationEstimate(replacedEx2, weightKg = 40.0, targetReps = 10)
+        runCurrent()
+        assertNotNull(active.uiState.value.calibrationSnackbar)
+        assertTrue(replacedEx2.id in active.uiState.value.calibratedSuggestions)
+
+        active.revertExercise(replacedEx2.id)
+        runCurrent()
+        assertNull(active.uiState.value.calibrationSnackbar)
+        assertTrue(replacedEx2.id !in active.uiState.value.calibratedSuggestions)
     }
 
     private class InMemoryWorkoutTimerStore : WorkoutTimerStore {

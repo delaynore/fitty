@@ -1,6 +1,8 @@
 package com.delaynore.fitty.ui.workout
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -9,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
@@ -19,6 +22,7 @@ import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
+import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.domain.TrainingWeekVariant
@@ -258,9 +262,178 @@ class WorkoutCalibrationUiTest {
         }
     }
 
+    @Test
+    fun segmentedModeSwitchDefaultsToFeelWithRecommendedBadgeAndKeepsRestRingInteractive() {
+        val exercise = WorkoutExercise(
+            id = 1L,
+            name = "Тяга верхнего блока",
+            sets = emptyList(),
+            recommendedSets = 3,
+            goal = ExerciseGoal.Repetitions(8, 12),
+            catalogExerciseId = "lat-pulldown",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        renderSession(listOf(exercise)) { active, _ ->
+            compose.onNodeWithTag("workout-calibrate-chip").performClick()
+            compose.waitForIdle()
+
+            compose.onNodeWithTag("calibration-mode-feel").assertIsDisplayed().assertIsSelected()
+            compose.onNodeWithText("Рек.", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("calibration-mode-rep-max").assertIsDisplayed().assertIsNotSelected()
+
+            // Switch to Rep-max tab -> header and rest timer ring remain visible & interactive.
+            compose.onNodeWithTag("calibration-mode-rep-max").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("calibration-mode-rep-max").assertIsSelected()
+            compose.onNodeWithTag("calibration-mode-feel").assertIsNotSelected()
+            compose.onNodeWithText("Повторения (до 15)", useUnmergedTree = true).assertIsDisplayed()
+
+            compose.onNodeWithTag("workout-exercise-title").assertIsDisplayed()
+            compose.onNodeWithTag("workout-rest-ring").assertIsDisplayed().performClick()
+            compose.waitForIdle()
+            assertNotNull(active.uiState.value.restDeadlineMillis)
+            compose.onNodeWithTag("workout-calibration-sheet").assertIsDisplayed()
+            compose.onNodeWithTag("workout-rest-ring").performClick()
+            compose.waitForIdle()
+            assertNull(active.uiState.value.restDeadlineMillis)
+        }
+    }
+
+    @Test
+    fun repMaxBlocksAboveFifteenRepsAndCanSwitchToFeelMode() {
+        val exercise = WorkoutExercise(
+            id = 1L,
+            name = "Жим гантелей",
+            sets = emptyList(),
+            recommendedSets = 3,
+            goal = ExerciseGoal.Repetitions(10),
+            catalogExerciseId = "dumbbell-press",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        renderSession(listOf(exercise)) { _, _ ->
+            compose.onNodeWithTag("workout-calibrate-chip").performClick()
+            compose.onNodeWithTag("calibration-mode-rep-max").performClick()
+            compose.waitForIdle()
+
+            compose.onNodeWithTag("calibration-repmax-weight").performTextInput("60")
+            compose.onNodeWithTag("calibration-repmax-reps").performTextInput("16")
+            compose.waitForIdle()
+
+            compose.onNodeWithTag("calibration-repmax-over-cap-callout").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("calibration-repmax-apply").assertDoesNotExist()
+
+            compose.onNodeWithText("Перейти «По ощущениям»").performScrollTo().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("calibration-mode-feel").assertIsSelected()
+            compose.onNodeWithTag("calibration-feel-just-right").performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun repMaxFormulaPickerShowsSevenFormulasWithLivePreviewAndSyncsPreferences() {
+        val exercise = WorkoutExercise(
+            id = 1L,
+            name = "Жим гантелей",
+            sets = emptyList(),
+            recommendedSets = 3,
+            goal = null, // Unset target defaults to 10 reps
+            catalogExerciseId = "dumbbell-press",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val preferencesStore = InMemoryWorkoutPreferencesStore()
+        renderSession(
+            exercises = listOf(exercise),
+            preferencesStore = preferencesStore,
+        ) { active, _ ->
+            compose.onNodeWithTag("workout-calibrate-chip").performClick()
+            compose.onNodeWithTag("calibration-mode-rep-max").performClick()
+            compose.onNodeWithTag("calibration-repmax-weight").performTextInput("60")
+            compose.onNodeWithTag("calibration-repmax-reps").performTextInput("8")
+            compose.waitForIdle()
+
+            compose.onNodeWithText("Формула: Эпли", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("1RM ≈ 76 кг · пересчёт под цель + 2", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("≈ 54,29", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("кг × 10", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("округлите к снаряду", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+
+            // Open inline 7-formula picker.
+            compose.onNodeWithTag("calibration-formula-trigger").performScrollTo().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("Формула расчёта 1RM").assertIsDisplayed()
+            compose.onNodeWithText("Изменение здесь обновит формулу и в Настройках.").assertIsDisplayed()
+            OneRmFormula.entries.forEach { formula ->
+                compose.onNodeWithTag("calibration-formula-${formula.name}").performScrollTo().assertIsDisplayed()
+            }
+            compose.onNodeWithText("≈ 51,72 кг", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+
+            // Select Brzycki -> syncs to preferencesStore and immediately recalculates.
+            compose.onNodeWithTag("calibration-formula-BRZYCKI").performScrollTo().performClick()
+            compose.waitForIdle()
+            assertEquals(OneRmFormula.BRZYCKI, preferencesStore.preferences.value.oneRmFormula)
+            assertEquals(OneRmFormula.BRZYCKI, active.uiState.value.oneRmFormula)
+            compose.onNodeWithText("Формула: Бжицки", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("≈ 51,72", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun applyingRepMaxEstimatePrefillsRowOneShowsResetSnackbarAndSupportsResetAndSwipeDismiss() {
+        val exercise = WorkoutExercise(
+            id = 1L,
+            name = "Жим гантелей",
+            sets = emptyList(),
+            recommendedSets = 3,
+            goal = null,
+            catalogExerciseId = "dumbbell-press",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        renderSession(listOf(exercise)) { active, _ ->
+            compose.onNodeWithTag("workout-calibrate-chip").performClick()
+            compose.onNodeWithTag("calibration-mode-rep-max").performClick()
+            compose.onNodeWithTag("calibration-repmax-weight").performTextInput("60")
+            compose.onNodeWithTag("calibration-repmax-reps").performTextInput("8")
+            compose.waitForIdle()
+
+            compose.onNodeWithTag("calibration-repmax-apply").performScrollTo().performClick()
+            compose.waitForIdle()
+
+            // Sheet closes, no set logged to repository, row 1 receives calibrated suggestion, snackbar shown.
+            compose.onNodeWithTag("workout-calibration-sheet").assertDoesNotExist()
+            val updated = requireNotNull(active.uiState.value.session).exercises.single()
+            assertTrue(updated.sets.isEmpty())
+            val row1Suggestion = requireNotNull(active.uiState.value.suggestionFor(updated, 1))
+            assertEquals("54,29", row1Suggestion.weight)
+            assertEquals("10", row1Suggestion.measure)
+            compose.onNodeWithTag("calibration-estimate-snackbar").assertIsDisplayed()
+            compose.onNodeWithText("Ориентир ≈ 54,29 кг × 10 в подходе 1 · замер не записан").assertIsDisplayed()
+            compose.onNodeWithText("Сбросить").assertIsDisplayed()
+
+            // Tap Сбросить -> clears row 1 suggestion, dismisses snackbar, reopens Rep-max tab with preserved inputs.
+            compose.onNodeWithText("Сбросить").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("calibration-estimate-snackbar").assertDoesNotExist()
+            assertNull(active.uiState.value.suggestionFor(updated, 1))
+            compose.onNodeWithTag("workout-calibration-sheet").assertIsDisplayed()
+            compose.onNodeWithTag("calibration-mode-rep-max").assertIsSelected()
+            assertEquals("60", active.uiState.value.calibration?.repMaxWeight)
+            assertEquals("8", active.uiState.value.calibration?.repMaxReps)
+
+            // Re-apply and swipe down snackbar -> dismisses snackbar while keeping row 1 suggestion.
+            compose.onNodeWithTag("calibration-repmax-apply").performScrollTo().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("calibration-estimate-snackbar").assertIsDisplayed()
+            compose.onNodeWithTag("calibration-estimate-snackbar").performTouchInput { swipeDown() }
+            compose.waitForIdle()
+            compose.onNodeWithTag("calibration-estimate-snackbar").assertDoesNotExist()
+            assertEquals("54,29", active.uiState.value.suggestionFor(updated, 1)?.weight)
+        }
+    }
+
     private fun renderSession(
         exercises: List<WorkoutExercise>,
         onOpenReplacement: (Long) -> Unit = {},
+        preferencesStore: InMemoryWorkoutPreferencesStore = InMemoryWorkoutPreferencesStore(),
         assertions: (ActiveWorkoutState, Long) -> Unit,
     ) {
         val session = WorkoutSession(
@@ -269,13 +442,14 @@ class WorkoutCalibrationUiTest {
         )
         val workouts = FakeWorkoutsRepository(mapOf(10L to session))
         val id = requireNotNull(runBlocking { workouts.startWorkout(10L) })
-        renderExistingSession(workouts, id, onOpenReplacement, assertions)
+        renderExistingSession(workouts, id, onOpenReplacement, preferencesStore, assertions)
     }
 
     private fun renderExistingSession(
         workouts: FakeWorkoutsRepository,
         sessionId: Long,
         onOpenReplacement: (Long) -> Unit = {},
+        preferencesStore: InMemoryWorkoutPreferencesStore = InMemoryWorkoutPreferencesStore(),
         assertions: (ActiveWorkoutState, Long) -> Unit,
     ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -287,7 +461,7 @@ class WorkoutCalibrationUiTest {
                 NoTimerSignals,
                 scope,
                 NoopWorkoutTimerStore,
-                InMemoryWorkoutPreferencesStore(),
+                preferencesStore,
             )
             compose.setContent {
                 FittyTheme {
