@@ -1,19 +1,15 @@
 package com.delaynore.fitty.ui.workout
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -24,11 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -50,7 +44,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -69,14 +62,13 @@ import com.delaynore.fitty.domain.parseCalibrationRepetitions
 import com.delaynore.fitty.domain.parseCalibrationWeightKg
 import com.delaynore.fitty.domain.resolveCalibrationTargetReps
 import com.delaynore.fitty.ui.DraftTextField
-import com.delaynore.fitty.ui.FittySheetHandle
+import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FittyUndoSnackbar
 import com.delaynore.fitty.ui.OneRmFormulaOptionCard
 import com.delaynore.fitty.ui.displayName
 import com.delaynore.fitty.ui.formatEstimatedWeight
 import com.delaynore.fitty.ui.theme.FittyTheme
 
-private const val DISMISS_VELOCITY_PX = 800f
 private const val SNACKBAR_DISMISS_VELOCITY_PX = 400f
 
 @Immutable
@@ -116,137 +108,47 @@ internal fun WorkoutCalibrationSheet(
         focus.clearFocus()
         callbacks.onClose()
     }
-    BackHandler(enabled = !saving) {
-        if (state.formulaPickerOpen) {
-            callbacks.onCloseFormulaPicker()
-        } else {
-            dismissSheet()
-        }
-    }
-
-    val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 56.dp.toPx() }
-    var dragOffsetPx by remember(state.exerciseId) { mutableFloatStateOf(0f) }
     val scrollState = rememberScrollState()
     LaunchedEffect(state.exerciseId, state.mode, state.formulaPickerOpen) {
         scrollState.scrollTo(0)
     }
-    val dragState = rememberDraggableState { delta ->
-        if (!saving) {
-            dragOffsetPx = (dragOffsetPx + delta).coerceAtLeast(0f)
-        }
-    }
-
     val targetReps = remember(effectiveGoal) { resolveCalibrationTargetReps(effectiveGoal) }
-    val sheetShape = MaterialTheme.shapes.extraLarge.copy(
-        bottomStart = CornerSize(0.dp),
-        bottomEnd = CornerSize(0.dp),
-    )
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim)
-            .testTag("workout-calibration-overlay"),
+    FittyModalSheet(
+        onDismissRequest = dismissSheet,
+        dismissible = !saving,
+        modifier = modifier,
     ) {
-        val maxSheetHeight = (maxHeight - 24.dp).coerceAtLeast(120.dp)
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clickable(
-                        enabled = !saving,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Button,
-                        onClick = dismissSheet,
-                    )
-                    .semantics { contentDescription = "Закрыть подбор веса" }
-                    .testTag("workout-calibration-scrim"),
-            )
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = maxSheetHeight)
-                    .graphicsLayer { translationY = dragOffsetPx }
-                    .imePadding()
-                    .testTag("workout-calibration-sheet"),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                shape = sheetShape,
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    FittySheetHandle(
-                        modifier = Modifier
-                            .draggable(
-                                state = dragState,
-                                orientation = Orientation.Vertical,
-                                enabled = !saving,
-                                onDragStopped = { velocity ->
-                                    if (dragOffsetPx >= dismissThresholdPx || velocity > DISMISS_VELOCITY_PX) {
-                                        dragOffsetPx = 0f
-                                        dismissSheet()
-                                    } else {
-                                        dragOffsetPx = 0f
-                                    }
-                                },
-                            )
-                            .testTag("workout-calibration-handle"),
-                    )
-                    if (!state.formulaPickerOpen) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
-                                .padding(bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "Подобрать рабочий вес",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .semantics { heading() },
-                            )
-                            IconButton(
-                                onClick = dismissSheet,
-                                enabled = !saving,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .semantics { contentDescription = "Закрыть" }
-                                    .testTag("calibration-close-button"),
-                            ) {
-                                Text(
-                                    text = "✕",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(scrollState)
-                            .navigationBarsPadding()
-                            .padding(horizontal = 20.dp)
-                            .padding(bottom = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (state.formulaPickerOpen) {
-                            CalibrationFormulaPickerContent(
-                                state = state,
-                                selectedFormula = formula,
-                                targetReps = targetReps,
-                                saving = saving,
-                                onSelectFormula = callbacks.onSelectFormula,
-                                onBack = callbacks.onCloseFormulaPicker,
-                            )
-                        } else {
-                            CalibrationModeSwitch(
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(top = 4.dp, bottom = 20.dp)
+                .testTag("workout-calibration-sheet"),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (state.formulaPickerOpen) {
+                CalibrationFormulaPickerContent(
+                    state = state,
+                    selectedFormula = formula,
+                    targetReps = targetReps,
+                    saving = saving,
+                    onSelectFormula = callbacks.onSelectFormula,
+                    onBack = callbacks.onCloseFormulaPicker,
+                )
+            } else {
+                Text(
+                    text = "Подобрать рабочий вес",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { heading() },
+                )
+                CalibrationModeSwitch(
                                 mode = state.mode,
                                 saving = saving,
                                 onSelectMode = callbacks.onSelectMode,
@@ -305,15 +207,12 @@ internal fun WorkoutCalibrationSheet(
                             }
                         }
 
-                        if (error != null) {
-                            Text(
-                                text = error,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                }
+            if (error != null) {
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }

@@ -135,7 +135,7 @@ class WorkoutCalibrationUiTest {
     }
 
     @Test
-    fun calibrationSheetKeepsHeaderAndRestTimerRingVisibleAndInteractive() {
+    fun calibrationSheetOpensAsStandardModalWithDayTargetAndNoCloseCross() {
         val exercise = WorkoutExercise(
             id = 1L,
             name = "Тяга верхнего блока",
@@ -145,32 +145,15 @@ class WorkoutCalibrationUiTest {
             catalogExerciseId = "lat-pulldown",
             type = ExerciseType.WEIGHT_AND_REPS,
         )
-        renderSession(listOf(exercise)) { active, _ ->
+        renderSession(listOf(exercise)) { _, _ ->
             compose.onNodeWithTag("workout-plan-chip", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithTag("workout-calibrate-chip").performClick()
+            compose.waitForIdle()
 
             compose.onNodeWithTag("workout-calibration-sheet").assertIsDisplayed()
+            compose.onNodeWithText("Подобрать рабочий вес").assertIsDisplayed()
             compose.onNodeWithText("Цель дня: 6–10 повт.").assertIsDisplayed()
-            compose.onNodeWithTag("workout-exercise-title").assertIsDisplayed()
-            compose.onNodeWithTag("workout-rest-ring").assertIsDisplayed()
-
-            // Tap rest ring while calibration sheet is open -> starts rest timer without closing sheet.
-            compose.onNodeWithTag("workout-rest-ring").performClick()
-            compose.waitForIdle()
-            assertNotNull(active.uiState.value.restDeadlineMillis)
-            compose.onNodeWithText("ОТДЫХ").assertIsDisplayed()
-            compose.onNodeWithTag("workout-calibration-sheet").assertIsDisplayed()
-
-            // Tap rest ring again -> resets rest timer.
-            compose.onNodeWithTag("workout-rest-ring").performClick()
-            compose.waitForIdle()
-            assertNull(active.uiState.value.restDeadlineMillis)
-            compose.onNodeWithText("СТАРТ").assertIsDisplayed()
-
-            // Long-press rest ring while calibration sheet is open -> opens rest settings sheet.
-            compose.onNodeWithTag("workout-rest-ring").performTouchInput { longClick() }
-            compose.waitForIdle()
-            compose.onNodeWithText("Таймер отдыха").assertIsDisplayed()
+            compose.onNodeWithTag("calibration-close-button").assertDoesNotExist()
         }
     }
 
@@ -235,7 +218,7 @@ class WorkoutCalibrationUiTest {
     }
 
     @Test
-    fun closingSheetViaCloseButtonOrScrimDiscardsEphemeralStateWithoutSaving() {
+    fun closingModalSheetViaSwipeDownDiscardsEphemeralStateWithoutSaving() {
         val exercise = WorkoutExercise(
             id = 1L,
             name = "Жим гантелей",
@@ -247,23 +230,24 @@ class WorkoutCalibrationUiTest {
         )
         renderSession(listOf(exercise)) { active, _ ->
             compose.onNodeWithTag("workout-calibrate-chip").performClick()
+            compose.waitForIdle()
             compose.onNodeWithTag("calibration-feel-weight").performTextInput("20")
-            compose.onNodeWithTag("calibration-close-button").performClick()
+            compose.onNodeWithTag("workout-calibration-sheet").performTouchInput {
+                swipeDown(startY = top + height * 0.1f, endY = bottom, durationMillis = 150)
+            }
             compose.waitForIdle()
             compose.onNodeWithTag("workout-calibration-sheet").assertDoesNotExist()
             assertTrue(requireNotNull(active.uiState.value.session).exercises.single().sets.isEmpty())
 
-            // Re-open -> previous trial input was discarded; scrim tap also dismisses.
+            // Re-open -> previous trial input was discarded.
             compose.onNodeWithTag("workout-calibrate-chip").performClick()
-            assertEquals("", active.uiState.value.calibration?.feelWeight)
-            compose.onNodeWithTag("workout-calibration-scrim").performClick()
             compose.waitForIdle()
-            compose.onNodeWithTag("workout-calibration-sheet").assertDoesNotExist()
+            assertEquals("", active.uiState.value.calibration?.feelWeight)
         }
     }
 
     @Test
-    fun segmentedModeSwitchDefaultsToFeelWithRecommendedBadgeAndKeepsRestRingInteractive() {
+    fun segmentedModeSwitchDefaultsToFeelWithRecommendedBadgeAndSwitchesToRepMax() {
         val exercise = WorkoutExercise(
             id = 1L,
             name = "Тяга верхнего блока",
@@ -273,7 +257,7 @@ class WorkoutCalibrationUiTest {
             catalogExerciseId = "lat-pulldown",
             type = ExerciseType.WEIGHT_AND_REPS,
         )
-        renderSession(listOf(exercise)) { active, _ ->
+        renderSession(listOf(exercise)) { _, _ ->
             compose.onNodeWithTag("workout-calibrate-chip").performClick()
             compose.waitForIdle()
 
@@ -281,21 +265,11 @@ class WorkoutCalibrationUiTest {
             compose.onNodeWithText("Рек.", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithTag("calibration-mode-rep-max").assertIsDisplayed().assertIsNotSelected()
 
-            // Switch to Rep-max tab -> header and rest timer ring remain visible & interactive.
             compose.onNodeWithTag("calibration-mode-rep-max").performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("calibration-mode-rep-max").assertIsSelected()
             compose.onNodeWithTag("calibration-mode-feel").assertIsNotSelected()
             compose.onNodeWithText("Повторения (до 15)", useUnmergedTree = true).assertIsDisplayed()
-
-            compose.onNodeWithTag("workout-exercise-title").assertIsDisplayed()
-            compose.onNodeWithTag("workout-rest-ring").assertIsDisplayed().performClick()
-            compose.waitForIdle()
-            assertNotNull(active.uiState.value.restDeadlineMillis)
-            compose.onNodeWithTag("workout-calibration-sheet").assertIsDisplayed()
-            compose.onNodeWithTag("workout-rest-ring").performClick()
-            compose.waitForIdle()
-            assertNull(active.uiState.value.restDeadlineMillis)
         }
     }
 
