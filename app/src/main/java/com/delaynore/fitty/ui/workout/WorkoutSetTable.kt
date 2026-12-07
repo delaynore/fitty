@@ -94,6 +94,7 @@ import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.DistanceUnit
+import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
@@ -124,14 +125,17 @@ internal data class SetTableMetrics(
     val rowPadEnd: Dp,
 )
 
-internal fun setTableMetricsFor(isSingleMeasureTable: Boolean, compactScreen: Boolean): SetTableMetrics {
-    val confirmButtonSize = if (isSingleMeasureTable && !compactScreen) 48.dp else 44.dp
+internal fun setTableMetricsFor(
+    @Suppress("UNUSED_PARAMETER") isSingleMeasureTable: Boolean,
+    @Suppress("UNUSED_PARAMETER") compactScreen: Boolean,
+): SetTableMetrics {
+    val confirmButtonSize = 44.dp
     return SetTableMetrics(
-        numberColWidth = if (compactScreen && isSingleMeasureTable) 30.dp else 32.dp,
+        numberColWidth = 32.dp,
         actionColWidth = confirmButtonSize + 8.dp,
         confirmButtonSize = confirmButtonSize,
-        colGap = if (isSingleMeasureTable && !compactScreen) 10.dp else 8.dp,
-        rowPadStart = if (isSingleMeasureTable && compactScreen) 6.dp else 8.dp,
+        colGap = 8.dp,
+        rowPadStart = 8.dp,
         rowPadEnd = 6.dp,
     )
 }
@@ -139,6 +143,7 @@ internal fun setTableMetricsFor(isSingleMeasureTable: Boolean, compactScreen: Bo
 @Composable
 internal fun WorkoutSetList(
     exercise: WorkoutExercise,
+    effectiveTarget: LightenedSessionTarget = LightenedSessionTarget(exercise.recommendedSets, exercise.goal),
     measuredExercise: WorkoutExercise?,
     measuredExerciseIndex: Int,
     rows: WorkoutRowDrafts,
@@ -174,7 +179,7 @@ internal fun WorkoutSetList(
     val logged = remember(exercise.sets) { exercise.sets.associateBy(LoggedSet::position) }
     val removedPositions = remember(exercise.removedPositions) { exercise.removedPositions.sorted() }
     val lastPosition = maxOf(
-        exercise.recommendedSets ?: 4,
+        effectiveTarget.defaultRowCount,
         rows.addedThrough,
         exercise.sets.lastOrNull()?.position ?: 0,
         removedPositions.lastOrNull() ?: 0,
@@ -212,6 +217,7 @@ internal fun WorkoutSetList(
         val manualInput = manualPosition?.let { rows.inputs[it] } ?: SetInput(ExerciseType.DURATION)
         DurationExerciseWorkspace(
             exercise = exercise,
+            plannedGoal = effectiveTarget.goal,
             timer = timer,
             sessionTargetSeconds = sessionDurationTargetSeconds,
             activePosition = durationActivePosition,
@@ -296,6 +302,7 @@ internal fun WorkoutSetList(
                         FutureSetRow(
                             number = number,
                             exercise = exercise,
+                            effectiveGoal = effectiveTarget.goal,
                             distanceUnit = distanceUnit,
                             metrics = metrics,
                         )
@@ -304,7 +311,7 @@ internal fun WorkoutSetList(
                     LoggedSetRow(
                         number = number,
                         set = loggedSet,
-                        exercise = exercise,
+                        effectiveGoal = effectiveTarget.goal,
                         distanceUnit = distanceUnit,
                         singleMeasureCentered = isSingleMeasureTable,
                         metrics = metrics,
@@ -520,6 +527,7 @@ private fun SetNumberBadge(
 private fun FutureSetRow(
     number: Int,
     exercise: WorkoutExercise,
+    effectiveGoal: ExerciseGoal?,
     distanceUnit: DistanceUnit,
     metrics: SetTableMetrics,
 ) {
@@ -528,7 +536,7 @@ private fun FutureSetRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (isSingleMeasure) 0.45f else 0.5f)
+            .alpha(0.5f)
             .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
@@ -537,7 +545,7 @@ private fun FutureSetRow(
             SetNumberBadge(number = number, style = SetNumberStyle.Future)
         }
         if (isSingleMeasure) {
-            val preview = when (val goal = exercise.goal) {
+            val preview = when (val goal = effectiveGoal) {
                 is ExerciseGoal.Distance -> "${formatDistanceValue(goal.meters, distanceUnit)} ${distanceUnit.label}"
                 is ExerciseGoal.Repetitions -> {
                     val min = goal.repetitions
@@ -549,7 +557,7 @@ private fun FutureSetRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .height(48.dp)
                     .clip(slotShape)
                     .background(MaterialTheme.colorScheme.background)
                     .border(1.5.dp, MaterialTheme.colorScheme.surfaceVariant, slotShape),
@@ -623,7 +631,7 @@ private fun SingleMeasureCapsuleInput(
     val unitColor = if (hasValue || focused) MaterialTheme.colorScheme.onSurfaceVariant else FittyTheme.colors.textPlaceholder
     val capsuleShape = MaterialTheme.shapes.small
     val valueStyle = FittyTheme.typography.metric.copy(
-        fontSize = 24.sp,
+        fontSize = 22.sp,
         lineHeight = 26.sp,
         color = textColor,
         textAlign = TextAlign.Center,
@@ -1006,7 +1014,7 @@ internal fun SetConfirmButton(
     restGuardActive: Boolean,
     restGuardArmed: Boolean,
     armedFraction: Float,
-    buttonSize: Dp = 48.dp,
+    buttonSize: Dp = 44.dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1143,13 +1151,13 @@ private enum class LoggedPlanDeltaTone { Neutral, Plus, Minus }
 private data class LoggedPlanBadge(val text: String, val tone: LoggedPlanDeltaTone)
 
 private fun loggedPlanBadgeFor(
-    exercise: WorkoutExercise,
+    effectiveGoal: ExerciseGoal?,
     result: SetResult,
     distanceUnit: DistanceUnit,
 ): LoggedPlanBadge? {
     return when (result) {
         is SetResult.Distance -> {
-            val targetMeters = (exercise.goal as? ExerciseGoal.Distance)?.meters ?: return null
+            val targetMeters = (effectiveGoal as? ExerciseGoal.Distance)?.meters ?: return null
             val diff = result.meters - targetMeters
             when {
                 kotlin.math.abs(diff) < 0.01 -> LoggedPlanBadge("= план", LoggedPlanDeltaTone.Neutral)
@@ -1158,7 +1166,7 @@ private fun loggedPlanBadgeFor(
             }
         }
         is SetResult.Reps -> {
-            val repGoal = exercise.goal as? ExerciseGoal.Repetitions ?: return null
+            val repGoal = effectiveGoal as? ExerciseGoal.Repetitions ?: return null
             val min = repGoal.repetitions
             val max = repGoal.maxRepetitions ?: min
             when {
@@ -1175,7 +1183,7 @@ private fun loggedPlanBadgeFor(
 private fun LoggedSetRow(
     number: Int,
     set: LoggedSet,
-    exercise: WorkoutExercise,
+    effectiveGoal: ExerciseGoal?,
     distanceUnit: DistanceUnit,
     singleMeasureCentered: Boolean,
     metrics: SetTableMetrics,
@@ -1205,7 +1213,7 @@ private fun LoggedSetRow(
                     is SetResult.Reps -> r.repetitions.toString() to "повт."
                     else -> input.measure to ""
                 }
-                val badge = loggedPlanBadgeFor(exercise, set.result, distanceUnit)
+                val badge = loggedPlanBadgeFor(effectiveGoal, set.result, distanceUnit)
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1218,7 +1226,7 @@ private fun LoggedSetRow(
                     ) {
                         Text(
                             text = numText,
-                            style = FittyTheme.typography.metric.copy(fontSize = 24.sp, lineHeight = 25.sp),
+                            style = FittyTheme.typography.metric.copy(fontSize = 22.sp, lineHeight = 24.sp),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 1,
                             softWrap = false,

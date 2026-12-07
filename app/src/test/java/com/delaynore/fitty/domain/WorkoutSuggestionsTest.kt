@@ -292,6 +292,118 @@ class WorkoutSuggestionsTest {
         )
     }
 
+    @Test
+    fun firstSetSuggestionsStrictlyExcludeCompletedLightenedSessions() {
+        val current = session(
+            id = 40,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.HEAVY,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(1, "Жим штанги", "barbell-bench", ExerciseType.WEIGHT_AND_REPS),
+                exercise(2, "Тяга в наклоне", "barbell-row", ExerciseType.WEIGHT_AND_REPS),
+            ),
+        )
+        val recentLightened = session(
+            id = 39,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.HEAVY,
+            finishedAtMillis = 39_000L,
+            isLightened = true,
+            exercises = listOf(
+                exercise(11, "Жим штанги", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(70.0, 6))),
+                exercise(12, "Тяга в наклоне", "barbell-row", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(50.0, 6))),
+            ),
+        )
+        val olderNormal = session(
+            id = 38,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.HEAVY,
+            finishedAtMillis = 38_000L,
+            isLightened = false,
+            exercises = listOf(
+                exercise(21, "Жим штанги", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(85.0, 8))),
+            ),
+        )
+
+        // Bench falls back to older normal session (85x8); row had only a lightened session so stays empty.
+        assertEquals(
+            mapOf(1L to SetResult.WeightAndReps(85.0, 8)),
+            resolveFirstSetSuggestions(current, listOf(recentLightened, olderNormal)),
+        )
+    }
+
+    @Test
+    fun exercisesWithNormalHistoryIgnoresLightenedAndEmptySetsButCountsHeavyHistoryOnFirstLightWeek() {
+        val currentLight = session(
+            id = 50,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.LIGHT,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(1, "Жим штанги", "barbell-bench", ExerciseType.WEIGHT_AND_REPS),
+                exercise(2, "Присед", "barbell-squat", ExerciseType.WEIGHT_AND_REPS),
+                exercise(3, "  Жим лёжа узким  ", null, ExerciseType.WEIGHT_AND_REPS),
+                exercise(4, "Отжимания", null, ExerciseType.WEIGHT_AND_REPS),
+            ),
+        )
+        val completedHeavyNormal = session(
+            id = 49,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.HEAVY,
+            finishedAtMillis = 49_000L,
+            isLightened = false,
+            exercises = listOf(
+                exercise(11, "Жим штанги", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(80.0, 8))),
+                exercise(12, "Жим лежа узким", null, ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(60.0, 10))),
+                // Wrong exercise type must not count as normal history for WEIGHT_AND_REPS slot #4.
+                exercise(13, "Отжимания", null, ExerciseType.REPS, LoggedSet(1, SetResult.Reps(15))),
+            ),
+        )
+        val completedLightenedOnly = session(
+            id = 48,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.HEAVY,
+            finishedAtMillis = 48_000L,
+            isLightened = true,
+            exercises = listOf(
+                exercise(21, "Присед", "barbell-squat", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(90.0, 6))),
+            ),
+        )
+        val completedEmptySets = session(
+            id = 47,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = 47_000L,
+            isLightened = false,
+            exercises = listOf(
+                exercise(31, "Присед", "barbell-squat", ExerciseType.WEIGHT_AND_REPS),
+            ),
+        )
+
+        assertEquals(
+            setOf(1L, 3L),
+            resolveExercisesWithNormalHistory(
+                currentLight,
+                listOf(completedHeavyNormal, completedLightenedOnly, completedEmptySets),
+            ),
+        )
+    }
+
     private fun session(
         id: Long,
         programId: Long?,
@@ -301,6 +413,7 @@ class WorkoutSuggestionsTest {
         finishedAtMillis: Long?,
         exercises: List<WorkoutExercise>,
         programName: String = "Силовая",
+        isLightened: Boolean = false,
     ) = WorkoutSession(
         summary = WorkoutSummary(
             id = id,
@@ -310,6 +423,7 @@ class WorkoutSuggestionsTest {
             programId = programId,
             trainingDayId = trainingDayId,
             weekVariant = weekVariant,
+            isLightened = isLightened,
         ),
         exercises = exercises,
     )

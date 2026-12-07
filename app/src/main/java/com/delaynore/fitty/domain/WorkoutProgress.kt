@@ -3,9 +3,13 @@ package com.delaynore.fitty.domain
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import kotlin.math.abs
 
-internal fun isWorkoutExerciseDone(exercise: WorkoutExercise): Boolean {
-    val planned = exercise.recommendedSets
-    return if (planned != null && planned > 0) exercise.sets.size >= planned else exercise.sets.isNotEmpty()
+internal fun isWorkoutExerciseDone(
+    exercise: WorkoutExercise,
+    effectivePlannedSets: Int? = exercise.recommendedSets,
+): Boolean = if (effectivePlannedSets != null && effectivePlannedSets > 0) {
+    exercise.sets.size >= effectivePlannedSets
+} else {
+    exercise.sets.isNotEmpty()
 }
 
 internal fun formatRussianSetCount(count: Int): String {

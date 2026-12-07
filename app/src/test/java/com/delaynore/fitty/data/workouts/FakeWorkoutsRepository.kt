@@ -2,10 +2,12 @@ package com.delaynore.fitty.data.workouts
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
+import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
 import com.delaynore.fitty.domain.resolveEffectiveLightTarget
+import com.delaynore.fitty.domain.resolveExercisesWithNormalHistory
 import com.delaynore.fitty.domain.resolveFirstSetSuggestions
 import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.transferWorkoutGoal
@@ -34,6 +36,8 @@ internal class FakeWorkoutsRepository(
                 programName = it.summary.programName,
                 trainingDayId = it.summary.trainingDayId,
                 weekVariant = it.summary.weekVariant,
+                isLightened = it.summary.isLightened,
+                activeLighteningMode = it.summary.activeLighteningMode,
             )
         }
     }
@@ -43,13 +47,23 @@ internal class FakeWorkoutsRepository(
 
     override suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> {
         val current = sessions.value[sessionId] ?: return emptyMap()
-        val completed = sessions.value.values
-            .filter { it.summary.finishedAtMillis != null }
-            .sortedWith(compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }.thenByDescending { it.summary.id })
-        return resolveFirstSetSuggestions(current, completed)
+        return resolveFirstSetSuggestions(current, completedNormalSessions())
     }
 
-    override suspend fun startWorkout(dayId: Long, weekVariant: TrainingWeekVariant?): Long? {
+    override suspend fun exercisesWithNormalHistory(sessionId: Long): Set<Long> {
+        val current = sessions.value[sessionId] ?: return emptySet()
+        return resolveExercisesWithNormalHistory(current, completedNormalSessions())
+    }
+
+    private fun completedNormalSessions(): List<WorkoutSession> = sessions.value.values
+        .filter { it.summary.finishedAtMillis != null && !it.summary.isLightened }
+        .sortedWith(compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }.thenByDescending { it.summary.id })
+
+    override suspend fun startWorkout(
+        dayId: Long,
+        weekVariant: TrainingWeekVariant?,
+        activeLighteningMode: SessionLighteningMode?,
+    ): Long? {
         activeSession()?.let { return it.summary.id }
         val template = trainingDays[dayId]
         val id = (sessions.value.keys.maxOrNull() ?: 0L) + 1
@@ -61,6 +75,8 @@ internal class FakeWorkoutsRepository(
                     finishedAtMillis = null,
                     trainingDayId = template.summary.trainingDayId ?: dayId,
                     weekVariant = resolvedVariant,
+                    isLightened = false,
+                    activeLighteningMode = activeLighteningMode,
                 ),
             )
             return id
@@ -113,10 +129,23 @@ internal class FakeWorkoutsRepository(
                 programId = program.id,
                 trainingDayId = day.id,
                 weekVariant = sessionWeekVariant,
+                isLightened = false,
+                activeLighteningMode = activeLighteningMode,
             ),
             exercises = exercises,
         )
         return id
+    }
+
+    override suspend fun setSessionLighteningMode(
+        sessionId: Long,
+        mode: SessionLighteningMode?,
+    ): Boolean {
+        val session = sessions.value[sessionId]?.takeIf { it.summary.finishedAtMillis == null } ?: return false
+        sessions.value += sessionId to session.copy(
+            summary = session.summary.copy(activeLighteningMode = mode),
+        )
+        return true
     }
 
     private fun editExercise(sessionId: Long, exerciseId: Long, edit: (WorkoutExercise) -> WorkoutExercise): Boolean {
@@ -169,8 +198,30 @@ internal class FakeWorkoutsRepository(
         }
     }
 
-    override suspend fun logSet(sessionId: Long, expectedExercise: WorkoutExercise, set: LoggedSet) =
-        editExercise(sessionId, expectedExercise.id) { it.copy(sets = it.sets + set.copy(id = nextSetId++), hasEverLoggedSet = true) }
+    override suspend fun logSet(sessionId: Long, expectedExercise: WorkoutExercise, set: LoggedSet): Boolean {
+        if (set.position <= 0 || !set.result.isValid()) return false
+        val session = sessions.value[sessionId]?.takeIf { it.summary.finishedAtMillis == null } ?: return false
+        val exercise = session.exercises.find { it.id == expectedExercise.id } ?: return false
+        if (exercise.type != set.result.type ||
+            exercise.catalogExerciseId != expectedExercise.catalogExerciseId ||
+            set.position in exercise.removedPositions ||
+            exercise.sets.any { it.position == set.position }
+        ) {
+            return false
+        }
+        val shouldMarkLightened = session.summary.activeLighteningMode != null && !session.summary.isLightened
+        sessions.value += sessionId to session.copy(
+            summary = if (shouldMarkLightened) session.summary.copy(isLightened = true) else session.summary,
+            exercises = session.exercises.map {
+                if (it.id == expectedExercise.id) {
+                    it.copy(sets = it.sets + set.copy(id = nextSetId++), hasEverLoggedSet = true)
+                } else {
+                    it
+                }
+            },
+        )
+        return true
+    }
 
     override suspend fun updateInProgressSet(sessionId: Long, exerciseId: Long, set: LoggedSet) =
         editExercise(sessionId, exerciseId) { exercise ->

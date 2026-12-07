@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
@@ -173,7 +174,13 @@ internal fun DraftTextField(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = boxMinHeight)
+                        .then(
+                            if (centeredNumeric && effectiveMinLines == 1) {
+                                Modifier.height(boxMinHeight)
+                            } else {
+                                Modifier.heightIn(min = boxMinHeight)
+                            },
+                        )
                         .clip(boxShape)
                         .background(containerColor)
                         .draftInputBorder(
@@ -182,7 +189,10 @@ internal fun DraftTextField(
                             shape = boxShape,
                             cornerRadius = 12.dp,
                         )
-                        .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                        .padding(
+                            horizontal = horizontalPadding,
+                            vertical = if (centeredNumeric && effectiveMinLines == 1) 0.dp else verticalPadding,
+                        ),
                     contentAlignment = when {
                         effectiveMinLines > 1 -> Alignment.TopStart
                         centeredNumeric -> Alignment.Center

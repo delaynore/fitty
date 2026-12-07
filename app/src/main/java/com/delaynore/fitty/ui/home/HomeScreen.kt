@@ -57,8 +57,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingProgram
+import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekDayStatus
 import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -66,10 +69,12 @@ import com.delaynore.fitty.ui.FittyUndoSnackbar
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.LoadLamp
 import com.delaynore.fitty.ui.LoadLampKind
+import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.PulsingLiveDot
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.UiEventEffect
+import com.delaynore.fitty.ui.buildSessionLoadLamps
 import com.delaynore.fitty.ui.toLoadLampKind
 import com.delaynore.fitty.ui.theme.FittyTheme
 
@@ -103,6 +108,10 @@ internal fun HomeScreen(
         onOpenConfirmEndWeekEarly = viewModel::openConfirmEndWeekEarly,
         onConfirmEndWeekEarly = viewModel::confirmEndWeekEarly,
         onUndo = viewModel::undo,
+        onSelectReadinessRecovered = viewModel::selectReadinessRecovered,
+        onSelectReadinessFatigued = viewModel::selectReadinessFatigued,
+        onSelectLighteningMode = viewModel::selectLighteningMode,
+        onResetReadinessCheckIn = viewModel::resetReadinessCheckIn,
         onStartWorkout = viewModel::startWorkout,
         nowMillis = viewModel::nowMillis,
         onExpireRestTimer = viewModel::expireRestTimer,
@@ -128,6 +137,10 @@ private fun HomeContent(
     onOpenConfirmEndWeekEarly: () -> Unit,
     onConfirmEndWeekEarly: () -> Unit,
     onUndo: () -> Unit,
+    onSelectReadinessRecovered: () -> Unit,
+    onSelectReadinessFatigued: () -> Unit,
+    onSelectLighteningMode: (SessionLighteningMode) -> Unit,
+    onResetReadinessCheckIn: () -> Unit,
     onStartWorkout: () -> Unit,
     nowMillis: () -> Long,
     onExpireRestTimer: (Long) -> Unit,
@@ -174,6 +187,18 @@ private fun HomeContent(
                         onLockedWeekClick = onLockedWeekClick,
                     )
 
+                    if (state.showReadinessCheckIn) {
+                        HomeReadinessCheckInCard(
+                            answer = state.readinessAnswer,
+                            selectedMode = state.selectedLighteningMode,
+                            busy = state.busy,
+                            onSelectRecovered = onSelectReadinessRecovered,
+                            onSelectFatigued = onSelectReadinessFatigued,
+                            onSelectMode = onSelectLighteningMode,
+                            onReset = onResetReadinessCheckIn,
+                        )
+                    }
+
                     val sectionTitle = when {
                         hasActiveWorkout -> "Дни программы · просмотр"
                         trainingWeek != null -> "Тренировочный день · ${trainingWeek.todoCount} осталось"
@@ -185,7 +210,10 @@ private fun HomeContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(
+                        modifier = Modifier.testTag("home-day-chips"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         items(program.days, key = { it.id }) { day ->
                             HomeDayChip(
                                 day = day,
@@ -200,6 +228,7 @@ private fun HomeContent(
                     }
 
                     if (selectedDay != null) {
+                        val isPreWorkoutLightened = !hasActiveWorkout && state.selectedLighteningMode != null
                         HomeExercisePreviewCard(
                             day = selectedDay,
                             exercises = state.selectedDayExercises,
@@ -207,6 +236,7 @@ private fun HomeContent(
                             dayStatus = state.selectedDayStatus,
                             hasActiveWorkout = hasActiveWorkout,
                             isViewingActiveWorkoutDay = state.isViewingActiveWorkoutDay,
+                            isPreWorkoutLightened = isPreWorkoutLightened,
                             busy = state.busy,
                             onSkipDayClick = onSkipDayClick,
                             onRestoreSkippedDay = onRestoreSkippedDay,
@@ -217,6 +247,7 @@ private fun HomeContent(
                                 alternatingWeeks = program.alternatingWeeks,
                                 dayName = selectedDay.name,
                                 dayStatus = state.selectedDayStatus,
+                                isLightened = isPreWorkoutLightened,
                             )
                             val buttonColors = if (isLightWeek) {
                                 ButtonDefaults.buttonColors(
@@ -234,6 +265,11 @@ private fun HomeContent(
                                     .testTag("home-start-workout-button"),
                                 enabled = !state.busy && selectedDay.exercises.isNotEmpty(),
                                 colors = buttonColors,
+                                border = if (isPreWorkoutLightened) {
+                                    BorderStroke(2.dp, FittyTheme.colors.loadEase)
+                                } else {
+                                    null
+                                },
                             ) {
                                 CompactText(ctaLabel)
                             }
@@ -833,6 +869,7 @@ private fun HomeExercisePreviewCard(
     dayStatus: TrainingWeekDayStatus?,
     hasActiveWorkout: Boolean,
     isViewingActiveWorkoutDay: Boolean,
+    isPreWorkoutLightened: Boolean,
     busy: Boolean,
     onSkipDayClick: () -> Unit,
     onRestoreSkippedDay: () -> Unit,
@@ -877,8 +914,22 @@ private fun HomeExercisePreviewCard(
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.primary,
                             )
-                        } else if (trainingWeek != null) {
-                            LoadLamp(kind = trainingWeek.variant.toLoadLampKind())
+                        } else {
+                            val metaLamps = buildSessionLoadLamps(
+                                weekVariant = trainingWeek?.variant?.toWeekVariant() ?: WeekVariant.REGULAR,
+                                isLightened = isPreWorkoutLightened,
+                            )
+                            if (metaLamps.isNotEmpty()) {
+                                LoadLamps(lamps = metaLamps)
+                            }
+                            if (isPreWorkoutLightened) {
+                                Text(
+                                    text = "Облегчён",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = FittyTheme.colors.onLoadEaseContainer,
+                                    modifier = Modifier.testTag("home-preview-lightened-label"),
+                                )
+                            }
                         }
                     }
                 }
@@ -972,7 +1023,11 @@ private fun HomeExercisePreviewCard(
                         is HomeExerciseLiveBadge.Done -> HomeLiveExercisePill(text = badge.text, isDone = true)
                         is HomeExerciseLiveBadge.Current -> HomeLiveExercisePill(text = badge.text, isDone = false)
                         null -> exercise.formattedTarget?.let { target ->
-                            HomeTargetTag(text = target, isLight = exercise.isLightTarget)
+                            HomeTargetTag(
+                                text = target,
+                                isLight = exercise.isLightTarget,
+                                isLightened = exercise.isLightenedTarget,
+                            )
                         }
                     }
                 }
@@ -1018,16 +1073,28 @@ private fun HomeLiveExercisePill(
 private fun HomeTargetTag(
     text: String,
     isLight: Boolean,
+    isLightened: Boolean = false,
 ) {
+    val containerColor = when {
+        isLightened -> FittyTheme.colors.loadEaseContainer
+        isLight -> FittyTheme.colors.loadLightContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val contentColor = when {
+        isLightened -> FittyTheme.colors.onLoadEaseContainer
+        isLight -> FittyTheme.colors.onLoadLightContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val border = when {
+        isLightened -> BorderStroke(1.dp, FittyTheme.colors.loadEaseBorder)
+        isLight -> BorderStroke(1.dp, FittyTheme.colors.loadLightBorder)
+        else -> null
+    }
     Surface(
-        color = if (isLight) FittyTheme.colors.loadLightContainer else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (isLight) {
-            FittyTheme.colors.onLoadLightContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
+        color = containerColor,
+        contentColor = contentColor,
         shape = MaterialTheme.shapes.extraSmall,
-        border = if (isLight) BorderStroke(1.dp, FittyTheme.colors.loadLightBorder) else null,
+        border = border,
     ) {
         CompactText(
             text = text,
@@ -1041,11 +1108,15 @@ internal fun homeStartCtaLabel(
     alternatingWeeks: Boolean,
     dayName: String,
     dayStatus: TrainingWeekDayStatus?,
+    isLightened: Boolean = false,
 ): String {
-    if (!alternatingWeeks) return "Начать тренировку"
+    if (!alternatingWeeks) {
+        return if (isLightened) "Начать облегчённую" else "Начать тренировку"
+    }
     return when (dayStatus) {
         TrainingWeekDayStatus.COMPLETED -> "Повторить · $dayName"
         TrainingWeekDayStatus.SKIPPED -> "Всё-таки начать · $dayName"
-        TrainingWeekDayStatus.TODO, null -> "Начать тренировку"
+        TrainingWeekDayStatus.TODO, null ->
+            if (isLightened) "Начать облегчённую · $dayName" else "Начать тренировку"
     }
 }

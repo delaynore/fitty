@@ -12,6 +12,7 @@ import com.delaynore.fitty.data.programs.RoomProgramsRepository
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
+import com.delaynore.fitty.domain.SessionLighteningMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -264,6 +265,34 @@ class InProgressWorkoutRoomTest {
         assertEquals(rangeGoal, reverted.goal)
         assertNull(reverted.originalExercise)
         assertEquals(emptySet<Int>(), reverted.removedPositions)
+    }
+
+    @Test
+    fun lighteningModeAndMarkedFlagSurviveReopening() = runBlocking {
+        val id = requireNotNull(
+            workouts.startWorkout(dayId, activeLighteningMode = SessionLighteningMode.FEWER_SETS),
+        )
+
+        reopen()
+        val afterStart = requireNotNull(workouts.observeWorkout(id).first())
+        assertEquals(SessionLighteningMode.FEWER_SETS, afterStart.summary.activeLighteningMode)
+        assertFalse(afterStart.summary.isLightened)
+        assertEquals(SessionLighteningMode.FEWER_SETS, workouts.inProgressWorkout.first()?.activeLighteningMode)
+        assertFalse(requireNotNull(workouts.inProgressWorkout.first()).isLightened)
+
+        assertTrue(workouts.setSessionLighteningMode(id, SessionLighteningMode.EASIER_SETS))
+        reopen()
+        assertEquals(SessionLighteningMode.EASIER_SETS, workouts.inProgressWorkout.first()?.activeLighteningMode)
+        assertFalse(requireNotNull(workouts.inProgressWorkout.first()).isLightened)
+
+        assertTrue(workouts.logSet(id, exercise(id), LoggedSet(1, SetResult.WeightAndReps(55.0, 6))))
+        assertTrue(workouts.setSessionLighteningMode(id, null))
+        reopen()
+        val afterReset = requireNotNull(workouts.observeWorkout(id).first())
+        assertNull(afterReset.summary.activeLighteningMode)
+        assertTrue(afterReset.summary.isLightened)
+        assertNull(workouts.inProgressWorkout.first()?.activeLighteningMode)
+        assertTrue(requireNotNull(workouts.inProgressWorkout.first()).isLightened)
     }
 
     private suspend fun exercise(id: Long): WorkoutExercise =

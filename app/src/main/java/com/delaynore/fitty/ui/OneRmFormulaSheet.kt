@@ -123,11 +123,12 @@ internal fun OneRmFormulaSheet(
 }
 
 @Composable
-private fun OneRmFormulaOptionCard(
+internal fun OneRmFormulaOptionCard(
     formula: OneRmFormula,
     selected: Boolean,
     estimatedWeightKg: Double?,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val containerColor = if (selected) {
         MaterialTheme.colorScheme.primaryContainer
@@ -146,7 +147,7 @@ private fun OneRmFormulaOptionCard(
     }
 
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .selectable(

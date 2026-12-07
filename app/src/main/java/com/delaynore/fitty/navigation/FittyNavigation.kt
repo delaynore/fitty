@@ -195,8 +195,9 @@ internal fun FittyNavigation(
                     HomeViewModel(
                         programs = container.programs,
                         workouts = container.workouts,
-                        onWorkoutCancelled = container.activeWorkout::clear,
                         activeWorkout = container.activeWorkout,
+                        preferencesStore = container.workoutPreferences,
+                        onWorkoutCancelled = container.activeWorkout::clear,
                     )
                 }
                 HomeScreen(

@@ -88,7 +88,7 @@ internal fun calculateLightTarget(
     }
 }
 
-private fun calculateFewerSets(
+internal fun calculateFewerSets(
     heavySets: Int?,
     heavyGoal: ExerciseGoal?,
 ): LightTargetResult.Computed = when {
@@ -97,7 +97,7 @@ private fun calculateFewerSets(
     else -> LightTargetResult.Computed(sets = 1, goal = heavyGoal, hint = LightWeekHint.EASIER_BY_FEEL)
 }
 
-private fun calculateEasierSets(
+internal fun calculateEasierSets(
     type: ExerciseType,
     heavySets: Int?,
     heavyGoal: ExerciseGoal?,

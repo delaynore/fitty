@@ -46,6 +46,14 @@ internal fun TrainingWeekVariant.toLoadLampKind(): LoadLampKind = when (this) {
     TrainingWeekVariant.LIGHT -> LoadLampKind.PlannedLight
 }
 
+internal fun buildSessionLoadLamps(
+    weekVariant: WeekVariant,
+    isLightened: Boolean,
+): List<LoadLampKind> = buildList {
+    weekVariant.toLoadLampKind()?.let(::add)
+    if (isLightened) add(LoadLampKind.Lightened)
+}
+
 @Composable
 internal fun LoadLamp(
     kind: LoadLampKind,

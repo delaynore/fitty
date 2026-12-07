@@ -40,6 +40,7 @@ internal fun FittyUndoSnackbar(
     actionContentDescription: String = actionLabel,
     enabled: Boolean = true,
     durationMillis: Long = UNDO_SNACKBAR_DURATION_MS,
+    maxLines: Int = 1,
     onUndo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -70,7 +71,7 @@ internal fun FittyUndoSnackbar(
                     text = message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = maxLines,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
