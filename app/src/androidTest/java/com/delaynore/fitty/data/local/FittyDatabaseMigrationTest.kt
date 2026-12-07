@@ -12,9 +12,11 @@ import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.RoomExerciseCatalogRepository
 import com.delaynore.fitty.data.programs.RoomProgramsRepository
+import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekDayStatus
 import com.delaynore.fitty.domain.TrainingWeekPass
 import com.delaynore.fitty.domain.TrainingWeekVariant
@@ -47,12 +49,12 @@ class FittyDatabaseMigrationTest {
 
     @Test
     @MigrationTest
-    fun migratesEveryVersionFromOneToElevenAndPreservesWorkoutData() = runBlocking {
+    fun migratesEveryVersionFromOneToTwelveAndPreservesWorkoutData() = runBlocking {
         helper.createDatabase(databaseName, 1).let { database ->
             try { insertVersionOneRecords(database) } finally { database.close() }
         }
 
-        for (targetVersion in 2..11) {
+        for (targetVersion in 2..12) {
             helper.runMigrationsAndValidate(databaseName, targetVersion, true, *migrations)
         }
 
@@ -86,6 +88,10 @@ class FittyDatabaseMigrationTest {
             assertEquals(listOf(true, false), active.exercises.map { it.hasEverLoggedSet })
             assertEquals(listOf(null, null), active.exercises.map { it.originalExercise })
             assertNull(completed.exercises.single().originalExercise)
+            assertFalse(completed.summary.isLightened)
+            assertNull(completed.summary.activeLighteningMode)
+            assertFalse(active.summary.isLightened)
+            assertNull(active.summary.activeLighteningMode)
             assertEquals(1, database.rowCount("training_programs"))
             assertEquals(1, database.rowCount("training_days"))
             assertEquals(2, database.rowCount("training_exercises"))
@@ -338,6 +344,82 @@ class FittyDatabaseMigrationTest {
             assertEquals(TrainingWeekDayStatus.SKIPPED, pass.statusOf(10L))
             assertEquals(1, database.rowCount("training_week_passes"))
             assertEquals(1, database.rowCount("training_week_pass_days"))
+        }
+    }
+
+    @Test
+    @MigrationTest
+    fun migrationElevenToTwelvePreservesDataAndInitializesLighteningColumns() = runBlocking {
+        helper.createDatabase(databaseName, 11).let { database ->
+            try {
+                database.execSQL("INSERT INTO training_programs (name, id, alternatingWeeks, lightWeekRule) VALUES ('Strength', 1, 1, 'EASIER_SETS')")
+                database.execSQL("INSERT INTO training_days (programId, name, id, position) VALUES (1, 'Day A', 10, 0)")
+                database.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, recommendedSets, recommendedRepetitions, recommendedRepetitionsMax, catalogExerciseId, type, progressionEnabled, id) " +
+                        "VALUES (10, 'Bench', 3, 8, 12, 'barbell-bench-press', 'WEIGHT_AND_REPS', 1, 100)",
+                )
+                database.execSQL("INSERT INTO home_program (programId, id) VALUES (1, 0)")
+                database.execSQL(
+                    "INSERT INTO workout_sessions (programName, dayName, startedAtMillis, finishedAtMillis, id, programId, trainingDayId, weekVariant) " +
+                        "VALUES ('Strength', 'Day A', 1000, 2000, 200, 1, 10, 'HEAVY')",
+                )
+                database.execSQL(
+                    "INSERT INTO workout_sessions (programName, dayName, startedAtMillis, finishedAtMillis, id, programId, trainingDayId, weekVariant) " +
+                        "VALUES ('Strength', 'Day A', 3000, NULL, 201, 1, 10, 'LIGHT')",
+                )
+                database.execSQL(
+                    "INSERT INTO workout_exercises (sessionId, position, name, recommendedSets, recommendedRepetitions, recommendedRepetitionsMax, catalogExerciseId, type, hasEverLoggedSet, progressionEnabled, id) " +
+                        "VALUES (200, 0, 'Bench', 3, 8, 12, 'barbell-bench-press', 'WEIGHT_AND_REPS', 1, 1, 300)",
+                )
+                database.execSQL(
+                    "INSERT INTO workout_exercises (sessionId, position, name, recommendedSets, recommendedRepetitions, recommendedRepetitionsMax, catalogExerciseId, type, hasEverLoggedSet, progressionEnabled, id) " +
+                        "VALUES (201, 0, 'Bench', 3, 6, 10, 'barbell-bench-press', 'WEIGHT_AND_REPS', 0, 1, 301)",
+                )
+                database.execSQL("INSERT INTO logged_sets (exerciseId, position, weightKg, repetitions, id) VALUES (300, 1, 80, 8, 400)")
+            } finally { database.close() }
+        }
+
+        helper.runMigrationsAndValidate(databaseName, 12, true, *migrations)
+
+        withOpenDatabase { database ->
+            val programs = RoomProgramsRepository(database)
+            val program = requireNotNull(programs.homeProgram.first())
+            assertEquals("Strength", program.name)
+            assertEquals("Day A", program.days.single().name)
+
+            val workouts = RoomWorkoutsRepository(database)
+            val completed = requireNotNull(workouts.observeWorkout(200).first())
+            assertEquals(WeekVariant.HEAVY, completed.summary.weekVariant)
+            assertFalse(completed.summary.isLightened)
+            assertNull(completed.summary.activeLighteningMode)
+            assertEquals(SetResult.WeightAndReps(80.0, 8), completed.exercises.single().sets.single().result)
+
+            val active = requireNotNull(workouts.inProgressWorkout.first())
+            assertEquals(201L, active.id)
+            assertEquals(WeekVariant.LIGHT, active.weekVariant)
+            assertFalse(active.isLightened)
+            assertNull(active.activeLighteningMode)
+
+            // Normal heavy history counts for calibration on the migrated in-progress light session.
+            assertEquals(setOf(301L), workouts.exercisesWithNormalHistory(201L))
+
+            // New lightening writes work cleanly after v11 -> v12 auto-migration.
+            assertTrue(workouts.setSessionLighteningMode(201L, SessionLighteningMode.FEWER_SETS))
+            val lightenedActive = requireNotNull(workouts.observeWorkout(201L).first())
+            assertEquals(SessionLighteningMode.FEWER_SETS, lightenedActive.summary.activeLighteningMode)
+            assertFalse(lightenedActive.summary.isLightened)
+            assertTrue(
+                workouts.logSet(
+                    201L,
+                    lightenedActive.exercises.single(),
+                    LoggedSet(1, SetResult.WeightAndReps(60.0, 8)),
+                ),
+            )
+            assertTrue(requireNotNull(workouts.inProgressWorkout.first()).isLightened)
+            assertTrue(workouts.finishWorkout(201L))
+            val history = workouts.history.first()
+            assertEquals(listOf(201L, 200L), history.map { it.id })
+            assertEquals(listOf(true, false), history.map { it.isLightened })
         }
     }
 

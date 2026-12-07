@@ -18,10 +18,12 @@ import com.delaynore.fitty.data.local.orderedExercises
 import com.delaynore.fitty.data.local.runStorageOperation
 import com.delaynore.fitty.data.local.saveDomainPass
 import com.delaynore.fitty.data.local.toDomain
+import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
 import com.delaynore.fitty.domain.resolveEffectiveLightTarget
+import com.delaynore.fitty.domain.resolveExercisesWithNormalHistory
 import com.delaynore.fitty.domain.resolveFirstSetSuggestions
 import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.transferWorkoutGoal
@@ -45,6 +47,8 @@ internal class RoomWorkoutsRepository(
                 programName = it.programName,
                 trainingDayId = it.trainingDayId,
                 weekVariant = it.weekVariant,
+                isLightened = it.isLightened,
+                activeLighteningMode = it.activeLighteningMode,
             )
         }
     }
@@ -57,11 +61,21 @@ internal class RoomWorkoutsRepository(
 
     override suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> = runStorageOperation {
         val current = workouts.workoutSnapshot(sessionId)?.toWorkoutSession() ?: return@runStorageOperation emptyMap()
-        val completed = workouts.completedWorkouts().map { it.toWorkoutSession() }
+        val completed = workouts.completedNormalWorkouts().map { it.toWorkoutSession() }
         resolveFirstSetSuggestions(current, completed)
     }
 
-    override suspend fun startWorkout(dayId: Long, weekVariant: TrainingWeekVariant?): Long? =
+    override suspend fun exercisesWithNormalHistory(sessionId: Long): Set<Long> = runStorageOperation {
+        val current = workouts.workoutSnapshot(sessionId)?.toWorkoutSession() ?: return@runStorageOperation emptySet()
+        val completed = workouts.completedNormalWorkouts().map { it.toWorkoutSession() }
+        resolveExercisesWithNormalHistory(current, completed)
+    }
+
+    override suspend fun startWorkout(
+        dayId: Long,
+        weekVariant: TrainingWeekVariant?,
+        activeLighteningMode: SessionLighteningMode?,
+    ): Long? =
         runStorageOperation { database.withTransaction {
             val activeWorkoutId = workouts.inProgressWorkoutId()
             if (activeWorkoutId != null) return@withTransaction activeWorkoutId
@@ -94,6 +108,8 @@ internal class RoomWorkoutsRepository(
                     programId = day.day.programId,
                     trainingDayId = day.day.id,
                     weekVariant = sessionWeekVariant,
+                    isLightened = false,
+                    activeLighteningMode = activeLighteningMode,
                 ),
             )
             workouts.insertExercises(day.orderedExercises().mapIndexed { position, exercise ->
@@ -124,6 +140,13 @@ internal class RoomWorkoutsRepository(
             })
             sessionId
         } }
+
+    override suspend fun setSessionLighteningMode(
+        sessionId: Long,
+        mode: SessionLighteningMode?,
+    ): Boolean = runStorageOperation {
+        workouts.updateActiveLighteningMode(sessionId, mode) == 1
+    }
 
     override suspend fun replaceExercise(
         sessionId: Long,
@@ -202,8 +225,12 @@ internal class RoomWorkoutsRepository(
             ) {
                 return@withTransaction false
             }
+            val session = workouts.session(sessionId) ?: return@withTransaction false
             workouts.insertSet(set.copy(id = 0).toEntity(exerciseId))
             if (!exercise.hasEverLoggedSet) workouts.markSetLogged(exerciseId)
+            if (session.activeLighteningMode != null && !session.isLightened) {
+                workouts.markSessionLightened(sessionId)
+            }
             true
         } }
     }
@@ -378,5 +405,7 @@ internal class RoomWorkoutsRepository(
         programId = programId,
         trainingDayId = trainingDayId,
         weekVariant = weekVariant,
+        isLightened = isLightened,
+        activeLighteningMode = activeLighteningMode,
     )
 }

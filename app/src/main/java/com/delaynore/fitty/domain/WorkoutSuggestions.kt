@@ -12,7 +12,9 @@ internal fun resolveFirstSetSuggestions(
     if (completed.isEmpty()) return emptyMap()
 
     val sameVariantSessions = completed.filter { past ->
-        past.summary.weekVariant == current.summary.weekVariant
+        past.summary.finishedAtMillis != null &&
+            !past.summary.isLightened &&
+            past.summary.weekVariant == current.summary.weekVariant
     }
     if (sameVariantSessions.isEmpty()) return emptyMap()
 
@@ -21,20 +23,10 @@ internal fun resolveFirstSetSuggestions(
     }
 
     fun findFirstSet(sessions: List<WorkoutSession>, target: WorkoutExercise): SetResult? {
-        val targetNormalizedName = if (target.catalogExerciseId == null) {
-            normalizeExerciseName(target.name)
-        } else {
-            null
-        }
+        val targetNormalizedName = target.normalizedNameForMatch()
         for (past in sessions) {
             val match = past.exercises.firstOrNull { candidate ->
-                candidate.type == target.type &&
-                    candidate.sets.isNotEmpty() &&
-                    if (target.catalogExerciseId != null) {
-                        candidate.catalogExerciseId == target.catalogExerciseId
-                    } else {
-                        normalizeExerciseName(candidate.name) == targetNormalizedName
-                    }
+                candidate.matchesExerciseHistoryFor(target, targetNormalizedName)
             } ?: continue
             return match.sets.minByOrNull { it.position }?.result
         }
@@ -51,6 +43,44 @@ internal fun resolveFirstSetSuggestions(
         }
     }
 }
+
+internal fun resolveExercisesWithNormalHistory(
+    current: WorkoutSession,
+    completed: List<WorkoutSession>,
+): Set<Long> {
+    if (completed.isEmpty() || current.exercises.isEmpty()) return emptySet()
+
+    val normalCompleted = completed.filter { past ->
+        past.summary.finishedAtMillis != null && !past.summary.isLightened
+    }
+    if (normalCompleted.isEmpty()) return emptySet()
+
+    return buildSet {
+        current.exercises.forEach { slot ->
+            val targetNormalizedName = slot.normalizedNameForMatch()
+            val hasHistory = normalCompleted.any { past ->
+                past.exercises.any { candidate ->
+                    candidate.matchesExerciseHistoryFor(slot, targetNormalizedName)
+                }
+            }
+            if (hasHistory) add(slot.id)
+        }
+    }
+}
+
+private fun WorkoutExercise.normalizedNameForMatch(): String? =
+    if (catalogExerciseId == null) normalizeExerciseName(name) else null
+
+private fun WorkoutExercise.matchesExerciseHistoryFor(
+    target: WorkoutExercise,
+    targetNormalizedName: String?,
+): Boolean = type == target.type &&
+    sets.isNotEmpty() &&
+    if (target.catalogExerciseId != null) {
+        catalogExerciseId == target.catalogExerciseId
+    } else {
+        normalizeExerciseName(name) == targetNormalizedName
+    }
 
 private fun matchesTrainingDay(current: WorkoutSummary, past: WorkoutSummary): Boolean {
     val currentDayId = current.trainingDayId
