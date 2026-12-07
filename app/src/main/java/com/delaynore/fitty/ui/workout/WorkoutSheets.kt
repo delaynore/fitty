@@ -78,15 +78,20 @@ import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
+import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.SetTimer
+import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.calculateLightenedSessionTarget
 import com.delaynore.fitty.domain.formatMinSec
-import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.domain.formatRussianSetCount
 import com.delaynore.fitty.domain.isWorkoutExerciseDone
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FullWrapText
+import com.delaynore.fitty.ui.LoadLampKind
+import com.delaynore.fitty.ui.LoadLamps
+import com.delaynore.fitty.ui.toLoadLampKind
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -471,6 +476,7 @@ internal fun FinishWarningSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CancelWorkoutSheet(
     dayName: String,
@@ -480,7 +486,13 @@ internal fun CancelWorkoutSheet(
     error: String?,
     onDismiss: () -> Unit,
     onConfirmCancel: () -> Unit,
+    weekVariant: WeekVariant = WeekVariant.REGULAR,
+    isLightened: Boolean = false,
 ) {
+    val lamps = buildList {
+        weekVariant.toLoadLampKind()?.let(::add)
+        if (isLightened) add(LoadLampKind.Lightened)
+    }
     FittyModalSheet(
         onDismissRequest = onDismiss,
         dismissible = !saving,
@@ -505,11 +517,23 @@ internal fun CancelWorkoutSheet(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        text = dayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = dayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (lamps.isNotEmpty()) {
+                            LoadLamps(
+                                lamps = lamps,
+                                modifier = Modifier.testTag("workout-cancel-lamps"),
+                            )
+                        }
+                    }
                     Text(
                         text = if (loggedSetCount > 0) {
                             "Записано подходов: $loggedSetCount. Они будут удалены и не попадут в историю."
@@ -569,10 +593,16 @@ internal fun AllExercisesSheet(
     onRequestCancel: () -> Unit,
     onZeroSetsFinishTap: () -> Unit,
     onHoldFinishComplete: () -> Unit,
+    effectiveTargetFor: (WorkoutExercise) -> LightenedSessionTarget = {
+        calculateLightenedSessionTarget(it, workout.summary.activeLighteningMode)
+    },
 ) {
     val totalExercises = workout.exercises.size
     val totalSets = workout.exercises.sumOf { it.sets.size }
-    val completedExercises = workout.exercises.count(::isWorkoutExerciseDone)
+    val isEased = workout.summary.activeLighteningMode != null
+    val completedExercises = workout.exercises.count { ex ->
+        isWorkoutExerciseDone(ex, effectiveTargetFor(ex).sets)
+    }
 
     FittyModalSheet(onDismissRequest = onDismiss) {
         Column(
@@ -604,7 +634,7 @@ internal fun AllExercisesSheet(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 workout.exercises.forEachIndexed { idx, ex ->
-                    val isDone = isWorkoutExerciseDone(ex)
+                    val isDone = isWorkoutExerciseDone(ex, effectiveTargetFor(ex).sets)
                     val isCurrent = idx == currentIndex
                     Box(
                         modifier = Modifier
@@ -649,12 +679,16 @@ internal fun AllExercisesSheet(
                 contentPadding = PaddingValues(vertical = 2.dp),
             ) {
                 itemsIndexed(workout.exercises, key = { _, ex -> ex.id }) { idx, ex ->
-                    val planned = ex.recommendedSets
-                    val isDone = isWorkoutExerciseDone(ex)
+                    val effectiveTarget = effectiveTargetFor(ex)
+                    val planned = effectiveTarget.sets
+                    val isDone = isWorkoutExerciseDone(ex, planned)
                     val isCurrent = idx == currentIndex
-                    val prevDone = idx > 0 && isWorkoutExerciseDone(workout.exercises[idx - 1])
+                    val prevDone = idx > 0 && isWorkoutExerciseDone(
+                        workout.exercises[idx - 1],
+                        effectiveTargetFor(workout.exercises[idx - 1]).sets,
+                    )
                     val isLive = runningTimer?.matches(ex) == true
-                    val planText = formatRecommendation(ex.recommendedSets, ex.goal)
+                    val planText = formatLightenedPlanChipText(effectiveTarget, isEased = isEased)
                     val counterText = if (planned != null && planned > 0) {
                         "${ex.sets.size}/$planned"
                     } else {
@@ -893,8 +927,10 @@ internal fun ExerciseTechniqueSheet(
     catalogExercise: CatalogExercise?,
     onDismiss: () -> Unit,
     replacementModule: @Composable () -> Unit,
+    effectiveTarget: LightenedSessionTarget = LightenedSessionTarget(exercise.recommendedSets, exercise.goal),
+    isLightenedMode: Boolean = false,
 ) {
-    val planText = formatRecommendation(exercise.recommendedSets, exercise.goal)
+    val planText = formatLightenedPlanChipText(effectiveTarget, isEased = isLightenedMode)
     val kicker = if (planText != null) {
         "Упражнение ${exerciseIndex + 1} из $exerciseCount · План $planText"
     } else {

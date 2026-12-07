@@ -135,6 +135,8 @@ internal data class FittyExtendedColors(
     val readinessTiredText: Color,
     val readinessModeBorder: Color,
     val readinessRadioBorder: Color,
+    val calibrationJustRightBg: Color,
+    val calibrationErrorCalloutText: Color,
 )
 
 internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
@@ -222,6 +224,8 @@ internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
     readinessTiredText = ReadinessTiredText,
     readinessModeBorder = ReadinessModeBorder,
     readinessRadioBorder = ReadinessRadioBorder,
+    calibrationJustRightBg = CalibrationJustRightBg,
+    calibrationErrorCalloutText = CalibrationErrorCalloutText,
 )
 
 private val LocalFittyExtendedColors = staticCompositionLocalOf { FittyDarkExtendedColors }

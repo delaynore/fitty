@@ -124,3 +124,7 @@ internal val ReadinessTiredBorder = Color(0xFF594483)
 internal val ReadinessTiredText = Color(0xFFE4D4FF)
 internal val ReadinessModeBorder = Color(0xFF43345F)
 internal val ReadinessRadioBorder = Color(0xFF6B5791)
+
+// Weight calibration surface tokens
+internal val CalibrationJustRightBg = Color(0xFF162010)
+internal val CalibrationErrorCalloutText = Color(0xFFFFD6D2)

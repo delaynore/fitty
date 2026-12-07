@@ -52,6 +52,7 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.DistanceUnit
+import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.formatResult
 import com.delaynore.fitty.ui.FittyModalSheet
@@ -98,6 +99,14 @@ private class WorkoutCallbacks(
     val onBack: () -> Unit,
     val onOpenReplacement: (Long) -> Unit,
     val onRevertReplacement: (Long) -> Unit,
+    val onSetLighteningMode: (SessionLighteningMode?) -> Unit,
+    val onOpenCalibration: (WorkoutExercise) -> Unit,
+    val onCloseCalibration: () -> Unit,
+    val onChangeCalibrationFeelWeight: (String) -> Unit,
+    val onChangeCalibrationFeelReps: (String) -> Unit,
+    val onSelectCalibrationFeelTooLight: () -> Unit,
+    val onSelectCalibrationFeelTooHeavy: () -> Unit,
+    val onSubmitCalibrationFeelJustRight: (WorkoutExercise) -> Unit,
 )
 
 @Composable
@@ -199,6 +208,17 @@ internal fun WorkoutScreen(
         onBack = onBack,
         onOpenReplacement = onOpenReplacement,
         onRevertReplacement = activeWorkout::revertExercise,
+        onSetLighteningMode = { mode -> activeWorkout.setLighteningMode(id, mode) },
+        onOpenCalibration = activeWorkout::openCalibration,
+        onCloseCalibration = activeWorkout::closeCalibration,
+        onChangeCalibrationFeelWeight = activeWorkout::changeCalibrationFeelWeight,
+        onChangeCalibrationFeelReps = activeWorkout::changeCalibrationFeelReps,
+        onSelectCalibrationFeelTooLight = activeWorkout::selectCalibrationFeelTooLight,
+        onSelectCalibrationFeelTooHeavy = activeWorkout::selectCalibrationFeelTooHeavy,
+        onSubmitCalibrationFeelJustRight = { currentExercise ->
+            if (current.restAutoStart) requestNotificationPermissionIfNeeded()
+            activeWorkout.submitCalibrationFeelJustRight(id, currentExercise)
+        },
     )
     WorkoutContent(
         uiState = current,
@@ -227,6 +247,7 @@ private fun WorkoutContent(
     var showTechnique by remember { mutableStateOf(false) }
     var showRestSettings by remember { mutableStateOf(false) }
     var showFinishZero by remember { mutableStateOf(false) }
+    var showLighten by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val triggerFinish: () -> Unit = {
         focus.clearFocus()
@@ -266,9 +287,16 @@ private fun WorkoutContent(
         } else {
             val catalogId = exercise.catalogExerciseId
             val hideRestRing = timer?.matches(exercise) == true
+            val effectiveTarget = uiState.effectiveTarget(exercise)
+            val activeCalibration = uiState.calibration?.takeIf { it.exerciseId == exercise.id }
             WorkoutHeader(
                 exercise = exercise,
                 weekVariant = workout.summary.weekVariant,
+                activeLighteningMode = uiState.activeLighteningMode,
+                isLightened = uiState.isSessionLightened,
+                effectiveTarget = effectiveTarget,
+                showEaseHintNote = !(exercise.type == ExerciseType.DURATION && hideRestRing),
+                saving = uiState.saving,
                 remainingRestMillis = remainingRestMillisValue,
                 restDeadlineMillis = restDeadlineMillis,
                 remainingRestMillisNow = callbacks.remainingRestMillis,
@@ -276,9 +304,18 @@ private fun WorkoutContent(
                 restDefaultSeconds = uiState.restDefaultSeconds,
                 pulseTrigger = uiState.restGuardArmed?.takeIf { it.exerciseId == exercise.id }?.armedAtMillis,
                 showRestRing = !hideRestRing,
+                showCalibrateChip = uiState.canCalibrate(exercise),
+                onOpenCalibration = {
+                    focus.clearFocus()
+                    callbacks.onOpenCalibration(exercise)
+                },
                 onOpenTechnique = {
                     focus.clearFocus()
                     showTechnique = true
+                },
+                onOpenLighten = {
+                    focus.clearFocus()
+                    showLighten = true
                 },
                 onStartRest = callbacks.onStartRest,
                 onResetRest = callbacks.onResetRest,
@@ -288,73 +325,109 @@ private fun WorkoutContent(
                 },
                 onBack = callbacks.onBack,
             )
-            key(workout.summary.id, exercise.id, catalogId) {
-                val measuredIndex = workout.exercises.indexOfFirst { current -> timer?.matches(current) == true }
-                val measuredExercise = workout.exercises.getOrNull(measuredIndex)
-                WorkoutSetList(
-                    exercise = exercise,
-                    measuredExercise = measuredExercise,
-                    measuredExerciseIndex = measuredIndex,
-                    rows = rows,
-                    timer = timer,
-                    savedPosition = uiState.savedPosition,
-                    saving = uiState.saving,
-                    distanceUnit = distanceUnit,
-                    sessionDurationTargetSeconds = sessionDurationTargetSeconds,
-                    suggestionFor = { position -> uiState.suggestionFor(exercise, position) },
-                    restGuardActive = exercise.type != ExerciseType.DURATION &&
-                        remainingRestMillisValue > 0L &&
-                        uiState.restOwnerExerciseId == exercise.id,
-                    restGuardArmed = uiState.restGuardArmed?.takeIf { it.exerciseId == exercise.id },
-                    remainingRestMillis = remainingRestMillisValue,
-                    setTimerNowMillis = callbacks.setTimerNowMillis,
-                    onStartTimer = { callbacks.onStartSetTimer(exercise.id, it) },
-                    onStopTimer = callbacks.onStopSetTimer,
-                    onJumpToExercise = { idx ->
-                        focus.clearFocus()
-                        callbacks.onSelectExercise(idx)
-                    },
-                    onStepSessionDurationTarget = { delta -> callbacks.onStepSessionDurationTarget(exercise, delta) },
-                    onClearFocusRequest = callbacks.onClearFocusRequest,
-                    onDeleteRow = { position, number, logged -> callbacks.onDeleteRow(exercise, position, number, logged) },
-                    onChangeDraft = { position, field, text -> callbacks.onChangeDraft(exercise, position, field, text) },
-                    onSetDistanceUnit = { unit -> callbacks.onSetDistanceUnit(exercise, unit) },
-                    onQuickAdjustMeasure = { position, delta -> callbacks.onQuickAdjustMeasure(exercise, position, delta) },
-                    onLogSet = { callbacks.onLogSet(exercise, it) },
-                    onOpenSetEditor = { number, set -> callbacks.onOpenSetEditor(exercise, number, set) },
-                    onAddSetRow = { callbacks.onAddSetRow(exercise.id, it) },
-                    modifier = Modifier.weight(1f),
-                )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    key(workout.summary.id, exercise.id, catalogId) {
+                        val measuredIndex = workout.exercises.indexOfFirst { current -> timer?.matches(current) == true }
+                        val measuredExercise = workout.exercises.getOrNull(measuredIndex)
+                        WorkoutSetList(
+                            exercise = exercise,
+                            effectiveTarget = effectiveTarget,
+                            measuredExercise = measuredExercise,
+                            measuredExerciseIndex = measuredIndex,
+                            rows = rows,
+                            timer = timer,
+                            savedPosition = uiState.savedPosition,
+                            saving = uiState.saving,
+                            distanceUnit = distanceUnit,
+                            sessionDurationTargetSeconds = sessionDurationTargetSeconds,
+                            suggestionFor = { position -> uiState.suggestionFor(exercise, position) },
+                            restGuardActive = exercise.type != ExerciseType.DURATION &&
+                                remainingRestMillisValue > 0L &&
+                                uiState.restOwnerExerciseId == exercise.id,
+                            restGuardArmed = uiState.restGuardArmed?.takeIf { it.exerciseId == exercise.id },
+                            remainingRestMillis = remainingRestMillisValue,
+                            setTimerNowMillis = callbacks.setTimerNowMillis,
+                            onStartTimer = { callbacks.onStartSetTimer(exercise.id, it) },
+                            onStopTimer = callbacks.onStopSetTimer,
+                            onJumpToExercise = { idx ->
+                                focus.clearFocus()
+                                callbacks.onSelectExercise(idx)
+                            },
+                            onStepSessionDurationTarget = { delta -> callbacks.onStepSessionDurationTarget(exercise, delta) },
+                            onClearFocusRequest = callbacks.onClearFocusRequest,
+                            onDeleteRow = { position, number, logged -> callbacks.onDeleteRow(exercise, position, number, logged) },
+                            onChangeDraft = { position, field, text -> callbacks.onChangeDraft(exercise, position, field, text) },
+                            onSetDistanceUnit = { unit -> callbacks.onSetDistanceUnit(exercise, unit) },
+                            onQuickAdjustMeasure = { position, delta -> callbacks.onQuickAdjustMeasure(exercise, position, delta) },
+                            onLogSet = { callbacks.onLogSet(exercise, it) },
+                            onOpenSetEditor = { number, set -> callbacks.onOpenSetEditor(exercise, number, set) },
+                            onAddSetRow = { callbacks.onAddSetRow(exercise.id, it) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    uiState.error?.let {
+                        Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error)
+                    }
+                    UndoRemovedRows(uiState.pendingRemovals, uiState.saving, callbacks.onRestoreRow)
+                    ExerciseControls(
+                        index = uiState.exerciseIndex,
+                        lastIndex = workout.exercises.lastIndex,
+                        hasLoggedSets = workout.exercises.any { it.sets.isNotEmpty() },
+                        saving = uiState.saving,
+                        onSelect = {
+                            focus.clearFocus()
+                            callbacks.onSelectExercise(it)
+                        },
+                        onShowExercises = {
+                            focus.clearFocus()
+                            showExercises = true
+                        },
+                        onZeroSetsFinishTap = {
+                            focus.clearFocus()
+                            showFinishZero = true
+                        },
+                        onHoldFinishComplete = triggerFinish,
+                    )
+                }
+                if (activeCalibration != null) {
+                    WorkoutCalibrationSheet(
+                        exercise = exercise,
+                        state = activeCalibration,
+                        saving = uiState.saving,
+                        error = uiState.error,
+                        onWeightChange = callbacks.onChangeCalibrationFeelWeight,
+                        onRepsChange = callbacks.onChangeCalibrationFeelReps,
+                        onTooLight = callbacks.onSelectCalibrationFeelTooLight,
+                        onJustRight = {
+                            focus.clearFocus()
+                            callbacks.onSubmitCalibrationFeelJustRight(exercise)
+                        },
+                        onTooHeavy = callbacks.onSelectCalibrationFeelTooHeavy,
+                        onOpenReplacement = {
+                            focus.clearFocus()
+                            callbacks.onCloseCalibration()
+                            callbacks.onOpenReplacement(exercise.id)
+                        },
+                        onDismiss = {
+                            focus.clearFocus()
+                            callbacks.onCloseCalibration()
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
-            uiState.error?.let {
-                Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error)
-            }
-            UndoRemovedRows(uiState.pendingRemovals, uiState.saving, callbacks.onRestoreRow)
-            ExerciseControls(
-                index = uiState.exerciseIndex,
-                lastIndex = workout.exercises.lastIndex,
-                hasLoggedSets = workout.exercises.any { it.sets.isNotEmpty() },
-                saving = uiState.saving,
-                onSelect = {
-                    focus.clearFocus()
-                    callbacks.onSelectExercise(it)
-                },
-                onShowExercises = {
-                    focus.clearFocus()
-                    showExercises = true
-                },
-                onZeroSetsFinishTap = {
-                    focus.clearFocus()
-                    showFinishZero = true
-                },
-                onHoldFinishComplete = triggerFinish,
-            )
             if (showExercises) {
                 val measuredIndex = workout.exercises.indexOfFirst { current -> timer?.matches(current) == true }
                 val measuredExercise = workout.exercises.getOrNull(measuredIndex)
                 AllExercisesSheet(
                     workout = workout,
                     currentIndex = uiState.exerciseIndex,
+                    effectiveTargetFor = uiState::effectiveTarget,
                     runningTimer = timer,
                     runningTimerExercise = measuredExercise,
                     runningTimerIndex = measuredIndex,
@@ -380,6 +453,8 @@ private fun WorkoutContent(
             if (showTechnique) {
                 ExerciseTechniqueSheet(
                     exercise = exercise,
+                    effectiveTarget = effectiveTarget,
+                    isLightenedMode = uiState.activeLighteningMode != null,
                     exerciseIndex = uiState.exerciseIndex,
                     exerciseCount = workout.exercises.size,
                     catalogExercise = catalogExercise,
@@ -421,12 +496,23 @@ private fun WorkoutContent(
             if (uiState.cancelConfirmOpen) {
                 CancelWorkoutSheet(
                     dayName = workout.summary.dayName,
+                    weekVariant = workout.summary.weekVariant,
+                    isLightened = uiState.showLightenedLamp,
                     loggedSetCount = workout.exercises.sumOf { it.sets.size },
                     hasActiveTimer = timer != null || remainingRestMillisValue > 0L,
                     saving = uiState.saving,
                     error = uiState.error,
                     onDismiss = callbacks.onDismissCancelConfirm,
                     onConfirmCancel = callbacks.onCancelWorkout,
+                )
+            }
+            if (showLighten) {
+                WorkoutLightenSheet(
+                    activeMode = uiState.activeLighteningMode,
+                    saving = uiState.saving,
+                    error = uiState.error,
+                    onSelectMode = callbacks.onSetLighteningMode,
+                    onDismiss = { showLighten = false },
                 )
             }
             if (showRestSettings) {
