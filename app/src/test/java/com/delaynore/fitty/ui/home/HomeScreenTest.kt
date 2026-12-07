@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -29,8 +30,11 @@ import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
+import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
+import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.ui.theme.FittyTheme
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +44,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -247,6 +253,7 @@ class HomeScreenTest {
         rule.onNodeWithText("Тренировочный день · 1 осталось").performScrollTo().assertIsDisplayed()
 
         // Day chip status badges
+        rule.onNodeWithTag("home-day-chips").performScrollTo()
         rule.onNodeWithText("✓", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("⊘", useUnmergedTree = true).assertIsDisplayed()
 
@@ -439,6 +446,7 @@ class HomeScreenTest {
         rule.waitForIdle()
 
         // Select SKIPPED Day B -> shows "Вернуть в неделю", no "Пропустить день"
+        rule.onNodeWithTag("home-day-chips").performScrollTo()
         rule.onNodeWithTag("home-day-chip-20").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("home-skip-day-button").assertDoesNotExist()
@@ -453,6 +461,7 @@ class HomeScreenTest {
         rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать тренировку")
 
         // Select COMPLETED Day A -> calm label + repeat CTA, no skip/restore actions
+        rule.onNodeWithTag("home-day-chips").performScrollTo()
         rule.onNodeWithTag("home-day-chip-10").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Выполнен в проходе").performScrollTo().assertIsDisplayed()
@@ -975,6 +984,389 @@ class HomeScreenTest {
         rule.onNodeWithText("Сменить вариант недели можно после того, как текущая тренировка будет завершена или отменена.")
             .assertIsDisplayed()
         rule.onNodeWithText("Сейчас запущена первая тренировка прохода", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun readinessCheckInCardVisibleWhenEnabledHiddenWhenDisabledOrActiveAndStartsNormalInZeroExtraTaps() {
+        val programs = FakeProgramsRepository()
+        val workouts = FakeWorkoutsRepository(programs = programs)
+        val preferences = InMemoryWorkoutPreferencesStore(WorkoutPreferences(readinessCheckInEnabled = true))
+        runBlocking {
+            programs.saveProgram(
+                TrainingProgram(
+                    id = 1,
+                    name = "Базовая силовая",
+                    alternatingWeeks = false,
+                    days = listOf(
+                        TrainingDay(
+                            id = 10,
+                            name = "День А",
+                            exercises = listOf(
+                                TrainingExercise(101, "Жим штанги лёжа", 4, ExerciseGoal.Repetitions(8)),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val viewModel = HomeViewModel(
+            programs = programs,
+            workouts = workouts,
+            preferencesStore = preferences,
+        )
+        var startedId: Long? = null
+
+        rule.setContent {
+            FittyTheme {
+                HomeScreen(
+                    viewModel = viewModel,
+                    onCreateProgram = {},
+                    onPrograms = {},
+                    onWorkout = { startedId = it },
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        // Card is visible with default untouched copy and buttons
+        rule.onNodeWithTag("home-readiness-card").assertIsDisplayed()
+        rule.onNodeWithText("Как самочувствие сегодня?").assertIsDisplayed()
+        rule.onNodeWithText("Необязательно — можно сразу жать «Начать»").assertIsDisplayed()
+        rule.onNodeWithTag("home-readiness-ok-button").assertIsDisplayed()
+        rule.onNodeWithTag("home-readiness-tired-button").assertIsDisplayed()
+        rule.onNodeWithTag("home-readiness-inline-modes").assertDoesNotExist()
+
+        // Leaving untouched and tapping Start launches normal workout in 0 extra taps, hiding readiness card
+        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать тренировку").performClick()
+        rule.waitForIdle()
+        assertNotNull(startedId)
+        val session = runBlocking { requireNotNull(workouts.observeWorkout(requireNotNull(startedId)).first()) }
+        assertNull(session.summary.activeLighteningMode)
+        assertFalse(session.summary.isLightened)
+        rule.onNodeWithTag("home-readiness-card").assertDoesNotExist()
+
+        // Cancel workout -> readiness card reappears; disabling setting hides it
+        runBlocking { workouts.cancelWorkout(requireNotNull(startedId)) }
+        rule.waitUntil(timeoutMillis = 3_000) {
+            rule.onAllNodes(hasTestTag("home-readiness-card")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("home-readiness-card").assertIsDisplayed()
+
+        preferences.update { it.copy(readinessCheckInEnabled = false) }
+        rule.waitUntil(timeoutMillis = 3_000) {
+            rule.onAllNodes(hasTestTag("home-readiness-card")).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithTag("home-readiness-card").assertDoesNotExist()
+    }
+
+    @Test
+    fun readinessCheckInExpandsInlineModesRecalculatesLightWeekAndProgressionOffPreviewAndStartsLightened() {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val preferences = InMemoryWorkoutPreferencesStore(WorkoutPreferences(readinessCheckInEnabled = true))
+        runBlocking {
+            programs.saveProgram(
+                TrainingProgram(
+                    id = 1,
+                    name = "Верх / Низ",
+                    alternatingWeeks = true,
+                    lightWeekRule = LightWeekRule.EASIER_SETS,
+                    days = listOf(
+                        TrainingDay(
+                            id = 10,
+                            name = "Верх",
+                            exercises = listOf(
+                                TrainingExercise(101, "Жим штанги лёжа", 4, ExerciseGoal.Repetitions(8, 12)),
+                                TrainingExercise(
+                                    id = 102,
+                                    name = "Планка",
+                                    recommendedSets = 3,
+                                    goal = ExerciseGoal.Duration(60),
+                                    type = ExerciseType.DURATION,
+                                    progressionEnabled = false,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val viewModel = HomeViewModel(
+            programs = programs,
+            workouts = workouts,
+            preferencesStore = preferences,
+        )
+        var startedId: Long? = null
+
+        rule.setContent {
+            FittyTheme {
+                HomeScreen(
+                    viewModel = viewModel,
+                    onCreateProgram = {},
+                    onPrograms = {},
+                    onWorkout = { startedId = it },
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        // Switch to planned LIGHT week first -> Bench 4×6–10, Plank 3×60 с (progressionEnabled=false)
+        rule.onNodeWithTag("home-week-toggle-light").performScrollTo().performClick()
+        rule.waitUntil(timeoutMillis = 3_000) {
+            rule.onAllNodes(hasText("4 × 6–10")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("3 × 60 с").performScrollTo().assertIsDisplayed()
+
+        // Tap "Устал · облегчить" -> expands inline modes, defaults to FEWER_SETS, recalculates preview on top of light week
+        rule.onNodeWithTag("home-readiness-tired-button").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-readiness-inline-modes").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Меньше подходов (−1)").assertIsDisplayed()
+        rule.onNodeWithText("Легче подходы").assertIsDisplayed()
+        rule.onNodeWithText("Оставить обычный план").assertIsDisplayed()
+        rule.onNodeWithText("На сегодня: −1 подход в каждом упражнении").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("home-preview-lightened-label").performScrollTo().assertTextEquals("Облегчён").assertIsDisplayed()
+        rule.onNodeWithText("3 × 6–10").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("2 × 60 с").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать облегчённую · Верх")
+
+        // Switch to "Легче подходы" -> recalculates reps & duration (including progressionEnabled=false!)
+        rule.onNodeWithTag("home-readiness-mode-easier-sets").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("На сегодня: легче подходы без изменения программы").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("4 × 4–8").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("3 × 50 с").performScrollTo().assertIsDisplayed()
+
+        // Tap "Бодро" -> collapses inline modes & restores planned light preview
+        rule.onNodeWithTag("home-readiness-ok-button").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-readiness-inline-modes").assertDoesNotExist()
+        rule.onNodeWithText("Отлично — идём по обычному плану").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("home-preview-lightened-label").assertDoesNotExist()
+        rule.onNodeWithText("4 × 6–10").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("3 × 60 с").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать тренировку")
+
+        // Tap "Устал · облегчить" then "Оставить обычный план" -> resets to untouched
+        rule.onNodeWithTag("home-readiness-tired-button").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-readiness-reset-button").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-readiness-inline-modes").assertDoesNotExist()
+        rule.onNodeWithText("Необязательно — можно сразу жать «Начать»").performScrollTo().assertIsDisplayed()
+
+        // Choose "Легче подходы" and start workout -> creates LIGHT + EASIER_SETS session
+        rule.onNodeWithTag("home-readiness-tired-button").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-readiness-mode-easier-sets").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-start-workout-button").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertNotNull(startedId)
+
+        val session = runBlocking { requireNotNull(workouts.observeWorkout(requireNotNull(startedId)).first()) }
+        assertEquals(WeekVariant.LIGHT, session.summary.weekVariant)
+        assertEquals(SessionLighteningMode.EASIER_SETS, session.summary.activeLighteningMode)
+    }
+
+    @Test
+    fun lightenedActiveWorkoutHeroAndCancelSheetDisplayLavenderLampLabelAndFewerSetsBadges() {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        try {
+            val activeWorkout = ActiveWorkoutState(
+                workouts = workouts,
+                bootCount = 1,
+                timerClock = { 10_000L },
+                setTimerSignals = NoTimerSignals,
+                scope = scope,
+                timerStore = NoopWorkoutTimerStore,
+                preferencesStore = InMemoryWorkoutPreferencesStore(),
+            )
+            val sessionId = runBlocking {
+                programs.saveProgram(
+                    TrainingProgram(
+                        id = 1,
+                        name = "Базовая силовая",
+                        alternatingWeeks = true,
+                        days = listOf(
+                            TrainingDay(
+                                id = 10,
+                                name = "День А",
+                                exercises = listOf(
+                                    TrainingExercise(101, "Жим штанги лёжа", 3, ExerciseGoal.Repetitions(8)),
+                                    TrainingExercise(102, "Тяга в наклоне", 4, ExerciseGoal.Repetitions(10)),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+                val id = requireNotNull(
+                    workouts.startWorkout(dayId = 10L, activeLighteningMode = SessionLighteningMode.FEWER_SETS),
+                )
+                val session = requireNotNull(workouts.observeWorkout(id).first())
+                // Log 2 sets on ex 0 (done under FEWER_SETS: 3 -> 2) and 1 set on ex 1 (4 -> 3)
+                workouts.logSet(id, session.exercises[0], LoggedSet(1, SetResult.WeightAndReps(60.0, 8)))
+                workouts.logSet(id, session.exercises[0], LoggedSet(2, SetResult.WeightAndReps(60.0, 8)))
+                workouts.logSet(id, session.exercises[1], LoggedSet(1, SetResult.WeightAndReps(50.0, 10)))
+                id
+            }
+            activeWorkout.open(sessionId)
+            activeWorkout.selectExercise(1)
+            val viewModel = HomeViewModel(programs, workouts, activeWorkout)
+
+            rule.setContent {
+                FittyTheme {
+                    HomeScreen(
+                        viewModel = viewModel,
+                        onCreateProgram = {},
+                        onPrograms = {},
+                        onWorkout = {},
+                    )
+                }
+            }
+            rule.waitForIdle()
+
+            // Hero card displays paired Heavy + Lightened lamps and "Тяжёлая неделя · Облегчена"
+            rule.onNodeWithTag("home-active-hero-card").assertIsDisplayed()
+            rule.onNode(
+                hasAnyAncestor(hasTestTag("home-active-hero-card")) and hasText("Тяжёлая неделя · Облегчена"),
+                useUnmergedTree = true,
+            ).assertIsDisplayed()
+            rule.onNodeWithContentDescription("Разовое облегчение").assertIsDisplayed()
+            rule.onNodeWithTag("home-readiness-card").assertDoesNotExist()
+
+            // Active day preview badges reflect FEWER_SETS reduced plan (2/2 ✓, 1/3 · сейчас)
+            rule.onNodeWithText("2/2 ✓").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText("1/3 · сейчас").performScrollTo().assertIsDisplayed()
+
+            // Cancel sheet shows paired Heavy + Lightened lamps and "Облегчена"
+            rule.onNodeWithTag("home-hero-cancel-button").performScrollTo().performClick()
+            rule.waitForIdle()
+            rule.onNodeWithTag("home-cancel-workout-sheet").assertIsDisplayed()
+            rule.onNode(
+                hasAnyAncestor(hasTestTag("home-cancel-workout-sheet")) and hasText("Облегчена"),
+                useUnmergedTree = true,
+            ).assertIsDisplayed()
+            rule.onNodeWithText("Оставить тренировку").performClick()
+            rule.waitForIdle()
+
+            // Turning active mode off after logging lightened sets preserves sticky lavender indicator on Hero & Cancel sheet
+            runBlocking { workouts.setSessionLighteningMode(sessionId, null) }
+            rule.waitUntil(timeoutMillis = 3_000) {
+                rule.onAllNodes(hasText("1/4 · сейчас")).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNode(
+                hasAnyAncestor(hasTestTag("home-active-hero-card")) and hasText("Тяжёлая неделя · Облегчена"),
+                useUnmergedTree = true,
+            ).assertIsDisplayed()
+            rule.onNodeWithContentDescription("Разовое облегчение").assertIsDisplayed()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun lightWeekAndRegularLightenedHeroCardsRenderCombinedAndStandaloneIndicatorsAndNonAlternatingEasedCta() {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val preferences = InMemoryWorkoutPreferencesStore(WorkoutPreferences(readinessCheckInEnabled = true))
+        runBlocking {
+            programs.saveProgram(
+                TrainingProgram(
+                    id = 1,
+                    name = "Базовая",
+                    alternatingWeeks = false,
+                    days = listOf(
+                        TrainingDay(10, "День А", listOf(TrainingExercise(101, "Жим", 4, ExerciseGoal.Repetitions(8)))),
+                    ),
+                ),
+            )
+            programs.saveProgram(
+                TrainingProgram(
+                    id = 2,
+                    name = "Чередующаяся",
+                    alternatingWeeks = true,
+                    days = listOf(
+                        TrainingDay(20, "Верх", listOf(TrainingExercise(201, "Тяга", 4, ExerciseGoal.Repetitions(10)))),
+                    ),
+                ),
+            )
+            programs.selectProgram(1L)
+        }
+        val viewModel = HomeViewModel(programs = programs, workouts = workouts, preferencesStore = preferences)
+
+        rule.setContent {
+            FittyTheme {
+                HomeScreen(viewModel = viewModel, onCreateProgram = {}, onPrograms = {}, onWorkout = {})
+            }
+        }
+        rule.waitForIdle()
+
+        // Non-alternating eased CTA is "Начать облегчённую" and starts a REGULAR + FEWER_SETS workout
+        rule.onNodeWithTag("home-readiness-tired-button").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать облегчённую").performClick()
+        rule.waitForIdle()
+
+        // Regular + lightened Hero shows standalone "Облегчена" and lavender lamp only
+        rule.onNodeWithTag("home-active-hero-card").performScrollTo().assertIsDisplayed()
+        rule.onNode(
+            hasAnyAncestor(hasTestTag("home-active-hero-card")) and hasText("Облегчена"),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Разовое облегчение").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Тяжёлая неделя").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Лёгкая неделя").assertDoesNotExist()
+
+        // Cancel regular session, switch to alternating program, start planned LIGHT + EASIER_SETS session
+        val activeId = runBlocking { requireNotNull(workouts.inProgressWorkout.first()).id }
+        runBlocking {
+            workouts.cancelWorkout(activeId)
+            programs.selectProgram(2L)
+            workouts.startWorkout(
+                dayId = 20L,
+                weekVariant = TrainingWeekVariant.LIGHT,
+                activeLighteningMode = SessionLighteningMode.EASIER_SETS,
+            )
+        }
+        rule.waitUntil(timeoutMillis = 3_000) {
+            rule.onAllNodes(hasText("Лёгкая неделя · Облегчена"), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Planned light + lightened Hero & Cancel sheet show paired light + lavender lamps
+        rule.onNode(
+            hasAnyAncestor(hasTestTag("home-active-hero-card")) and hasText("Лёгкая неделя · Облегчена"),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        rule.onNode(
+            hasAnyAncestor(hasTestTag("home-active-hero-card")) and hasContentDescription("Лёгкая неделя"),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        rule.onNode(
+            hasAnyAncestor(hasTestTag("home-active-hero-card")) and hasContentDescription("Разовое облегчение"),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+
+        rule.onNodeWithTag("home-hero-cancel-button").performClick()
+        rule.waitForIdle()
+        rule.onNode(
+            hasAnyAncestor(hasTestTag("home-cancel-workout-sheet")) and hasText("Облегчена"),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        rule.onNode(
+            hasAnyAncestor(hasTestTag("home-cancel-workout-sheet")) and hasContentDescription("Лёгкая неделя"),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        rule.onNode(
+            hasAnyAncestor(hasTestTag("home-cancel-workout-sheet")) and hasContentDescription("Разовое облегчение"),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
     }
 
     private object NoTimerSignals : SetTimerSignalScheduler {

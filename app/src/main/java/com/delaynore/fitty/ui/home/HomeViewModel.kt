@@ -11,12 +11,18 @@ import com.delaynore.fitty.data.workouts.InProgressWorkout
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.LightWeekHint
+import com.delaynore.fitty.domain.LightenedSessionTarget
+import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.TrainingWeekDayStatus
 import com.delaynore.fitty.domain.TrainingWeekPass
 import com.delaynore.fitty.domain.TrainingWeekPassSnapshot
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.WorkoutPreferences
+import com.delaynore.fitty.domain.WorkoutPreferencesStore
+import com.delaynore.fitty.domain.calculateLightenedSessionTarget
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.domain.formatRussianSetCount
@@ -80,6 +86,7 @@ internal data class HomeActiveWorkoutHero(
     val sessionId: Long,
     val dayName: String,
     val weekVariant: WeekVariant,
+    val isLightened: Boolean = false,
     val crossProgramName: String?,
     val currentExerciseIndex: Int,
     val exerciseCount: Int,
@@ -104,6 +111,12 @@ internal sealed interface HomeExerciseLiveBadge {
     data class Current(val text: String) : HomeExerciseLiveBadge
 }
 
+internal enum class ReadinessAnswer {
+    NONE,
+    RECOVERED,
+    FATIGUED,
+}
+
 internal data class HomeExercisePreview(
     val id: Long,
     val name: String,
@@ -111,6 +124,7 @@ internal data class HomeExercisePreview(
     val goal: ExerciseGoal?,
     val formattedTarget: String?,
     val isLightTarget: Boolean,
+    val isLightenedTarget: Boolean = false,
     val liveBadge: HomeExerciseLiveBadge? = null,
 )
 
@@ -144,6 +158,7 @@ internal sealed interface HomeSheet {
         val workoutId: Long,
         val dayName: String,
         val weekVariant: WeekVariant,
+        val isLightened: Boolean = false,
         val loggedSetCount: Int,
         val runningTimerKind: HeroTimerKind?,
     ) : HomeSheet
@@ -161,6 +176,9 @@ internal data class HomeUiState(
     val loading: Boolean = true,
     val program: TrainingProgram? = null,
     val trainingWeek: HomeTrainingWeekUi? = null,
+    val readinessCheckInEnabled: Boolean = true,
+    val readinessAnswer: ReadinessAnswer = ReadinessAnswer.NONE,
+    val selectedLighteningMode: SessionLighteningMode? = null,
     val inProgressWorkout: InProgressWorkout? = null,
     val activeWorkoutHero: HomeActiveWorkoutHero? = null,
     val runningDayId: Long? = null,
@@ -176,6 +194,9 @@ internal data class HomeUiState(
 ) {
     val busy: Boolean
         get() = starting || updatingPass
+
+    val showReadinessCheckIn: Boolean
+        get() = readinessCheckInEnabled && program != null && inProgressWorkout == null
 
     val activeDayId: Long?
         get() = program?.days?.firstOrNull { it.id == selectedDayId }?.id
@@ -217,6 +238,7 @@ private data class HomeUpstream(
     val activeSession: WorkoutSession?,
     val activeWorkoutState: WorkoutUiState?,
     val history: List<WorkoutSummary>,
+    val readinessCheckInEnabled: Boolean,
     val anchor: SelectionAnchor,
 )
 
@@ -232,6 +254,8 @@ private data class LocalHomeState(
     val validSelectionAnchors: Set<SelectionAnchor> = emptySet(),
     val localSheet: LocalHomeSheet? = null,
     val undoBanner: HomeUndoBanner? = null,
+    val readinessAnswer: ReadinessAnswer = ReadinessAnswer.NONE,
+    val readinessLighteningMode: SessionLighteningMode? = null,
 )
 
 internal sealed interface HomeEvent { data class OpenWorkout(val id: Long) : HomeEvent }
@@ -241,6 +265,7 @@ internal class HomeViewModel(
     private val programs: ProgramsRepository,
     private val workouts: WorkoutsRepository,
     private val activeWorkout: ActiveWorkoutState? = null,
+    private val preferencesStore: WorkoutPreferencesStore? = null,
     private val onWorkoutCancelled: (Long) -> Unit = { id -> activeWorkout?.clear(id) },
 ) : ViewModel() {
     private val localState = MutableStateFlow(LocalHomeState())
@@ -273,13 +298,16 @@ internal class HomeViewModel(
         }
 
     private val activeWorkoutUiFlow = activeWorkout?.uiState ?: flowOf(null)
+    private val readinessEnabledFlow = preferencesStore?.preferences?.map { it.readinessCheckInEnabled }
+        ?: flowOf(WorkoutPreferences().readinessCheckInEnabled)
 
     private val upstream: StateFlow<HomeUpstream?> = combine(
         homeProgramWithPass,
         inProgressWithSession,
         activeWorkoutUiFlow,
         workouts.history,
-    ) { (program, pass), (workout, session), workoutUiState, history ->
+        readinessEnabledFlow,
+    ) { (program, pass), (workout, session), workoutUiState, history, readinessEnabled ->
         HomeUpstream(
             program = program,
             pass = pass,
@@ -287,6 +315,7 @@ internal class HomeViewModel(
             activeSession = session,
             activeWorkoutState = workoutUiState,
             history = history,
+            readinessCheckInEnabled = readinessEnabled,
             anchor = buildSelectionAnchor(program, pass, history, workout?.id),
         )
     }.onEach { source ->
@@ -306,6 +335,15 @@ internal class HomeViewModel(
         if (programChanged || alternatingOff) {
             localState.update { state ->
                 if (state.localSheet is LocalHomeSheet.CancelWorkout) state else state.copy(localSheet = null)
+            }
+        }
+        if (programChanged || hasActiveWorkout || !source.readinessCheckInEnabled) {
+            localState.update { state ->
+                if (state.readinessAnswer != ReadinessAnswer.NONE || state.readinessLighteningMode != null) {
+                    state.copy(readinessAnswer = ReadinessAnswer.NONE, readinessLighteningMode = null)
+                } else {
+                    state
+                }
             }
         }
         if (!hasActiveWorkout) {
@@ -356,6 +394,17 @@ internal class HomeViewModel(
             workout != null && program != null && workout.matchesProgram(program.id, program.name)
         val isViewingActiveWorkoutDay = workout != null && runningDayId != null && activeDayId == runningDayId
         val useLightTargets = trainingWeek?.variant == TrainingWeekVariant.LIGHT
+        val readinessEnabled = source.readinessCheckInEnabled
+        val readinessAnswer = if (readinessEnabled && program != null && workout == null) {
+            local.readinessAnswer
+        } else {
+            ReadinessAnswer.NONE
+        }
+        val selectedLighteningMode = if (readinessAnswer == ReadinessAnswer.FATIGUED) {
+            local.readinessLighteningMode
+        } else {
+            null
+        }
         val exercises = if (isViewingActiveWorkoutDay && source.activeSession != null) {
             resolveActiveSessionExercises(
                 session = source.activeSession,
@@ -367,6 +416,7 @@ internal class HomeViewModel(
                     exercise = exercise,
                     program = program,
                     useLightTargets = useLightTargets,
+                    lighteningMode = selectedLighteningMode,
                 )
             }
         }
@@ -386,6 +436,9 @@ internal class HomeViewModel(
             loading = false,
             program = program,
             trainingWeek = trainingWeek,
+            readinessCheckInEnabled = readinessEnabled,
+            readinessAnswer = readinessAnswer,
+            selectedLighteningMode = selectedLighteningMode,
             inProgressWorkout = workout,
             activeWorkoutHero = hero,
             runningDayId = runningDayId,
@@ -636,13 +689,60 @@ internal class HomeViewModel(
         )
     }
 
+    fun selectReadinessRecovered() {
+        val current = uiState.value
+        if (!current.showReadinessCheckIn) return
+        localState.update {
+            it.copy(
+                readinessAnswer = ReadinessAnswer.RECOVERED,
+                readinessLighteningMode = null,
+            )
+        }
+    }
+
+    fun selectReadinessFatigued() {
+        val current = uiState.value
+        if (!current.showReadinessCheckIn) return
+        localState.update { state ->
+            state.copy(
+                readinessAnswer = ReadinessAnswer.FATIGUED,
+                readinessLighteningMode = state.readinessLighteningMode ?: SessionLighteningMode.FEWER_SETS,
+            )
+        }
+    }
+
+    fun selectLighteningMode(mode: SessionLighteningMode) {
+        val current = uiState.value
+        if (!current.showReadinessCheckIn) return
+        localState.update {
+            it.copy(
+                readinessAnswer = ReadinessAnswer.FATIGUED,
+                readinessLighteningMode = mode,
+            )
+        }
+    }
+
+    fun resetReadinessCheckIn() {
+        localState.update {
+            it.copy(
+                readinessAnswer = ReadinessAnswer.NONE,
+                readinessLighteningMode = null,
+            )
+        }
+    }
+
     fun startWorkout() {
         val current = uiState.value
         val program = current.program ?: return
         val dayId = current.activeDayId ?: return
         val weekVariant = if (program.alternatingWeeks) current.trainingWeek?.variant else null
+        val lighteningMode = current.selectedLighteningMode
         changeWorkout("Не удалось начать тренировку") {
-            val sessionId = workouts.startWorkout(dayId, weekVariant) ?: return@changeWorkout false
+            val sessionId = workouts.startWorkout(
+                dayId = dayId,
+                weekVariant = weekVariant,
+                activeLighteningMode = lighteningMode,
+            ) ?: return@changeWorkout false
             undoExpiryJob?.cancel()
             undoExpiryJob = null
             localState.update {
@@ -650,6 +750,8 @@ internal class HomeViewModel(
                     ui = it.ui.copy(pendingEvent = HomeEvent.OpenWorkout(sessionId)),
                     localSheet = null,
                     undoBanner = null,
+                    readinessAnswer = ReadinessAnswer.NONE,
+                    readinessLighteningMode = null,
                 )
             }
             true
@@ -754,9 +856,14 @@ private fun buildActiveWorkoutHero(
     val rawIndex = matchingWorkoutUi?.exerciseIndex ?: 0
     val clampedIndex = if (exercises.isNotEmpty()) rawIndex.coerceIn(0, exercises.lastIndex) else 0
     val totalLoggedSets = session?.exercises?.sumOf { it.sets.size } ?: inProgress.setCount
+    val activeLighteningMode = session?.summary?.activeLighteningMode ?: inProgress.activeLighteningMode
+    val isLightened = (session?.summary?.isLightened == true) ||
+        inProgress.isLightened ||
+        activeLighteningMode != null
     val segments = exercises.mapIndexed { idx, exercise ->
+        val effectivePlannedSets = calculateLightenedSessionTarget(exercise, activeLighteningMode).sets
         when {
-            isWorkoutExerciseDone(exercise) -> HeroProgressSegment.DONE
+            isWorkoutExerciseDone(exercise, effectivePlannedSets) -> HeroProgressSegment.DONE
             idx == clampedIndex -> HeroProgressSegment.CURRENT
             else -> HeroProgressSegment.UPCOMING
         }
@@ -780,6 +887,7 @@ private fun buildActiveWorkoutHero(
         sessionId = inProgress.id,
         dayName = session?.summary?.dayName ?: inProgress.dayName,
         weekVariant = session?.summary?.weekVariant ?: inProgress.weekVariant,
+        isLightened = isLightened,
         crossProgramName = crossProgramName,
         currentExerciseIndex = clampedIndex,
         exerciseCount = exercises.size,
@@ -816,23 +924,31 @@ private fun resolveActiveSessionExercises(
         0
     }
     val isLight = session.summary.weekVariant == WeekVariant.LIGHT
+    val activeLighteningMode = session.summary.activeLighteningMode
     return session.exercises.mapIndexed { idx, exercise ->
+        val effectiveTarget = calculateLightenedSessionTarget(exercise, activeLighteningMode)
         val logged = exercise.sets.size
-        val planned = exercise.recommendedSets?.takeIf { it > 0 }
-        val done = isWorkoutExerciseDone(exercise)
+        val planned = effectiveTarget.sets?.takeIf { it > 0 }
+        val done = isWorkoutExerciseDone(exercise, effectiveTarget.sets)
         val isCurrent = idx == clampedIndex && !done
         val badge = when {
             done -> HomeExerciseLiveBadge.Done(if (planned != null) "$logged/$planned ✓" else "$logged ✓")
             isCurrent -> HomeExerciseLiveBadge.Current(if (planned != null) "$logged/$planned · сейчас" else "$logged · сейчас")
             else -> null
         }
+        val formattedTarget = if (activeLighteningMode != null) {
+            formatLightenedRecommendation(effectiveTarget)
+        } else {
+            formatRecommendation(exercise.recommendedSets, exercise.goal)
+        }
         HomeExercisePreview(
             id = exercise.id,
             name = exercise.name,
-            recommendedSets = exercise.recommendedSets,
-            goal = exercise.goal,
-            formattedTarget = formatRecommendation(exercise.recommendedSets, exercise.goal),
+            recommendedSets = effectiveTarget.sets,
+            goal = effectiveTarget.goal,
+            formattedTarget = formattedTarget,
             isLightTarget = isLight,
+            isLightenedTarget = activeLighteningMode != null,
             liveBadge = badge,
         )
     }
@@ -854,6 +970,7 @@ private fun resolveSheet(
             workoutId = activeHero.sessionId,
             dayName = activeHero.dayName,
             weekVariant = activeHero.weekVariant,
+            isLightened = activeHero.isLightened,
             loggedSetCount = activeHero.totalLoggedSets,
             runningTimerKind = activeHero.timerAt(nowMillis)?.kind,
         )
@@ -952,8 +1069,9 @@ private fun resolvePreviewExercise(
     exercise: TrainingExercise,
     program: TrainingProgram?,
     useLightTargets: Boolean,
+    lighteningMode: SessionLighteningMode?,
 ): HomeExercisePreview {
-    if (useLightTargets && program != null) {
+    val (baseSets, baseGoal) = if (useLightTargets && program != null) {
         val target = resolveEffectiveLightTarget(
             type = exercise.type,
             heavySets = exercise.recommendedSets,
@@ -964,21 +1082,50 @@ private fun resolvePreviewExercise(
             lightSets = exercise.lightRecommendedSets,
             lightGoal = exercise.lightGoal,
         )
+        target.sets to target.goal
+    } else {
+        exercise.recommendedSets to exercise.goal
+    }
+    if (lighteningMode != null) {
+        val lightened = calculateLightenedSessionTarget(
+            type = exercise.type,
+            plannedSets = baseSets,
+            plannedGoal = baseGoal,
+            mode = lighteningMode,
+        )
         return HomeExercisePreview(
             id = exercise.id,
             name = exercise.name,
-            recommendedSets = target.sets,
-            goal = target.goal,
-            formattedTarget = formatRecommendation(target.sets, target.goal),
-            isLightTarget = true,
+            recommendedSets = lightened.sets,
+            goal = lightened.goal,
+            formattedTarget = formatLightenedRecommendation(lightened),
+            isLightTarget = useLightTargets,
+            isLightenedTarget = true,
         )
     }
     return HomeExercisePreview(
         id = exercise.id,
         name = exercise.name,
-        recommendedSets = exercise.recommendedSets,
-        goal = exercise.goal,
-        formattedTarget = formatRecommendation(exercise.recommendedSets, exercise.goal),
-        isLightTarget = false,
+        recommendedSets = baseSets,
+        goal = baseGoal,
+        formattedTarget = formatRecommendation(baseSets, baseGoal),
+        isLightTarget = useLightTargets,
+        isLightenedTarget = false,
     )
+}
+
+private fun formatLightenedRecommendation(target: LightenedSessionTarget): String? {
+    val base = formatRecommendation(target.sets, target.goal)
+    val hintSuffix = when (target.hint) {
+        LightWeekHint.LOWER_WEIGHT_BY_FEEL -> "легче вес"
+        LightWeekHint.EASIER_BY_FEEL -> "легче"
+        null -> null
+    }
+    return when {
+        base != null && hintSuffix != null -> "$base · $hintSuffix"
+        base != null -> base
+        target.hint == LightWeekHint.EASIER_BY_FEEL -> "Легче"
+        target.hint == LightWeekHint.LOWER_WEIGHT_BY_FEEL -> "Легче вес"
+        else -> null
+    }
 }
