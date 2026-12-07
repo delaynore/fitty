@@ -59,13 +59,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.domain.LightenedSessionTarget
+import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.formatMinSec
-import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.LoadLamp
 import com.delaynore.fitty.ui.LoadLampKind
+import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.toLoadLampKind
 import com.delaynore.fitty.ui.exercises.CatalogGlyph
 import com.delaynore.fitty.ui.exercises.CatalogIcon
@@ -75,12 +77,18 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 internal fun WorkoutHeader(
     exercise: WorkoutExercise,
     weekVariant: WeekVariant = WeekVariant.REGULAR,
+    activeLighteningMode: SessionLighteningMode? = null,
+    isLightened: Boolean = false,
+    effectiveTarget: LightenedSessionTarget = LightenedSessionTarget(exercise.recommendedSets, exercise.goal),
+    showEaseHintNote: Boolean = activeLighteningMode != null,
+    saving: Boolean = false,
     remainingRestMillis: Long,
     restTotalDurationMillis: Long,
     restDefaultSeconds: Int,
     pulseTrigger: Long?,
     showRestRing: Boolean,
     onOpenTechnique: () -> Unit,
+    onOpenLighten: () -> Unit = {},
     onStartRest: () -> Unit,
     onResetRest: () -> Unit,
     onLongPressRest: () -> Unit,
@@ -88,6 +96,12 @@ internal fun WorkoutHeader(
     restDeadlineMillis: Long? = null,
     remainingRestMillisNow: (Long) -> Long = { remainingRestMillis },
 ) {
+    val weekLamp = weekVariant.toLoadLampKind()
+    val showLightenedLamp = activeLighteningMode != null || isLightened
+    val lamps = buildList {
+        weekLamp?.let(::add)
+        if (showLightenedLamp) add(LoadLampKind.Lightened)
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -105,33 +119,41 @@ internal fun WorkoutHeader(
             ) {
                 FittyGlyph(FittyIcon.Back)
             }
-            val weekLamp = weekVariant.toLoadLampKind()
-            if (weekLamp != null) {
-                val labelColor = when (weekLamp) {
-                    LoadLampKind.Heavy -> FittyTheme.colors.loadHeavy
-                    LoadLampKind.PlannedLight -> FittyTheme.colors.loadLight
-                    LoadLampKind.Lightened -> FittyTheme.colors.loadEase
-                }
-                Row(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .testTag("workout-header-week-badge"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    LoadLamp(kind = weekLamp)
-                    Text(
-                        text = weekLamp.label,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = labelColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (lamps.isNotEmpty()) {
+                    val labelColor = when (weekLamp) {
+                        LoadLampKind.Heavy -> FittyTheme.colors.loadHeavy
+                        LoadLampKind.PlannedLight -> FittyTheme.colors.loadLight
+                        LoadLampKind.Lightened, null -> FittyTheme.colors.onLoadEaseContainer
+                    }
+                    val labelText = weekLamp?.label ?: "Облегчена"
+                    Row(
+                        modifier = Modifier.testTag("workout-header-week-badge"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        LoadLamps(lamps = lamps)
+                        Text(
+                            text = labelText,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = labelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
+            LightenTopButton(
+                activeMode = activeLighteningMode,
+                enabled = !saving,
+                onClick = onOpenLighten,
+            )
         }
         Row(
             modifier = Modifier
@@ -156,30 +178,34 @@ internal fun WorkoutHeader(
                         .testTag("workout-exercise-title")
                         .semantics { contentDescription = "Карточка техники: ${exercise.name}" },
                 )
-                formatRecommendation(exercise.recommendedSets, exercise.goal)?.let { plan ->
+                val isEased = activeLighteningMode != null
+                formatLightenedPlanChipText(effectiveTarget, isEased = isEased)?.let { plan ->
                     val isLightWeek = weekVariant == WeekVariant.LIGHT
+                    val chipContainerColor = when {
+                        isEased -> FittyTheme.colors.loadEaseContainer
+                        isLightWeek -> FittyTheme.colors.loadLightContainer
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    }
+                    val chipBorder = when {
+                        isEased -> BorderStroke(1.dp, FittyTheme.colors.loadEaseBorder)
+                        isLightWeek -> BorderStroke(1.dp, FittyTheme.colors.loadLightBorder)
+                        else -> null
+                    }
+                    val chipTextColor = when {
+                        isEased -> FittyTheme.colors.onLoadEaseContainer
+                        isLightWeek -> FittyTheme.colors.onLoadLightContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                     Surface(
-                        color = if (isLightWeek) {
-                            FittyTheme.colors.loadLightContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
+                        color = chipContainerColor,
                         shape = CircleShape,
-                        border = if (isLightWeek) {
-                            BorderStroke(1.dp, FittyTheme.colors.loadLightBorder)
-                        } else {
-                            null
-                        },
+                        border = chipBorder,
                         modifier = Modifier.testTag("workout-plan-chip"),
                     ) {
                         Text(
                             text = plan,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (isLightWeek) {
-                                FittyTheme.colors.onLoadLightContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            color = chipTextColor,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
@@ -202,6 +228,74 @@ internal fun WorkoutHeader(
                     )
                 }
             }
+        }
+        if (activeLighteningMode != null && showEaseHintNote) {
+            Surface(
+                color = FittyTheme.colors.loadEaseContainer,
+                shape = MaterialTheme.shapes.small,
+                border = BorderStroke(1.dp, FittyTheme.colors.loadEaseBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("workout-ease-hint-note"),
+            ) {
+                Text(
+                    text = activeLighteningMode.workoutHintNote(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FittyTheme.colors.onLoadEaseContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LightenTopButton(
+    activeMode: SessionLighteningMode?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val active = activeMode != null
+    val label = activeMode?.headerButtonLabel() ?: "Облегчить"
+    val description = if (activeMode != null) {
+        "Облегчение активно: $label"
+    } else {
+        "Облегчить тренировку"
+    }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        color = if (active) FittyTheme.colors.loadEaseContainer else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = if (active) FittyTheme.colors.onLoadEaseContainer else MaterialTheme.colorScheme.onSurface,
+        shape = CircleShape,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (active) FittyTheme.colors.loadEase else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        modifier = Modifier
+            .height(30.dp)
+            .testTag("workout-lighten-button")
+            .semantics { contentDescription = description },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (active) {
+                LoadLamp(
+                    kind = LoadLampKind.Lightened,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            } else {
+                FittyGlyph(FittyIcon.Feather, size = 14.dp)
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }

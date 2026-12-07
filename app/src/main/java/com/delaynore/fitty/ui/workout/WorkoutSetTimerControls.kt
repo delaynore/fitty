@@ -172,6 +172,7 @@ internal fun RunningExerciseTimerBanner(
 @Composable
 internal fun DurationExerciseWorkspace(
     exercise: WorkoutExercise,
+    plannedGoal: ExerciseGoal? = exercise.goal,
     timer: SetTimer?,
     sessionTargetSeconds: Int?,
     activePosition: Int?,
@@ -205,7 +206,7 @@ internal fun DurationExerciseWorkspace(
     )
 
     val currentSetNumber = exercise.sets.size + 1
-    val plannedSeconds = (exercise.goal as? ExerciseGoal.Duration)?.seconds?.takeIf { it > 0 }
+    val plannedSeconds = (plannedGoal as? ExerciseGoal.Duration)?.seconds?.takeIf { it > 0 }
     val goalSeconds = activeTimer?.goalAtMillis?.let { goalAt ->
         ((goalAt - activeTimer.startedAtMillis) / 1_000L).toInt().coerceAtLeast(0)
     } ?: sessionTargetSeconds

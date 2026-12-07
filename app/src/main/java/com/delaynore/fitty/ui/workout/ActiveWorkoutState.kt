@@ -10,10 +10,12 @@ import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.ui.launchPersistenceSave
 import com.delaynore.fitty.domain.DistanceUnit
+import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.LiveExerciseNotification
 import com.delaynore.fitty.domain.LiveRestNotification
 import com.delaynore.fitty.domain.SavedRestTimer
 import com.delaynore.fitty.domain.SavedSessionState
+import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
@@ -24,6 +26,8 @@ import com.delaynore.fitty.domain.WorkoutTimerStore
 import com.delaynore.fitty.domain.WorkoutTimersSnapshot
 import com.delaynore.fitty.domain.adjustSessionDurationTarget
 import com.delaynore.fitty.domain.applyQuickAdjust
+import com.delaynore.fitty.domain.calculateLightenedFirstSetSuggestion
+import com.delaynore.fitty.domain.calculateLightenedSessionTarget
 import com.delaynore.fitty.domain.convertDistanceDraft
 import com.delaynore.fitty.domain.parseDistanceMeters
 import com.delaynore.fitty.domain.restoreSetTimer
@@ -102,11 +106,33 @@ internal data class WorkoutUiState(
     val firstSetSuggestions: Map<Long, SetResult> = emptyMap(),
     val setTimer: SetTimer? = null,
 ) {
+    val activeLighteningMode: SessionLighteningMode?
+        get() = session?.summary?.activeLighteningMode
+
+    val isSessionLightened: Boolean
+        get() = session?.summary?.isLightened == true
+
+    val showLightenedLamp: Boolean
+        get() = activeLighteningMode != null || isSessionLightened
+
     fun rows(exerciseId: Long) = rowsByExercise[exerciseId] ?: WorkoutRowDrafts()
+
+    fun effectiveTarget(exercise: WorkoutExercise): LightenedSessionTarget =
+        calculateLightenedSessionTarget(
+            exercise = exercise,
+            mode = activeLighteningMode,
+            lastNormalSet = firstSetSuggestions[exercise.id],
+        )
+
+    fun effectivePlannedSets(exercise: WorkoutExercise): Int? = effectiveTarget(exercise).sets
+
+    fun effectiveGoal(exercise: WorkoutExercise): ExerciseGoal? = effectiveTarget(exercise).goal
+
+    fun effectiveDefaultRowCount(exercise: WorkoutExercise): Int = effectiveTarget(exercise).defaultRowCount
 
     fun distanceUnitFor(exercise: WorkoutExercise): DistanceUnit =
         distanceUnitsByExercise[exercise.id]
-            ?: if ((exercise.goal as? ExerciseGoal.Distance)?.meters?.let { it >= 1_000.0 } == true) {
+            ?: if ((effectiveGoal(exercise) as? ExerciseGoal.Distance)?.meters?.let { it >= 1_000.0 } == true) {
                 DistanceUnit.KILOMETERS
             } else {
                 DistanceUnit.METERS
@@ -116,7 +142,7 @@ internal data class WorkoutUiState(
         if (exercise.id in sessionDurationTargets) {
             sessionDurationTargets[exercise.id]
         } else {
-            (exercise.goal as? ExerciseGoal.Duration)?.seconds
+            (effectiveGoal(exercise) as? ExerciseGoal.Duration)?.seconds
         }
 
     fun suggestionFor(exercise: WorkoutExercise, position: Int): SetInput? {
@@ -126,7 +152,12 @@ internal data class WorkoutUiState(
             .maxByOrNull { it.position }
             ?: exercise.sets.maxByOrNull { it.position }
         if (previous != null) return previous.result.toInput(unit)
-        return firstSetSuggestions[exercise.id]?.takeIf { it.type == exercise.type }?.toInput(unit)
+        return calculateLightenedFirstSetSuggestion(
+            type = exercise.type,
+            plannedGoal = exercise.goal,
+            mode = activeLighteningMode,
+            lastNormalSet = firstSetSuggestions[exercise.id],
+        )?.toInput(unit)
     }
 
     fun manualDraftExercises(): List<WorkoutExercise> {
@@ -410,7 +441,7 @@ internal class ActiveWorkoutState(
             totalDurationMillis = totalDurationMillis,
             exerciseName = ownerExercise?.name,
             setNumber = ownerExercise?.sets?.size?.takeIf { it > 0 },
-            totalSets = ownerExercise?.recommendedSets,
+            totalSets = ownerExercise?.let(current::effectivePlannedSets),
         )
     }
 
@@ -528,7 +559,7 @@ internal class ActiveWorkoutState(
                 exerciseId = exerciseId,
                 exerciseName = exercise.name,
                 setNumber = exercise.sets.size + 1,
-                totalSets = exercise.recommendedSets,
+                totalSets = state.value.effectivePlannedSets(exercise),
                 startedAtMillis = startedAt,
                 goalAtMillis = goalAt,
             ),
@@ -589,7 +620,11 @@ internal class ActiveWorkoutState(
                         exerciseId = exercise.id,
                         exerciseName = exercise.name,
                         setNumber = exercise.sets.size + 1,
-                        totalSets = exercise.recommendedSets,
+                        totalSets = calculateLightenedSessionTarget(
+                            exercise = exercise,
+                            mode = workout.summary.activeLighteningMode,
+                            lastNormalSet = state.value.firstSetSuggestions[exercise.id],
+                        ).sets,
                         startedAtMillis = timer.startedAtMillis,
                         goalAtMillis = timer.goalAtMillis,
                     ),
@@ -653,6 +688,15 @@ internal class ActiveWorkoutState(
     private fun persistSessionState(exerciseIndex: Int = state.value.exerciseIndex, targets: Map<Long, Int?> = state.value.sessionDurationTargets) {
         val id = state.value.sessionId ?: return
         saveTimers(timers.copy(sessionState = SavedSessionState(id, exerciseIndex, targets)))
+    }
+
+    fun setLighteningMode(sessionId: Long, mode: SessionLighteningMode?) {
+        val current = state.value
+        if (current.sessionId != sessionId || current.saving) return
+        if (current.session?.summary?.activeLighteningMode == mode) return
+        save("Не удалось изменить режим облегчения") {
+            workouts.setSessionLighteningMode(sessionId, mode)
+        }
     }
 
     fun selectExercise(index: Int) {

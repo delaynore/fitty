@@ -97,6 +97,7 @@ internal enum class FittyIcon {
     Lock,
     Skip,
     Play,
+    Feather,
 }
 
 @Composable
@@ -316,6 +317,22 @@ internal fun FittyGlyph(
                     close()
                 }
                 drawPath(fillPath, color)
+            }
+            FittyIcon.Feather -> {
+                path.moveTo(20 * scale, 12 * scale)
+                path.cubicTo(
+                    21.5f * scale,
+                    8.5f * scale,
+                    18.5f * scale,
+                    3.5f * scale,
+                    12 * scale,
+                    4 * scale,
+                )
+                path.lineTo(5 * scale, 11 * scale)
+                path.lineTo(5 * scale, 19 * scale)
+                path.lineTo(13 * scale, 19 * scale)
+                path.close()
+                drawLine(color, Offset(16 * scale, 8 * scale), Offset(2.5f * scale, 21.5f * scale), stroke.width, StrokeCap.Round)
             }
         }
         drawPath(path, color, style = stroke)
