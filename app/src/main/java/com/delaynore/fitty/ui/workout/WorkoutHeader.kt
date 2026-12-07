@@ -160,7 +160,8 @@ internal fun WorkoutHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 76.dp),
+                .heightIn(min = 96.dp)
+                .testTag("workout-header-title-row"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

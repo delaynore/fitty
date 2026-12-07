@@ -125,14 +125,17 @@ internal data class SetTableMetrics(
     val rowPadEnd: Dp,
 )
 
-internal fun setTableMetricsFor(isSingleMeasureTable: Boolean, compactScreen: Boolean): SetTableMetrics {
-    val confirmButtonSize = if (isSingleMeasureTable && !compactScreen) 48.dp else 44.dp
+internal fun setTableMetricsFor(
+    @Suppress("UNUSED_PARAMETER") isSingleMeasureTable: Boolean,
+    @Suppress("UNUSED_PARAMETER") compactScreen: Boolean,
+): SetTableMetrics {
+    val confirmButtonSize = 44.dp
     return SetTableMetrics(
-        numberColWidth = if (compactScreen && isSingleMeasureTable) 30.dp else 32.dp,
+        numberColWidth = 32.dp,
         actionColWidth = confirmButtonSize + 8.dp,
         confirmButtonSize = confirmButtonSize,
-        colGap = if (isSingleMeasureTable && !compactScreen) 10.dp else 8.dp,
-        rowPadStart = if (isSingleMeasureTable && compactScreen) 6.dp else 8.dp,
+        colGap = 8.dp,
+        rowPadStart = 8.dp,
         rowPadEnd = 6.dp,
     )
 }
@@ -533,7 +536,7 @@ private fun FutureSetRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (isSingleMeasure) 0.45f else 0.5f)
+            .alpha(0.5f)
             .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
@@ -554,7 +557,7 @@ private fun FutureSetRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .height(48.dp)
                     .clip(slotShape)
                     .background(MaterialTheme.colorScheme.background)
                     .border(1.5.dp, MaterialTheme.colorScheme.surfaceVariant, slotShape),
@@ -628,7 +631,7 @@ private fun SingleMeasureCapsuleInput(
     val unitColor = if (hasValue || focused) MaterialTheme.colorScheme.onSurfaceVariant else FittyTheme.colors.textPlaceholder
     val capsuleShape = MaterialTheme.shapes.small
     val valueStyle = FittyTheme.typography.metric.copy(
-        fontSize = 24.sp,
+        fontSize = 22.sp,
         lineHeight = 26.sp,
         color = textColor,
         textAlign = TextAlign.Center,
@@ -637,7 +640,7 @@ private fun SingleMeasureCapsuleInput(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .clip(capsuleShape)
             .background(containerColor)
             .draftInputBorder(
@@ -652,7 +655,7 @@ private fun SingleMeasureCapsuleInput(
                 indication = null,
                 onClick = { localFocusRequester.requestFocus() },
             )
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
         val measureText = field.text.ifEmpty { placeholderText.ifBlank { "—" } }
@@ -1011,7 +1014,7 @@ internal fun SetConfirmButton(
     restGuardActive: Boolean,
     restGuardArmed: Boolean,
     armedFraction: Float,
-    buttonSize: Dp = 48.dp,
+    buttonSize: Dp = 44.dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1223,7 +1226,7 @@ private fun LoggedSetRow(
                     ) {
                         Text(
                             text = numText,
-                            style = FittyTheme.typography.metric.copy(fontSize = 24.sp, lineHeight = 25.sp),
+                            style = FittyTheme.typography.metric.copy(fontSize = 22.sp, lineHeight = 24.sp),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 1,
                             softWrap = false,

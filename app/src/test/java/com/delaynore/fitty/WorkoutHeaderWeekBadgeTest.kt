@@ -1,10 +1,13 @@
 package com.delaynore.fitty
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
@@ -63,6 +66,70 @@ class WorkoutHeaderWeekBadgeTest {
             compose.onNodeWithText("Тяжёлая неделя").assertDoesNotExist()
             compose.onNodeWithText("Лёгкая неделя").assertDoesNotExist()
             compose.onNodeWithText("3 × 8–12").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun switchingBetweenSingleAndTwoLineTitlesKeepsSetTableVerticalPositionStable() {
+        val session = WorkoutSession(
+            WorkoutSummary(
+                id = 0,
+                programName = "Силовая",
+                dayName = "День А",
+                finishedAtMillis = null,
+                programId = 1L,
+                trainingDayId = 10L,
+                weekVariant = WeekVariant.REGULAR,
+            ),
+            listOf(
+                WorkoutExercise(
+                    id = 1,
+                    name = "Жим ногами",
+                    sets = emptyList(),
+                    recommendedSets = 4,
+                    goal = ExerciseGoal.Repetitions(8, 12),
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                ),
+                WorkoutExercise(
+                    id = 2,
+                    name = "Жим гантелей над головой",
+                    sets = emptyList(),
+                    recommendedSets = 4,
+                    goal = ExerciseGoal.Repetitions(8, 12),
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                ),
+            ),
+        )
+        val workouts = FakeWorkoutsRepository(mapOf(10L to session))
+        val id = requireNotNull(runBlocking { workouts.startWorkout(10L) })
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        try {
+            val active = ActiveWorkoutState(
+                workouts,
+                -1,
+                { 0L },
+                NoTimerSignals,
+                scope,
+                NoopWorkoutTimerStore,
+                InMemoryWorkoutPreferencesStore(),
+            )
+            compose.setContent {
+                FittyTheme {
+                    WorkoutScreen(
+                        id = id,
+                        activeWorkout = active,
+                        onBack = {},
+                        onFinished = {},
+                    )
+                }
+            }
+            val firstTableTop = compose.onNodeWithTag("workout-sets").getUnclippedBoundsInRoot().top
+            compose.onNodeWithContentDescription("Следующее упражнение").performClick()
+            compose.waitForIdle()
+            val secondTableTop = compose.onNodeWithTag("workout-sets").getUnclippedBoundsInRoot().top
+            assertEquals(firstTableTop.value, secondTableTop.value, 0.5f)
+        } finally {
+            scope.cancel()
         }
     }
 

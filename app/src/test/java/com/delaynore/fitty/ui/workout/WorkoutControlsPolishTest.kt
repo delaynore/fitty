@@ -10,9 +10,16 @@ class WorkoutControlsPolishTest {
 
     @Test
     fun setTableActionColumnAlwaysFitsCircularRestGuardRing() {
+        val baseline = setTableMetricsFor(isSingleMeasureTable = false, compactScreen = false)
+        assertEquals(44.dp, baseline.confirmButtonSize)
         for (singleMeasure in listOf(false, true)) {
             for (compact in listOf(false, true)) {
                 val metrics = setTableMetricsFor(singleMeasure, compact)
+                assertEquals(
+                    "Table metrics must be unified across exercise types and screen widths",
+                    baseline,
+                    metrics,
+                )
                 assertEquals(
                     "actionColWidth must match SetConfirmButton outer ring diameter (buttonSize + 8.dp)",
                     metrics.confirmButtonSize + 8.dp,

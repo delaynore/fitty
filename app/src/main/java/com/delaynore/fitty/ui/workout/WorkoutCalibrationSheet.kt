@@ -194,6 +194,39 @@ internal fun WorkoutCalibrationSheet(
                             )
                             .testTag("workout-calibration-handle"),
                     )
+                    if (!state.formulaPickerOpen) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .padding(bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Подобрать рабочий вес",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics { heading() },
+                            )
+                            IconButton(
+                                onClick = dismissSheet,
+                                enabled = !saving,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .semantics { contentDescription = "Закрыть" }
+                                    .testTag("calibration-close-button"),
+                            ) {
+                                Text(
+                                    text = "✕",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -213,35 +246,6 @@ internal fun WorkoutCalibrationSheet(
                                 onBack = callbacks.onCloseFormulaPicker,
                             )
                         } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "Подобрать рабочий вес",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .semantics { heading() },
-                                )
-                                IconButton(
-                                    onClick = dismissSheet,
-                                    enabled = !saving,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .semantics { contentDescription = "Закрыть" }
-                                        .testTag("calibration-close-button"),
-                                ) {
-                                    Text(
-                                        text = "✕",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-
                             CalibrationModeSwitch(
                                 mode = state.mode,
                                 saving = saving,
