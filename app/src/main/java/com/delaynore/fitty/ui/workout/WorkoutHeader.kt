@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -87,6 +88,8 @@ internal fun WorkoutHeader(
     restDefaultSeconds: Int,
     pulseTrigger: Long?,
     showRestRing: Boolean,
+    showCalibrateChip: Boolean = false,
+    onOpenCalibration: () -> Unit = {},
     onOpenTechnique: () -> Unit,
     onOpenLighten: () -> Unit = {},
     onStartRest: () -> Unit,
@@ -179,35 +182,70 @@ internal fun WorkoutHeader(
                         .semantics { contentDescription = "Карточка техники: ${exercise.name}" },
                 )
                 val isEased = activeLighteningMode != null
-                formatLightenedPlanChipText(effectiveTarget, isEased = isEased)?.let { plan ->
-                    val isLightWeek = weekVariant == WeekVariant.LIGHT
-                    val chipContainerColor = when {
-                        isEased -> FittyTheme.colors.loadEaseContainer
-                        isLightWeek -> FittyTheme.colors.loadLightContainer
-                        else -> MaterialTheme.colorScheme.surfaceVariant
-                    }
-                    val chipBorder = when {
-                        isEased -> BorderStroke(1.dp, FittyTheme.colors.loadEaseBorder)
-                        isLightWeek -> BorderStroke(1.dp, FittyTheme.colors.loadLightBorder)
-                        else -> null
-                    }
-                    val chipTextColor = when {
-                        isEased -> FittyTheme.colors.onLoadEaseContainer
-                        isLightWeek -> FittyTheme.colors.onLoadLightContainer
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    Surface(
-                        color = chipContainerColor,
-                        shape = CircleShape,
-                        border = chipBorder,
-                        modifier = Modifier.testTag("workout-plan-chip"),
+                val plan = formatLightenedPlanChipText(effectiveTarget, isEased = isEased)
+                if (plan != null || showCalibrateChip) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            text = plan,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = chipTextColor,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
+                        if (plan != null) {
+                            val isLightWeek = weekVariant == WeekVariant.LIGHT
+                            val chipContainerColor = when {
+                                isEased -> FittyTheme.colors.loadEaseContainer
+                                isLightWeek -> FittyTheme.colors.loadLightContainer
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            }
+                            val chipBorder = when {
+                                isEased -> BorderStroke(1.dp, FittyTheme.colors.loadEaseBorder)
+                                isLightWeek -> BorderStroke(1.dp, FittyTheme.colors.loadLightBorder)
+                                else -> null
+                            }
+                            val chipTextColor = when {
+                                isEased -> FittyTheme.colors.onLoadEaseContainer
+                                isLightWeek -> FittyTheme.colors.onLoadLightContainer
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Surface(
+                                color = chipContainerColor,
+                                shape = CircleShape,
+                                border = chipBorder,
+                                modifier = Modifier.testTag("workout-plan-chip"),
+                            ) {
+                                Text(
+                                    text = plan,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = chipTextColor,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        if (showCalibrateChip) {
+                            Surface(
+                                onClick = onOpenCalibration,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
+                                modifier = Modifier.testTag("workout-calibrate-chip"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    FittyGlyph(
+                                        icon = FittyIcon.Scale,
+                                        size = 13.dp,
+                                    )
+                                    Text(
+                                        text = "Подобрать вес",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

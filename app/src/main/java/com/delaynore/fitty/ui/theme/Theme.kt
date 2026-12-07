@@ -117,6 +117,8 @@ internal data class FittyExtendedColors(
     val homeChipSkippedBadgeText: Color,
     val homeHeroDefaultGradientStart: Color,
     val homeChipRunningBg: Color,
+    val calibrationJustRightBg: Color,
+    val calibrationErrorCalloutText: Color,
 )
 
 internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
@@ -186,6 +188,8 @@ internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
     homeChipSkippedBadgeText = HomeChipSkippedBadgeText,
     homeHeroDefaultGradientStart = HomeHeroDefaultGradientStart,
     homeChipRunningBg = HomeChipRunningBg,
+    calibrationJustRightBg = CalibrationJustRightBg,
+    calibrationErrorCalloutText = CalibrationErrorCalloutText,
 )
 
 private val LocalFittyExtendedColors = staticCompositionLocalOf { FittyDarkExtendedColors }
