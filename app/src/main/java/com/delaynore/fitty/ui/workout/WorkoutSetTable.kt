@@ -640,7 +640,7 @@ private fun SingleMeasureCapsuleInput(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .height(48.dp)
             .clip(capsuleShape)
             .background(containerColor)
             .draftInputBorder(
@@ -655,7 +655,7 @@ private fun SingleMeasureCapsuleInput(
                 indication = null,
                 onClick = { localFocusRequester.requestFocus() },
             )
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         val measureText = field.text.ifEmpty { placeholderText.ifBlank { "—" } }

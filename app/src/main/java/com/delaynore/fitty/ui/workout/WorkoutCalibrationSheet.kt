@@ -125,6 +125,7 @@ internal fun WorkoutCalibrationSheet(
                 .verticalScroll(scrollState)
                 .imePadding()
                 .navigationBarsPadding()
+                .heightIn(min = 540.dp)
                 .padding(horizontal = 20.dp)
                 .padding(top = 4.dp, bottom = 20.dp)
                 .testTag("workout-calibration-sheet"),

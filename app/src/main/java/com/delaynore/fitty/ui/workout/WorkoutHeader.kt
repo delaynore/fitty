@@ -14,7 +14,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -160,95 +159,24 @@ internal fun WorkoutHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 96.dp)
+                .heightIn(min = 76.dp)
                 .testTag("workout-header-title-row"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                AdaptiveExerciseTitle(
-                    name = exercise.name,
-                    modifier = Modifier
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            role = Role.Button,
-                            onClick = onOpenTechnique,
-                        )
-                        .testTag("workout-exercise-title")
-                        .semantics { contentDescription = "Карточка техники: ${exercise.name}" },
-                )
-                val isEased = activeLighteningMode != null
-                val plan = formatLightenedSessionTarget(effectiveTarget, includeHint = isEased)
-                if (plan != null || showCalibrateChip) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (plan != null) {
-                            val isLightWeek = weekVariant == WeekVariant.LIGHT
-                            val chipContainerColor = when {
-                                isEased -> FittyTheme.colors.loadEaseContainer
-                                isLightWeek -> FittyTheme.colors.loadLightContainer
-                                else -> MaterialTheme.colorScheme.surfaceVariant
-                            }
-                            val chipBorder = when {
-                                isEased -> BorderStroke(1.dp, FittyTheme.colors.loadEaseBorder)
-                                isLightWeek -> BorderStroke(1.dp, FittyTheme.colors.loadLightBorder)
-                                else -> null
-                            }
-                            val chipTextColor = when {
-                                isEased -> FittyTheme.colors.onLoadEaseContainer
-                                isLightWeek -> FittyTheme.colors.onLoadLightContainer
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Surface(
-                                color = chipContainerColor,
-                                shape = CircleShape,
-                                border = chipBorder,
-                                modifier = Modifier.testTag("workout-plan-chip"),
-                            ) {
-                                Text(
-                                    text = plan,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = chipTextColor,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-                        if (showCalibrateChip) {
-                            Surface(
-                                onClick = onOpenCalibration,
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                shape = CircleShape,
-                                border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
-                                modifier = Modifier.testTag("workout-calibrate-chip"),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    FittyGlyph(
-                                        icon = FittyIcon.Scale,
-                                        size = 13.dp,
-                                    )
-                                    Text(
-                                        text = "Подобрать вес",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            AdaptiveExerciseTitle(
+                name = exercise.name,
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onOpenTechnique,
+                    )
+                    .testTag("workout-exercise-title")
+                    .semantics { contentDescription = "Карточка техники: ${exercise.name}" },
+            )
             Box(
                 modifier = Modifier.size(76.dp),
                 contentAlignment = Alignment.Center,
@@ -264,6 +192,86 @@ internal fun WorkoutHeader(
                         onTap = if (remainingRestMillis > 0L) onResetRest else onStartRest,
                         onLongPress = onLongPressRest,
                     )
+                }
+            }
+        }
+        val isEased = activeLighteningMode != null
+        val plan = formatLightenedSessionTarget(effectiveTarget, includeHint = isEased)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .testTag("workout-header-chips-row"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (plan != null) {
+                val isLightWeek = weekVariant == WeekVariant.LIGHT
+                val chipContainerColor = when {
+                    isEased -> FittyTheme.colors.loadEaseContainer
+                    isLightWeek -> FittyTheme.colors.loadLightContainer
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                }
+                val chipBorder = when {
+                    isEased -> BorderStroke(1.dp, FittyTheme.colors.loadEaseBorder)
+                    isLightWeek -> BorderStroke(1.dp, FittyTheme.colors.loadLightBorder)
+                    else -> null
+                }
+                val chipTextColor = when {
+                    isEased -> FittyTheme.colors.onLoadEaseContainer
+                    isLightWeek -> FittyTheme.colors.onLoadLightContainer
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Surface(
+                    color = chipContainerColor,
+                    shape = CircleShape,
+                    border = chipBorder,
+                    modifier = Modifier
+                        .height(28.dp)
+                        .testTag("workout-plan-chip"),
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = plan,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = chipTextColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (showCalibrateChip) {
+                Surface(
+                    onClick = onOpenCalibration,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
+                    modifier = Modifier
+                        .height(28.dp)
+                        .testTag("workout-calibrate-chip"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        FittyGlyph(
+                            icon = FittyIcon.Scale,
+                            size = 13.dp,
+                        )
+                        Text(
+                            text = "Подобрать вес",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }

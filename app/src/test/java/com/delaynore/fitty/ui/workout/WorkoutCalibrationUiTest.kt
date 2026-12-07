@@ -3,7 +3,9 @@ package com.delaynore.fitty.ui.workout
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -264,12 +266,15 @@ class WorkoutCalibrationUiTest {
             compose.onNodeWithTag("calibration-mode-feel").assertIsDisplayed().assertIsSelected()
             compose.onNodeWithText("Рек.", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithTag("calibration-mode-rep-max").assertIsDisplayed().assertIsNotSelected()
+            val feelHeight = compose.onNodeWithTag("workout-calibration-sheet").getUnclippedBoundsInRoot().height
 
             compose.onNodeWithTag("calibration-mode-rep-max").performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("calibration-mode-rep-max").assertIsSelected()
             compose.onNodeWithTag("calibration-mode-feel").assertIsNotSelected()
             compose.onNodeWithText("Повторения (до 15)", useUnmergedTree = true).assertIsDisplayed()
+            val repMaxHeight = compose.onNodeWithTag("workout-calibration-sheet").getUnclippedBoundsInRoot().height
+            assertEquals(feelHeight.value, repMaxHeight.value, 2f)
         }
     }
 

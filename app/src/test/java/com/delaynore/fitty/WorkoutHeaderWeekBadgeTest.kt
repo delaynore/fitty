@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import org.junit.Assert.assertEquals
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
@@ -98,6 +100,22 @@ class WorkoutHeaderWeekBadgeTest {
                     goal = ExerciseGoal.Repetitions(8, 12),
                     type = ExerciseType.WEIGHT_AND_REPS,
                 ),
+                WorkoutExercise(
+                    id = 3,
+                    name = "Отжимания",
+                    sets = emptyList(),
+                    recommendedSets = 4,
+                    goal = ExerciseGoal.Repetitions(15),
+                    type = ExerciseType.REPS,
+                ),
+                WorkoutExercise(
+                    id = 4,
+                    name = "Бег на дорожке",
+                    sets = emptyList(),
+                    recommendedSets = 4,
+                    goal = ExerciseGoal.Distance(500.0),
+                    type = ExerciseType.DISTANCE,
+                ),
             ),
         )
         val workouts = FakeWorkoutsRepository(mapOf(10L to session))
@@ -123,11 +141,46 @@ class WorkoutHeaderWeekBadgeTest {
                     )
                 }
             }
+            val firstPlanBounds = compose.onNodeWithTag("workout-plan-chip", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val firstCalBounds = compose.onNodeWithTag("workout-calibrate-chip", useUnmergedTree = true).getUnclippedBoundsInRoot()
             val firstTableTop = compose.onNodeWithTag("workout-sets").getUnclippedBoundsInRoot().top
+            val firstConfirmBounds = compose.onNodeWithTag("workout-log-set-1").getUnclippedBoundsInRoot()
+            val firstWeightInputHeight = compose.onNodeWithTag("workout-weight-1").getUnclippedBoundsInRoot().height
+
+            // Plan chip and Calibrate chip sit on the exact same horizontal line and height.
+            assertEquals(firstPlanBounds.top.value, firstCalBounds.top.value, 0.5f)
+            assertEquals(firstPlanBounds.bottom.value, firstCalBounds.bottom.value, 0.5f)
+            assertEquals(44f, firstConfirmBounds.width.value, 0.5f)
+            assertEquals(44f, firstConfirmBounds.height.value, 0.5f)
+            assertEquals(48f, firstWeightInputHeight.value, 0.5f)
+
+            // 2-line exercise title keeps plan chip, calibrate chip, and set table at the exact same Y.
             compose.onNodeWithContentDescription("Следующее упражнение").performClick()
             compose.waitForIdle()
+            val secondPlanBounds = compose.onNodeWithTag("workout-plan-chip", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val secondCalBounds = compose.onNodeWithTag("workout-calibrate-chip", useUnmergedTree = true).getUnclippedBoundsInRoot()
             val secondTableTop = compose.onNodeWithTag("workout-sets").getUnclippedBoundsInRoot().top
+            assertEquals(firstPlanBounds.top.value, secondPlanBounds.top.value, 0.5f)
+            assertEquals(secondPlanBounds.top.value, secondCalBounds.top.value, 0.5f)
             assertEquals(firstTableTop.value, secondTableTop.value, 0.5f)
+
+            // REPS exercise keeps plan chip, set table Y, and 44 dp confirm button identical.
+            compose.onNodeWithContentDescription("Следующее упражнение").performClick()
+            compose.waitForIdle()
+            val repsTableTop = compose.onNodeWithTag("workout-sets").getUnclippedBoundsInRoot().top
+            val repsConfirmBounds = compose.onNodeWithTag("workout-log-set-1").getUnclippedBoundsInRoot()
+            assertEquals(firstTableTop.value, repsTableTop.value, 0.5f)
+            assertEquals(44f, repsConfirmBounds.width.value, 0.5f)
+            assertEquals(44f, repsConfirmBounds.height.value, 0.5f)
+
+            // DISTANCE exercise keeps plan chip, set table Y, and 44 dp confirm button identical.
+            compose.onNodeWithContentDescription("Следующее упражнение").performClick()
+            compose.waitForIdle()
+            val distTableTop = compose.onNodeWithTag("workout-sets").getUnclippedBoundsInRoot().top
+            val distConfirmBounds = compose.onNodeWithTag("workout-log-set-1").getUnclippedBoundsInRoot()
+            assertEquals(firstTableTop.value, distTableTop.value, 0.5f)
+            assertEquals(44f, distConfirmBounds.width.value, 0.5f)
+            assertEquals(44f, distConfirmBounds.height.value, 0.5f)
         } finally {
             scope.cancel()
         }
