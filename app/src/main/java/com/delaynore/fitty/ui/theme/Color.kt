@@ -104,3 +104,7 @@ internal val HomeChipSkippedBadgeBg = Color(0xFF262C25)
 internal val HomeChipSkippedBadgeText = Color(0xFF9AA598)
 internal val HomeHeroDefaultGradientStart = Color(0xFF192415)
 internal val HomeChipRunningBg = Color(0xFF172213)
+
+// Weight calibration surface tokens
+internal val CalibrationJustRightBg = Color(0xFF162010)
+internal val CalibrationErrorCalloutText = Color(0xFFFFD6D2)
