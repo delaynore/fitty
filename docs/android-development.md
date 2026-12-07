@@ -76,6 +76,8 @@ Install the signed release APK and check navigation between Home, History, Setti
 
 ## Publish on GitHub
 
+For test builds from a feature or spec branch, run **Actions → Publish Test Prerelease** (`.github/workflows/prerelease.yml`) on that branch with `version_name` following `2.0.0-pre<step>(<n>)` (for example, `2.0.0-pre7(3)`) and leave `version_code` empty so the workflow auto-assigns `run_number + 100`.
+
 You can publish a stable release automatically from `master` using **Actions → Publish Stable Release → Run workflow** (requires `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, and optionally `RELEASE_KEY_ALIAS` in repository secrets), or manually:
 
 1. In the public `delaynore/fitty` repository, open **Releases** and choose **Draft a new release**. Tag the commit used to build the APK. Use a unique tag such as `v1.1-build-5` so a later build can reuse the Android version name.

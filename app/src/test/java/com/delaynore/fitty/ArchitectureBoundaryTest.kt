@@ -98,6 +98,54 @@ class ArchitectureBoundaryTest {
         )
     }
 
+    @Test
+    fun modalBottomSheetsAreConfinedToFittyModalSheetKt() {
+        val root = sourceRoot()
+        val modalSheetCall = Regex("""\bModalBottomSheet\s*\(""")
+        val violations = root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filterNot { file -> file.invariantSeparatorsPath.endsWith("/ui/FittyModalSheet.kt") }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { index, rawLine ->
+                    val line = rawLine.substringBefore("//")
+                    if (modalSheetCall.containsMatchIn(line)) {
+                        "${file.name}:${index + 1}: ${rawLine.trim()}"
+                    } else {
+                        null
+                    }
+                }.asSequence()
+            }
+            .toList()
+        assertTrue(
+            "Direct ModalBottomSheet(...) outside ui/FittyModalSheet.kt (use FittyModalSheet):\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun adHocFontFamiliesAreConfinedToUiThemeTypeKt() {
+        val root = sourceRoot()
+        val fontFamilyCall = Regex("""\bFontFamily\s*\(""")
+        val violations = root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filterNot { file -> file.invariantSeparatorsPath.endsWith("/ui/theme/Type.kt") }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { index, rawLine ->
+                    val line = rawLine.substringBefore("//")
+                    if (fontFamilyCall.containsMatchIn(line)) {
+                        "${file.name}:${index + 1}: ${rawLine.trim()}"
+                    } else {
+                        null
+                    }
+                }.asSequence()
+            }
+            .toList()
+        assertTrue(
+            "Ad-hoc FontFamily(...) outside ui/theme/Type.kt (use MaterialTheme.typography or FittyTheme.typography):\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     private fun sourceRoot(): File =
         listOf(File("src/main/java/com/delaynore/fitty"), File("app/src/main/java/com/delaynore/fitty"))
             .first(File::isDirectory)
