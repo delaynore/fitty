@@ -18,10 +18,12 @@ import com.delaynore.fitty.domain.NoopWorkoutTimerStore
 import com.delaynore.fitty.domain.SavedRestTimer
 import com.delaynore.fitty.domain.SavedSessionState
 import com.delaynore.fitty.domain.SavedSetTimer
+import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.domain.TrainingWeekDayStatus
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutTimerStore
 import com.delaynore.fitty.domain.WorkoutTimersSnapshot
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState
@@ -1031,6 +1033,295 @@ class HomeViewModelTest {
         }
     }
 
+    @Test
+    fun readinessCheckInObservesPreferenceRecalculatesTargetsAcrossWeeksAndPassesModeOnStart() = runTest {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val preferences = InMemoryWorkoutPreferencesStore(WorkoutPreferences(readinessCheckInEnabled = true))
+        val program = TrainingProgram(
+            id = 1,
+            name = "Верх / Низ",
+            alternatingWeeks = true,
+            lightWeekRule = LightWeekRule.EASIER_SETS,
+            days = listOf(
+                day(
+                    10,
+                    "Верх",
+                    exercise(101, "Жим штанги лёжа", 4, ExerciseGoal.Repetitions(8, 12)),
+                    exercise(
+                        102,
+                        "Планка",
+                        3,
+                        ExerciseGoal.Duration(60),
+                        type = ExerciseType.DURATION,
+                        progressionEnabled = false,
+                    ),
+                    exercise(
+                        103,
+                        "Бег",
+                        2,
+                        ExerciseGoal.Distance(1000.0),
+                        type = ExerciseType.DISTANCE,
+                        progressionEnabled = false,
+                    ),
+                    exercise(104, "Тяжёлый сингл", 4, ExerciseGoal.Repetitions(3)),
+                ),
+            ),
+        )
+        programs.saveProgram(program)
+
+        withViewModel({
+            HomeViewModel(
+                programs = programs,
+                workouts = workouts,
+                preferencesStore = preferences,
+            )
+        }) { home ->
+            backgroundScope.launch { home.uiState.collect() }
+            runCurrent()
+
+            // Enabled by default with program selected and no active workout
+            assertTrue(home.uiState.value.readinessCheckInEnabled)
+            assertTrue(home.uiState.value.showReadinessCheckIn)
+            assertEquals(ReadinessAnswer.NONE, home.uiState.value.readinessAnswer)
+            assertNull(home.uiState.value.selectedLighteningMode)
+            assertEquals(
+                listOf("4 × 8–12", "3 × 60 с", "2 × 1000 м", "4 × 3"),
+                home.uiState.value.selectedDayExercises.map { it.formattedTarget },
+            )
+            assertTrue(home.uiState.value.selectedDayExercises.none { it.isLightenedTarget })
+
+            // Selecting Fatigued defaults to FEWER_SETS and recalculates ALL exercises (including progressionEnabled=false)
+            home.selectReadinessFatigued()
+            runCurrent()
+            assertEquals(ReadinessAnswer.FATIGUED, home.uiState.value.readinessAnswer)
+            assertEquals(SessionLighteningMode.FEWER_SETS, home.uiState.value.selectedLighteningMode)
+            assertEquals(
+                listOf("3 × 8–12", "2 × 60 с", "1 × 1000 м", "3 × 3"),
+                home.uiState.value.selectedDayExercises.map { it.formattedTarget },
+            )
+            assertTrue(home.uiState.value.selectedDayExercises.all { it.isLightenedTarget })
+
+            // Switching to EASIER_SETS recalculates over heavy targets including progressionEnabled=false & short-range hint
+            home.selectLighteningMode(SessionLighteningMode.EASIER_SETS)
+            runCurrent()
+            assertEquals(SessionLighteningMode.EASIER_SETS, home.uiState.value.selectedLighteningMode)
+            assertEquals(
+                listOf("4 × 6–10", "3 × 50 с", "2 × 800 м", "4 × 3 · легче вес"),
+                home.uiState.value.selectedDayExercises.map { it.formattedTarget },
+            )
+
+            // Switching to planned LIGHT week stacks EASIER_SETS on top of planned light targets
+            home.selectWeekVariant(TrainingWeekVariant.LIGHT)
+            runCurrent()
+            // Planned light targets: Bench 4×6-10 (prog=true), Plank 3×60s (prog=false), Run 2×1000m (prog=false), Single 4×3 (short)
+            // One-off EASIER_SETS on top: Bench 4×4-8, Plank 3×50s, Run 2×800m, Single 4×3 · легче вес
+            assertEquals(
+                listOf("4 × 4–8", "3 × 50 с", "2 × 800 м", "4 × 3 · легче вес"),
+                home.uiState.value.selectedDayExercises.map { it.formattedTarget },
+            )
+
+            // Selecting Recovered resets lightening and restores planned light preview
+            home.selectReadinessRecovered()
+            runCurrent()
+            assertEquals(ReadinessAnswer.RECOVERED, home.uiState.value.readinessAnswer)
+            assertNull(home.uiState.value.selectedLighteningMode)
+            assertEquals(
+                listOf("4 × 6–10", "3 × 60 с", "2 × 1000 м", "4 × 3"),
+                home.uiState.value.selectedDayExercises.map { it.formattedTarget },
+            )
+            assertTrue(home.uiState.value.selectedDayExercises.none { it.isLightenedTarget })
+            assertTrue(home.uiState.value.selectedDayExercises.all { it.isLightTarget })
+
+            // Selecting Fatigued again defaults to FEWER_SETS, reset returns to NONE
+            home.selectReadinessFatigued()
+            runCurrent()
+            assertEquals(SessionLighteningMode.FEWER_SETS, home.uiState.value.selectedLighteningMode)
+            home.resetReadinessCheckIn()
+            runCurrent()
+            assertEquals(ReadinessAnswer.NONE, home.uiState.value.readinessAnswer)
+            assertNull(home.uiState.value.selectedLighteningMode)
+
+            // Disabling readiness check-in in Settings hides card and clears any selected mode
+            home.selectReadinessFatigued()
+            runCurrent()
+            preferences.update { it.copy(readinessCheckInEnabled = false) }
+            runCurrent()
+            assertFalse(home.uiState.value.readinessCheckInEnabled)
+            assertFalse(home.uiState.value.showReadinessCheckIn)
+            assertEquals(ReadinessAnswer.NONE, home.uiState.value.readinessAnswer)
+            assertNull(home.uiState.value.selectedLighteningMode)
+
+            // Re-enable, choose EASIER_SETS, and start workout -> session gets activeLighteningMode and local readiness resets
+            preferences.update { it.copy(readinessCheckInEnabled = true) }
+            runCurrent()
+            home.selectReadinessFatigued()
+            home.selectLighteningMode(SessionLighteningMode.EASIER_SETS)
+            runCurrent()
+            home.startWorkout()
+            runCurrent()
+
+            val startedId = (home.uiState.value.pendingEvent as HomeEvent.OpenWorkout).id
+            val session = requireNotNull(workouts.observeWorkout(startedId).first())
+            assertEquals(WeekVariant.LIGHT, session.summary.weekVariant)
+            assertEquals(SessionLighteningMode.EASIER_SETS, session.summary.activeLighteningMode)
+            assertFalse(session.summary.isLightened)
+            assertFalse(home.uiState.value.showReadinessCheckIn)
+            assertEquals(ReadinessAnswer.NONE, home.uiState.value.readinessAnswer)
+            assertNull(home.uiState.value.selectedLighteningMode)
+        }
+    }
+
+    @Test
+    fun untouchedOrRecoveredReadinessStartsNormalSessionWithNullLighteningMode() = runTest {
+        val programs = FakeProgramsRepository()
+        val workouts = FakeWorkoutsRepository(programs = programs)
+        val preferences = InMemoryWorkoutPreferencesStore(WorkoutPreferences(readinessCheckInEnabled = true))
+        programs.saveProgram(
+            TrainingProgram(
+                id = 1,
+                name = "Базовая",
+                alternatingWeeks = false,
+                days = listOf(day(10, "День А", exercise(101, "Жим", 4, ExerciseGoal.Repetitions(8)))),
+            ),
+        )
+
+        withViewModel({
+            HomeViewModel(programs = programs, workouts = workouts, preferencesStore = preferences)
+        }) { home ->
+            backgroundScope.launch { home.uiState.collect() }
+            runCurrent()
+
+            // Untouched -> starts normal session in 0 extra taps
+            home.startWorkout()
+            runCurrent()
+            val firstId = (home.uiState.value.pendingEvent as HomeEvent.OpenWorkout).id
+            home.consumeEvent(HomeEvent.OpenWorkout(firstId))
+            val firstSession = requireNotNull(workouts.observeWorkout(firstId).first())
+            assertNull(firstSession.summary.activeLighteningMode)
+            assertFalse(firstSession.summary.isLightened)
+
+            // Cancel, pick Fatigued then Recovered -> starts normal session
+            workouts.cancelWorkout(firstId)
+            runCurrent()
+            home.selectReadinessFatigued()
+            home.selectReadinessRecovered()
+            runCurrent()
+            home.startWorkout()
+            runCurrent()
+            val secondId = (home.uiState.value.pendingEvent as HomeEvent.OpenWorkout).id
+            val secondSession = requireNotNull(workouts.observeWorkout(secondId).first())
+            assertNull(secondSession.summary.activeLighteningMode)
+            assertFalse(secondSession.summary.isLightened)
+        }
+    }
+
+    @Test
+    fun activeLightenedHeroAndCancelSheetTrackEffectiveFewerSetsProgressAndStickyLightenedState() = runTest {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val program = TrainingProgram(
+            id = 1,
+            name = "Силовая",
+            alternatingWeeks = true,
+            days = listOf(
+                day(
+                    10,
+                    "День А",
+                    exercise(101, "Жим штанги лёжа", 3, ExerciseGoal.Repetitions(8)),
+                    exercise(102, "Тяга в наклоне", 4, ExerciseGoal.Repetitions(10)),
+                    exercise(103, "Подтягивания", 1, ExerciseGoal.Repetitions(8), type = ExerciseType.REPS),
+                ),
+            ),
+        )
+        programs.saveProgram(program)
+        val activeWorkout = ActiveWorkoutState(
+            workouts = workouts,
+            bootCount = 1,
+            timerClock = { 10_000L },
+            setTimerSignals = NoTimerSignals,
+            scope = backgroundScope,
+            timerStore = NoopWorkoutTimerStore,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
+        )
+
+        withViewModel({ HomeViewModel(programs, workouts, activeWorkout) }) { home ->
+            backgroundScope.launch { home.uiState.collect() }
+            runCurrent()
+
+            // Start lightened FEWER_SETS workout -> 0 sets logged yet, but activeLighteningMode != null marks hero & cancel sheet lightened
+            val sessionId = requireNotNull(
+                workouts.startWorkout(dayId = 10L, activeLighteningMode = SessionLighteningMode.FEWER_SETS),
+            )
+            runCurrent()
+
+            val initialHero = requireNotNull(home.uiState.value.activeWorkoutHero)
+            assertEquals(WeekVariant.HEAVY, initialHero.weekVariant)
+            assertTrue(initialHero.isLightened)
+            assertEquals(
+                listOf(HeroProgressSegment.CURRENT, HeroProgressSegment.UPCOMING, HeroProgressSegment.UPCOMING),
+                initialHero.segments,
+            )
+            // Live active-day preview uses FEWER_SETS targets (3->2, 4->3, 1->1 · легче)
+            val initialPreview = home.uiState.value.selectedDayExercises
+            assertEquals(HomeExerciseLiveBadge.Current("0/2 · сейчас"), initialPreview[0].liveBadge)
+            assertEquals("3 × 10", initialPreview[1].formattedTarget)
+            assertTrue(initialPreview[1].isLightenedTarget)
+            assertEquals("1 × 8 · легче", initialPreview[2].formattedTarget)
+            assertTrue(initialPreview[2].isLightenedTarget)
+
+            // Log 2 sets on ex 0 (planned 3, effective 2 under FEWER_SETS) -> DONE immediately!
+            val session = requireNotNull(workouts.observeWorkout(sessionId).first())
+            workouts.logSet(sessionId, session.exercises[0], LoggedSet(1, SetResult.WeightAndReps(60.0, 8)))
+            workouts.logSet(sessionId, session.exercises[0], LoggedSet(2, SetResult.WeightAndReps(60.0, 8)))
+            activeWorkout.selectExercise(1)
+            workouts.logSet(sessionId, session.exercises[1], LoggedSet(1, SetResult.WeightAndReps(50.0, 10)))
+            runCurrent()
+
+            val progressedHero = requireNotNull(home.uiState.value.activeWorkoutHero)
+            assertTrue(progressedHero.isLightened)
+            assertEquals(
+                listOf(HeroProgressSegment.DONE, HeroProgressSegment.CURRENT, HeroProgressSegment.UPCOMING),
+                progressedHero.segments,
+            )
+            val progressedPreview = home.uiState.value.selectedDayExercises
+            assertEquals(HomeExerciseLiveBadge.Done("2/2 ✓"), progressedPreview[0].liveBadge)
+            assertEquals(HomeExerciseLiveBadge.Current("1/3 · сейчас"), progressedPreview[1].liveBadge)
+
+            // Cancel sheet carries isLightened = true alongside WeekVariant.HEAVY
+            home.openCancelWorkoutSheet()
+            runCurrent()
+            val cancelSheet = home.uiState.value.sheet as HomeSheet.CancelWorkout
+            assertEquals(WeekVariant.HEAVY, cancelSheet.weekVariant)
+            assertTrue(cancelSheet.isLightened)
+            home.dismissSheet()
+            runCurrent()
+
+            // Turning activeLighteningMode OFF mid-workout after logging sets keeps sticky isLightened = true on hero & cancel sheet,
+            // while remaining exercise targets revert to normal planned sets (3, 4, 1)
+            workouts.setSessionLighteningMode(sessionId, null)
+            runCurrent()
+
+            val stickyHero = requireNotNull(home.uiState.value.activeWorkoutHero)
+            assertTrue(stickyHero.isLightened)
+            // Ex 0 has 2/3 sets under normal plan -> no longer DONE, ex 1 is CURRENT
+            assertEquals(
+                listOf(HeroProgressSegment.UPCOMING, HeroProgressSegment.CURRENT, HeroProgressSegment.UPCOMING),
+                stickyHero.segments,
+            )
+            val revertedPreview = home.uiState.value.selectedDayExercises
+            assertEquals(HomeExerciseLiveBadge.Current("1/4 · сейчас"), revertedPreview[1].liveBadge)
+            assertEquals("1 × 8", revertedPreview[2].formattedTarget)
+            assertFalse(revertedPreview[2].isLightenedTarget)
+
+            home.openCancelWorkoutSheet()
+            runCurrent()
+            assertTrue((home.uiState.value.sheet as HomeSheet.CancelWorkout).isLightened)
+        }
+    }
+
     private suspend fun completeDay(workouts: FakeWorkoutsRepository, dayId: Long) {
         val sessionId = requireNotNull(workouts.startWorkout(dayId))
         finishSession(workouts, sessionId)
@@ -1058,6 +1349,7 @@ class HomeViewModelTest {
         sets: Int?,
         goal: ExerciseGoal?,
         type: ExerciseType = ExerciseType.WEIGHT_AND_REPS,
+        progressionEnabled: Boolean = true,
         lightManualOverride: Boolean = false,
         lightRecommendedSets: Int? = null,
         lightGoal: ExerciseGoal? = null,
@@ -1067,6 +1359,7 @@ class HomeViewModelTest {
         recommendedSets = sets,
         goal = goal,
         type = type,
+        progressionEnabled = progressionEnabled,
         lightManualOverride = lightManualOverride,
         lightRecommendedSets = lightRecommendedSets,
         lightGoal = lightGoal,

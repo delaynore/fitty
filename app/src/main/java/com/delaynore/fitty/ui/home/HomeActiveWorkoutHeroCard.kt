@@ -52,6 +52,7 @@ import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittySheetContent
 import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
+import com.delaynore.fitty.ui.LoadLampKind
 import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.PulsingLiveDot
 import com.delaynore.fitty.ui.toLoadLampKind
@@ -96,20 +97,26 @@ internal fun HomeActiveWorkoutHeroCard(
 
     val liveTimer = hero.timerAt(tickNowMillis)
     val isLight = hero.weekVariant == WeekVariant.LIGHT
-    val gradientStart = if (isLight) {
-        FittyTheme.colors.loadLightContainer
-    } else {
-        FittyTheme.colors.homeHeroDefaultGradientStart
+    val gradientStart = when {
+        hero.isLightened -> FittyTheme.colors.homeHeroEasedGradientStart
+        isLight -> FittyTheme.colors.loadLightContainer
+        else -> FittyTheme.colors.homeHeroDefaultGradientStart
     }
-    val borderColor = if (isLight) {
-        FittyTheme.colors.loadLightBorder
-    } else {
-        FittyTheme.colors.primaryBorder
+    val borderColor = when {
+        hero.isLightened -> FittyTheme.colors.loadEaseBorder
+        isLight -> FittyTheme.colors.loadLightBorder
+        else -> FittyTheme.colors.primaryBorder
     }
     val shape = MaterialTheme.shapes.large
     val weekLamp = hero.weekVariant.toLoadLampKind()
-    val lamps = listOfNotNull(weekLamp)
-    val weekLabel = weekLamp?.label
+    val lamps = buildList {
+        weekLamp?.let(::add)
+        if (hero.isLightened) add(LoadLampKind.Lightened)
+    }
+    val loadLabel = buildList {
+        weekLamp?.label?.let(::add)
+        if (hero.isLightened) add("Облегчена")
+    }.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 
     Surface(
         color = Color.Transparent,
@@ -187,7 +194,7 @@ internal fun HomeActiveWorkoutHeroCard(
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    if (lamps.isNotEmpty() || weekLabel != null || hero.crossProgramName != null) {
+                    if (lamps.isNotEmpty() || loadLabel != null || hero.crossProgramName != null) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -196,9 +203,9 @@ internal fun HomeActiveWorkoutHeroCard(
                             if (lamps.isNotEmpty()) {
                                 LoadLamps(lamps = lamps)
                             }
-                            if (weekLabel != null) {
+                            if (loadLabel != null) {
                                 Text(
-                                    text = weekLabel,
+                                    text = loadLabel,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -382,7 +389,10 @@ internal fun CancelWorkoutHomeSheetContent(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val lamps = listOfNotNull(sheet.weekVariant.toLoadLampKind())
+    val lamps = buildList {
+        sheet.weekVariant.toLoadLampKind()?.let(::add)
+        if (sheet.isLightened) add(LoadLampKind.Lightened)
+    }
     FittySheetContent(
         title = "Отменить тренировку?",
         modifier = Modifier.testTag("home-cancel-workout-sheet"),
@@ -408,6 +418,13 @@ internal fun CancelWorkoutHomeSheetContent(
                     )
                     if (lamps.isNotEmpty()) {
                         LoadLamps(lamps = lamps)
+                    }
+                    if (sheet.isLightened) {
+                        Text(
+                            text = "Облегчена",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = FittyTheme.colors.onLoadEaseContainer,
+                        )
                     }
                 }
                 FullWrapText(

@@ -53,6 +53,7 @@ import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.OneRmFormula
+import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.formatResult
 import com.delaynore.fitty.ui.FittyModalSheet
@@ -99,6 +100,7 @@ private class WorkoutCallbacks(
     val onBack: () -> Unit,
     val onOpenReplacement: (Long) -> Unit,
     val onRevertReplacement: (Long) -> Unit,
+    val onSetLighteningMode: (SessionLighteningMode?) -> Unit,
     val onOpenCalibration: (WorkoutExercise) -> Unit,
     val onCloseCalibration: () -> Unit,
     val onSelectCalibrationMode: (CalibrationMode) -> Unit,
@@ -216,6 +218,7 @@ internal fun WorkoutScreen(
         onBack = onBack,
         onOpenReplacement = onOpenReplacement,
         onRevertReplacement = activeWorkout::revertExercise,
+        onSetLighteningMode = { mode -> activeWorkout.setLighteningMode(id, mode) },
         onOpenCalibration = activeWorkout::openCalibration,
         onCloseCalibration = activeWorkout::closeCalibration,
         onSelectCalibrationMode = activeWorkout::selectCalibrationMode,
@@ -263,6 +266,7 @@ private fun WorkoutContent(
     var showTechnique by remember { mutableStateOf(false) }
     var showRestSettings by remember { mutableStateOf(false) }
     var showFinishZero by remember { mutableStateOf(false) }
+    var showLighten by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val triggerFinish: () -> Unit = {
         focus.clearFocus()
@@ -302,10 +306,16 @@ private fun WorkoutContent(
         } else {
             val catalogId = exercise.catalogExerciseId
             val hideRestRing = timer?.matches(exercise) == true
+            val effectiveTarget = uiState.effectiveTarget(exercise)
             val activeCalibration = uiState.calibration?.takeIf { it.exerciseId == exercise.id }
             WorkoutHeader(
                 exercise = exercise,
                 weekVariant = workout.summary.weekVariant,
+                activeLighteningMode = uiState.activeLighteningMode,
+                isLightened = uiState.isSessionLightened,
+                effectiveTarget = effectiveTarget,
+                showEaseHintNote = !(exercise.type == ExerciseType.DURATION && hideRestRing),
+                saving = uiState.saving,
                 remainingRestMillis = remainingRestMillisValue,
                 restDeadlineMillis = restDeadlineMillis,
                 remainingRestMillisNow = callbacks.remainingRestMillis,
@@ -321,6 +331,10 @@ private fun WorkoutContent(
                 onOpenTechnique = {
                     focus.clearFocus()
                     showTechnique = true
+                },
+                onOpenLighten = {
+                    focus.clearFocus()
+                    showLighten = true
                 },
                 onStartRest = callbacks.onStartRest,
                 onResetRest = callbacks.onResetRest,
@@ -347,6 +361,7 @@ private fun WorkoutContent(
                                 val measuredExercise = workout.exercises.getOrNull(measuredIndex)
                                 WorkoutSetList(
                                     exercise = exercise,
+                                    effectiveTarget = effectiveTarget,
                                     measuredExercise = measuredExercise,
                                     measuredExerciseIndex = measuredIndex,
                                     rows = rows,
@@ -467,6 +482,7 @@ private fun WorkoutContent(
                 AllExercisesSheet(
                     workout = workout,
                     currentIndex = uiState.exerciseIndex,
+                    effectiveTargetFor = uiState::effectiveTarget,
                     runningTimer = timer,
                     runningTimerExercise = measuredExercise,
                     runningTimerIndex = measuredIndex,
@@ -492,6 +508,8 @@ private fun WorkoutContent(
             if (showTechnique) {
                 ExerciseTechniqueSheet(
                     exercise = exercise,
+                    effectiveTarget = effectiveTarget,
+                    isLightenedMode = uiState.activeLighteningMode != null,
                     exerciseIndex = uiState.exerciseIndex,
                     exerciseCount = workout.exercises.size,
                     catalogExercise = catalogExercise,
@@ -533,12 +551,23 @@ private fun WorkoutContent(
             if (uiState.cancelConfirmOpen) {
                 CancelWorkoutSheet(
                     dayName = workout.summary.dayName,
+                    weekVariant = workout.summary.weekVariant,
+                    isLightened = uiState.showLightenedLamp,
                     loggedSetCount = workout.exercises.sumOf { it.sets.size },
                     hasActiveTimer = timer != null || remainingRestMillisValue > 0L,
                     saving = uiState.saving,
                     error = uiState.error,
                     onDismiss = callbacks.onDismissCancelConfirm,
                     onConfirmCancel = callbacks.onCancelWorkout,
+                )
+            }
+            if (showLighten) {
+                WorkoutLightenSheet(
+                    activeMode = uiState.activeLighteningMode,
+                    saving = uiState.saving,
+                    error = uiState.error,
+                    onSelectMode = callbacks.onSetLighteningMode,
+                    onDismiss = { showLighten = false },
                 )
             }
             if (showRestSettings) {
