@@ -503,6 +503,92 @@ class WorkoutCalibrationStateTest {
         assertTrue(replacedEx2.id !in active.uiState.value.calibratedSuggestions)
     }
 
+    @Test
+    fun repMaxCalibrationUsesEffectiveLightenedGoalUnderEasierSets() = runTest {
+        val exercise = WorkoutExercise(
+            id = 1L,
+            name = "Жим гантелей",
+            sets = emptyList(),
+            recommendedSets = 3,
+            goal = ExerciseGoal.Repetitions(8, 12), // EASIER_SETS eases 8–12 -> 6–10 (targetReps = 10)
+            catalogExerciseId = "dumbbell-press",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val day = WorkoutSession(WorkoutSummary(0L, "Силовая", "День А", null), listOf(exercise))
+        val workouts = FakeWorkoutsRepository(mapOf(10L to day))
+        val active = ActiveWorkoutState(
+            workouts,
+            1,
+            { testScheduler.currentTime },
+            NoTimerSignals,
+            backgroundScope,
+            NoopWorkoutTimerStore,
+            InMemoryWorkoutPreferencesStore(WorkoutPreferences(oneRmFormula = OneRmFormula.EPLEY)),
+        )
+        val sessionId = requireNotNull(
+            workouts.startWorkout(10L, activeLighteningMode = SessionLighteningMode.EASIER_SETS),
+        )
+        active.open(sessionId)
+        runCurrent()
+
+        val currentEx = requireNotNull(active.uiState.value.session).exercises.single()
+        assertEquals(ExerciseGoal.Repetitions(6, 10), active.uiState.value.effectiveGoal(currentEx))
+
+        active.openCalibration(currentEx)
+        active.selectCalibrationMode(CalibrationMode.REP_MAX)
+        active.changeCalibrationRepMaxWeight("60")
+        active.changeCalibrationRepMaxReps("8")
+        active.submitCalibrationRepMaxEstimate(currentEx)
+        runCurrent()
+
+        // Epley(60, 8) = 76 kg; targetReps = 10 (eased from 12) -> workingWeight for 10+2=12 reps = 76 / 1.4 = 54.29 kg
+        val suggestion = requireNotNull(active.uiState.value.suggestionFor(currentEx, 1))
+        assertEquals("54,29", suggestion.weight)
+        assertEquals("10", suggestion.measure)
+        assertEquals(
+            "Ориентир ≈ 54,29 кг × 10 в подходе 1 · замер не записан",
+            active.uiState.value.calibrationSnackbar?.message,
+        )
+    }
+
+    @Test
+    fun resetAfterSnackbarExpiryReopensRepMaxWithEmptyDraft() = runTest {
+        val exercise = WorkoutExercise(
+            id = 1L,
+            name = "Жим гантелей",
+            sets = emptyList(),
+            goal = ExerciseGoal.Repetitions(8, 12),
+            catalogExerciseId = "dumbbell-press",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val day = WorkoutSession(WorkoutSummary(0L, "Силовая", "День А", null), listOf(exercise))
+        val workouts = FakeWorkoutsRepository(mapOf(10L to day))
+        val active = ActiveWorkoutState(
+            workouts, 1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
+        )
+        val sessionId = requireNotNull(workouts.startWorkout(10L))
+        active.open(sessionId)
+        runCurrent()
+
+        val currentEx = requireNotNull(active.uiState.value.session).exercises.single()
+        active.openCalibration(currentEx)
+        active.selectCalibrationMode(CalibrationMode.REP_MAX)
+        active.changeCalibrationRepMaxWeight("60")
+        active.changeCalibrationRepMaxReps("8")
+        active.submitCalibrationRepMaxEstimate(currentEx)
+        runCurrent()
+
+        advanceTimeBy(CALIBRATION_SNACKBAR_DURATION_MS + 1L)
+        runCurrent()
+        assertNull(active.uiState.value.calibrationSnackbar)
+
+        active.resetCalibrationEstimate(currentEx.id)
+        runCurrent()
+        val reopened = requireNotNull(active.uiState.value.calibration)
+        assertEquals("", reopened.repMaxWeight)
+        assertEquals("", reopened.repMaxReps)
+    }
+
     private class InMemoryWorkoutTimerStore : WorkoutTimerStore {
         private var snapshot = WorkoutTimersSnapshot()
         override fun read(): WorkoutTimersSnapshot = snapshot

@@ -8,11 +8,10 @@ import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.workouts.InProgressWorkout
+import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
-import com.delaynore.fitty.domain.LightWeekHint
-import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.TrainingWeekDayStatus
@@ -23,6 +22,7 @@ import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import com.delaynore.fitty.domain.calculateLightenedSessionTarget
+import com.delaynore.fitty.domain.formatLightenedSessionTarget
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.domain.formatRussianSetCount
@@ -409,6 +409,10 @@ internal class HomeViewModel(
             resolveActiveSessionExercises(
                 session = source.activeSession,
                 currentExerciseIndex = hero?.currentExerciseIndex ?: 0,
+                firstSetSuggestions = source.activeWorkoutState
+                    ?.takeIf { it.sessionId == source.activeSession.summary.id }
+                    ?.firstSetSuggestions
+                    .orEmpty(),
             )
         } else {
             selectedDay?.exercises.orEmpty().map { exercise ->
@@ -917,6 +921,7 @@ private fun resolveRunningDayId(
 private fun resolveActiveSessionExercises(
     session: WorkoutSession,
     currentExerciseIndex: Int,
+    firstSetSuggestions: Map<Long, SetResult> = emptyMap(),
 ): List<HomeExercisePreview> {
     val clampedIndex = if (session.exercises.isNotEmpty()) {
         currentExerciseIndex.coerceIn(0, session.exercises.lastIndex)
@@ -926,7 +931,11 @@ private fun resolveActiveSessionExercises(
     val isLight = session.summary.weekVariant == WeekVariant.LIGHT
     val activeLighteningMode = session.summary.activeLighteningMode
     return session.exercises.mapIndexed { idx, exercise ->
-        val effectiveTarget = calculateLightenedSessionTarget(exercise, activeLighteningMode)
+        val effectiveTarget = calculateLightenedSessionTarget(
+            exercise = exercise,
+            mode = activeLighteningMode,
+            lastNormalSet = firstSetSuggestions[exercise.id],
+        )
         val logged = exercise.sets.size
         val planned = effectiveTarget.sets?.takeIf { it > 0 }
         val done = isWorkoutExerciseDone(exercise, effectiveTarget.sets)
@@ -936,11 +945,10 @@ private fun resolveActiveSessionExercises(
             isCurrent -> HomeExerciseLiveBadge.Current(if (planned != null) "$logged/$planned · сейчас" else "$logged · сейчас")
             else -> null
         }
-        val formattedTarget = if (activeLighteningMode != null) {
-            formatLightenedRecommendation(effectiveTarget)
-        } else {
-            formatRecommendation(exercise.recommendedSets, exercise.goal)
-        }
+        val formattedTarget = formatLightenedSessionTarget(
+            target = effectiveTarget,
+            includeHint = activeLighteningMode != null,
+        )
         HomeExercisePreview(
             id = exercise.id,
             name = exercise.name,
@@ -1098,7 +1106,7 @@ private fun resolvePreviewExercise(
             name = exercise.name,
             recommendedSets = lightened.sets,
             goal = lightened.goal,
-            formattedTarget = formatLightenedRecommendation(lightened),
+            formattedTarget = formatLightenedSessionTarget(lightened),
             isLightTarget = useLightTargets,
             isLightenedTarget = true,
         )
@@ -1112,20 +1120,4 @@ private fun resolvePreviewExercise(
         isLightTarget = useLightTargets,
         isLightenedTarget = false,
     )
-}
-
-private fun formatLightenedRecommendation(target: LightenedSessionTarget): String? {
-    val base = formatRecommendation(target.sets, target.goal)
-    val hintSuffix = when (target.hint) {
-        LightWeekHint.LOWER_WEIGHT_BY_FEEL -> "легче вес"
-        LightWeekHint.EASIER_BY_FEEL -> "легче"
-        null -> null
-    }
-    return when {
-        base != null && hintSuffix != null -> "$base · $hintSuffix"
-        base != null -> base
-        target.hint == LightWeekHint.EASIER_BY_FEEL -> "Легче"
-        target.hint == LightWeekHint.LOWER_WEIGHT_BY_FEEL -> "Легче вес"
-        else -> null
-    }
 }

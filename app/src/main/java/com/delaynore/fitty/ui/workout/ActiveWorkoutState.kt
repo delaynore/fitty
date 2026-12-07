@@ -52,6 +52,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 
 private const val UNDO_MILLIS = 5_000L
@@ -118,8 +119,13 @@ internal data class CalibrationSnackbar(
     val key: Long,
     val exerciseId: Long,
     val message: String,
-    val repMaxWeight: String = "",
-    val repMaxReps: String = "",
+)
+
+private data class CalibrationSnackbarDraft(
+    val key: Long,
+    val exerciseId: Long,
+    val repMaxWeight: String,
+    val repMaxReps: String,
 )
 
 internal data class WorkoutUiState(
@@ -287,6 +293,7 @@ internal class ActiveWorkoutState(
     private var suggestionJob: Job? = null
     private var restGuardJob: Job? = null
     private var calibrationSnackbarJob: Job? = null
+    private var calibrationSnackbarDraft: CalibrationSnackbarDraft? = null
     private var pendingFocusExerciseId: Long? = null
     private var nextEditVersion = 0L
     private var nextCalibrationSnackbarKey = 0L
@@ -319,8 +326,7 @@ internal class ActiveWorkoutState(
         }
         sessionJob?.cancel()
         suggestionJob?.cancel()
-        calibrationSnackbarJob?.cancel()
-        calibrationSnackbarJob = null
+        clearCalibrationSnackbarTracking()
         discardSetTimer()
         val timer = restoreSetTimer(timers.setTimer, id, bootCount, timerClock())
         if (timer == null && timers.setTimer != null) saveTimers(timers.copy(setTimer = null))
@@ -373,21 +379,14 @@ internal class ActiveWorkoutState(
             emptySet()
         }
         if (state.value.sessionId == sessionId) {
-            var snackbarCleared = false
-            state.update { current ->
-                val nextSnackbar = current.calibrationSnackbar?.takeUnless { it.exerciseId in withNormalHistory }
-                if (current.calibrationSnackbar != null && nextSnackbar == null) snackbarCleared = true
+            updateStateSyncingCalibrationSnackbar { current ->
                 current.copy(
                     firstSetSuggestions = suggestions,
                     calibratedSuggestions = current.calibratedSuggestions - withNormalHistory,
                     exercisesWithNormalHistory = withNormalHistory,
                     calibration = current.calibration?.takeUnless { it.exerciseId in withNormalHistory },
-                    calibrationSnackbar = nextSnackbar,
+                    calibrationSnackbar = current.calibrationSnackbar?.takeUnless { it.exerciseId in withNormalHistory },
                 )
-            }
-            if (snackbarCleared) {
-                calibrationSnackbarJob?.cancel()
-                calibrationSnackbarJob = null
             }
         }
     }
@@ -419,8 +418,7 @@ internal class ActiveWorkoutState(
         }.toSet()
         val updatedTargets = current.sessionDurationTargets - replaced
         val targetsChanged = updatedTargets != current.sessionDurationTargets
-        var snackbarCleared = false
-        state.update {
+        updateStateSyncingCalibrationSnackbar {
             val exercisesById = workout?.exercises.orEmpty().associateBy(WorkoutExercise::id)
             fun isCalibrationAllowed(exerciseId: Long): Boolean {
                 if (exerciseId in replaced) return false
@@ -430,7 +428,6 @@ internal class ActiveWorkoutState(
             val activeCalibration = it.calibration?.takeIf { cal -> isCalibrationAllowed(cal.exerciseId) }
             val nextCalibratedSuggestions = it.calibratedSuggestions.filterKeys(::isCalibrationAllowed)
             val nextSnackbar = it.calibrationSnackbar?.takeIf { snack -> isCalibrationAllowed(snack.exerciseId) }
-            if (it.calibrationSnackbar != null && nextSnackbar == null) snackbarCleared = true
             it.copy(
                 session = workout,
                 sessionLoaded = true,
@@ -446,10 +443,6 @@ internal class ActiveWorkoutState(
                 calibration = activeCalibration,
                 calibrationSnackbar = nextSnackbar,
             )
-        }
-        if (snackbarCleared) {
-            calibrationSnackbarJob?.cancel()
-            calibrationSnackbarJob = null
         }
         if (targetsChanged || focusedIndex != null) {
             persistSessionState(exerciseIndex = clampedIndex, targets = updatedTargets)
@@ -799,7 +792,7 @@ internal class ActiveWorkoutState(
 
     fun selectExercise(index: Int) {
         clearRestGuard()
-        cancelCalibrationSnackbarJob()
+        clearCalibrationSnackbarTracking()
         val clamped = state.value.session?.exercises?.takeIf { it.isNotEmpty() }?.let {
             index.coerceIn(0, it.lastIndex)
         } ?: index.coerceAtLeast(0)
@@ -842,34 +835,24 @@ internal class ActiveWorkoutState(
     private fun clearReplacedSlotState(exerciseId: Long) {
         if (state.value.setTimer?.exerciseId == exerciseId) discardSetTimer()
         if (state.value.restGuardArmed?.exerciseId == exerciseId) clearRestGuard()
-        var updatedTargets = state.value.sessionDurationTargets
-        var clearedRestOwner = false
-        var snackbarCleared = false
-        state.update {
+        val updated = updateStateSyncingCalibrationSnackbar {
             val activeExerciseId = it.session?.exercises?.getOrNull(it.exerciseIndex)?.id
-            updatedTargets = it.sessionDurationTargets - exerciseId
-            if (it.restOwnerExerciseId == exerciseId) clearedRestOwner = true
-            val nextSnackbar = it.calibrationSnackbar?.takeUnless { snack -> snack.exerciseId == exerciseId }
-            if (it.calibrationSnackbar != null && nextSnackbar == null) snackbarCleared = true
             it.copy(
                 rowsByExercise = it.rowsByExercise - exerciseId,
                 pendingRemovals = it.pendingRemovals.filterNot { row -> row.exerciseId == exerciseId },
                 savedPosition = if (activeExerciseId == exerciseId) null else it.savedPosition,
                 editingSet = it.editingSet?.takeUnless { edit -> edit.exerciseId == exerciseId },
                 restOwnerExerciseId = if (it.restOwnerExerciseId == exerciseId) null else it.restOwnerExerciseId,
-                sessionDurationTargets = updatedTargets,
+                sessionDurationTargets = it.sessionDurationTargets - exerciseId,
                 firstSetSuggestions = it.firstSetSuggestions - exerciseId,
                 calibratedSuggestions = it.calibratedSuggestions - exerciseId,
                 calibration = it.calibration?.takeUnless { cal -> cal.exerciseId == exerciseId },
-                calibrationSnackbar = nextSnackbar,
+                calibrationSnackbar = it.calibrationSnackbar?.takeUnless { snack -> snack.exerciseId == exerciseId },
             )
         }
-        if (snackbarCleared) cancelCalibrationSnackbarJob()
-        persistSessionState(targets = updatedTargets)
-        if (clearedRestOwner || timers.restTimer?.ownerExerciseId == exerciseId) {
-            timers.restTimer?.takeIf { it.ownerExerciseId == exerciseId }?.let { savedRest ->
-                saveTimers(timers.copy(restTimer = savedRest.copy(ownerExerciseId = null)))
-            }
+        persistSessionState(targets = updated.sessionDurationTargets)
+        timers.restTimer?.takeIf { it.ownerExerciseId == exerciseId }?.let { savedRest ->
+            saveTimers(timers.copy(restTimer = savedRest.copy(ownerExerciseId = null)))
         }
     }
 
@@ -989,19 +972,15 @@ internal class ActiveWorkoutState(
     private suspend fun persistSet(sessionId: Long, exercise: WorkoutExercise, set: LoggedSet): Boolean {
         if (!workouts.logSet(sessionId, exercise, set)) return false
         if (state.value.sessionId == sessionId) {
-            var snackbarCleared = false
-            state.update { current ->
+            updateStateSyncingCalibrationSnackbar { current ->
                 val rows = current.rows(exercise.id)
-                val nextSnackbar = current.calibrationSnackbar?.takeUnless { it.exerciseId == exercise.id }
-                if (current.calibrationSnackbar != null && nextSnackbar == null) snackbarCleared = true
                 current.copy(
                     rowsByExercise = current.rowsByExercise + (exercise.id to rows.copy(inputs = rows.inputs - set.position)),
                     calibratedSuggestions = current.calibratedSuggestions - exercise.id,
                     calibration = current.calibration?.takeUnless { it.exerciseId == exercise.id },
-                    calibrationSnackbar = nextSnackbar,
+                    calibrationSnackbar = current.calibrationSnackbar?.takeUnless { it.exerciseId == exercise.id },
                 )
             }
-            if (snackbarCleared) cancelCalibrationSnackbarJob()
             if (preferencesStore.preferences.value.restAutoStart) {
                 startRestTimer(ownerExerciseId = exercise.id)
             } else if (state.value.restDeadlineMillis != null) {
@@ -1024,7 +1003,7 @@ internal class ActiveWorkoutState(
     fun openCalibration(exercise: WorkoutExercise) {
         val current = state.value
         if (current.saving || !current.canCalibrate(exercise)) return
-        cancelCalibrationSnackbarJob()
+        clearCalibrationSnackbarTracking()
         state.update {
             it.copy(
                 calibration = WeightCalibrationSheetState(
@@ -1110,7 +1089,7 @@ internal class ActiveWorkoutState(
         val result = evaluateRepMaxCalibration(
             weightText = cal.repMaxWeight,
             repetitionsText = cal.repMaxReps,
-            goal = exercise.goal,
+            goal = current.effectiveGoal(exercise),
             formula = current.oneRmFormula,
         )
         if (result !is RepMaxCalibrationResult.Estimate) return
@@ -1137,14 +1116,19 @@ internal class ActiveWorkoutState(
         val suggestion = SetResult.WeightAndReps(roundedWeight, targetReps)
         if (!suggestion.isValid()) return
         val firstPosition = (1..Int.MAX_VALUE).first { it !in exercise.removedPositions }
+        val snackbarKey = ++nextCalibrationSnackbarKey
         val snackbar = CalibrationSnackbar(
-            key = ++nextCalibrationSnackbarKey,
+            key = snackbarKey,
             exerciseId = exercise.id,
             message = "Ориентир ≈ ${formatDecimal(roundedWeight)} кг × $targetReps в подходе 1 · замер не записан",
+        )
+        clearCalibrationSnackbarTracking()
+        calibrationSnackbarDraft = CalibrationSnackbarDraft(
+            key = snackbarKey,
+            exerciseId = exercise.id,
             repMaxWeight = repMaxWeight,
             repMaxReps = repMaxReps,
         )
-        cancelCalibrationSnackbarJob()
         state.update { s ->
             val rows = s.rows(exercise.id)
             val updatedRows = if (firstPosition in rows.inputs) {
@@ -1171,7 +1155,7 @@ internal class ActiveWorkoutState(
         }
         calibrationSnackbarJob = scope.launch {
             delay(CALIBRATION_SNACKBAR_DURATION_MS)
-            state.update { s ->
+            updateStateSyncingCalibrationSnackbar { s ->
                 if (s.calibrationSnackbar?.key == snackbar.key) {
                     s.copy(calibrationSnackbar = null)
                 } else {
@@ -1182,7 +1166,7 @@ internal class ActiveWorkoutState(
     }
 
     fun dismissCalibrationSnackbar() {
-        cancelCalibrationSnackbarJob()
+        clearCalibrationSnackbarTracking()
         if (state.value.calibrationSnackbar != null) {
             state.update { it.copy(calibrationSnackbar = null) }
         }
@@ -1190,9 +1174,11 @@ internal class ActiveWorkoutState(
 
     fun resetCalibrationEstimate(exerciseId: Long) {
         if (state.value.saving) return
-        cancelCalibrationSnackbarJob()
+        val restoreDraft = calibrationSnackbarDraft?.takeIf { it.exerciseId == exerciseId }
+        clearCalibrationSnackbarTracking()
         state.update { current ->
             val snackbar = current.calibrationSnackbar?.takeIf { it.exerciseId == exerciseId }
+            val matchingDraft = restoreDraft?.takeIf { snackbar != null && it.key == snackbar.key }
             val eligibleExercise = current.session?.exercises
                 ?.firstOrNull { it.id == exerciseId }
                 ?.takeIf { current.canCalibrate(it) }
@@ -1203,8 +1189,8 @@ internal class ActiveWorkoutState(
                     WeightCalibrationSheetState(
                         exerciseId = exerciseId,
                         mode = CalibrationMode.REP_MAX,
-                        repMaxWeight = snackbar?.repMaxWeight.orEmpty(),
-                        repMaxReps = snackbar?.repMaxReps.orEmpty(),
+                        repMaxWeight = matchingDraft?.repMaxWeight.orEmpty(),
+                        repMaxReps = matchingDraft?.repMaxReps.orEmpty(),
                         draftResetVersion = nextEditVersion++,
                     )
                 } else {
@@ -1215,9 +1201,20 @@ internal class ActiveWorkoutState(
         }
     }
 
-    private fun cancelCalibrationSnackbarJob() {
+    private inline fun updateStateSyncingCalibrationSnackbar(
+        transform: (WorkoutUiState) -> WorkoutUiState,
+    ): WorkoutUiState {
+        val updated = state.updateAndGet(transform)
+        if (updated.calibrationSnackbar == null) {
+            clearCalibrationSnackbarTracking()
+        }
+        return updated
+    }
+
+    private fun clearCalibrationSnackbarTracking() {
         calibrationSnackbarJob?.cancel()
         calibrationSnackbarJob = null
+        calibrationSnackbarDraft = null
     }
 
     fun changeCalibrationFeelWeight(text: String) {
@@ -1501,7 +1498,7 @@ internal class ActiveWorkoutState(
         if (state.value.sessionId == sessionId) {
             sessionJob?.cancel()
             suggestionJob?.cancel()
-            cancelCalibrationSnackbarJob()
+            clearCalibrationSnackbarTracking()
             val prefs = preferencesStore.preferences.value
             state.value = nextState.copy(
                 restDefaultSeconds = prefs.restDefaultSeconds,
@@ -1513,7 +1510,7 @@ internal class ActiveWorkoutState(
 
     fun resetScreenState() {
         clearRestGuard()
-        cancelCalibrationSnackbarJob()
+        clearCalibrationSnackbarTracking()
         state.update {
             it.copy(
                 rowsByExercise = emptyMap(),

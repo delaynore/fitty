@@ -52,7 +52,6 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.DistanceUnit
-import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.formatResult
@@ -101,22 +100,7 @@ private class WorkoutCallbacks(
     val onOpenReplacement: (Long) -> Unit,
     val onRevertReplacement: (Long) -> Unit,
     val onSetLighteningMode: (SessionLighteningMode?) -> Unit,
-    val onOpenCalibration: (WorkoutExercise) -> Unit,
-    val onCloseCalibration: () -> Unit,
-    val onSelectCalibrationMode: (CalibrationMode) -> Unit,
-    val onChangeCalibrationFeelWeight: (String) -> Unit,
-    val onChangeCalibrationFeelReps: (String) -> Unit,
-    val onSelectCalibrationFeelTooLight: () -> Unit,
-    val onSelectCalibrationFeelTooHeavy: () -> Unit,
-    val onSubmitCalibrationFeelJustRight: (WorkoutExercise) -> Unit,
-    val onChangeCalibrationRepMaxWeight: (String) -> Unit,
-    val onChangeCalibrationRepMaxReps: (String) -> Unit,
-    val onOpenCalibrationFormulaPicker: () -> Unit,
-    val onCloseCalibrationFormulaPicker: () -> Unit,
-    val onSelectOneRmFormula: (OneRmFormula) -> Unit,
-    val onApplyCalibrationRepMaxEstimate: (WorkoutExercise) -> Unit,
-    val onResetCalibrationEstimate: (Long) -> Unit,
-    val onDismissCalibrationSnackbar: () -> Unit,
+    val calibration: WorkoutCalibrationCallbacks,
 )
 
 @Composable
@@ -219,25 +203,27 @@ internal fun WorkoutScreen(
         onOpenReplacement = onOpenReplacement,
         onRevertReplacement = activeWorkout::revertExercise,
         onSetLighteningMode = { mode -> activeWorkout.setLighteningMode(id, mode) },
-        onOpenCalibration = activeWorkout::openCalibration,
-        onCloseCalibration = activeWorkout::closeCalibration,
-        onSelectCalibrationMode = activeWorkout::selectCalibrationMode,
-        onChangeCalibrationFeelWeight = activeWorkout::changeCalibrationFeelWeight,
-        onChangeCalibrationFeelReps = activeWorkout::changeCalibrationFeelReps,
-        onSelectCalibrationFeelTooLight = activeWorkout::selectCalibrationFeelTooLight,
-        onSelectCalibrationFeelTooHeavy = activeWorkout::selectCalibrationFeelTooHeavy,
-        onSubmitCalibrationFeelJustRight = { currentExercise ->
-            if (current.restAutoStart) requestNotificationPermissionIfNeeded()
-            activeWorkout.submitCalibrationFeelJustRight(id, currentExercise)
-        },
-        onChangeCalibrationRepMaxWeight = activeWorkout::changeCalibrationRepMaxWeight,
-        onChangeCalibrationRepMaxReps = activeWorkout::changeCalibrationRepMaxReps,
-        onOpenCalibrationFormulaPicker = activeWorkout::openCalibrationFormulaPicker,
-        onCloseCalibrationFormulaPicker = activeWorkout::closeCalibrationFormulaPicker,
-        onSelectOneRmFormula = activeWorkout::setOneRmFormula,
-        onApplyCalibrationRepMaxEstimate = activeWorkout::submitCalibrationRepMaxEstimate,
-        onResetCalibrationEstimate = activeWorkout::resetCalibrationEstimate,
-        onDismissCalibrationSnackbar = activeWorkout::dismissCalibrationSnackbar,
+        calibration = WorkoutCalibrationCallbacks(
+            onOpen = activeWorkout::openCalibration,
+            onClose = activeWorkout::closeCalibration,
+            onSelectMode = activeWorkout::selectCalibrationMode,
+            onFeelWeightChange = activeWorkout::changeCalibrationFeelWeight,
+            onFeelRepsChange = activeWorkout::changeCalibrationFeelReps,
+            onFeelTooLight = activeWorkout::selectCalibrationFeelTooLight,
+            onFeelTooHeavy = activeWorkout::selectCalibrationFeelTooHeavy,
+            onFeelJustRight = { currentExercise ->
+                if (current.restAutoStart) requestNotificationPermissionIfNeeded()
+                activeWorkout.submitCalibrationFeelJustRight(id, currentExercise)
+            },
+            onRepMaxWeightChange = activeWorkout::changeCalibrationRepMaxWeight,
+            onRepMaxRepsChange = activeWorkout::changeCalibrationRepMaxReps,
+            onOpenFormulaPicker = activeWorkout::openCalibrationFormulaPicker,
+            onCloseFormulaPicker = activeWorkout::closeCalibrationFormulaPicker,
+            onSelectFormula = activeWorkout::setOneRmFormula,
+            onApplyRepMaxEstimate = activeWorkout::submitCalibrationRepMaxEstimate,
+            onResetEstimate = activeWorkout::resetCalibrationEstimate,
+            onDismissSnackbar = activeWorkout::dismissCalibrationSnackbar,
+        ),
     )
     WorkoutContent(
         uiState = current,
@@ -326,7 +312,7 @@ private fun WorkoutContent(
                 showCalibrateChip = uiState.canCalibrate(exercise),
                 onOpenCalibration = {
                     focus.clearFocus()
-                    callbacks.onOpenCalibration(exercise)
+                    callbacks.calibration.onOpen(exercise)
                 },
                 onOpenTechnique = {
                     focus.clearFocus()
@@ -409,9 +395,9 @@ private fun WorkoutContent(
                                 saving = uiState.saving,
                                 onReset = {
                                     focus.clearFocus()
-                                    callbacks.onResetCalibrationEstimate(exercise.id)
+                                    callbacks.calibration.onResetEstimate(exercise.id)
                                 },
-                                onDismiss = callbacks.onDismissCalibrationSnackbar,
+                                onDismiss = callbacks.calibration.onDismissSnackbar,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -441,36 +427,16 @@ private fun WorkoutContent(
                 if (activeCalibration != null) {
                     WorkoutCalibrationSheet(
                         exercise = exercise,
+                        effectiveGoal = effectiveTarget.goal,
                         state = activeCalibration,
                         formula = uiState.oneRmFormula,
                         saving = uiState.saving,
                         error = uiState.error,
-                        onSelectMode = callbacks.onSelectCalibrationMode,
-                        onWeightChange = callbacks.onChangeCalibrationFeelWeight,
-                        onRepsChange = callbacks.onChangeCalibrationFeelReps,
-                        onTooLight = callbacks.onSelectCalibrationFeelTooLight,
-                        onJustRight = {
-                            focus.clearFocus()
-                            callbacks.onSubmitCalibrationFeelJustRight(exercise)
-                        },
-                        onTooHeavy = callbacks.onSelectCalibrationFeelTooHeavy,
-                        onRepMaxWeightChange = callbacks.onChangeCalibrationRepMaxWeight,
-                        onRepMaxRepsChange = callbacks.onChangeCalibrationRepMaxReps,
-                        onOpenFormulaPicker = callbacks.onOpenCalibrationFormulaPicker,
-                        onCloseFormulaPicker = callbacks.onCloseCalibrationFormulaPicker,
-                        onSelectFormula = callbacks.onSelectOneRmFormula,
-                        onApplyRepMaxEstimate = {
-                            focus.clearFocus()
-                            callbacks.onApplyCalibrationRepMaxEstimate(exercise)
-                        },
+                        callbacks = callbacks.calibration,
                         onOpenReplacement = {
                             focus.clearFocus()
-                            callbacks.onCloseCalibration()
+                            callbacks.calibration.onClose()
                             callbacks.onOpenReplacement(exercise.id)
-                        },
-                        onDismiss = {
-                            focus.clearFocus()
-                            callbacks.onCloseCalibration()
                         },
                         modifier = Modifier.fillMaxSize(),
                     )

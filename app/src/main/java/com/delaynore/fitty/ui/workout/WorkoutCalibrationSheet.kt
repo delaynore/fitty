@@ -35,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.CalibrationTargetReps
 import com.delaynore.fitty.domain.MAX_CALIBRATION_REPS
@@ -76,34 +79,48 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 private const val DISMISS_VELOCITY_PX = 800f
 private const val SNACKBAR_DISMISS_VELOCITY_PX = 400f
 
+@Immutable
+internal data class WorkoutCalibrationCallbacks(
+    val onOpen: (WorkoutExercise) -> Unit = {},
+    val onClose: () -> Unit = {},
+    val onSelectMode: (CalibrationMode) -> Unit = {},
+    val onFeelWeightChange: (String) -> Unit = {},
+    val onFeelRepsChange: (String) -> Unit = {},
+    val onFeelTooLight: () -> Unit = {},
+    val onFeelTooHeavy: () -> Unit = {},
+    val onFeelJustRight: (WorkoutExercise) -> Unit = {},
+    val onRepMaxWeightChange: (String) -> Unit = {},
+    val onRepMaxRepsChange: (String) -> Unit = {},
+    val onOpenFormulaPicker: () -> Unit = {},
+    val onCloseFormulaPicker: () -> Unit = {},
+    val onSelectFormula: (OneRmFormula) -> Unit = {},
+    val onApplyRepMaxEstimate: (WorkoutExercise) -> Unit = {},
+    val onResetEstimate: (Long) -> Unit = {},
+    val onDismissSnackbar: () -> Unit = {},
+)
+
 @Composable
 internal fun WorkoutCalibrationSheet(
     exercise: WorkoutExercise,
+    effectiveGoal: ExerciseGoal?,
     state: WeightCalibrationSheetState,
     formula: OneRmFormula,
     saving: Boolean,
     error: String?,
-    onSelectMode: (CalibrationMode) -> Unit,
-    onWeightChange: (String) -> Unit,
-    onRepsChange: (String) -> Unit,
-    onTooLight: () -> Unit,
-    onJustRight: () -> Unit,
-    onTooHeavy: () -> Unit,
-    onRepMaxWeightChange: (String) -> Unit,
-    onRepMaxRepsChange: (String) -> Unit,
-    onOpenFormulaPicker: () -> Unit,
-    onCloseFormulaPicker: () -> Unit,
-    onSelectFormula: (OneRmFormula) -> Unit,
-    onApplyRepMaxEstimate: () -> Unit,
+    callbacks: WorkoutCalibrationCallbacks,
     onOpenReplacement: () -> Unit,
-    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val focus = LocalFocusManager.current
+    val dismissSheet: () -> Unit = {
+        focus.clearFocus()
+        callbacks.onClose()
+    }
     BackHandler(enabled = !saving) {
         if (state.formulaPickerOpen) {
-            onCloseFormulaPicker()
+            callbacks.onCloseFormulaPicker()
         } else {
-            onDismiss()
+            dismissSheet()
         }
     }
 
@@ -120,7 +137,7 @@ internal fun WorkoutCalibrationSheet(
         }
     }
 
-    val targetReps = remember(exercise.goal) { resolveCalibrationTargetReps(exercise.goal) }
+    val targetReps = remember(effectiveGoal) { resolveCalibrationTargetReps(effectiveGoal) }
     val sheetShape = MaterialTheme.shapes.extraLarge.copy(
         bottomStart = CornerSize(0.dp),
         bottomEnd = CornerSize(0.dp),
@@ -143,7 +160,7 @@ internal fun WorkoutCalibrationSheet(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         role = Role.Button,
-                        onClick = onDismiss,
+                        onClick = dismissSheet,
                     )
                     .semantics { contentDescription = "Закрыть подбор веса" }
                     .testTag("workout-calibration-scrim"),
@@ -169,7 +186,7 @@ internal fun WorkoutCalibrationSheet(
                                 onDragStopped = { velocity ->
                                     if (dragOffsetPx >= dismissThresholdPx || velocity > DISMISS_VELOCITY_PX) {
                                         dragOffsetPx = 0f
-                                        onDismiss()
+                                        dismissSheet()
                                     } else {
                                         dragOffsetPx = 0f
                                     }
@@ -192,8 +209,8 @@ internal fun WorkoutCalibrationSheet(
                                 selectedFormula = formula,
                                 targetReps = targetReps,
                                 saving = saving,
-                                onSelectFormula = onSelectFormula,
-                                onBack = onCloseFormulaPicker,
+                                onSelectFormula = callbacks.onSelectFormula,
+                                onBack = callbacks.onCloseFormulaPicker,
                             )
                         } else {
                             Row(
@@ -210,7 +227,7 @@ internal fun WorkoutCalibrationSheet(
                                         .semantics { heading() },
                                 )
                                 IconButton(
-                                    onClick = onDismiss,
+                                    onClick = dismissSheet,
                                     enabled = !saving,
                                     modifier = Modifier
                                         .size(36.dp)
@@ -228,7 +245,7 @@ internal fun WorkoutCalibrationSheet(
                             CalibrationModeSwitch(
                                 mode = state.mode,
                                 saving = saving,
-                                onSelectMode = onSelectMode,
+                                onSelectMode = callbacks.onSelectMode,
                             )
 
                             Surface(
@@ -253,26 +270,32 @@ internal fun WorkoutCalibrationSheet(
                                     CalibrationFeelContent(
                                         state = state,
                                         saving = saving,
-                                        onWeightChange = onWeightChange,
-                                        onRepsChange = onRepsChange,
-                                        onTooLight = onTooLight,
-                                        onJustRight = onJustRight,
-                                        onTooHeavy = onTooHeavy,
+                                        onWeightChange = callbacks.onFeelWeightChange,
+                                        onRepsChange = callbacks.onFeelRepsChange,
+                                        onTooLight = callbacks.onFeelTooLight,
+                                        onJustRight = {
+                                            focus.clearFocus()
+                                            callbacks.onFeelJustRight(exercise)
+                                        },
+                                        onTooHeavy = callbacks.onFeelTooHeavy,
                                         onOpenReplacement = onOpenReplacement,
                                     )
                                 }
                                 CalibrationMode.REP_MAX -> {
                                     CalibrationRepMaxContent(
-                                        exercise = exercise,
+                                        effectiveGoal = effectiveGoal,
                                         state = state,
                                         formula = formula,
                                         targetReps = targetReps,
                                         saving = saving,
-                                        onWeightChange = onRepMaxWeightChange,
-                                        onRepsChange = onRepMaxRepsChange,
-                                        onOpenFormulaPicker = onOpenFormulaPicker,
-                                        onSwitchToFeel = { onSelectMode(CalibrationMode.FEEL) },
-                                        onApplyEstimate = onApplyRepMaxEstimate,
+                                        onWeightChange = callbacks.onRepMaxWeightChange,
+                                        onRepsChange = callbacks.onRepMaxRepsChange,
+                                        onOpenFormulaPicker = callbacks.onOpenFormulaPicker,
+                                        onSwitchToFeel = { callbacks.onSelectMode(CalibrationMode.FEEL) },
+                                        onApplyEstimate = {
+                                            focus.clearFocus()
+                                            callbacks.onApplyRepMaxEstimate(exercise)
+                                        },
                                     )
                                 }
                             }
@@ -397,7 +420,7 @@ private fun CalibrationModeSwitch(
 
 @Composable
 private fun CalibrationRepMaxContent(
-    exercise: WorkoutExercise,
+    effectiveGoal: ExerciseGoal?,
     state: WeightCalibrationSheetState,
     formula: OneRmFormula,
     targetReps: CalibrationTargetReps,
@@ -408,11 +431,11 @@ private fun CalibrationRepMaxContent(
     onSwitchToFeel: () -> Unit,
     onApplyEstimate: () -> Unit,
 ) {
-    val result = remember(state.repMaxWeight, state.repMaxReps, exercise.goal, formula) {
+    val result = remember(state.repMaxWeight, state.repMaxReps, effectiveGoal, formula) {
         evaluateRepMaxCalibration(
             weightText = state.repMaxWeight,
             repetitionsText = state.repMaxReps,
-            goal = exercise.goal,
+            goal = effectiveGoal,
             formula = formula,
         )
     }

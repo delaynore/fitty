@@ -52,9 +52,9 @@ import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittySheetContent
 import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
-import com.delaynore.fitty.ui.LoadLampKind
 import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.PulsingLiveDot
+import com.delaynore.fitty.ui.buildSessionLoadLamps
 import com.delaynore.fitty.ui.toLoadLampKind
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.delay
@@ -109,10 +109,7 @@ internal fun HomeActiveWorkoutHeroCard(
     }
     val shape = MaterialTheme.shapes.large
     val weekLamp = hero.weekVariant.toLoadLampKind()
-    val lamps = buildList {
-        weekLamp?.let(::add)
-        if (hero.isLightened) add(LoadLampKind.Lightened)
-    }
+    val lamps = buildSessionLoadLamps(hero.weekVariant, hero.isLightened)
     val loadLabel = buildList {
         weekLamp?.label?.let(::add)
         if (hero.isLightened) add("Облегчена")
@@ -389,10 +386,7 @@ internal fun CancelWorkoutHomeSheetContent(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val lamps = buildList {
-        sheet.weekVariant.toLoadLampKind()?.let(::add)
-        if (sheet.isLightened) add(LoadLampKind.Lightened)
-    }
+    val lamps = buildSessionLoadLamps(sheet.weekVariant, sheet.isLightened)
     FittySheetContent(
         title = "Отменить тренировку?",
         modifier = Modifier.testTag("home-cancel-workout-sheet"),

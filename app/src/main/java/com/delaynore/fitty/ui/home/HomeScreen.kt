@@ -60,6 +60,8 @@ import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekDayStatus
 import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -72,6 +74,7 @@ import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.PulsingLiveDot
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.UiEventEffect
+import com.delaynore.fitty.ui.buildSessionLoadLamps
 import com.delaynore.fitty.ui.toLoadLampKind
 import com.delaynore.fitty.ui.theme.FittyTheme
 
@@ -912,10 +915,10 @@ private fun HomeExercisePreviewCard(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         } else {
-                            val metaLamps = buildList {
-                                trainingWeek?.variant?.toLoadLampKind()?.let(::add)
-                                if (isPreWorkoutLightened) add(LoadLampKind.Lightened)
-                            }
+                            val metaLamps = buildSessionLoadLamps(
+                                weekVariant = trainingWeek?.variant?.toWeekVariant() ?: WeekVariant.REGULAR,
+                                isLightened = isPreWorkoutLightened,
+                            )
                             if (metaLamps.isNotEmpty()) {
                                 LoadLamps(lamps = metaLamps)
                             }

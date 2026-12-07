@@ -1264,12 +1264,12 @@ class HomeViewModelTest {
                 listOf(HeroProgressSegment.CURRENT, HeroProgressSegment.UPCOMING, HeroProgressSegment.UPCOMING),
                 initialHero.segments,
             )
-            // Live active-day preview uses FEWER_SETS targets (3->2, 4->3, 1->1 · легче)
+            // Live active-day preview uses FEWER_SETS targets (3->2, 4->3, 1->1 · по ощущениям)
             val initialPreview = home.uiState.value.selectedDayExercises
             assertEquals(HomeExerciseLiveBadge.Current("0/2 · сейчас"), initialPreview[0].liveBadge)
             assertEquals("3 × 10", initialPreview[1].formattedTarget)
             assertTrue(initialPreview[1].isLightenedTarget)
-            assertEquals("1 × 8 · легче", initialPreview[2].formattedTarget)
+            assertEquals("1 × 8 · по ощущениям", initialPreview[2].formattedTarget)
             assertTrue(initialPreview[2].isLightenedTarget)
 
             // Log 2 sets on ex 0 (planned 3, effective 2 under FEWER_SETS) -> DONE immediately!
@@ -1319,6 +1319,59 @@ class HomeViewModelTest {
             home.openCancelWorkoutSheet()
             runCurrent()
             assertTrue((home.uiState.value.sheet as HomeSheet.CancelWorkout).isLightened)
+        }
+    }
+
+    @Test
+    fun activeEasierSetsSessionListUsesFirstSetSuggestionsForUnsetGoals() = runTest {
+        lateinit var workouts: FakeWorkoutsRepository
+        val programs = FakeProgramsRepository(hasActiveWorkout = { workouts.hasActiveWorkoutNow() })
+        workouts = FakeWorkoutsRepository(programs = programs)
+        val program = TrainingProgram(
+            id = 1,
+            name = "Силовая",
+            alternatingWeeks = false,
+            days = listOf(
+                day(
+                    10,
+                    "День А",
+                    exercise(101, "Жим штанги лёжа", 3, ExerciseGoal.Repetitions(8, 12)),
+                    exercise(102, "Тяга гантели", 3, null, type = ExerciseType.WEIGHT_AND_REPS),
+                    exercise(103, "Отжимания на брусьях", 3, null, type = ExerciseType.REPS),
+                ),
+            ),
+        )
+        programs.saveProgram(program)
+
+        // Seed normal history for exercise 102 ("Тяга гантели": 10 reps) while leaving 103 without history
+        val pastSessionId = requireNotNull(workouts.startWorkout(10L))
+        val pastSession = requireNotNull(workouts.observeWorkout(pastSessionId).first())
+        assertTrue(workouts.logSet(pastSessionId, pastSession.exercises[1], LoggedSet(1, SetResult.WeightAndReps(24.0, 10))))
+        assertTrue(workouts.finishWorkout(pastSessionId))
+
+        val activeWorkout = ActiveWorkoutState(
+            workouts = workouts,
+            bootCount = 1,
+            timerClock = { 10_000L },
+            setTimerSignals = NoTimerSignals,
+            scope = backgroundScope,
+            timerStore = NoopWorkoutTimerStore,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
+        )
+
+        withViewModel({ HomeViewModel(programs, workouts, activeWorkout) }) { home ->
+            backgroundScope.launch { home.uiState.collect() }
+            runCurrent()
+
+            workouts.startWorkout(dayId = 10L, activeLighteningMode = SessionLighteningMode.EASIER_SETS)
+            runCurrent()
+
+            val preview = home.uiState.value.selectedDayExercises
+            assertEquals("3 × 6–10", preview[0].formattedTarget)
+            assertEquals(ExerciseGoal.Repetitions(8), preview[1].goal)
+            assertEquals("3 × 8", preview[1].formattedTarget)
+            assertNull(preview[2].goal)
+            assertEquals("3 подх. · по ощущениям", preview[2].formattedTarget)
         }
     }
 

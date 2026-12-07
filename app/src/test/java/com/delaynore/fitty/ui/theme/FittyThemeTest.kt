@@ -12,8 +12,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.R
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.ui.LoadLampKind
 import com.delaynore.fitty.ui.LoadLamps
+import com.delaynore.fitty.ui.buildSessionLoadLamps
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -119,11 +121,17 @@ class FittyThemeTest {
         rule.setContent {
             FittyTheme {
                 LoadLamps(
-                    lamps = listOf(LoadLampKind.Heavy, LoadLampKind.Lightened),
+                    lamps = buildSessionLoadLamps(WeekVariant.HEAVY, isLightened = true),
                 )
             }
         }
         rule.onNodeWithContentDescription("Тяжёлая неделя").assertIsDisplayed()
         rule.onNodeWithContentDescription("Разовое облегчение").assertIsDisplayed()
+        assertEquals(emptyList<LoadLampKind>(), buildSessionLoadLamps(WeekVariant.REGULAR, isLightened = false))
+        assertEquals(listOf(LoadLampKind.Lightened), buildSessionLoadLamps(WeekVariant.REGULAR, isLightened = true))
+        assertEquals(
+            listOf(LoadLampKind.PlannedLight, LoadLampKind.Lightened),
+            buildSessionLoadLamps(WeekVariant.LIGHT, isLightened = true),
+        )
     }
 }

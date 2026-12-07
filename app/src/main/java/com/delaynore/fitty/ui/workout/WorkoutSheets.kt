@@ -82,6 +82,7 @@ import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.calculateLightenedSessionTarget
+import com.delaynore.fitty.domain.formatLightenedSessionTarget
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatRussianSetCount
 import com.delaynore.fitty.domain.isWorkoutExerciseDone
@@ -89,9 +90,8 @@ import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FullWrapText
-import com.delaynore.fitty.ui.LoadLampKind
 import com.delaynore.fitty.ui.LoadLamps
-import com.delaynore.fitty.ui.toLoadLampKind
+import com.delaynore.fitty.ui.buildSessionLoadLamps
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -489,10 +489,7 @@ internal fun CancelWorkoutSheet(
     weekVariant: WeekVariant = WeekVariant.REGULAR,
     isLightened: Boolean = false,
 ) {
-    val lamps = buildList {
-        weekVariant.toLoadLampKind()?.let(::add)
-        if (isLightened) add(LoadLampKind.Lightened)
-    }
+    val lamps = buildSessionLoadLamps(weekVariant, isLightened)
     FittyModalSheet(
         onDismissRequest = onDismiss,
         dismissible = !saving,
@@ -688,7 +685,7 @@ internal fun AllExercisesSheet(
                         effectiveTargetFor(workout.exercises[idx - 1]).sets,
                     )
                     val isLive = runningTimer?.matches(ex) == true
-                    val planText = formatLightenedPlanChipText(effectiveTarget, isEased = isEased)
+                    val planText = formatLightenedSessionTarget(effectiveTarget, includeHint = isEased)
                     val counterText = if (planned != null && planned > 0) {
                         "${ex.sets.size}/$planned"
                     } else {
@@ -930,7 +927,7 @@ internal fun ExerciseTechniqueSheet(
     effectiveTarget: LightenedSessionTarget = LightenedSessionTarget(exercise.recommendedSets, exercise.goal),
     isLightenedMode: Boolean = false,
 ) {
-    val planText = formatLightenedPlanChipText(effectiveTarget, isEased = isLightenedMode)
+    val planText = formatLightenedSessionTarget(effectiveTarget, includeHint = isLightenedMode)
     val kicker = if (planText != null) {
         "Упражнение ${exerciseIndex + 1} из $exerciseCount · План $planText"
     } else {

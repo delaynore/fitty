@@ -63,12 +63,14 @@ import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.formatLightenedSessionTarget
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.LoadLamp
 import com.delaynore.fitty.ui.LoadLampKind
 import com.delaynore.fitty.ui.LoadLamps
+import com.delaynore.fitty.ui.buildSessionLoadLamps
 import com.delaynore.fitty.ui.toLoadLampKind
 import com.delaynore.fitty.ui.exercises.CatalogGlyph
 import com.delaynore.fitty.ui.exercises.CatalogIcon
@@ -101,10 +103,7 @@ internal fun WorkoutHeader(
 ) {
     val weekLamp = weekVariant.toLoadLampKind()
     val showLightenedLamp = activeLighteningMode != null || isLightened
-    val lamps = buildList {
-        weekLamp?.let(::add)
-        if (showLightenedLamp) add(LoadLampKind.Lightened)
-    }
+    val lamps = buildSessionLoadLamps(weekVariant, showLightenedLamp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -182,7 +181,7 @@ internal fun WorkoutHeader(
                         .semantics { contentDescription = "Карточка техники: ${exercise.name}" },
                 )
                 val isEased = activeLighteningMode != null
-                val plan = formatLightenedPlanChipText(effectiveTarget, isEased = isEased)
+                val plan = formatLightenedSessionTarget(effectiveTarget, includeHint = isEased)
                 if (plan != null || showCalibrateChip) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),

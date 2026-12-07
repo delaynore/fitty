@@ -430,6 +430,42 @@ class WorkoutCalibrationUiTest {
         }
     }
 
+    @Test
+    fun calibrationGuidelineAndRepMaxEstimateFollowEffectiveGoalUnderEasierSets() {
+        val exercise = WorkoutExercise(
+            id = 1L,
+            name = "Жим гантелей",
+            sets = emptyList(),
+            recommendedSets = 3,
+            goal = ExerciseGoal.Repetitions(8, 12),
+            catalogExerciseId = "dumbbell-press",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val session = WorkoutSession(
+            WorkoutSummary(0L, "Силовая", "День А", null, programId = 1L, trainingDayId = 10L),
+            listOf(exercise),
+        )
+        val workouts = FakeWorkoutsRepository(mapOf(10L to session))
+        val id = requireNotNull(
+            runBlocking { workouts.startWorkout(10L, activeLighteningMode = SessionLighteningMode.EASIER_SETS) },
+        )
+
+        renderExistingSession(workouts, id) { _, _ ->
+            compose.onNodeWithText("3 × 6–10").assertIsDisplayed()
+            compose.onNodeWithTag("workout-calibrate-chip").performClick()
+            compose.waitForIdle()
+
+            compose.onNodeWithText("Цель дня: 6–10 повт.").assertIsDisplayed()
+            compose.onNodeWithTag("calibration-mode-rep-max").performClick()
+            compose.onNodeWithTag("calibration-repmax-weight").performTextInput("60")
+            compose.onNodeWithTag("calibration-repmax-reps").performTextInput("8")
+            compose.waitForIdle()
+
+            compose.onNodeWithText("≈ 54,29", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("кг × 10", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        }
+    }
+
     private fun renderSession(
         exercises: List<WorkoutExercise>,
         onOpenReplacement: (Long) -> Unit = {},

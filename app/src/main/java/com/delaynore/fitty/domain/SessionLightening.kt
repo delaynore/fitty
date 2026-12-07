@@ -126,3 +126,16 @@ private fun SetResult.toExerciseGoal(): ExerciseGoal = when (this) {
     is SetResult.Duration -> ExerciseGoal.Duration(seconds)
     is SetResult.Distance -> ExerciseGoal.Distance(meters)
 }
+
+internal fun formatLightenedSessionTarget(
+    target: LightenedSessionTarget,
+    includeHint: Boolean = true,
+): String? {
+    val base = formatRecommendation(target.sets, target.goal)
+    if (!includeHint) return base
+    return when (target.hint) {
+        LightWeekHint.LOWER_WEIGHT_BY_FEEL -> if (base != null) "$base · легче вес" else "Легче вес"
+        LightWeekHint.EASIER_BY_FEEL -> if (base != null) "$base · по ощущениям" else "Легче по ощущениям"
+        null -> base
+    }
+}

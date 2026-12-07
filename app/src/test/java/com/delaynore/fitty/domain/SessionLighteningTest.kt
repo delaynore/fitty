@@ -391,4 +391,80 @@ class SessionLighteningTest {
         assertEquals(2, easedSets)
         assertTrue(isWorkoutExerciseDone(exercise, effectivePlannedSets = easedSets))
     }
+
+    @Test
+    fun `formatLightenedSessionTarget formats targets and hints without duplicating copy when base is null`() {
+        assertEquals(
+            "4 × 6–10",
+            formatLightenedSessionTarget(
+                LightenedSessionTarget(sets = 4, goal = ExerciseGoal.Repetitions(6, 10), hint = null),
+            ),
+        )
+        assertEquals(
+            "3 × 1–3 · легче вес",
+            formatLightenedSessionTarget(
+                LightenedSessionTarget(
+                    sets = 3,
+                    goal = ExerciseGoal.Repetitions(1, 3),
+                    hint = LightWeekHint.LOWER_WEIGHT_BY_FEEL,
+                ),
+            ),
+        )
+        assertEquals(
+            "1 × 8–12 · по ощущениям",
+            formatLightenedSessionTarget(
+                LightenedSessionTarget(
+                    sets = 1,
+                    goal = ExerciseGoal.Repetitions(8, 12),
+                    hint = LightWeekHint.EASIER_BY_FEEL,
+                ),
+            ),
+        )
+        assertEquals(
+            "Легче вес",
+            formatLightenedSessionTarget(
+                LightenedSessionTarget(
+                    sets = null,
+                    goal = null,
+                    hint = LightWeekHint.LOWER_WEIGHT_BY_FEEL,
+                ),
+            ),
+        )
+        assertEquals(
+            "Легче по ощущениям",
+            formatLightenedSessionTarget(
+                LightenedSessionTarget(
+                    sets = null,
+                    goal = null,
+                    hint = LightWeekHint.EASIER_BY_FEEL,
+                ),
+            ),
+        )
+        assertNull(
+            formatLightenedSessionTarget(
+                LightenedSessionTarget(sets = null, goal = null, hint = null),
+            ),
+        )
+        assertEquals(
+            "3 × 1–3",
+            formatLightenedSessionTarget(
+                LightenedSessionTarget(
+                    sets = 3,
+                    goal = ExerciseGoal.Repetitions(1, 3),
+                    hint = LightWeekHint.LOWER_WEIGHT_BY_FEEL,
+                ),
+                includeHint = false,
+            ),
+        )
+        assertNull(
+            formatLightenedSessionTarget(
+                LightenedSessionTarget(
+                    sets = null,
+                    goal = null,
+                    hint = LightWeekHint.EASIER_BY_FEEL,
+                ),
+                includeHint = false,
+            ),
+        )
+    }
 }

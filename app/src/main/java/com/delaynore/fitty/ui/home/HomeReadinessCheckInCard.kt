@@ -2,11 +2,11 @@ package com.delaynore.fitty.ui.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +38,7 @@ import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.LoadLamp
 import com.delaynore.fitty.ui.LoadLampKind
+import com.delaynore.fitty.ui.SessionLighteningModeOptionCard
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
@@ -171,21 +171,45 @@ internal fun HomeReadinessCheckInCard(
                 ) {
                     HorizontalDivider(color = FittyTheme.colors.loadEase.copy(alpha = 0.24f))
                     Spacer(Modifier.height(2.dp))
-                    ReadinessModeOptionCard(
+                    val modeTitleStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                    val modePadding = PaddingValues(horizontal = 11.dp, vertical = 9.dp)
+                    val modeSelectedContainer = FittyTheme.colors.loadEase.copy(alpha = 0.16f)
+                    val modeUnselectedContainer = MaterialTheme.colorScheme.background.copy(alpha = 0.65f)
+                    SessionLighteningModeOptionCard(
                         title = "Меньше подходов (−1)",
                         subtitle = "Рабочий вес тот же, короче объём",
                         selected = selectedMode == SessionLighteningMode.FEWER_SETS,
                         enabled = !busy,
-                        testTag = "home-readiness-mode-fewer-sets",
                         onClick = { onSelectMode(SessionLighteningMode.FEWER_SETS) },
+                        modifier = Modifier.testTag("home-readiness-mode-fewer-sets"),
+                        selectedContainerColor = modeSelectedContainer,
+                        unselectedContainerColor = modeUnselectedContainer,
+                        unselectedBorderColor = FittyTheme.colors.readinessModeBorder,
+                        unselectedBorderWidth = 1.5.dp,
+                        unselectedRadioFillColor = Color.Transparent,
+                        unselectedRadioBorderColor = FittyTheme.colors.readinessRadioBorder,
+                        contentPadding = modePadding,
+                        textSpacing = 1.dp,
+                        titleStyle = modeTitleStyle,
+                        radioSize = 18.dp,
                     )
-                    ReadinessModeOptionCard(
+                    SessionLighteningModeOptionCard(
                         title = "Легче подходы",
                         subtitle = "−2 повтора / ~80% времени от плана сегодня",
                         selected = selectedMode == SessionLighteningMode.EASIER_SETS,
                         enabled = !busy,
-                        testTag = "home-readiness-mode-easier-sets",
                         onClick = { onSelectMode(SessionLighteningMode.EASIER_SETS) },
+                        modifier = Modifier.testTag("home-readiness-mode-easier-sets"),
+                        selectedContainerColor = modeSelectedContainer,
+                        unselectedContainerColor = modeUnselectedContainer,
+                        unselectedBorderColor = FittyTheme.colors.readinessModeBorder,
+                        unselectedBorderWidth = 1.5.dp,
+                        unselectedRadioFillColor = Color.Transparent,
+                        unselectedRadioBorderColor = FittyTheme.colors.readinessRadioBorder,
+                        contentPadding = modePadding,
+                        textSpacing = 1.dp,
+                        titleStyle = modeTitleStyle,
+                        radioSize = 18.dp,
                     )
                     Box(
                         modifier = Modifier
@@ -249,92 +273,6 @@ private fun ReadinessChoiceButton(
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = contentColor,
             )
-        }
-    }
-}
-
-@Composable
-private fun ReadinessModeOptionCard(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    enabled: Boolean,
-    testTag: String,
-    onClick: () -> Unit,
-) {
-    val shape = MaterialTheme.shapes.small
-    val containerColor = if (selected) {
-        FittyTheme.colors.loadEase.copy(alpha = 0.16f)
-    } else {
-        MaterialTheme.colorScheme.background.copy(alpha = 0.65f)
-    }
-    val borderColor = if (selected) {
-        FittyTheme.colors.loadEase
-    } else {
-        FittyTheme.colors.readinessModeBorder
-    }
-    val subtitleColor = if (selected) {
-        FittyTheme.colors.onLoadEaseContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Surface(
-        color = containerColor,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = shape,
-        border = BorderStroke(1.5.dp, borderColor),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .selectable(
-                selected = selected,
-                enabled = enabled,
-                role = Role.RadioButton,
-                onClick = onClick,
-            )
-            .testTag(testTag),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 11.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = subtitleColor,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) FittyTheme.colors.loadEase else Color.Transparent)
-                    .border(
-                        width = 1.5.dp,
-                        color = if (selected) FittyTheme.colors.loadEase else FittyTheme.colors.readinessRadioBorder,
-                        shape = CircleShape,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (selected) {
-                    CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.onLoadEase) {
-                        FittyGlyph(FittyIcon.Check, size = 12.dp)
-                    }
-                }
-            }
         }
     }
 }
