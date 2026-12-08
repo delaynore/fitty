@@ -358,7 +358,7 @@ class SettingsTest {
                 compose.onAllNodes(androidx.compose.ui.test.hasTestTag("workout-finish-button")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
-            compose.awaitText("60 кг × 6")
+            compose.awaitText("Тренировка завершена")
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
             findUpdate()

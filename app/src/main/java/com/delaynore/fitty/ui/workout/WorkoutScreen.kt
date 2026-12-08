@@ -100,6 +100,7 @@ private class WorkoutCallbacks(
     val onOpenReplacement: (Long) -> Unit,
     val onRevertReplacement: (Long) -> Unit,
     val onSetLighteningMode: (SessionLighteningMode?) -> Unit,
+    val onDismissProgressionPrompt: (Long) -> Unit,
     val calibration: WorkoutCalibrationCallbacks,
 )
 
@@ -203,6 +204,7 @@ internal fun WorkoutScreen(
         onOpenReplacement = onOpenReplacement,
         onRevertReplacement = activeWorkout::revertExercise,
         onSetLighteningMode = { mode -> activeWorkout.setLighteningMode(id, mode) },
+        onDismissProgressionPrompt = activeWorkout::dismissProgressionPrompt,
         calibration = WorkoutCalibrationCallbacks(
             onOpen = activeWorkout::openCalibration,
             onClose = activeWorkout::closeCalibration,
@@ -301,6 +303,8 @@ private fun WorkoutContent(
                 isLightened = uiState.isSessionLightened,
                 effectiveTarget = effectiveTarget,
                 showEaseHintNote = !(exercise.type == ExerciseType.DURATION && hideRestRing),
+                progressionPrompt = uiState.activeProgressionPrompt(exercise),
+                onDismissProgressionPrompt = { callbacks.onDismissProgressionPrompt(exercise.id) },
                 saving = uiState.saving,
                 remainingRestMillis = remainingRestMillisValue,
                 restDeadlineMillis = restDeadlineMillis,

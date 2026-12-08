@@ -25,10 +25,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -39,6 +41,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -60,6 +63,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.LightenedSessionTarget
+import com.delaynore.fitty.domain.ProgressionDirection
+import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.formatLightenedSessionTarget
@@ -83,6 +88,8 @@ internal fun WorkoutHeader(
     isLightened: Boolean = false,
     effectiveTarget: LightenedSessionTarget = LightenedSessionTarget(exercise.recommendedSets, exercise.goal),
     showEaseHintNote: Boolean = activeLighteningMode != null,
+    progressionPrompt: ProgressionPrompt? = null,
+    onDismissProgressionPrompt: () -> Unit = {},
     saving: Boolean = false,
     remainingRestMillis: Long,
     restTotalDurationMillis: Long,
@@ -290,6 +297,108 @@ internal fun WorkoutHeader(
                     color = FittyTheme.colors.onLoadEaseContainer,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                 )
+            }
+        } else if (progressionPrompt != null) {
+            ProgressionPromptStrip(
+                prompt = progressionPrompt,
+                onDismiss = onDismissProgressionPrompt,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProgressionPromptStrip(
+    prompt: ProgressionPrompt,
+    onDismiss: () -> Unit,
+) {
+    val isIncrease = prompt.direction == ProgressionDirection.INCREASE
+    val accentColor = if (isIncrease) MaterialTheme.colorScheme.primary else FittyTheme.colors.amber
+    val iconContainerColor = if (isIncrease) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        FittyTheme.colors.amberContainer
+    }
+    val titleColor = if (isIncrease) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        FittyTheme.colors.onAmberContainer
+    }
+    val directionTag = if (isIncrease) "workout-progression-prompt-increase" else "workout-progression-prompt-decrease"
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("workout-progression-prompt"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(directionTag)
+                .drawBehind {
+                    val barWidth = 3.dp.toPx()
+                    val inset = 8.dp.toPx()
+                    val barHeight = (size.height - inset * 2f).coerceAtLeast(0f)
+                    drawRoundRect(
+                        color = accentColor,
+                        topLeft = Offset(0f, inset),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = CornerRadius(barWidth, barWidth),
+                    )
+                }
+                .padding(start = 13.dp, top = 10.dp, end = 8.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Surface(
+                color = iconContainerColor,
+                contentColor = accentColor,
+                shape = CircleShape,
+                modifier = Modifier.size(26.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    FittyGlyph(
+                        icon = if (isIncrease) FittyIcon.TrendUp else FittyIcon.TrendDown,
+                        size = 14.dp,
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = prompt.title,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = prompt.reason,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onDismiss)
+                    .testTag("workout-progression-prompt-dismiss")
+                    .semantics { contentDescription = "Скрыть подсказку" },
+                contentAlignment = Alignment.Center,
+            ) {
+                CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.textDim) {
+                    FittyGlyph(icon = FittyIcon.Close, size = 14.dp)
+                }
             }
         }
     }

@@ -138,6 +138,10 @@ internal data class FittyExtendedColors(
     val calibrationJustRightBg: Color,
     val calibrationEstimateBoxBg: Color,
     val calibrationErrorCalloutText: Color,
+    val summaryHeroStart: Color,
+    val summaryHeroEasedStart: Color,
+    val summaryProgressCardBg: Color,
+    val summaryProgressCardBorder: Color,
 )
 
 internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
@@ -228,6 +232,10 @@ internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
     calibrationJustRightBg = CalibrationJustRightBg,
     calibrationEstimateBoxBg = CalibrationEstimateBoxBg,
     calibrationErrorCalloutText = CalibrationErrorCalloutText,
+    summaryHeroStart = SummaryHeroStart,
+    summaryHeroEasedStart = SummaryHeroEasedStart,
+    summaryProgressCardBg = SummaryProgressCardBg,
+    summaryProgressCardBorder = SummaryProgressCardBorder,
 )
 
 private val LocalFittyExtendedColors = staticCompositionLocalOf { FittyDarkExtendedColors }

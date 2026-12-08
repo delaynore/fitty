@@ -2,6 +2,7 @@ package com.delaynore.fitty.data.workouts
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
+import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
@@ -9,6 +10,8 @@ import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
 import com.delaynore.fitty.domain.resolveEffectiveLightTarget
 import com.delaynore.fitty.domain.resolveExercisesWithNormalHistory
 import com.delaynore.fitty.domain.resolveFirstSetSuggestions
+import com.delaynore.fitty.domain.resolveProgressionPrompts
+import com.delaynore.fitty.domain.selectComparableNormalSessions
 import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.transferWorkoutGoal
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +58,17 @@ internal class FakeWorkoutsRepository(
         return resolveExercisesWithNormalHistory(current, completedNormalSessions())
     }
 
+    override suspend fun recentComparableNormalWorkouts(sessionId: Long, limit: Int): List<WorkoutSession> {
+        if (limit <= 0) return emptyList()
+        val current = sessions.value[sessionId] ?: return emptyList()
+        return selectComparableNormalSessions(current, completedNormalSessions(), limit = limit)
+    }
+
+    override suspend fun progressionPrompts(sessionId: Long): Map<Long, ProgressionPrompt> {
+        val current = sessions.value[sessionId] ?: return emptyMap()
+        return resolveProgressionPrompts(current, completedNormalSessions())
+    }
+
     private fun completedNormalSessions(): List<WorkoutSession> = sessions.value.values
         .filter { it.summary.finishedAtMillis != null && !it.summary.isLightened }
         .sortedWith(compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }.thenByDescending { it.summary.id })
@@ -77,6 +91,7 @@ internal class FakeWorkoutsRepository(
                     weekVariant = resolvedVariant,
                     isLightened = false,
                     activeLighteningMode = activeLighteningMode,
+                    startedAtMillis = template.summary.startedAtMillis ?: 0L,
                 ),
             )
             return id
@@ -131,6 +146,7 @@ internal class FakeWorkoutsRepository(
                 weekVariant = sessionWeekVariant,
                 isLightened = false,
                 activeLighteningMode = activeLighteningMode,
+                startedAtMillis = 0L,
             ),
             exercises = exercises,
         )

@@ -795,6 +795,14 @@ class CatalogNavigationTest {
             compose.onAllNodes(hasTestTag("workout-technique-sheet")).fetchSemanticsNodes().isEmpty()
         }
         compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
+        awaitText("Тренировка завершена")
+        compose.onNodeWithText("Жим гантелей лёжа").assertIsDisplayed()
+        compose.onNodeWithText("24 кг").assertIsDisplayed()
+        compose.onNodeWithTag("summary-done-button").performClick()
+        awaitText("История")
+        tap("История")
+        awaitText("День А")
+        tap("День А")
         awaitText("24 кг × 10")
         compose.onNodeWithText("Жим гантелей лёжа").assertIsDisplayed()
     }

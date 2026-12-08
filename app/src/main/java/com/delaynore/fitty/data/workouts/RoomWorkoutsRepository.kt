@@ -18,6 +18,7 @@ import com.delaynore.fitty.data.local.orderedExercises
 import com.delaynore.fitty.data.local.runStorageOperation
 import com.delaynore.fitty.data.local.saveDomainPass
 import com.delaynore.fitty.data.local.toDomain
+import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
@@ -25,6 +26,8 @@ import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
 import com.delaynore.fitty.domain.resolveEffectiveLightTarget
 import com.delaynore.fitty.domain.resolveExercisesWithNormalHistory
 import com.delaynore.fitty.domain.resolveFirstSetSuggestions
+import com.delaynore.fitty.domain.resolveProgressionPrompts
+import com.delaynore.fitty.domain.selectComparableNormalSessions
 import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.transferWorkoutGoal
 import kotlinx.coroutines.flow.map
@@ -69,6 +72,35 @@ internal class RoomWorkoutsRepository(
         val current = workouts.workoutSnapshot(sessionId)?.toWorkoutSession() ?: return@runStorageOperation emptySet()
         val completed = workouts.completedNormalWorkouts().map { it.toWorkoutSession() }
         resolveExercisesWithNormalHistory(current, completed)
+    }
+
+    override suspend fun recentComparableNormalWorkouts(sessionId: Long, limit: Int): List<WorkoutSession> =
+        runStorageOperation {
+            if (limit <= 0) return@runStorageOperation emptyList()
+            val current = workouts.workoutSnapshot(sessionId)?.toWorkoutSession() ?: return@runStorageOperation emptyList()
+            comparableNormalWorkoutsFor(current, limit)
+        }
+
+    override suspend fun progressionPrompts(sessionId: Long): Map<Long, ProgressionPrompt> = runStorageOperation {
+        val current = workouts.workoutSnapshot(sessionId)?.toWorkoutSession() ?: return@runStorageOperation emptyMap()
+        val comparable = comparableNormalWorkoutsFor(current, limit = 2)
+        resolveProgressionPrompts(current, comparable)
+    }
+
+    private suspend fun comparableNormalWorkoutsFor(current: WorkoutSession, limit: Int): List<WorkoutSession> {
+        val trainingDayId = current.summary.trainingDayId
+        return if (trainingDayId != null) {
+            workouts.recentComparableNormalWorkouts(
+                trainingDayId = trainingDayId,
+                weekVariant = current.summary.weekVariant,
+                excludeSessionId = current.summary.id,
+                limit = limit,
+                beforeOrAtMillis = current.summary.finishedAtMillis ?: Long.MAX_VALUE,
+            ).map { it.toWorkoutSession() }
+        } else {
+            val completed = workouts.completedNormalWorkouts().map { it.toWorkoutSession() }
+            selectComparableNormalSessions(current, completed, limit = limit)
+        }
     }
 
     override suspend fun startWorkout(
@@ -407,5 +439,6 @@ internal class RoomWorkoutsRepository(
         weekVariant = weekVariant,
         isLightened = isLightened,
         activeLighteningMode = activeLighteningMode,
+        startedAtMillis = startedAtMillis,
     )
 }

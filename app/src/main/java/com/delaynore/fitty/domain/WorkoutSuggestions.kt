@@ -68,10 +68,10 @@ internal fun resolveExercisesWithNormalHistory(
     }
 }
 
-private fun WorkoutExercise.normalizedNameForMatch(): String? =
+internal fun WorkoutExercise.normalizedNameForMatch(): String? =
     if (catalogExerciseId == null) normalizeExerciseName(name) else null
 
-private fun WorkoutExercise.matchesExerciseHistoryFor(
+internal fun WorkoutExercise.matchesExerciseHistoryFor(
     target: WorkoutExercise,
     targetNormalizedName: String?,
 ): Boolean = type == target.type &&
@@ -82,7 +82,7 @@ private fun WorkoutExercise.matchesExerciseHistoryFor(
         normalizeExerciseName(name) == targetNormalizedName
     }
 
-private fun matchesTrainingDay(current: WorkoutSummary, past: WorkoutSummary): Boolean {
+internal fun matchesTrainingDay(current: WorkoutSummary, past: WorkoutSummary): Boolean {
     val currentDayId = current.trainingDayId
     val pastDayId = past.trainingDayId
     if (currentDayId != null && pastDayId != null) return pastDayId == currentDayId
