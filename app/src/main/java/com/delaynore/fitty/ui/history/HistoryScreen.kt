@@ -1,30 +1,43 @@
 package com.delaynore.fitty.ui.history
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -33,22 +46,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.HistoryLoadRibbon
+import com.delaynore.fitty.domain.SetInput
+import com.delaynore.fitty.domain.SetInputErrors
+import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.formatHistoryCalendarStamp
+import com.delaynore.fitty.domain.formatHistoryLoadBadgeLabel
+import com.delaynore.fitty.domain.formatResult
+import com.delaynore.fitty.domain.resolveHistoryLoadRibbon
+import com.delaynore.fitty.domain.toInput
+import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.FittyGlyph
+import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
+import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.SetFields
-import com.delaynore.fitty.domain.SetInput
-import com.delaynore.fitty.domain.SetInputErrors
-import com.delaynore.fitty.domain.formatResult
+import com.delaynore.fitty.ui.buildSessionLoadLamps
 import com.delaynore.fitty.ui.measureTag
-import com.delaynore.fitty.domain.toInput
+import com.delaynore.fitty.ui.theme.FittyTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -64,42 +97,296 @@ internal fun HistoryScreen(
     onOpen: (Long) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val state = uiState.history
+    val history = uiState.history
+    val isNarrowScreen = LocalConfiguration.current.screenWidthDp <= 360
 
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item { PageHeader("История") }
-        val history = state
-        when {
-            history == null -> item { CircularProgressIndicator() }
-            history.isEmpty() -> item {
-                Text("Завершённых тренировок пока нет", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    when {
+        history == null -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                PageHeader("История")
+                CircularProgressIndicator()
             }
-            else -> items(history, key = { it.id }) { workout ->
-                Card(
-                    onClick = { onOpen(workout.id) },
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        workout.finishedAtMillis?.let {
-                            WorkoutDate(it)
+        }
+        history.isEmpty() -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+            ) {
+                PageHeader("История")
+                HistoryEmptyState(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
+            }
+        }
+        else -> {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("history-feed-list"),
+                state = listState,
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "history-header") {
+                    Box(Modifier.padding(bottom = 4.dp)) {
+                        PageHeader("История")
+                    }
+                }
+                items(history, key = { it.id }) { workout ->
+                    HistoryFeedCard(
+                        workout = workout,
+                        isNarrowScreen = isNarrowScreen,
+                        onClick = { onOpen(workout.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryEmptyState(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surface)
+                .testTag("history-empty-icon"),
+            contentAlignment = Alignment.Center,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.textDim) {
+                FittyGlyph(FittyIcon.History, size = 24.dp)
+            }
+        }
+        Text(
+            text = "Завершённых тренировок пока нет",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = "Когда вы завершите тренировку, запись и её результаты появятся здесь.",
+            modifier = Modifier.widthIn(max = 260.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = FittyTheme.colors.textDim,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun HistoryFeedCard(
+    workout: WorkoutSummary,
+    isNarrowScreen: Boolean,
+    onClick: () -> Unit,
+) {
+    val ribbon = resolveHistoryLoadRibbon(workout.weekVariant, workout.isLightened)
+    val stamp = formatHistoryCalendarStamp(workout.startedAtMillis, workout.finishedAtMillis)
+    val calendarWidth = if (isNarrowScreen) 72.dp else 76.dp
+    val calendarEndPadding = if (isNarrowScreen) 8.dp else 10.dp
+
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("history-card-${workout.id}"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (ribbon != HistoryLoadRibbon.NONE) {
+                HistoryLoadRibbonBar(
+                    ribbon = ribbon,
+                    modifier = Modifier.matchParentSize(),
+                    tag = "history-card-ribbon-${workout.id}",
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .padding(
+                        start = if (ribbon != HistoryLoadRibbon.NONE) 16.dp else 14.dp,
+                        end = 14.dp,
+                        top = 12.dp,
+                        bottom = 12.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (stamp != null) {
+                    Row(
+                        modifier = Modifier
+                            .width(calendarWidth)
+                            .fillMaxHeight()
+                            .testTag("history-card-calendar-${workout.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = calendarEndPadding),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            FittyMetricText(
+                                value = stamp.dayOfMonth,
+                                unit = stamp.shortMonth,
+                                valueStyle = FittyTheme.typography.metric.copy(
+                                    fontSize = 27.sp,
+                                    lineHeight = 26.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                ),
+                                unitStyle = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.4.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 5.dp, bottom = 4.dp)
+                                    .width(22.dp)
+                                    .height(1.dp)
+                                    .background(FittyTheme.colors.surfaceHairline),
+                            )
+                            Text(
+                                text = stamp.completionTime,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            stamp.duration?.let { duration ->
+                                Text(
+                                    text = duration,
+                                    modifier = Modifier.padding(top = 1.dp),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = FittyTheme.colors.textDim,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
-                        ListTitleText(
-                            workout.dayName,
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        ListTitleText(
-                            workout.programName,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(FittyTheme.colors.surfaceHairline),
                         )
                     }
                 }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ListTitleText(
+                        text = workout.dayName,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    CompactText(
+                        text = workout.programName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    HistoryLoadBadge(
+                        weekVariant = workout.weekVariant,
+                        isLightened = workout.isLightened,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .testTag("history-card-badge-${workout.id}"),
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+internal fun HistoryLoadRibbonBar(
+    ribbon: HistoryLoadRibbon,
+    modifier: Modifier = Modifier,
+    tag: String? = null,
+) {
+    if (ribbon == HistoryLoadRibbon.NONE) return
+    val colors = FittyTheme.colors
+    Box(modifier = modifier) {
+        Canvas(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .width(4.dp)
+                .let { if (tag != null) it.testTag(tag) else it },
+        ) {
+            when (ribbon) {
+                HistoryLoadRibbon.NONE -> Unit
+                HistoryLoadRibbon.HEAVY -> drawRect(color = colors.loadHeavy)
+                HistoryLoadRibbon.LIGHT -> drawRect(color = colors.loadLight)
+                HistoryLoadRibbon.LIGHTENED -> drawRect(color = colors.loadEase)
+                HistoryLoadRibbon.HEAVY_LIGHTENED -> {
+                    val half = size.height / 2f
+                    drawRect(color = colors.loadHeavy, topLeft = Offset.Zero, size = Size(size.width, half))
+                    drawRect(color = colors.loadEase, topLeft = Offset(0f, half), size = Size(size.width, size.height - half))
+                }
+                HistoryLoadRibbon.LIGHT_LIGHTENED -> {
+                    val half = size.height / 2f
+                    drawRect(color = colors.loadLight, topLeft = Offset.Zero, size = Size(size.width, half))
+                    drawRect(color = colors.loadEase, topLeft = Offset(0f, half), size = Size(size.width, size.height - half))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HistoryLoadBadge(
+    weekVariant: WeekVariant,
+    isLightened: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val label = formatHistoryLoadBadgeLabel(weekVariant, isLightened) ?: return
+    val lamps = buildSessionLoadLamps(weekVariant, isLightened)
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LoadLamps(lamps = lamps)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }

@@ -14,8 +14,7 @@ import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import java.time.Month
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -78,8 +77,22 @@ class WorkoutSmokeTest {
                 compose.awaitText("Силовая")
                 compose.onNodeWithText("История").performClick()
                 compose.awaitText("День А")
-                val date = LocalDate.now().format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru")))
-                compose.onNodeWithText(date).assertIsDisplayed()
+                val today = LocalDate.now()
+                val shortMonth = when (today.month) {
+                    Month.JANUARY -> "ЯНВ"
+                    Month.FEBRUARY -> "ФЕВ"
+                    Month.MARCH -> "МАР"
+                    Month.APRIL -> "АПР"
+                    Month.MAY -> "МАЙ"
+                    Month.JUNE -> "ИЮН"
+                    Month.JULY -> "ИЮЛ"
+                    Month.AUGUST -> "АВГ"
+                    Month.SEPTEMBER -> "СЕН"
+                    Month.OCTOBER -> "ОКТ"
+                    Month.NOVEMBER -> "НОЯ"
+                    Month.DECEMBER -> "ДЕК"
+                }
+                compose.onNodeWithText("${today.dayOfMonth} $shortMonth").assertIsDisplayed()
                 compose.onNodeWithText("День А").performClick()
                 compose.awaitText("60,5 кг × 8")
                 compose.onNodeWithText("Жим штанги лёжа").assertIsDisplayed()

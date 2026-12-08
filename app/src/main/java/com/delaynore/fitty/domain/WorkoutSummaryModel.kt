@@ -8,6 +8,7 @@ import kotlin.math.abs
 
 private const val COMPARISON_EPSILON = 1e-6
 private const val MINUS_SIGN = "−"
+private const val MAX_WORKOUT_DURATION_MILLIS = 8L * 60L * 60L * 1_000L
 
 internal enum class SummarySetTone {
     NEUTRAL,
@@ -183,7 +184,7 @@ internal fun formatSummaryLoadLabel(weekVariant: WeekVariant, isLightened: Boole
 internal fun formatWorkoutDuration(startedAtMillis: Long?, finishedAtMillis: Long?): String? {
     if (startedAtMillis == null || finishedAtMillis == null) return null
     val elapsedMillis = finishedAtMillis - startedAtMillis
-    if (elapsedMillis < 0L) return null
+    if (elapsedMillis < 0L || elapsedMillis > MAX_WORKOUT_DURATION_MILLIS) return null
     val totalMinutes = (elapsedMillis / 60_000L).toInt()
     if (totalMinutes < 1) return "< 1 мин"
     val hours = totalMinutes / 60
