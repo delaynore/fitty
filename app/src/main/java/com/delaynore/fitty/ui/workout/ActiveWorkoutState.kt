@@ -16,6 +16,7 @@ import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.LiveExerciseNotification
 import com.delaynore.fitty.domain.LiveRestNotification
 import com.delaynore.fitty.domain.OneRmFormula
+import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.RepMaxCalibrationResult
 import com.delaynore.fitty.domain.SavedRestTimer
 import com.delaynore.fitty.domain.SavedSessionState
@@ -24,6 +25,7 @@ import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import com.delaynore.fitty.domain.WorkoutTimerStore
@@ -149,9 +151,12 @@ internal data class WorkoutUiState(
     val restDefaultSeconds: Int = WorkoutPreferences.DEFAULT_REST_SECONDS,
     val restAutoStart: Boolean = true,
     val oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
+    val loadPromptsEnabled: Boolean = true,
     val sessionDurationTargets: Map<Long, Int?> = emptyMap(),
     val distanceUnitsByExercise: Map<Long, DistanceUnit> = emptyMap(),
     val firstSetSuggestions: Map<Long, SetResult> = emptyMap(),
+    val progressionPrompts: Map<Long, ProgressionPrompt> = emptyMap(),
+    val dismissedProgressionPromptIds: Set<Long> = emptySet(),
     val calibratedSuggestions: Map<Long, SetResult.WeightAndReps> = emptyMap(),
     val exercisesWithNormalHistory: Set<Long> = emptySet(),
     val calibration: WeightCalibrationSheetState? = null,
@@ -184,6 +189,15 @@ internal data class WorkoutUiState(
 
     fun canCalibrate(exercise: WorkoutExercise): Boolean =
         canCalibrateExercise(exercise, exercisesWithNormalHistory)
+
+    fun activeProgressionPrompt(exercise: WorkoutExercise): ProgressionPrompt? {
+        if (!loadPromptsEnabled) return null
+        if (session?.summary?.weekVariant == WeekVariant.LIGHT) return null
+        if (activeLighteningMode != null || isSessionLightened) return null
+        if (!exercise.progressionEnabled || exercise.originalExercise != null) return null
+        if (exercise.sets.isNotEmpty() || exercise.id in dismissedProgressionPromptIds) return null
+        return progressionPrompts[exercise.id]
+    }
 
     fun distanceUnitFor(exercise: WorkoutExercise): DistanceUnit =
         distanceUnitsByExercise[exercise.id]
@@ -286,6 +300,7 @@ internal class ActiveWorkoutState(
             restDefaultSeconds = preferencesStore.preferences.value.restDefaultSeconds,
             restAutoStart = preferencesStore.preferences.value.restAutoStart,
             oneRmFormula = preferencesStore.preferences.value.oneRmFormula,
+            loadPromptsEnabled = preferencesStore.preferences.value.loadPromptsEnabled,
         ),
     )
     val uiState = state.asStateFlow()
@@ -313,6 +328,7 @@ internal class ActiveWorkoutState(
                         restDefaultSeconds = prefs.restDefaultSeconds,
                         restAutoStart = prefs.restAutoStart,
                         oneRmFormula = prefs.oneRmFormula,
+                        loadPromptsEnabled = prefs.loadPromptsEnabled,
                     )
                 }
             }
@@ -342,6 +358,7 @@ internal class ActiveWorkoutState(
             restDefaultSeconds = prefs.restDefaultSeconds,
             restAutoStart = prefs.restAutoStart,
             oneRmFormula = prefs.oneRmFormula,
+            loadPromptsEnabled = prefs.loadPromptsEnabled,
             sessionDurationTargets = restoredSession?.durationTargets.orEmpty(),
             setTimer = timer,
         )
@@ -378,10 +395,18 @@ internal class ActiveWorkoutState(
         } catch (_: Exception) {
             emptySet()
         }
+        val prompts = try {
+            workouts.progressionPrompts(sessionId)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            emptyMap()
+        }
         if (state.value.sessionId == sessionId) {
             updateStateSyncingCalibrationSnackbar { current ->
                 current.copy(
                     firstSetSuggestions = suggestions,
+                    progressionPrompts = prompts,
                     calibratedSuggestions = current.calibratedSuggestions - withNormalHistory,
                     exercisesWithNormalHistory = withNormalHistory,
                     calibration = current.calibration?.takeUnless { it.exerciseId in withNormalHistory },
@@ -439,6 +464,8 @@ internal class ActiveWorkoutState(
                 restOwnerExerciseId = if (it.restOwnerExerciseId in replaced) null else it.restOwnerExerciseId,
                 sessionDurationTargets = updatedTargets,
                 firstSetSuggestions = it.firstSetSuggestions - replaced,
+                progressionPrompts = it.progressionPrompts - replaced,
+                dismissedProgressionPromptIds = it.dismissedProgressionPromptIds - replaced,
                 calibratedSuggestions = nextCalibratedSuggestions,
                 calibration = activeCalibration,
                 calibrationSnackbar = nextSnackbar,
@@ -786,7 +813,22 @@ internal class ActiveWorkoutState(
         if (current.sessionId != sessionId || current.saving) return
         if (current.session?.summary?.activeLighteningMode == mode) return
         save("Не удалось изменить режим облегчения") {
-            workouts.setSessionLighteningMode(sessionId, mode)
+            if (!workouts.setSessionLighteningMode(sessionId, mode)) return@save false
+            if (mode == null && state.value.sessionId == sessionId) {
+                suggestionJob?.cancel()
+                refreshHistoryContext(sessionId)
+            }
+            true
+        }
+    }
+
+    fun dismissProgressionPrompt(exerciseId: Long) {
+        state.update { current ->
+            if (exerciseId in current.dismissedProgressionPromptIds) {
+                current
+            } else {
+                current.copy(dismissedProgressionPromptIds = current.dismissedProgressionPromptIds + exerciseId)
+            }
         }
     }
 
@@ -845,6 +887,8 @@ internal class ActiveWorkoutState(
                 restOwnerExerciseId = if (it.restOwnerExerciseId == exerciseId) null else it.restOwnerExerciseId,
                 sessionDurationTargets = it.sessionDurationTargets - exerciseId,
                 firstSetSuggestions = it.firstSetSuggestions - exerciseId,
+                progressionPrompts = it.progressionPrompts - exerciseId,
+                dismissedProgressionPromptIds = it.dismissedProgressionPromptIds - exerciseId,
                 calibratedSuggestions = it.calibratedSuggestions - exerciseId,
                 calibration = it.calibration?.takeUnless { cal -> cal.exerciseId == exerciseId },
                 calibrationSnackbar = it.calibrationSnackbar?.takeUnless { snack -> snack.exerciseId == exerciseId },
@@ -1504,6 +1548,7 @@ internal class ActiveWorkoutState(
                 restDefaultSeconds = prefs.restDefaultSeconds,
                 restAutoStart = prefs.restAutoStart,
                 oneRmFormula = prefs.oneRmFormula,
+                loadPromptsEnabled = prefs.loadPromptsEnabled,
             )
         }
     }

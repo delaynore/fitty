@@ -3,6 +3,7 @@ package com.delaynore.fitty.data.workouts
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
@@ -80,6 +81,8 @@ internal interface WorkoutsRepository {
     fun observeWorkout(id: Long): Flow<WorkoutSession?>
     suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> = emptyMap()
     suspend fun exercisesWithNormalHistory(sessionId: Long): Set<Long> = emptySet()
+    suspend fun recentComparableNormalWorkouts(sessionId: Long, limit: Int = 2): List<WorkoutSession> = emptyList()
+    suspend fun progressionPrompts(sessionId: Long): Map<Long, ProgressionPrompt> = emptyMap()
     suspend fun startWorkout(
         dayId: Long,
         weekVariant: TrainingWeekVariant? = null,

@@ -98,6 +98,9 @@ internal enum class FittyIcon {
     Skip,
     Play,
     Feather,
+    TrendUp,
+    TrendDown,
+    Close,
 }
 
 @Composable
@@ -333,6 +336,28 @@ internal fun FittyGlyph(
                 path.lineTo(13 * scale, 19 * scale)
                 path.close()
                 drawLine(color, Offset(16 * scale, 8 * scale), Offset(2.5f * scale, 21.5f * scale), stroke.width, StrokeCap.Round)
+            }
+            FittyIcon.TrendUp -> {
+                path.moveTo(4 * scale, 16 * scale)
+                path.lineTo(10 * scale, 10 * scale)
+                path.lineTo(14 * scale, 14 * scale)
+                path.lineTo(20 * scale, 7 * scale)
+                path.moveTo(15 * scale, 7 * scale)
+                path.lineTo(20 * scale, 7 * scale)
+                path.lineTo(20 * scale, 12 * scale)
+            }
+            FittyIcon.TrendDown -> {
+                path.moveTo(4 * scale, 8 * scale)
+                path.lineTo(10 * scale, 14 * scale)
+                path.lineTo(14 * scale, 10 * scale)
+                path.lineTo(20 * scale, 17 * scale)
+                path.moveTo(15 * scale, 17 * scale)
+                path.lineTo(20 * scale, 17 * scale)
+                path.lineTo(20 * scale, 12 * scale)
+            }
+            FittyIcon.Close -> {
+                drawLine(color, Offset(6 * scale, 6 * scale), Offset(18 * scale, 18 * scale), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(18 * scale, 6 * scale), Offset(6 * scale, 18 * scale), stroke.width, StrokeCap.Round)
             }
         }
         drawPath(path, color, style = stroke)
