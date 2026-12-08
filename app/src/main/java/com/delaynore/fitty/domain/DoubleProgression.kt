@@ -5,6 +5,7 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
+import com.delaynore.fitty.data.workouts.WorkoutSummary
 
 internal enum class ProgressionDirection {
     INCREASE,
@@ -17,34 +18,53 @@ internal data class ProgressionPrompt(
     val reason: String,
 )
 
+internal fun isSessionEligibleForProgressionPrompts(
+    summary: WorkoutSummary,
+    loadPromptsEnabled: Boolean = true,
+): Boolean = loadPromptsEnabled &&
+    summary.weekVariant != WeekVariant.LIGHT &&
+    !summary.isLightened &&
+    summary.activeLighteningMode == null
+
+internal fun isExerciseEligibleForProgressionPrompt(
+    summary: WorkoutSummary,
+    exercise: WorkoutExercise,
+    loadPromptsEnabled: Boolean = true,
+): Boolean = isSessionEligibleForProgressionPrompts(summary, loadPromptsEnabled) &&
+    exercise.progressionEnabled &&
+    exercise.originalExercise == null &&
+    exercise.sets.isEmpty()
+
 internal fun selectComparableNormalSessions(
     current: WorkoutSession,
     completed: List<WorkoutSession>,
     limit: Int = 2,
-): List<WorkoutSession> = completed
-    .asSequence()
-    .filter { past ->
-        past.summary.id != current.summary.id &&
-            past.summary.finishedAtMillis != null &&
-            !past.summary.isLightened &&
-            past.summary.weekVariant == current.summary.weekVariant &&
-            matchesTrainingDay(current.summary, past.summary)
-    }
-    .sortedWith(
-        compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }
-            .thenByDescending { it.summary.id },
-    )
-    .take(limit)
-    .toList()
+): List<WorkoutSession> {
+    val upperBoundMillis = current.summary.finishedAtMillis
+    return completed
+        .asSequence()
+        .filter { past ->
+            val pastFinishedAt = past.summary.finishedAtMillis ?: return@filter false
+            past.summary.id != current.summary.id &&
+                (upperBoundMillis == null || pastFinishedAt <= upperBoundMillis) &&
+                !past.summary.isLightened &&
+                past.summary.weekVariant == current.summary.weekVariant &&
+                matchesTrainingDay(current.summary, past.summary)
+        }
+        .sortedWith(
+            compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }
+                .thenByDescending { it.summary.id },
+        )
+        .take(limit)
+        .toList()
+}
 
 internal fun resolveProgressionPrompts(
     current: WorkoutSession,
     completed: List<WorkoutSession>,
     loadPromptsEnabled: Boolean = true,
 ): Map<Long, ProgressionPrompt> {
-    if (!loadPromptsEnabled) return emptyMap()
-    if (current.summary.weekVariant == WeekVariant.LIGHT) return emptyMap()
-    if (current.summary.isLightened || current.summary.activeLighteningMode != null) return emptyMap()
+    if (!isSessionEligibleForProgressionPrompts(current.summary, loadPromptsEnabled)) return emptyMap()
     if (completed.isEmpty() || current.exercises.isEmpty()) return emptyMap()
 
     val comparable = selectComparableNormalSessions(current, completed, limit = 2)
@@ -55,7 +75,7 @@ internal fun resolveProgressionPrompts(
 
     return buildMap {
         current.exercises.forEach { exercise ->
-            if (!exercise.progressionEnabled || exercise.originalExercise != null || exercise.sets.isNotEmpty()) {
+            if (!isExerciseEligibleForProgressionPrompt(current.summary, exercise, loadPromptsEnabled)) {
                 return@forEach
             }
             val normalizedName = exercise.normalizedNameForMatch()
@@ -104,7 +124,7 @@ private fun evaluateTargetedIncrease(
             if (weights.size != 1) return null
             if (!results.all { it.repetitions >= upperBound }) return null
             val weightText = "${formatDecimal(weights.single())} кг"
-            val setsText = formatSetCount(results.size)
+            val setsText = formatRussianSetCount(results.size)
             val reason = if (repGoal.maxRepetitions != null) {
                 "В прошлый раз все $setsText на $weightText закрыты по верху $upperBound повт."
             } else {
@@ -124,7 +144,7 @@ private fun evaluateTargetedIncrease(
             val reason = if (repGoal.maxRepetitions != null) {
                 "В прошлый раз закрыли верх диапазона ${repGoal.repetitions}–$upperBound во всех подходах."
             } else {
-                "В прошлый раз все ${formatSetCount(results.size)} закрыты на $upperBound повт."
+                "В прошлый раз все ${formatRussianSetCount(results.size)} закрыты на $upperBound повт."
             }
             ProgressionPrompt(
                 direction = ProgressionDirection.INCREASE,
@@ -139,7 +159,7 @@ private fun evaluateTargetedIncrease(
             ProgressionPrompt(
                 direction = ProgressionDirection.INCREASE,
                 title = "Можно увеличить длительность",
-                reason = "В прошлый раз все ${formatSetCount(results.size)} закрыты по ${formatMinSec(durationGoal.seconds)}.",
+                reason = "В прошлый раз все ${formatRussianSetCount(results.size)} закрыты по ${formatMinSec(durationGoal.seconds)}.",
             )
         }
         ExerciseType.DISTANCE -> {
@@ -149,7 +169,7 @@ private fun evaluateTargetedIncrease(
             ProgressionPrompt(
                 direction = ProgressionDirection.INCREASE,
                 title = "Можно увеличить дистанцию",
-                reason = "В прошлый раз все ${formatSetCount(results.size)} закрыты по ${formatDistanceLabel(distanceGoal.meters)}.",
+                reason = "В прошлый раз все ${formatRussianSetCount(results.size)} закрыты по ${formatAutoDistance(distanceGoal.meters)}.",
             )
         }
     }
@@ -218,22 +238,3 @@ private fun WorkoutExercise.extractRepetitions(): List<Int>? = sets.map { set ->
         is SetResult.Duration, is SetResult.Distance -> return null
     }
 }
-
-private fun formatSetCount(count: Int): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    val noun = when {
-        mod100 in 11..14 -> "подходов"
-        mod10 == 1 -> "подход"
-        mod10 in 2..4 -> "подхода"
-        else -> "подходов"
-    }
-    return "$count $noun"
-}
-
-private fun formatDistanceLabel(meters: Double): String =
-    if (meters >= 1_000.0) {
-        "${formatDecimal(meters / 1_000.0)} км"
-    } else {
-        "${formatDecimal(meters)} м"
-    }

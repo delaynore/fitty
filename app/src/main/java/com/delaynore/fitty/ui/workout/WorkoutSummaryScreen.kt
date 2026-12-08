@@ -472,15 +472,32 @@ private fun SummaryWeightPill(weight: SummaryWeightLabel) {
             .padding(horizontal = if (isGrew) 7.dp else 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = weight.text,
-            style = FittyTheme.typography.metric.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = if (isGrew) 16.sp else 17.sp,
-                lineHeight = 20.sp,
-            ),
-            color = fgColor,
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Text(
+                text = weight.value,
+                style = FittyTheme.typography.metric.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (isGrew) 16.sp else 17.sp,
+                    lineHeight = 20.sp,
+                ),
+                color = fgColor,
+                modifier = Modifier.alignByBaseline(),
+            )
+            if (weight.unit.isNotEmpty()) {
+                Text(
+                    text = weight.unit,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                    ),
+                    color = fgColor,
+                    modifier = Modifier.alignByBaseline(),
+                )
+            }
+        }
     }
 }
 
@@ -514,14 +531,41 @@ private fun SummarySetPill(capsule: SummarySetCapsule) {
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = capsule.text,
-            style = FittyTheme.typography.metric.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                lineHeight = 20.sp,
-            ),
-            color = fgColor,
-        )
+        if (capsule.unit == null) {
+            Text(
+                text = capsule.value,
+                style = FittyTheme.typography.metric.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                ),
+                color = fgColor,
+            )
+        } else {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(
+                    text = capsule.value,
+                    style = FittyTheme.typography.metric.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
+                    ),
+                    color = fgColor,
+                    modifier = Modifier.alignByBaseline(),
+                )
+                Text(
+                    text = capsule.unit,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.5.sp,
+                    ),
+                    color = fgColor,
+                    modifier = Modifier.alignByBaseline(),
+                )
+            }
+        }
     }
 }

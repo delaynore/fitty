@@ -171,6 +171,7 @@ internal interface WorkoutDao {
         """
         SELECT * FROM workout_sessions
         WHERE finishedAtMillis IS NOT NULL
+          AND finishedAtMillis <= :beforeOrAtMillis
           AND isLightened = 0
           AND trainingDayId = :trainingDayId
           AND weekVariant = :weekVariant
@@ -184,6 +185,7 @@ internal interface WorkoutDao {
         weekVariant: WeekVariant,
         excludeSessionId: Long,
         limit: Int,
+        beforeOrAtMillis: Long = Long.MAX_VALUE,
     ): List<StoredWorkout>
 
     @Query("UPDATE workout_sessions SET activeLighteningMode = :mode WHERE id = :sessionId AND finishedAtMillis IS NULL")

@@ -95,6 +95,7 @@ internal class RoomWorkoutsRepository(
                 weekVariant = current.summary.weekVariant,
                 excludeSessionId = current.summary.id,
                 limit = limit,
+                beforeOrAtMillis = current.summary.finishedAtMillis ?: Long.MAX_VALUE,
             ).map { it.toWorkoutSession() }
         } else {
             val completed = workouts.completedNormalWorkouts().map { it.toWorkoutSession() }

@@ -38,6 +38,7 @@ import com.delaynore.fitty.domain.canCalibrateExercise
 import com.delaynore.fitty.domain.convertDistanceDraft
 import com.delaynore.fitty.domain.evaluateRepMaxCalibration
 import com.delaynore.fitty.domain.formatDecimal
+import com.delaynore.fitty.domain.isExerciseEligibleForProgressionPrompt
 import com.delaynore.fitty.domain.parseCalibrationTrial
 import com.delaynore.fitty.domain.parseDistanceMeters
 import com.delaynore.fitty.domain.restoreSetTimer
@@ -191,11 +192,9 @@ internal data class WorkoutUiState(
         canCalibrateExercise(exercise, exercisesWithNormalHistory)
 
     fun activeProgressionPrompt(exercise: WorkoutExercise): ProgressionPrompt? {
-        if (!loadPromptsEnabled) return null
-        if (session?.summary?.weekVariant == WeekVariant.LIGHT) return null
-        if (activeLighteningMode != null || isSessionLightened) return null
-        if (!exercise.progressionEnabled || exercise.originalExercise != null) return null
-        if (exercise.sets.isNotEmpty() || exercise.id in dismissedProgressionPromptIds) return null
+        val summary = session?.summary ?: return null
+        if (exercise.id in dismissedProgressionPromptIds) return null
+        if (!isExerciseEligibleForProgressionPrompt(summary, exercise, loadPromptsEnabled)) return null
         return progressionPrompts[exercise.id]
     }
 

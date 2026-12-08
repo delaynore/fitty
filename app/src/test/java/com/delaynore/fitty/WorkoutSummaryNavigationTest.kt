@@ -176,7 +176,8 @@ class WorkoutSummaryScreenUiTest {
         rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-exercise-card-10"))
         rule.onNodeWithText("Выполнено сегодня").assertIsDisplayed()
         rule.onNodeWithText("2 подх.").assertIsDisplayed()
-        rule.onNodeWithText("60 кг").assertIsDisplayed()
+        rule.onNodeWithText("60").assertIsDisplayed()
+        rule.onNodeWithText("кг").assertIsDisplayed()
         rule.onNodeWithText("Готово").assertIsDisplayed()
     }
 
@@ -235,7 +236,8 @@ class WorkoutSummaryScreenUiTest {
         rule.onNodeWithText("Обычный план").assertIsDisplayed()
         rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-exercise-card-1"))
         rule.onNodeWithText("Жим штанги лёжа").assertIsDisplayed()
-        rule.onNodeWithText("62,5 кг").assertIsDisplayed()
+        rule.onNodeWithText("62,5").assertIsDisplayed()
+        rule.onNodeWithText("кг").assertIsDisplayed()
         rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-exercise-card-2"))
         rule.onNodeWithText("Подтягивания").assertIsDisplayed()
         rule.onNodeWithText("Всего: 23 повт.").assertIsDisplayed()

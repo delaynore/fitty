@@ -626,6 +626,42 @@ class DoubleProgressionTest {
         )
     }
 
+    @Test
+    fun selectComparableNormalSessionsIgnoresNewerSessionsForFinishedSession() {
+        val oldest = session(
+            id = 1,
+            finishedAtMillis = 1_000L,
+            trainingDayId = 100L,
+            weekVariant = WeekVariant.HEAVY,
+            exercises = emptyList(),
+        )
+        val middle = session(
+            id = 2,
+            finishedAtMillis = 2_000L,
+            trainingDayId = 100L,
+            weekVariant = WeekVariant.HEAVY,
+            exercises = emptyList(),
+        )
+        val newest = session(
+            id = 3,
+            finishedAtMillis = 3_000L,
+            trainingDayId = 100L,
+            weekVariant = WeekVariant.HEAVY,
+            exercises = emptyList(),
+        )
+        val history = listOf(newest, middle, oldest)
+
+        assertEquals(
+            listOf(1L),
+            selectComparableNormalSessions(middle, history, limit = 2).map { it.summary.id },
+        )
+        assertTrue(selectComparableNormalSessions(oldest, history, limit = 2).isEmpty())
+        assertEquals(
+            listOf(2L, 1L),
+            selectComparableNormalSessions(newest, history, limit = 2).map { it.summary.id },
+        )
+    }
+
     private fun session(
         id: Long,
         finishedAtMillis: Long?,

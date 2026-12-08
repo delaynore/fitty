@@ -149,6 +149,10 @@ class DoubleProgressionRoomTest {
 
         assertTrue(workouts.revertWorkoutExercise(currentHeavy, currentEx[0].id))
         assertEquals(ProgressionDirection.INCREASE, workouts.progressionPrompts(currentHeavy)[currentEx[0].id]?.direction)
+
+        // Finished session queries must respect upper time bound (never compare against newer sessions)
+        assertEquals(emptyList<Long>(), workouts.recentComparableNormalWorkouts(heavy1, limit = 2).map { it.summary.id })
+        assertEquals(listOf(heavy1), workouts.recentComparableNormalWorkouts(heavy2, limit = 2).map { it.summary.id })
     }
 
     private suspend fun logWeightRepsSets(

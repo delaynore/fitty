@@ -101,7 +101,7 @@ class WorkoutSummaryModelTest {
         assertEquals("Жим штанги лёжа", bench.name)
         assertNull(bench.totalLine)
         assertEquals(SummaryPill("Впервые", SummaryPillKind.FIRST), bench.badge)
-        assertEquals(SummaryWeightLabel("62,5 кг", SummarySetTone.NEUTRAL), bench.weightLabel)
+        assertEquals(SummaryWeightLabel("62,5", "кг", SummarySetTone.NEUTRAL), bench.weightLabel)
         assertEquals(listOf("10", "11", "10"), bench.setCapsules.map { it.text })
         assertTrue(bench.setCapsules.all { it.tone == SummarySetTone.NEUTRAL })
         assertNull(bench.previousLine)
@@ -116,6 +116,8 @@ class WorkoutSummaryModelTest {
         assertEquals("Всего: 130 м", carry.totalLine)
         assertEquals(SummaryPill("Впервые", SummaryPillKind.FIRST), carry.badge)
         assertEquals(listOf("40 м", "45 м", "45 м"), carry.setCapsules.map { it.text })
+        assertEquals(listOf("40", "45", "45"), carry.setCapsules.map { it.value })
+        assertEquals(listOf("м", "м", "м"), carry.setCapsules.map { it.unit })
 
         val plank = section.exercises[3]
         assertEquals("Всего: 2:55", plank.totalLine)
@@ -215,6 +217,8 @@ class WorkoutSummaryModelTest {
         val run = display.sections.single().exercises[1]
         assertEquals("Всего: 2,2 км", run.totalLine)
         assertEquals(listOf("1,1 км", "1,1 км"), run.setCapsules.map { it.text })
+        assertEquals(listOf("1,1", "1,1"), run.setCapsules.map { it.value })
+        assertEquals(listOf("км", "км"), run.setCapsules.map { it.unit })
     }
 
     @Test
@@ -420,7 +424,7 @@ class WorkoutSummaryModelTest {
 
         val bench = progress[0]
         assertEquals(SummaryPill("+2,5 кг", SummaryPillKind.UP), bench.badge)
-        assertEquals(SummaryWeightLabel("62,5 кг", SummarySetTone.GREW), bench.weightLabel)
+        assertEquals(SummaryWeightLabel("62,5", "кг", SummarySetTone.GREW), bench.weightLabel)
         assertEquals(
             listOf(SummarySetTone.TONAL_UP, SummarySetTone.GREW, SummarySetTone.TONAL_UP),
             bench.setCapsules.map { it.tone },
@@ -463,7 +467,7 @@ class WorkoutSummaryModelTest {
 
         val row = others[0]
         assertEquals(SummaryPill("−2 повт.", SummaryPillKind.DOWN), row.badge)
-        assertEquals(SummaryWeightLabel("70 кг", SummarySetTone.NEUTRAL), row.weightLabel)
+        assertEquals(SummaryWeightLabel("70", "кг", SummarySetTone.NEUTRAL), row.weightLabel)
         assertEquals(
             listOf(SummarySetTone.NEUTRAL, SummarySetTone.DIPPED, SummarySetTone.DIPPED),
             row.setCapsules.map { it.tone },
