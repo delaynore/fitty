@@ -4,7 +4,7 @@ Reviewers check changes against these judgement calls alongside the automated bo
 
 ## Architecture and package boundaries
 
-- Keep Android-free business rules and value types in `domain/` (`docs/mvp.md`). Avoid leaving transitional `typealias` shims in `ui/` when moving types to `domain/`.
+- Keep Android-free business rules and value types in `domain/` (`docs/architecture.md`). Avoid leaving transitional `typealias` shims in `ui/` when moving types to `domain/`.
 - Keep Android system adapters (including `SharedPreferences` stores, clocks, foreground services, and `PackageInstaller` wrappers) in `platform/`.
 - In `data/` repositories and update services, wrap Room calls in `runStorageOperation` (mapping `SQLiteException` to `StorageException`), enforce multi-step invariants in `withTransaction`, and keep network/file I/O (e.g., `GitHubUpdateService`, `UpdateApkCache`) on `Dispatchers.IO` with typed error results and cancellation cleanup.
 - Prefer normal primary-constructor DI (with production defaults where useful) and composition-root seams (`FittyApplication`) over test-only secondary constructors, `@VisibleForTesting`, `Noop*`/empty fakes, or test helper APIs in `app/src/main/` (`compose-ui-testing-patterns/SKILL.md`); keep test doubles in test source sets (`app/src/test/`, or `app/src/androidTest/` only for instrumented seams).
