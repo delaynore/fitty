@@ -8,6 +8,7 @@ import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 internal data class WorkoutSummary(
     val id: Long,
@@ -78,6 +79,8 @@ private fun matchesProgramIdentity(
 internal interface WorkoutsRepository {
     val inProgressWorkout: Flow<InProgressWorkout?>
     val history: Flow<List<WorkoutSummary>>
+    val completedHistoryChanges: Flow<Unit>
+        get() = emptyFlow()
     suspend fun hasInProgressWorkout(): Boolean
     fun observeWorkout(id: Long): Flow<WorkoutSession?>
     suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> = emptyMap()

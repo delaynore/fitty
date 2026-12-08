@@ -54,6 +54,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -372,6 +373,12 @@ internal class ActiveWorkoutState(
         }
         sessionJob = scope.launch {
             refreshHistoryContext(id)
+            launch {
+                workouts.completedHistoryChanges.collectLatest {
+                    suggestionJob?.cancel()
+                    refreshHistoryContext(id)
+                }
+            }
             workouts.observeWorkout(id).collect { workout ->
                 validateSetTimer(id, workout)
                 showSession(workout)
