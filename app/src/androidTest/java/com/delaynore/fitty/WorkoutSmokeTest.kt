@@ -65,7 +65,10 @@ class WorkoutSmokeTest {
                 compose.logSet(1, "60,5", "8")
                 closeSoftKeyboard()
                 compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
-                compose.awaitText("60,5 кг × 8")
+                compose.awaitText("Тренировка завершена")
+                compose.onNodeWithText("60,5 кг").assertIsDisplayed()
+                compose.onNodeWithTag("summary-done-button").performClick()
+                compose.awaitText("Силовая")
             }
 
             // Closing the Activity discards its ViewModels. Keep the Room file and reopen it.

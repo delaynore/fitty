@@ -129,3 +129,9 @@ internal val ReadinessRadioBorder = Color(0xFF6B5791)
 internal val CalibrationJustRightBg = Color(0xFF162010)
 internal val CalibrationEstimateBoxBg = Color(0xFF151E0F)
 internal val CalibrationErrorCalloutText = Color(0xFFFFD6D2)
+
+// Workout summary surface tokens
+internal val SummaryHeroStart = Color(0xFF1E2813)
+internal val SummaryHeroEasedStart = Color(0xFF251B38)
+internal val SummaryProgressCardBg = Color(0xFF161E13)
+internal val SummaryProgressCardBorder = Color(0xFF2A381D)
