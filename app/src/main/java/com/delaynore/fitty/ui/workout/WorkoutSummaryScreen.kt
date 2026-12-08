@@ -36,7 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -472,32 +474,26 @@ private fun SummaryWeightPill(weight: SummaryWeightLabel) {
             .padding(horizontal = if (isGrew) 7.dp else 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            Text(
-                text = weight.value,
-                style = FittyTheme.typography.metric.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = if (isGrew) 16.sp else 17.sp,
-                    lineHeight = 20.sp,
-                ),
-                color = fgColor,
-                modifier = Modifier.alignByBaseline(),
-            )
-            if (weight.unit.isNotEmpty()) {
-                Text(
-                    text = weight.unit,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                    ),
-                    color = fgColor,
-                    modifier = Modifier.alignByBaseline(),
-                )
-            }
-        }
+        val numberStyle = FittyTheme.typography.metric.copy(
+            fontWeight = FontWeight.Bold,
+            fontSize = if (isGrew) 16.sp else 17.sp,
+            lineHeight = 20.sp,
+        )
+        val unitStyle = MaterialTheme.typography.labelMedium.copy(
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+        )
+        Text(
+            text = buildAnnotatedString {
+                withStyle(numberStyle.toSpanStyle()) { append(weight.value) }
+                if (weight.unit.isNotEmpty()) {
+                    append(' ')
+                    withStyle(unitStyle.toSpanStyle()) { append(weight.unit) }
+                }
+            },
+            style = numberStyle,
+            color = fgColor,
+        )
     }
 }
 
@@ -531,41 +527,31 @@ private fun SummarySetPill(capsule: SummarySetCapsule) {
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
+        val numberStyle = FittyTheme.typography.metric.copy(
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp,
+            lineHeight = 20.sp,
+        )
         if (capsule.unit == null) {
             Text(
                 text = capsule.value,
-                style = FittyTheme.typography.metric.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    lineHeight = 20.sp,
-                ),
+                style = numberStyle,
                 color = fgColor,
             )
         } else {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Text(
-                    text = capsule.value,
-                    style = FittyTheme.typography.metric.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        lineHeight = 20.sp,
-                    ),
-                    color = fgColor,
-                    modifier = Modifier.alignByBaseline(),
-                )
-                Text(
-                    text = capsule.unit,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.5.sp,
-                    ),
-                    color = fgColor,
-                    modifier = Modifier.alignByBaseline(),
-                )
-            }
+            val unitStyle = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.5.sp,
+            )
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(numberStyle.toSpanStyle()) { append(capsule.value) }
+                    append(' ')
+                    withStyle(unitStyle.toSpanStyle()) { append(capsule.unit) }
+                },
+                style = numberStyle,
+                color = fgColor,
+            )
         }
     }
 }
