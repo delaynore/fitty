@@ -147,6 +147,24 @@ internal interface WorkoutDao {
     @Query("SELECT * FROM workout_sessions WHERE finishedAtMillis IS NOT NULL ORDER BY finishedAtMillis DESC, id DESC")
     fun observeHistory(): Flow<List<WorkoutSessionEntity>>
 
+    @Query(
+        """
+        SELECT COUNT(*) || ':' ||
+            COALESCE(SUM(logged_sets.id), 0) || ':' ||
+            COALESCE(SUM(logged_sets.position), 0) || ':' ||
+            COALESCE(SUM(COALESCE(logged_sets.weightKg, 0)), 0) || ':' ||
+            COALESCE(SUM(COALESCE(logged_sets.repetitions, 0)), 0) || ':' ||
+            COALESCE(SUM(COALESCE(logged_sets.durationSeconds, 0)), 0) || ':' ||
+            COALESCE(SUM(COALESCE(logged_sets.distanceMeters, 0)), 0) || ':' ||
+            (SELECT COUNT(*) FROM workout_sessions WHERE finishedAtMillis IS NOT NULL)
+        FROM logged_sets
+        JOIN workout_exercises ON workout_exercises.id = logged_sets.exerciseId
+        JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
+        WHERE workout_sessions.finishedAtMillis IS NOT NULL
+        """,
+    )
+    fun observeCompletedHistorySignature(): Flow<String>
+
     @Transaction
     @Query("SELECT * FROM workout_sessions WHERE id = :id")
     fun observeWorkout(id: Long): Flow<StoredWorkout?>

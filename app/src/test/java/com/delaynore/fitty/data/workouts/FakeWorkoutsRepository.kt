@@ -15,6 +15,7 @@ import com.delaynore.fitty.domain.selectComparableNormalSessions
 import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.transferWorkoutGoal
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 internal class FakeWorkoutsRepository(
@@ -45,6 +46,14 @@ internal class FakeWorkoutsRepository(
         }
     }
     override val history = sessions.map { saved -> saved.values.map { it.summary }.filter { it.finishedAtMillis != null } }
+    override val completedHistoryChanges = sessions
+        .map { saved ->
+            saved.values
+                .filter { it.summary.finishedAtMillis != null }
+                .sortedBy { it.summary.id }
+        }
+        .distinctUntilChanged()
+        .map { }
     override fun observeWorkout(id: Long) = sessions.map { it[id] }
     override suspend fun hasInProgressWorkout() = activeSession() != null
 
