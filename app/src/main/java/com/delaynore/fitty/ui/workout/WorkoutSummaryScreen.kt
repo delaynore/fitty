@@ -297,7 +297,11 @@ private fun SummaryHeroCard(hero: SummaryHero) {
                 Text(
                     text = note,
                     style = MaterialTheme.typography.bodySmall,
-                    color = FittyTheme.colors.onLoadEaseContainer,
+                    color = if (hero.isLightened) {
+                        FittyTheme.colors.onLoadEaseContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
         }

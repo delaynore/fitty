@@ -244,6 +244,165 @@ class WorkoutSummaryScreenUiTest {
         rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-exercise-card-4"))
         rule.onNodeWithText("Всего: 1:55").assertIsDisplayed()
     }
+
+    @Test
+    fun rendersComparisonHeroProgressSectionsDeltaPillsAndPreviousLines() {
+        val previous = WorkoutSession(
+            summary = WorkoutSummary(
+                id = 1L,
+                programName = "Силовая",
+                dayName = "День А",
+                finishedAtMillis = 10_000L,
+                weekVariant = WeekVariant.HEAVY,
+                isLightened = false,
+            ),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 101L,
+                    name = "Жим штанги лёжа",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(60.0, 12)),
+                        LoggedSet(2, SetResult.WeightAndReps(60.0, 12)),
+                    ),
+                ),
+                WorkoutExercise(
+                    id = 102L,
+                    name = "Подтягивания",
+                    type = ExerciseType.REPS,
+                    sets = listOf(LoggedSet(1, SetResult.Reps(10)), LoggedSet(2, SetResult.Reps(10))),
+                ),
+                WorkoutExercise(
+                    id = 103L,
+                    name = "Фермерская прогулка",
+                    type = ExerciseType.DISTANCE,
+                    sets = listOf(LoggedSet(1, SetResult.Distance(40.0)), LoggedSet(2, SetResult.Distance(40.0))),
+                ),
+                WorkoutExercise(
+                    id = 104L,
+                    name = "Планка",
+                    type = ExerciseType.DURATION,
+                    sets = listOf(LoggedSet(1, SetResult.Duration(50)), LoggedSet(2, SetResult.Duration(50))),
+                ),
+                WorkoutExercise(
+                    id = 105L,
+                    name = "Тяга штанги в наклоне",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(LoggedSet(1, SetResult.WeightAndReps(70.0, 8)), LoggedSet(2, SetResult.WeightAndReps(70.0, 8))),
+                ),
+                WorkoutExercise(
+                    id = 106L,
+                    name = "Отжимания",
+                    type = ExerciseType.REPS,
+                    sets = listOf(LoggedSet(1, SetResult.Reps(15))),
+                ),
+            ),
+        )
+        val current = WorkoutSession(
+            summary = WorkoutSummary(
+                id = 2L,
+                programName = "Силовая",
+                dayName = "День А",
+                startedAtMillis = 20_000L,
+                finishedAtMillis = 20_000L + 44 * 60_000L,
+                weekVariant = WeekVariant.HEAVY,
+                isLightened = false,
+            ),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 1L,
+                    name = "Жим штанги лёжа",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(62.5, 10)),
+                        LoggedSet(2, SetResult.WeightAndReps(62.5, 12)),
+                    ),
+                ),
+                WorkoutExercise(
+                    id = 2L,
+                    name = "Подтягивания",
+                    type = ExerciseType.REPS,
+                    sets = listOf(LoggedSet(1, SetResult.Reps(12)), LoggedSet(2, SetResult.Reps(12))),
+                ),
+                WorkoutExercise(
+                    id = 3L,
+                    name = "Фермерская прогулка",
+                    type = ExerciseType.DISTANCE,
+                    sets = listOf(LoggedSet(1, SetResult.Distance(45.0)), LoggedSet(2, SetResult.Distance(45.0))),
+                ),
+                WorkoutExercise(
+                    id = 4L,
+                    name = "Планка",
+                    type = ExerciseType.DURATION,
+                    sets = listOf(LoggedSet(1, SetResult.Duration(65)), LoggedSet(2, SetResult.Duration(50))),
+                ),
+                WorkoutExercise(
+                    id = 5L,
+                    name = "Тяга штанги в наклоне",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(LoggedSet(1, SetResult.WeightAndReps(70.0, 8)), LoggedSet(2, SetResult.WeightAndReps(70.0, 6))),
+                ),
+                WorkoutExercise(
+                    id = 6L,
+                    name = "Отжимания",
+                    type = ExerciseType.REPS,
+                    sets = listOf(LoggedSet(1, SetResult.Reps(15))),
+                ),
+                WorkoutExercise(
+                    id = 7L,
+                    name = "Жим гантелей",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(LoggedSet(1, SetResult.WeightAndReps(20.0, 10))),
+                ),
+            ),
+        )
+        val state = WorkoutSummaryUiState(
+            workoutId = 2L,
+            loaded = true,
+            summary = buildWorkoutSummaryDisplay(current, previousComparable = previous),
+        )
+
+        rule.setContent {
+            FittyTheme {
+                WorkoutSummaryContent(state = state, onDone = {})
+            }
+        }
+
+        rule.onNodeWithText("К прошлой тяжёлой тренировке · День А").assertIsDisplayed()
+        rule.onNodeWithText("+4").assertIsDisplayed()
+        rule.onNodeWithText("+2,5").assertIsDisplayed()
+        rule.onNodeWithText("Есть прогресс").assertIsDisplayed()
+
+        rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-exercise-card-1"))
+        rule.onNodeWithText("+2,5 кг").assertIsDisplayed()
+        rule.onNodeWithText("Было: 60 кг · 12, 12").assertIsDisplayed()
+
+        rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-exercise-card-2"))
+        rule.onNodeWithText("+4 повт.").assertIsDisplayed()
+        rule.onNodeWithText("Всего: 24 повт.").assertIsDisplayed()
+        rule.onNodeWithText("Было: 10, 10 (20 повт.)").assertIsDisplayed()
+
+        rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-exercise-card-3"))
+        rule.onNodeWithText("+10 м").assertIsDisplayed()
+        rule.onNodeWithText("Всего: 90 м").assertIsDisplayed()
+        rule.onNodeWithText("Было: 40 м, 40 м (80 м)").assertIsDisplayed()
+
+        rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-exercise-card-4"))
+        rule.onNodeWithText("+15 с").assertIsDisplayed()
+        rule.onNodeWithText("Всего: 1:55").assertIsDisplayed()
+        rule.onNodeWithText("Было: 0:50, 0:50").assertIsDisplayed()
+
+        rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-exercise-card-5"))
+        rule.onNodeWithText("Остальные упражнения").assertIsDisplayed()
+        rule.onNodeWithText("−2 повт.").assertIsDisplayed()
+        rule.onNodeWithText("Было: 70 кг · 8, 8").assertIsDisplayed()
+
+        rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-exercise-card-6"))
+        rule.onNodeWithText("=").assertIsDisplayed()
+
+        rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-exercise-card-7"))
+        rule.onNodeWithText("Впервые").assertIsDisplayed()
+    }
 }
 
 class WorkoutSummaryTestApplication : FittyApplication() {

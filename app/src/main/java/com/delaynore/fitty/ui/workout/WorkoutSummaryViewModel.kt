@@ -23,10 +23,15 @@ internal class WorkoutSummaryViewModel(
     val uiState: StateFlow<WorkoutSummaryUiState> = workouts.observeWorkout(workoutId)
         .map { session ->
             val finished = session?.takeIf { it.summary.finishedAtMillis != null }
+            val previousComparable = if (finished != null && !finished.summary.isLightened) {
+                workouts.recentComparableNormalWorkouts(workoutId, limit = 1).firstOrNull()
+            } else {
+                null
+            }
             WorkoutSummaryUiState(
                 workoutId = workoutId,
                 loaded = true,
-                summary = finished?.let(::buildWorkoutSummaryDisplay),
+                summary = finished?.let { buildWorkoutSummaryDisplay(it, previousComparable) },
             )
         }
         .stateIn(
