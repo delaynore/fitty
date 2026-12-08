@@ -37,6 +37,6 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 7. Once all tickets are complete, call the Skill tool with `code-review` on the integration branch. Fix all issues raised by the code review in a single fresh **implementer subagent**.
 
-8. For each manual acceptance criterion, record what the tester observed on the required device. Keep a ticket open while a required observation is missing. When the criteria are met, mark the draft PR ready for review or resolve the tickets through the issue tracker and report the integration branch.
+8. For each manual acceptance criterion, record what the tester observed on the required device. Keep a ticket open while a required observation is missing. When the criteria are met, format the PR body using the `pr` skill, apply any required PR labels (e.g. `android-smoke`), mark the draft PR ready for review (or resolve the tickets through the issue tracker), verify CI checks are green, and report the integration branch.
 
 9. Clean up all **implementer subagent** worktrees.

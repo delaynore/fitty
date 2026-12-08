@@ -36,9 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +48,7 @@ import com.delaynore.fitty.domain.SummarySetCapsule
 import com.delaynore.fitty.domain.SummarySetTone
 import com.delaynore.fitty.domain.SummaryWeightLabel
 import com.delaynore.fitty.domain.WorkoutSummaryDisplay
+import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.buildSessionLoadLamps
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -474,24 +473,18 @@ private fun SummaryWeightPill(weight: SummaryWeightLabel) {
             .padding(horizontal = if (isGrew) 7.dp else 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val numberStyle = FittyTheme.typography.metric.copy(
-            fontWeight = FontWeight.Bold,
-            fontSize = if (isGrew) 16.sp else 17.sp,
-            lineHeight = 20.sp,
-        )
-        val unitStyle = MaterialTheme.typography.labelMedium.copy(
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-        )
-        Text(
-            text = buildAnnotatedString {
-                withStyle(numberStyle.toSpanStyle()) { append(weight.value) }
-                if (weight.unit.isNotEmpty()) {
-                    append(' ')
-                    withStyle(unitStyle.toSpanStyle()) { append(weight.unit) }
-                }
-            },
-            style = numberStyle,
+        FittyMetricText(
+            value = weight.value,
+            unit = weight.unit,
+            valueStyle = FittyTheme.typography.metric.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = if (isGrew) 16.sp else 17.sp,
+                lineHeight = 20.sp,
+            ),
+            unitStyle = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+            ),
             color = fgColor,
         )
     }
@@ -527,31 +520,19 @@ private fun SummarySetPill(capsule: SummarySetCapsule) {
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val numberStyle = FittyTheme.typography.metric.copy(
-            fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
-            lineHeight = 20.sp,
-        )
-        if (capsule.unit == null) {
-            Text(
-                text = capsule.value,
-                style = numberStyle,
-                color = fgColor,
-            )
-        } else {
-            val unitStyle = MaterialTheme.typography.labelMedium.copy(
+        FittyMetricText(
+            value = capsule.value,
+            unit = capsule.unit,
+            valueStyle = FittyTheme.typography.metric.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
+            ),
+            unitStyle = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 11.5.sp,
-            )
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(numberStyle.toSpanStyle()) { append(capsule.value) }
-                    append(' ')
-                    withStyle(unitStyle.toSpanStyle()) { append(capsule.unit) }
-                },
-                style = numberStyle,
-                color = fgColor,
-            )
-        }
+            ),
+            color = fgColor,
+        )
     }
 }

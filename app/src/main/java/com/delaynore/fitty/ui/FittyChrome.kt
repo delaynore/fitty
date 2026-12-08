@@ -21,15 +21,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
 internal fun ScreenColumn(
@@ -361,5 +366,35 @@ internal fun FittyGlyph(
             }
         }
         drawPath(path, color, style = stroke)
+    }
+}
+
+@Composable
+internal fun FittyMetricText(
+    value: String,
+    unit: String? = null,
+    modifier: Modifier = Modifier,
+    valueStyle: TextStyle = FittyTheme.typography.metric,
+    unitStyle: TextStyle = MaterialTheme.typography.labelMedium,
+    color: Color = Color.Unspecified,
+) {
+    if (unit.isNullOrEmpty()) {
+        Text(
+            text = value,
+            modifier = modifier,
+            style = valueStyle,
+            color = color,
+        )
+    } else {
+        Text(
+            text = buildAnnotatedString {
+                withStyle(valueStyle.toSpanStyle()) { append(value) }
+                append(' ')
+                withStyle(unitStyle.toSpanStyle()) { append(unit) }
+            },
+            modifier = modifier,
+            style = valueStyle,
+            color = color,
+        )
     }
 }

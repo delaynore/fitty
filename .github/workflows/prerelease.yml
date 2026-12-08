@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Display version name (defaults to <branch>-<run_number>)'
+        description: 'Display version name (use 2.0.0-pre<step>(<n>) for v2 spec builds; defaults to 1.2.0-test.<code> (<branch>))'
         required: false
         default: ''
       version_code:
