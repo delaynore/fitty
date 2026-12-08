@@ -75,6 +75,8 @@ import com.delaynore.fitty.ui.settings.SettingsScreen
 import com.delaynore.fitty.ui.settings.SettingsViewModel
 import com.delaynore.fitty.ui.settings.UpdateInstallerEffect
 import com.delaynore.fitty.ui.workout.WorkoutScreen
+import com.delaynore.fitty.ui.workout.WorkoutSummaryScreen
+import com.delaynore.fitty.ui.workout.WorkoutSummaryViewModel
 import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.exercises.ExerciseEditorEvent
 import kotlinx.coroutines.flow.first
@@ -95,6 +97,7 @@ internal sealed interface TabRoute
 @Serializable private data class PickExerciseCardRoute(val dayId: Long, val replaceId: Long?, val exerciseId: String)
 @Serializable private data class CreateExerciseRoute(val dayId: Long, val name: String, val replaceId: Long?)
 @Serializable private data class WorkoutRoute(val workoutId: Long)
+@Serializable private data class WorkoutSummaryRoute(val workoutId: Long)
 @Serializable private data class WorkoutReplaceRoute(val workoutId: Long, val exerciseId: Long)
 @Serializable private data class WorkoutReplaceCardRoute(
     val workoutId: Long,
@@ -339,13 +342,20 @@ internal fun FittyNavigation(
                     onOpenReplacement = { exerciseId -> nav.navigate(WorkoutReplaceRoute(id, exerciseId)) },
                     onFinished = {
                         if (nav.currentBackStackEntry == entry) {
-                            nav.popBackStack()
-                            nav.selectTab(HistoryRoute)
-                            nav.popBackStack<HistoryRoute>(inclusive = false)
-                            nav.navigate(WorkoutDetailsRoute(id))
+                            nav.navigate(WorkoutSummaryRoute(id)) {
+                                popUpTo(WorkoutRoute(id)) { inclusive = true }
+                            }
                         }
                     },
                     catalog = container.catalog,
+                )
+            }
+            composable<WorkoutSummaryRoute> { entry ->
+                val id = entry.toRoute<WorkoutSummaryRoute>().workoutId
+                val summary = viewModel { WorkoutSummaryViewModel(id, container.workouts) }
+                WorkoutSummaryScreen(
+                    viewModel = summary,
+                    onDone = { nav.popBackStack<HomeRoute>(inclusive = false) },
                 )
             }
             composable<WorkoutReplaceRoute> { entry ->

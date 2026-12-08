@@ -91,6 +91,7 @@ internal class FakeWorkoutsRepository(
                     weekVariant = resolvedVariant,
                     isLightened = false,
                     activeLighteningMode = activeLighteningMode,
+                    startedAtMillis = template.summary.startedAtMillis ?: 0L,
                 ),
             )
             return id
@@ -145,6 +146,7 @@ internal class FakeWorkoutsRepository(
                 weekVariant = sessionWeekVariant,
                 isLightened = false,
                 activeLighteningMode = activeLighteningMode,
+                startedAtMillis = 0L,
             ),
             exercises = exercises,
         )

@@ -19,6 +19,7 @@ internal data class WorkoutSummary(
     val weekVariant: WeekVariant = WeekVariant.REGULAR,
     val isLightened: Boolean = false,
     val activeLighteningMode: SessionLighteningMode? = null,
+    val startedAtMillis: Long? = null,
 ) {
     fun matchesProgram(programId: Long, programName: String): Boolean =
         matchesProgramIdentity(this.programId, this.programName, programId, programName)

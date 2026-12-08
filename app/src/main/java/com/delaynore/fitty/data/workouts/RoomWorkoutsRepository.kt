@@ -438,5 +438,6 @@ internal class RoomWorkoutsRepository(
         weekVariant = weekVariant,
         isLightened = isLightened,
         activeLighteningMode = activeLighteningMode,
+        startedAtMillis = startedAtMillis,
     )
 }
