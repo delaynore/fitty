@@ -19,7 +19,7 @@ _Avoid_: Workout session
 The collection of built-in exercises and exercises the lifter creates for reuse across training days.
 
 **Exercise type**:
-The kind of result the lifter records for an exercise, such as repetitions, a duration, or a weight and repetitions.
+The kind of result the lifter records for an exercise: weight and repetitions, repetitions, duration, or distance.
 
 **Technical difficulty**:
 How hard the exercise technique is to learn. The three levels are beginner, intermediate, and advanced.
@@ -31,10 +31,10 @@ The muscle group an exercise mainly targets.
 A muscle group that helps perform the movement while another group is the primary target.
 
 **Recommended replacement**:
-An exercise that closely matches the movement of the exercise the lifter wants to replace.
+An exercise that closely matches the movement of the exercise the lifter wants to replace. _(Deferred beyond v2.)_
 
 **Same-muscle alternative**:
-An exercise that targets the same muscle group and can use a different movement or different equipment.
+An exercise that targets the same muscle group and can use a different movement or different equipment. _(Deferred beyond v2.)_
 
 **Workout session**:
 A single workout based on the training day the lifter chooses at the start.

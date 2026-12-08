@@ -23,7 +23,8 @@ From the repository root, run one JVM class while you work. This example reruns 
 Before handoff, run the JVM suite, build the app, run Android lint, and verify `git status` has no forgotten ADR or doc edits. Running `:app:testDebugUnitTest` separately from `:app:assembleDebug :app:assembleRelease :app:lintDebug` avoids long combined runs. (On Windows, file-backed Room/Robolectric tests may fail with `SQLiteCantOpenDatabaseException`; CI runs the full JVM suite on Linux.)
 
 ```powershell
-.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug
+.\gradlew.bat :app:testDebugUnitTest
+.\gradlew.bat :app:assembleDebug :app:assembleRelease :app:lintDebug
 ```
 
 Start a dedicated Android emulator with animations disabled. CI uses AOSP ATD API 36 on x86_64. Run the Smoke tests on the emulator by passing its serial to the script. The tests use a separate Room database and temporarily toggle airplane mode.
@@ -72,7 +73,7 @@ if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed' }
 
 For an update, compare the `Signer #1 certificate SHA-256 digest` with the previous signed APK. Check that `aapt` reports `com.delaynore.fitty`, the new `versionCode`, and the chosen `versionName`. [Android signing and verification](https://developer.android.com/tools/apksigner)
 
-Install the signed release APK and check navigation between Home, History, Settings, program details, and workout screens. Create a custom exercise and open it again from the exercise catalog. Start a workout and check both the exercise timer and rest timer, including returning to the workout after leaving the app.
+Install the signed release APK and check navigation between Home, History, Settings, My Programs, and workout screens. Create a custom exercise and open it again from the exercise catalog. Start a workout and check both the exercise timer and rest timer, including returning to the workout after leaving the app.
 
 ## Publish on GitHub
 

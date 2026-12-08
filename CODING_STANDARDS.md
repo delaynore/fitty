@@ -8,7 +8,7 @@ Reviewers check changes against these judgement calls alongside the automated bo
 - Keep Android system adapters (including `SharedPreferences` stores, clocks, foreground services, and `PackageInstaller` wrappers) in `platform/`.
 - In `data/` repositories and update services, wrap Room calls in `runStorageOperation` (mapping `SQLiteException` to `StorageException`), enforce multi-step invariants in `withTransaction`, and keep network/file I/O (e.g., `GitHubUpdateService`, `UpdateApkCache`) on `Dispatchers.IO` with typed error results and cancellation cleanup.
 - Prefer normal primary-constructor DI (with production defaults where useful) and composition-root seams (`FittyApplication`) over test-only secondary constructors, `@VisibleForTesting`, `Noop*`/empty fakes, or test helper APIs in `app/src/main/` (`compose-ui-testing-patterns/SKILL.md`); keep test doubles in test source sets (`app/src/test/`, or `app/src/androidTest/` only for instrumented seams).
-- When a change updates or conflicts with an ADR in `docs/adr/`, commit the ADR update in the same change (`docs/agents/domain.md`).
+- When a change updates or conflicts with an ADR in `docs/adr/`, commit the ADR update in the same change.
 
 ## State, events, and Compose effects
 
