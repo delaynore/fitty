@@ -88,13 +88,15 @@ class TrainingDayEditorContentTest {
         showEditor(exercises, viewportHeight = 600.dp) { id, index -> moves.add(id to index) }
         val first = compose.onNodeWithContentDescription("Переместить «Exercise 1»")
         val last = compose.onNodeWithContentDescription("Переместить «Exercise 3»")
-        val firstY = first.fetchSemanticsNode().boundsInRoot.center.y
+        val firstBounds = first.fetchSemanticsNode().boundsInRoot
+        val firstY = firstBounds.center.y
         val start = last.fetchSemanticsNode().boundsInRoot.center
         val root = compose.onRoot()
 
         root.performTouchInput {
             down(start)
-            moveTo(start.copy(y = firstY))
+            // Move past the first row's midpoint after the drag consumes touch slop.
+            moveTo(start.copy(y = firstBounds.top))
         }
         assertTrue(last.fetchSemanticsNode().boundsInRoot.center.y < (start.y + firstY) / 2)
         assertTrue(first.fetchSemanticsNode().boundsInRoot.center.y > firstY)
