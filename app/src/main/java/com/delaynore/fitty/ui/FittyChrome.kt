@@ -410,15 +410,35 @@ internal fun FittyMetricText(
             color = color,
         )
     } else {
-        Text(
-            text = buildAnnotatedString {
-                withStyle(valueStyle.toSpanStyle()) { append(value) }
-                append(' ')
-                withStyle(unitStyle.toSpanStyle()) { append(unit) }
-            },
+        FittyMetricText(
+            metrics = listOf(value to unit),
             modifier = modifier,
-            style = valueStyle,
+            valueStyle = valueStyle,
+            unitStyle = unitStyle,
             color = color,
         )
     }
+}
+
+@Composable
+internal fun FittyMetricText(
+    metrics: List<Pair<String, String>>,
+    modifier: Modifier = Modifier,
+    valueStyle: TextStyle = FittyTheme.typography.metric,
+    unitStyle: TextStyle = MaterialTheme.typography.labelMedium,
+    color: Color = Color.Unspecified,
+) {
+    Text(
+        text = buildAnnotatedString {
+            metrics.forEachIndexed { index, (value, unit) ->
+                if (index > 0) append(' ')
+                withStyle(valueStyle.toSpanStyle()) { append(value) }
+                append(' ')
+                withStyle(unitStyle.toSpanStyle()) { append(unit) }
+            }
+        },
+        modifier = modifier,
+        style = valueStyle,
+        color = color,
+    )
 }

@@ -31,6 +31,7 @@ import com.delaynore.fitty.domain.resolveProgressionPrompts
 import com.delaynore.fitty.domain.selectComparableNormalSessions
 import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.transferWorkoutGoal
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -64,7 +65,8 @@ internal class RoomWorkoutsRepository(
 
     override val history = workouts.observeHistory().map { history -> history.map { it.toSummary() } }
 
-    override val completedHistoryChanges = workouts.observeCompletedHistorySignature()
+    override val completedHistoryChanges = workouts.observeCompletedNormalSets()
+        .catch { failure -> runStorageOperation { throw failure } }
         .distinctUntilChanged()
         .map { }
 

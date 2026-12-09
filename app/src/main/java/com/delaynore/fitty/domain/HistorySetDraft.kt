@@ -5,8 +5,6 @@ import com.delaynore.fitty.data.workouts.SetResult
 import java.math.BigDecimal
 import java.math.RoundingMode
 
-private val historyDecimalPattern = Regex("[0-9]+([.,][0-9]+)?")
-
 internal data class HistorySetDraft(
     private val initial: SetInput,
     val weight: String = initial.weight,
@@ -29,10 +27,7 @@ internal data class HistorySetDraft(
         ExerciseType.WEIGHT_AND_REPS, ExerciseType.REPS -> strengthInput.toLoggedSet(1)?.result
         ExerciseType.DURATION -> durationTotal?.takeIf { it in 1..Int.MAX_VALUE.toLong() }
             ?.let { SetResult.Duration(it.toInt()) }
-        ExerciseType.DISTANCE -> parseHistoryDecimal(measure)?.let { amount ->
-            val meters = if (distanceUnit == DistanceUnit.METERS) amount else amount.movePointRight(3)
-            meters.toDouble().takeIf { it.isFinite() && it > 0 }?.let { SetResult.Distance(it) }
-        }
+        ExerciseType.DISTANCE -> parseDistanceMeters(measure, distanceUnit)?.let { SetResult.Distance(it) }
     }
 
     fun errors(): SetInputErrors = when (type) {
@@ -46,19 +41,13 @@ internal data class HistorySetDraft(
     }
 
     fun changeDistanceUnit(unit: DistanceUnit): HistorySetDraft {
-        if (distanceUnit == unit) return this
-        val amount = parseHistoryDecimal(measure)
-        val converted = when (unit) {
-            DistanceUnit.METERS -> amount?.movePointRight(3)
-            DistanceUnit.KILOMETERS -> amount?.movePointLeft(3)
-        }
-        return copy(distanceUnit = unit, measure = converted?.displayText() ?: measure)
+        return copy(distanceUnit = unit, measure = convertDistanceDraft(measure, distanceUnit, unit))
     }
 
     fun adjustWeight(delta: Double): HistorySetDraft {
-        val start = parseHistoryDecimal(weight) ?: BigDecimal.ZERO
+        val start = weight.trim().replace(',', '.').toBigDecimalOrNull()?.takeIf { it.signum() >= 0 } ?: BigDecimal.ZERO
         val next = (start + BigDecimal.valueOf(delta)).max(BigDecimal.ZERO).setScale(4, RoundingMode.HALF_UP)
-        return copy(weight = next.displayText())
+        return copy(weight = next.toDecimalInputText())
     }
 
     fun adjustRepetitions(delta: Int): HistorySetDraft {
@@ -67,11 +56,11 @@ internal data class HistorySetDraft(
     }
 
     fun adjustDistance(delta: Double): HistorySetDraft {
-        val start = parseHistoryDecimal(measure) ?: BigDecimal.ZERO
+        val start = parseDistanceAmount(measure) ?: BigDecimal.ZERO
         val next = start + BigDecimal.valueOf(delta)
-        if (next.signum() > 0) return copy(measure = next.displayText())
+        if (next.signum() > 0) return copy(measure = next.toDecimalInputText())
         val minimum = if (distanceUnit == DistanceUnit.METERS) BigDecimal.ONE else BigDecimal("0.1")
-        return copy(measure = if (start.signum() > 0) start.min(minimum).displayText() else minimum.displayText())
+        return copy(measure = (if (start.signum() > 0) start.min(minimum) else minimum).toDecimalInputText())
     }
 
     fun adjustDuration(deltaSeconds: Int): HistorySetDraft {
@@ -84,9 +73,7 @@ internal data class HistorySetDraft(
             is SetResult.Distance -> {
                 val kilometers = result.meters >= 1_000.0
                 val unit = if (kilometers) DistanceUnit.KILOMETERS else DistanceUnit.METERS
-                val meters = BigDecimal.valueOf(result.meters)
-                val displayValue = if (kilometers) meters.movePointLeft(3) else meters
-                HistorySetDraft(SetInput(result.type), measure = displayValue.displayText(), distanceUnit = unit)
+                HistorySetDraft(result.toInput(unit), distanceUnit = unit)
             }
             is SetResult.Duration -> {
                 val seconds = result.seconds.toLong().coerceAtLeast(1)
@@ -96,10 +83,5 @@ internal data class HistorySetDraft(
         }
     }
 }
-
-private fun parseHistoryDecimal(value: String): BigDecimal? = value.trim()
-    .takeIf(historyDecimalPattern::matches)?.replace(',', '.')?.toBigDecimalOrNull()
-
-private fun BigDecimal.displayText(): String = stripTrailingZeros().toPlainString().replace('.', ',')
 
 private fun durationSecondsText(seconds: Long): String = (seconds % 60).toString().padStart(2, '0')

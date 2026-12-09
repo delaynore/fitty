@@ -225,7 +225,7 @@ private fun HistoryFeedCard(
                         top = 12.dp,
                         bottom = 12.dp,
                     ),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (stamp != null) {
@@ -234,7 +234,7 @@ private fun HistoryFeedCard(
                             .width(calendarWidth)
                             .fillMaxHeight()
                             .testTag("history-card-calendar-${workout.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Top,
                     ) {
                         Column(
                             modifier = Modifier
@@ -276,18 +276,16 @@ private fun HistoryFeedCard(
                                 maxLines = 1,
                                 softWrap = false,
                             )
-                            stamp.duration?.let { duration ->
-                                Text(
-                                    text = duration,
-                                    modifier = Modifier.padding(top = 1.dp),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = FittyTheme.colors.textDim,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
+                            Text(
+                                text = stamp.duration.orEmpty(),
+                                modifier = Modifier.padding(top = 1.dp),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = FittyTheme.colors.textDim,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                         Box(
                             modifier = Modifier
@@ -305,6 +303,7 @@ private fun HistoryFeedCard(
                         text = workout.dayName,
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onSurface,
+                        minLines = 2,
                     )
                     CompactText(
                         text = workout.programName,
@@ -383,8 +382,6 @@ internal fun HistoryLoadBadge(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
             )
         }
     }
@@ -807,32 +804,20 @@ private fun WorkoutDetailsSummaryStrip(
 
 @Composable
 private fun HistoryHeroDurationText(duration: String) {
-    val metricSpan = FittyTheme.typography.metric.copy(
-        fontSize = 20.sp,
-        lineHeight = 22.sp,
-        fontWeight = FontWeight.Bold,
+    val metrics = if (duration.startsWith("< ")) {
+        listOf(duration.substringBeforeLast(' ') to duration.substringAfterLast(' '))
+    } else {
+        duration.split(' ').chunked(2).map { (value, unit) -> value to unit }
+    }
+    FittyMetricText(
+        metrics = metrics,
+        valueStyle = FittyTheme.typography.metric.copy(
+            fontSize = 20.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Bold,
+        ),
+        unitStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.onSurface,
-    ).toSpanStyle()
-    val unitSpan = MaterialTheme.typography.labelMedium.copy(
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
-    ).toSpanStyle()
-    Text(
-        text = buildAnnotatedString {
-            var index = 0
-            while (index < duration.length) {
-                val isNumeric = duration[index].isDigit() || duration[index] == '<'
-                val start = index
-                while (index < duration.length && (duration[index].isDigit() || duration[index] == '<') == isNumeric) {
-                    index++
-                }
-                withStyle(if (isNumeric) metricSpan else unitSpan) {
-                    append(duration.substring(start, index))
-                }
-            }
-        },
-        maxLines = 1,
-        softWrap = false,
     )
 }
 

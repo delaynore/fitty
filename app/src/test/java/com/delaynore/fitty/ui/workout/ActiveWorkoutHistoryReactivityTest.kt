@@ -8,9 +8,11 @@ import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
 import com.delaynore.fitty.domain.ProgressionDirection
+import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.domain.WeekVariant
@@ -240,6 +242,46 @@ class ActiveWorkoutHistoryReactivityTest {
         assertFalse(afterRestore.canCalibrate(rowAfterRestore))
         assertNull(afterRestore.calibration)
         assertEquals("70" to "10", afterRestore.suggestionFor(rowAfterRestore, 1)?.let { it.weight to it.measure })
+    }
+
+    @Test
+    fun editingHistoryPreservesTheUnitOfAnActiveDistanceDraft() = runTest {
+        val template = dayTemplate()
+        val distance = template.exercises.first().copy(
+            name = "Бег",
+            goal = null,
+            catalogExerciseId = "running",
+            type = ExerciseType.DISTANCE,
+        )
+        val workouts = FakeWorkoutsRepository(mapOf(10L to template.copy(exercises = listOf(distance))))
+        val completedId = requireNotNull(workouts.startWorkout(10L))
+        val historicalExercise = requireNotNull(workouts.observeWorkout(completedId).first()).exercises.single()
+        assertTrue(workouts.logSet(completedId, historicalExercise, LoggedSet(1, SetResult.Distance(1_000.0))))
+        assertTrue(workouts.finishWorkout(completedId))
+        val historicalSet = requireNotNull(workouts.observeWorkout(completedId).first()).exercises.single().sets.single()
+
+        val activeId = requireNotNull(workouts.startWorkout(10L, activeLighteningMode = SessionLighteningMode.EASIER_SETS))
+        val active = ActiveWorkoutState(
+            workouts = workouts,
+            bootCount = 1,
+            timerClock = { testScheduler.currentTime },
+            setTimerSignals = NoTimerSignals,
+            scope = backgroundScope,
+            timerStore = NoopWorkoutTimerStore,
+            preferencesStore = InMemoryWorkoutPreferencesStore(WorkoutPreferences()),
+        )
+        active.open(activeId)
+        runCurrent()
+        val exercise = requireNotNull(active.uiState.value.session).exercises.single()
+        assertEquals(DistanceUnit.METERS, active.uiState.value.distanceUnitFor(exercise))
+        active.changeDraft(exercise, 1, SetInputField.Measure, "500")
+
+        assertTrue(workouts.updateCompletedSet(completedId, historicalSet.id, SetResult.Distance(1_500.0)))
+        runCurrent()
+        assertEquals(DistanceUnit.METERS, active.uiState.value.distanceUnitFor(exercise))
+        active.logSet(activeId, exercise, 1)
+        runCurrent()
+        assertEquals(SetResult.Distance(500.0), requireNotNull(active.uiState.value.session).exercises.single().sets.single().result)
     }
 
     private fun dayTemplate() = WorkoutSession(

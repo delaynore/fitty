@@ -7,6 +7,16 @@ import org.junit.Test
 
 class HistorySetDraftTest {
     @Test
+    fun distanceSavedInHistoryCanBeAcceptedAsAnActiveSuggestionAtFullPrecision() {
+        val draft = HistorySetDraft.from(SetResult.Distance(10.0)).copy(measure = "10,12345")
+        val saved = requireNotNull(draft.result())
+        assertEquals(SetResult.Distance(10.12345), saved)
+        for (unit in DistanceUnit.entries) {
+            assertEquals(saved, saved.toInput(unit).toLoggedSet(1)?.result)
+        }
+    }
+
+    @Test
     fun distanceSelectsUnitsAndConvertsWithoutRoundingMeters() {
         val draft = HistorySetDraft.from(SetResult.Distance(1_234.56789))
         assertEquals(DistanceUnit.KILOMETERS, draft.distanceUnit)

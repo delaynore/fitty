@@ -3,6 +3,7 @@ package com.delaynore.fitty.ui.history
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -196,6 +197,13 @@ class HistoryScreenTest {
                 weekVariant = WeekVariant.HEAVY,
                 isLightened = true,
             ),
+            WorkoutSummary(
+                id = 11L,
+                programName = "Короткая программа",
+                dayName = "День Б",
+                startedAtMillis = finishedAt - 9 * 60 * 60_000L,
+                finishedAtMillis = finishedAt,
+            ),
         )
         val viewModel = HistoryViewModel(StaticHistoryRepository(workouts))
         compose.setContent {
@@ -206,6 +214,11 @@ class HistoryScreenTest {
 
         compose.onNodeWithTag("history-card-calendar-10", useUnmergedTree = true).assertWidthIsEqualTo(72.dp)
         compose.onNodeWithText("Тяжёлая · Облегчена").assertIsDisplayed()
+        val longProgramTop = compose.onNodeWithText("Длинная программа тренировок для проверки усечения")
+            .getUnclippedBoundsInRoot().top - compose.onNodeWithTag("history-card-10").getUnclippedBoundsInRoot().top
+        val shortProgramTop = compose.onNodeWithText("Короткая программа")
+            .getUnclippedBoundsInRoot().top - compose.onNodeWithTag("history-card-11").getUnclippedBoundsInRoot().top
+        assertEquals(longProgramTop, shortProgramTop)
     }
 }
 
