@@ -3,6 +3,7 @@ package com.delaynore.fitty
 import android.Manifest
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -140,7 +142,14 @@ class WorkoutSmokeTest {
         compose.awaitNode(lightWeek and isSelected())
         compose.onNodeWithTag("home-readiness-tired-button").performScrollTo().performClick()
         compose.onNodeWithTag("home-preview-lightened-label").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("home-start-workout-button").performScrollTo().performClick()
+        val startWorkout = compose.onNodeWithTag("home-start-workout-button").performScrollTo()
+        val bottomBar = compose.onNodeWithTag("bottom-nav-bar")
+        val overlap = startWorkout.fetchSemanticsNode().boundsInRoot.bottom -
+            bottomBar.fetchSemanticsNode().boundsInRoot.top
+        if (overlap > 0) {
+            bottomBar.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> scrollBy(0f, overlap) }
+        }
+        startWorkout.performClick()
         compose.awaitNode(hasTestTag("workout-finish-button"))
     }
 
