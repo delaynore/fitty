@@ -81,6 +81,7 @@ import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyMetricText
+import com.delaynore.fitty.ui.FittyUndoSnackbar
 import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.LoadLamps
@@ -392,8 +393,14 @@ internal fun HistoryLoadBadge(
 @Composable
 internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val currentOnBack by rememberUpdatedState(onBack)
-    BackHandler(enabled = state.saving) {}
+    val leaveDetails = {
+        viewModel.dismissSetUndo()
+        onBack()
+    }
+    val currentOnBack by rememberUpdatedState(leaveDetails)
+    BackHandler(enabled = state.saving || state.pendingSetUndo != null) {
+        if (!state.saving) leaveDetails()
+    }
     val details = state.details.takeIf { state.workoutId == id }
     val workout = details?.workout?.takeIf { it.summary.id == id }
 
@@ -401,6 +408,61 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
         if (details != null && workout == null) currentOnBack()
     }
 
+    WorkoutDetailsContent(
+        workout = workout,
+        state = state,
+        onBack = leaveDetails,
+        onEditSet = viewModel::openSetEditor,
+        onDeleteWorkout = viewModel::openDeleteWorkoutConfirmation,
+        onUndo = viewModel::restoreSet,
+    )
+
+    val exercise = workout?.exercises?.find { item -> item.sets.any { it.id == state.editingSetId } }
+    val set = exercise?.sets?.find { it.id == state.editingSetId }
+    if (workout != null && exercise != null && set != null) {
+        key(set.id) {
+            HistorySetEditor(
+                exercise = exercise,
+                set = set,
+                lastSet = workout.exercises.sumOf { it.sets.size } == 1,
+                saving = state.saving,
+                error = state.error,
+                onDismiss = viewModel::closeSetEditor,
+                onClearError = viewModel::clearError,
+                onSave = { draft -> viewModel.saveSet(set, draft) },
+                onDeleteSet = { viewModel.deleteSet(set.id, exercise.name) },
+                onDeleteWorkout = viewModel::openDeleteWorkoutConfirmation,
+            )
+        }
+    }
+
+    if (state.confirmingDeleteWorkout && workout != null) {
+        val stamp = formatHistoryDetailsStamp(
+            startedAtMillis = workout.summary.startedAtMillis,
+            finishedAtMillis = workout.summary.finishedAtMillis,
+        )
+        val totalSets = workout.exercises.sumOf { it.sets.size }
+        DeleteWorkoutConfirmationSheet(
+            workout = workout,
+            stamp = stamp,
+            totalSets = totalSets,
+            saving = state.saving,
+            error = state.error,
+            onConfirm = viewModel::deleteWorkout,
+            onDismiss = viewModel::closeDeleteWorkoutConfirmation,
+        )
+    }
+}
+
+@Composable
+private fun WorkoutDetailsContent(
+    workout: WorkoutSession?,
+    state: WorkoutDetailsUiState,
+    onBack: () -> Unit,
+    onEditSet: (Long) -> Unit,
+    onDeleteWorkout: () -> Unit,
+    onUndo: (PendingHistorySetUndo) -> Unit,
+) = Box(Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -412,6 +474,9 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
             onBack = onBack,
             enabled = !state.saving,
         )
+        if (state.editingSetId == null && !state.confirmingDeleteWorkout) {
+            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
         if (workout == null) {
             Box(
                 modifier = Modifier
@@ -442,7 +507,7 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
                 WorkoutDetailsExerciseCard(
                     exercise = exercise,
                     enabled = !state.saving,
-                    onEditSet = viewModel::openSetEditor,
+                    onEditSet = onEditSet,
                 )
             }
 
@@ -454,7 +519,7 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
             ) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 TextButton(
-                    onClick = viewModel::openDeleteWorkoutConfirmation,
+                    onClick = onDeleteWorkout,
                     enabled = !state.saving,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -478,39 +543,16 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
         }
     }
 
-    val exercise = workout?.exercises?.find { item -> item.sets.any { it.id == state.editingSetId } }
-    val set = exercise?.sets?.find { it.id == state.editingSetId }
-    if (workout != null && exercise != null && set != null) {
-        key(set.id) {
-            HistorySetEditor(
-                exercise = exercise,
-                set = set,
-                lastSet = workout.exercises.sumOf { it.sets.size } == 1,
-                saving = state.saving,
-                error = state.error,
-                onDismiss = viewModel::closeSetEditor,
-                onClearError = viewModel::clearError,
-                onSave = { draft -> viewModel.saveSet(set, draft) },
-                onDeleteSet = { viewModel.deleteSet(set.id) },
-                onDeleteWorkout = viewModel::openDeleteWorkoutConfirmation,
-            )
-        }
-    }
-
-    if (state.confirmingDeleteWorkout && workout != null) {
-        val stamp = formatHistoryDetailsStamp(
-            startedAtMillis = workout.summary.startedAtMillis,
-            finishedAtMillis = workout.summary.finishedAtMillis,
-        )
-        val totalSets = workout.exercises.sumOf { it.sets.size }
-        DeleteWorkoutConfirmationSheet(
-            workout = workout,
-            stamp = stamp,
-            totalSets = totalSets,
-            saving = state.saving,
-            error = state.error,
-            onConfirm = viewModel::deleteWorkout,
-            onDismiss = viewModel::closeDeleteWorkoutConfirmation,
+    state.pendingSetUndo?.takeIf { workout != null }?.let { undo ->
+        FittyUndoSnackbar(
+            undoKey = undo,
+            message = "Удалён подход · ${undo.exerciseName}",
+            enabled = !state.saving,
+            onUndo = { onUndo(undo) },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 16.dp),
         )
     }
 }
