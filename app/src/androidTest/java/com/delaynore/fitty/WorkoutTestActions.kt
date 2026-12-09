@@ -1,5 +1,6 @@
 package com.delaynore.fitty
 
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -14,36 +15,17 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 
-internal fun ComposeTestRule.createAndStartWorkout(secondExercise: String? = null) {
-    waitUntil(timeoutMillis = 5_000) {
-        onAllNodes(hasText("Создать программу")).fetchSemanticsNodes().isNotEmpty()
-    }
-    onNodeWithText("Создать программу").performClick()
-    onNodeWithTag("program-name").performTextInput("Силовая")
-    onNodeWithText("Добавить день").performClick()
-    onNodeWithTag("day-name").performTextInput("День А")
-    addCatalogExercise("Жим штанги лёжа")
-    if (secondExercise != null) {
-        addCatalogExercise(secondExercise)
-    }
-    onNodeWithText("Сохранить день").performClick()
-    onNodeWithText("Сохранить программу").performClick()
-    waitUntil(timeoutMillis = 5_000) {
-        onAllNodes(hasText("Начать тренировку")).fetchSemanticsNodes().isNotEmpty()
-    }
-    onNodeWithText("Начать тренировку").performScrollTo().performClick()
-    awaitEnabledSetEntry(1)
-}
-
 internal fun ComposeTestRule.addCatalogExercise(name: String) {
     closeSoftKeyboard()
     onNodeWithText("Добавить упражнение").performScrollTo().performClick()
     searchExerciseCatalog(name)
+    awaitNode(hasContentDescription("Добавить $name"))
     onNodeWithContentDescription("Добавить $name").performClick()
 }
 
 internal fun ComposeTestRule.searchExerciseCatalog(name: String) {
-    onNode(hasText("Поиск по названию") and hasSetTextAction()).performTextReplacement(name)
+    awaitNode(hasTestTag("catalog-search-input"))
+    onNodeWithTag("catalog-search-input").performTextReplacement(name)
     closeSoftKeyboard()
 }
 

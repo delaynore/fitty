@@ -1,13 +1,27 @@
 package com.delaynore.fitty
 
+import android.Manifest
+import android.os.Build
 import android.os.ParcelFileDescriptor
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.closeSoftKeyboard
@@ -47,7 +61,7 @@ class WorkoutSmokeTest {
 
     @SmokeTest
     @Test
-    fun completesWorkoutOfflineAndFindsItsLoggedSetAfterReopening() {
+    fun completesLightenedWorkoutAndEditsHistoryAfterReopeningOffline() {
         val wasInAirplaneMode = airplaneModeEnabled()
         val wifiWasEnabled = wifiEnabled()
         try {
@@ -56,16 +70,29 @@ class WorkoutSmokeTest {
             compose.waitUntil(timeoutMillis = 5_000) { !wifiEnabled() }
             assertEquals(true, airplaneModeEnabled())
 
+            if (Build.VERSION.SDK_INT >= 33) {
+                instrumentation.uiAutomation.grantRuntimePermission(
+                    application.packageName,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                )
+            }
+            val workoutDate = LocalDate.now()
             ActivityScenario.launch(MainActivity::class.java).use {
-                compose.createAndStartWorkout()
+                createAndStartLightenedWorkout()
                 compose.onNodeWithTag("workout-finish-button").performClick()
                 compose.awaitText("Нет записанных подходов")
                 compose.onNodeWithText("Вернуться к тренировке").performClick()
+
+                replaceExerciseForToday()
+                compose.onNodeWithContentDescription("Запустить таймер отдыха").performClick()
+                compose.awaitNode(hasContentDescription("Сбросить таймер отдыха"))
+                compose.onNodeWithContentDescription("Сбросить таймер отдыха").performClick()
                 compose.logSet(1, "60,5", "8")
                 closeSoftKeyboard()
-                compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
+                holdToFinish()
                 compose.awaitText("Тренировка завершена")
                 compose.onNodeWithText("60,5 кг").assertIsDisplayed()
+                compose.onNodeWithText("История").assertDoesNotExist()
                 compose.onNodeWithTag("summary-done-button").performClick()
                 compose.awaitText("Силовая")
             }
@@ -77,26 +104,12 @@ class WorkoutSmokeTest {
                 compose.awaitText("Силовая")
                 compose.onNodeWithText("История").performClick()
                 compose.awaitText("День А")
-                val today = LocalDate.now()
-                val shortMonth = when (today.month) {
-                    Month.JANUARY -> "ЯНВ"
-                    Month.FEBRUARY -> "ФЕВ"
-                    Month.MARCH -> "МАР"
-                    Month.APRIL -> "АПР"
-                    Month.MAY -> "МАЙ"
-                    Month.JUNE -> "ИЮН"
-                    Month.JULY -> "ИЮЛ"
-                    Month.AUGUST -> "АВГ"
-                    Month.SEPTEMBER -> "СЕН"
-                    Month.OCTOBER -> "ОКТ"
-                    Month.NOVEMBER -> "НОЯ"
-                    Month.DECEMBER -> "ДЕК"
-                }
-                compose.onNodeWithText("${today.dayOfMonth} $shortMonth").assertIsDisplayed()
+                compose.onNode(
+                    hasText(calendarStamp(workoutDate)) or hasText(calendarStamp(LocalDate.now())),
+                ).assertIsDisplayed()
+                compose.onNodeWithText("Лёгкая · Облегчена").assertIsDisplayed()
                 compose.onNodeWithText("День А").performClick()
-                compose.awaitText("60,5 кг × 8")
-                compose.onNodeWithText("Жим штанги лёжа").assertIsDisplayed()
-                compose.onNodeWithText("60,5 кг × 8").assertIsDisplayed()
+                verifyAndEditHistory()
             }
         } finally {
             val airplaneMode = if (wasInAirplaneMode) "enable" else "disable"
@@ -106,6 +119,87 @@ class WorkoutSmokeTest {
             compose.waitUntil(timeoutMillis = 5_000) { wifiEnabled() == wifiWasEnabled }
             assertEquals(wasInAirplaneMode, airplaneModeEnabled())
         }
+    }
+
+    private fun createAndStartLightenedWorkout() {
+        compose.awaitText("Создать программу")
+        compose.onNodeWithText("Создать программу").performClick()
+        compose.onNodeWithTag("program-name").performTextInput("Силовая")
+        closeSoftKeyboard()
+        val alternatingWeeks = compose.onNodeWithTag("alternating-weeks-switch")
+        alternatingWeeks.performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithText("Добавить день").performScrollTo().performClick()
+        compose.onNodeWithTag("day-name").performTextInput("День А")
+        compose.addCatalogExercise("Жим штанги лёжа")
+        compose.onNodeWithText("Сохранить день").performClick()
+        compose.onNodeWithText("Сохранить программу").performClick()
+
+        val lightWeek = hasTestTag("home-week-toggle-light")
+        compose.awaitNode(lightWeek)
+        compose.onNode(lightWeek).performScrollTo().performClick()
+        compose.awaitNode(lightWeek and isSelected())
+        compose.onNodeWithTag("home-readiness-tired-button").performScrollTo().performClick()
+        compose.onNodeWithTag("home-preview-lightened-label").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("home-start-workout-button").performScrollTo().performClick()
+        compose.awaitNode(hasTestTag("workout-finish-button"))
+    }
+
+    private fun replaceExerciseForToday() {
+        compose.onNodeWithTag("workout-exercise-title").performClick()
+        compose.onNodeWithTag("workout-replace-action").performScrollTo().performClick()
+        compose.awaitText("Замена · на сегодня")
+        compose.searchExerciseCatalog("Жим гантелей лёжа")
+        compose.awaitNode(hasContentDescription("Заменить на Жим гантелей лёжа"))
+        compose.onNodeWithContentDescription("Заменить на Жим гантелей лёжа").performClick()
+        compose.awaitNode(hasContentDescription("Карточка техники: Жим гантелей лёжа"))
+    }
+
+    private fun holdToFinish() {
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("workout-finish-button").performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(1_400)
+            compose.onRoot().performTouchInput { up() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun verifyAndEditHistory() {
+        compose.awaitText("60,5 кг × 8")
+        compose.onNodeWithTag("workout-details-hero").assertIsDisplayed()
+        compose.onNodeWithText("Жим гантелей лёжа").assertIsDisplayed()
+        compose.onNode(hasText("484 кг") and hasAnyAncestor(hasTestTag("workout-details-tonnage")))
+            .assertIsDisplayed()
+
+        compose.onNodeWithText("60,5 кг × 8").performScrollTo().performClick()
+        compose.awaitNode(hasTestTag("history-set-weight"))
+        compose.onNodeWithTag("history-set-weight").performTextReplacement("65,5")
+        closeSoftKeyboard()
+        compose.onNodeWithTag("history-set-exercise-total").assertTextEquals("524 кг")
+        compose.onNodeWithText("Сохранить").performScrollTo().performClick()
+        compose.awaitText("65,5 кг × 8")
+        compose.onNode(hasText("524 кг") and hasAnyAncestor(hasTestTag("workout-details-tonnage")))
+            .assertIsDisplayed()
+        compose.onAllNodes(hasText("524 кг")).assertCountEquals(2)
+    }
+
+    private fun calendarStamp(date: LocalDate): String {
+        val shortMonth = when (date.month) {
+            Month.JANUARY -> "ЯНВ"
+            Month.FEBRUARY -> "ФЕВ"
+            Month.MARCH -> "МАР"
+            Month.APRIL -> "АПР"
+            Month.MAY -> "МАЙ"
+            Month.JUNE -> "ИЮН"
+            Month.JULY -> "ИЮЛ"
+            Month.AUGUST -> "АВГ"
+            Month.SEPTEMBER -> "СЕН"
+            Month.OCTOBER -> "ОКТ"
+            Month.NOVEMBER -> "НОЯ"
+            Month.DECEMBER -> "ДЕК"
+        }
+        return "${date.dayOfMonth} $shortMonth"
     }
 
     private fun airplaneModeEnabled() = shell("settings get global airplane_mode_on") == "1"
