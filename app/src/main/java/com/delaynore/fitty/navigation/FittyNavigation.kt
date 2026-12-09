@@ -44,10 +44,10 @@ import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.ui.BottomBarContentPadding
+import com.delaynore.fitty.ui.BottomTabIcon
 import com.delaynore.fitty.ui.BottomTabItem
 import com.delaynore.fitty.ui.FittyBottomBar
 import com.delaynore.fitty.ui.FittyConfirmationSheet
-import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.exercises.ExerciseCardMode
 import com.delaynore.fitty.ui.exercises.ExerciseCardScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCardViewModel
@@ -137,13 +137,13 @@ internal fun FittyNavigation(
     val settingsScroll = rememberScrollState()
     val bottomTabs = remember(homeScroll, historyListState, settingsScroll) {
         listOf(
-            BottomTab(HomeRoute, BottomTabItem("Главная", FittyIcon.Home), homeScroll) {
+            BottomTab(HomeRoute, BottomTabItem("Главная", BottomTabIcon.Home), homeScroll) {
                 homeScroll.animateScrollTo(0)
             },
-            BottomTab(HistoryRoute, BottomTabItem("История", FittyIcon.History), historyListState) {
+            BottomTab(HistoryRoute, BottomTabItem("История", BottomTabIcon.History), historyListState) {
                 historyListState.animateScrollToItem(0)
             },
-            BottomTab(SettingsRoute, BottomTabItem("Настройки", FittyIcon.Settings), settingsScroll) {
+            BottomTab(SettingsRoute, BottomTabItem("Настройки", BottomTabIcon.Settings), settingsScroll) {
                 settingsScroll.animateScrollTo(0)
             },
         )
