@@ -1,24 +1,37 @@
 package com.delaynore.fitty.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,14 +40,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -164,9 +182,10 @@ internal fun FittyNavigation(
         modifier = Modifier.imePadding(),
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (bottomTabs.any { selected?.hasRoute(it.route::class) == true }) {
-                TabBar(selected) { route ->
-                    if (selected?.hasRoute(route::class) == true) {
+            val activeTab = bottomTabs.firstOrNull { selected?.hasRoute(it.route::class) == true }
+            if (activeTab != null) {
+                TabBar(activeTab.route) { route ->
+                    if (route == activeTab.route) {
                         scope.launch {
                             when (route) {
                                 HomeRoute -> if (homeScroll.value > 0) homeScroll.animateScrollTo(0)
@@ -617,23 +636,63 @@ private fun ExerciseEditorDestination(
 }
 
 @Composable
-private fun TabBar(selected: NavDestination?, onSelect: (TabRoute) -> Unit) {
-    NavigationBar(
+private fun TabBar(selected: TabRoute, onSelect: (TabRoute) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
         modifier = Modifier
             .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+            .fillMaxWidth()
             .height(64.dp)
-            .testTag("bottom-nav-bar"),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 0.dp,
-        windowInsets = WindowInsets(0, 0, 0, 0),
+            .testTag("bottom-nav-bar")
+            .background(colors.surfaceContainer, CircleShape)
+            .padding(horizontal = 8.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.SpaceAround,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         bottomTabs.forEach { tab ->
-            NavigationBarItem(
-                selected = selected?.hasRoute(tab.route::class) == true,
-                onClick = { onSelect(tab.route) },
-                label = { Text(tab.label) },
-                icon = { FittyGlyph(tab.icon) },
-            )
+            val active = tab.route == selected
+            val width = if (active) Modifier.weight(1f, fill = false) else Modifier
+            val selection = updateTransition(active, label = "Tab selection")
+            val containerColor by selection.animateColor(label = "Tab background") {
+                if (it) colors.primary else colors.surfaceContainer
+            }
+            val contentColor by selection.animateColor(label = "Tab content") {
+                if (it) colors.onPrimary else colors.onSurfaceVariant
+            }
+            val horizontalPadding by selection.animateDp(label = "Tab padding") {
+                if (it) 18.dp else 12.dp
+            }
+            Row(
+                modifier = width
+                    .height(48.dp)
+                    .widthIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .background(containerColor)
+                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(tab.route) })
+                    .semantics { contentDescription = tab.label }
+                    .padding(horizontal = horizontalPadding),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompositionLocalProvider(LocalContentColor provides contentColor) {
+                    FittyGlyph(tab.icon)
+                    selection.AnimatedVisibility(
+                        visible = { it },
+                        enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
+                        exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut(),
+                    ) {
+                        Text(
+                            text = tab.label,
+                            modifier = Modifier.padding(start = 6.dp).clearAndSetSemantics {},
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }

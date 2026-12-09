@@ -54,7 +54,7 @@ class WorkoutSmokeTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.awaitText("Создать программу")
             compose.onNodeWithText("Создать программу").assertIsDisplayed()
-            compose.onNodeWithText("История").performClick()
+            compose.onNodeWithContentDescription("История").performClick()
             compose.awaitText("Завершённых тренировок пока нет")
         }
     }
@@ -92,7 +92,7 @@ class WorkoutSmokeTest {
                 holdToFinish()
                 compose.awaitText("Тренировка завершена")
                 compose.onNodeWithText("60,5 кг").assertIsDisplayed()
-                compose.onNodeWithText("История").assertDoesNotExist()
+                compose.onNodeWithContentDescription("История").assertDoesNotExist()
                 compose.onNodeWithTag("summary-done-button").performClick()
                 compose.awaitText("Силовая")
             }
@@ -102,7 +102,7 @@ class WorkoutSmokeTest {
 
             ActivityScenario.launch(MainActivity::class.java).use {
                 compose.awaitText("Силовая")
-                compose.onNodeWithText("История").performClick()
+                compose.onNodeWithContentDescription("История").performClick()
                 compose.awaitText("День А")
                 compose.onNode(
                     hasText(calendarStamp(workoutDate)) or hasText(calendarStamp(LocalDate.now())),

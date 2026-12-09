@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -55,14 +57,17 @@ class RootNavigationTest {
     fun bottomBarIs64DpOnRootTabsHiddenOnChildrenAndBackReturnsToHome() {
         compose.awaitText("Fitty")
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
+        compose.onNodeWithContentDescription("Главная").assertIsSelected()
 
-        compose.onNodeWithText("История").performClick()
+        compose.onNodeWithContentDescription("История").assertIsNotSelected().performClick()
         compose.awaitText("Завершённых тренировок пока нет")
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
+        compose.onNodeWithContentDescription("История").assertIsSelected()
 
-        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithContentDescription("Настройки").assertIsNotSelected().performClick()
         compose.awaitText("Приложение и обновления")
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
+        compose.onNodeWithContentDescription("Настройки").assertIsSelected()
 
         compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
         compose.awaitText("Каталог упражнений")

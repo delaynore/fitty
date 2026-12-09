@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -45,7 +46,7 @@ class WorkoutHistoryNavigationTest {
         runBlocking { assertTrue(application.appContainer(null).workouts.finishWorkout(id)) }
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            compose.onNodeWithText("История").performClick()
+            compose.onNodeWithContentDescription("История").performClick()
             compose.awaitText("День А")
             compose.onNodeWithText("День А").performClick()
             compose.awaitText("60,5 кг × 8")
@@ -66,7 +67,7 @@ class WorkoutHistoryNavigationTest {
         val newestId = completedIds.last()
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            compose.onNodeWithText("История").performClick()
+            compose.onNodeWithContentDescription("История").performClick()
             compose.awaitText("День 14")
 
             compose.onNodeWithTag("history-feed-list")
@@ -85,7 +86,7 @@ class WorkoutHistoryNavigationTest {
             compose.onNodeWithText("День 14").assertDoesNotExist()
 
             // Re-tap active History tab in bottom nav bar to scroll smoothly to top
-            compose.onNodeWithText("История").performClick()
+            compose.onNodeWithContentDescription("История").performClick()
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose.onAllNodes(hasTestTag("history-card-$newestId")).fetchSemanticsNodes().isNotEmpty()
             }
