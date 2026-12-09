@@ -221,7 +221,7 @@ class ActiveWorkoutHistoryReactivityTest {
         active.open(activeId)
         runCurrent()
 
-        assertTrue(workouts.deleteCompletedSet(completedId, rowSet.id))
+        val deletion = requireNotNull(workouts.deleteCompletedSetWithUndo(completedId, rowSet.id))
         runCurrent()
 
         val rowWithoutHistory = requireNotNull(active.uiState.value.session).exercises[1]
@@ -232,8 +232,7 @@ class ActiveWorkoutHistoryReactivityTest {
         active.openCalibration(rowWithoutHistory)
         assertNotNull(active.uiState.value.calibration)
 
-        // Restore row's completed set (simulating Undo restore in History).
-        assertTrue(workouts.restoreSetPosition(completedId, completedExercises[1].id, rowSet.position, rowSet))
+        assertTrue(workouts.restoreCompletedSet(deletion))
         runCurrent()
 
         val afterRestore = active.uiState.value

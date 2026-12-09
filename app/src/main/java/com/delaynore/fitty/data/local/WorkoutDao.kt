@@ -2,6 +2,7 @@ package com.delaynore.fitty.data.local
 
 import androidx.room.ColumnInfo
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -229,6 +230,13 @@ internal interface WorkoutDao {
 
     @Query("SELECT * FROM workout_exercises WHERE id = :exerciseId AND sessionId = :sessionId")
     suspend fun workoutExercise(exerciseId: Long, sessionId: Long): WorkoutExerciseEntity?
+
+    @Transaction
+    @Query("SELECT * FROM workout_exercises WHERE id = :exerciseId AND sessionId = :sessionId")
+    suspend fun workoutExerciseSnapshot(exerciseId: Long, sessionId: Long): StoredWorkoutExercise?
+
+    @Delete
+    suspend fun deleteExercise(exercise: WorkoutExerciseEntity)
 
     @Update
     suspend fun updateExercise(exercise: WorkoutExerciseEntity): Int

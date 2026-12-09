@@ -8,6 +8,7 @@ import com.delaynore.fitty.data.updates.UpdateCheckResult
 import com.delaynore.fitty.data.updates.UpdateDownloadResult
 import com.delaynore.fitty.data.updates.UpdateService
 import com.delaynore.fitty.data.updates.UpdateSessionManager
+import com.delaynore.fitty.data.workouts.CompletedSetDeletion
 import com.delaynore.fitty.data.workouts.InProgressWorkout
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.RemovedWorkoutSet
@@ -367,6 +368,7 @@ private class StubWorkoutsRepository : WorkoutsRepository {
     override suspend fun finishWorkout(sessionId: Long) = false
     override suspend fun cancelWorkout(sessionId: Long) = false
     override suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult) = false
-    override suspend fun deleteCompletedSet(sessionId: Long, setId: Long) = false
+    override suspend fun deleteCompletedSetWithUndo(sessionId: Long, setId: Long): CompletedSetDeletion? = null
+    override suspend fun restoreCompletedSet(deletion: CompletedSetDeletion) = false
     override suspend fun deleteCompletedWorkout(sessionId: Long) = false
 }

@@ -6,7 +6,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.local.FittyDatabase
-import com.delaynore.fitty.data.local.LoggedSetEntity
 import com.delaynore.fitty.data.programs.RoomProgramsRepository
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
@@ -128,9 +127,10 @@ class HistoryReactivityRoomTest {
             assertEquals("8", afterEdit.rows(benchAfterEdit.id).inputs[2]?.measure)
 
             // 4. Delete all 3 completed sets of row in Room -> row loses history and becomes calibratable.
-            finishedRow.sets.forEach { set ->
+            finishedRow.sets.dropLast(1).forEach { set ->
                 assertTrue(workouts.deleteCompletedSet(completedId, set.id))
             }
+            val deletion = requireNotNull(workouts.deleteCompletedSetWithUndo(completedId, finishedRow.sets.last().id))
             val afterDeleteRowSets = withTimeout(5_000) {
                 active.uiState.first { state ->
                     row.id !in state.firstSetSuggestions &&
@@ -143,28 +143,21 @@ class HistoryReactivityRoomTest {
             assertNull(afterDeleteRowSets.activeProgressionPrompt(rowWithoutHistory))
             assertTrue(afterDeleteRowSets.canCalibrate(rowWithoutHistory))
 
-            // Open calibration sheet for row, then restore a completed set for row in Room (Undo simulation).
+            // Open calibration for row, then undo the deletion of its last completed set.
             active.openCalibration(rowWithoutHistory)
             assertNotNull(active.uiState.value.calibration)
 
-            database.workouts().insertSet(
-                LoggedSetEntity(
-                    exerciseId = finishedRow.id,
-                    position = 1,
-                    weightKg = 72.5,
-                    repetitions = 10,
-                ),
-            )
+            assertTrue(workouts.restoreCompletedSet(deletion))
             val afterRestore = withTimeout(5_000) {
                 active.uiState.first { state ->
-                    state.firstSetSuggestions[row.id] == SetResult.WeightAndReps(72.5, 10) &&
+                    state.firstSetSuggestions[row.id] == SetResult.WeightAndReps(75.0, 12) &&
                         row.id in state.exercisesWithNormalHistory
                 }
             }
             val rowAfterRestore = requireNotNull(afterRestore.session).exercises[1]
             assertFalse(afterRestore.canCalibrate(rowAfterRestore))
             assertNull(afterRestore.calibration)
-            assertEquals("72,5" to "10", afterRestore.suggestionFor(rowAfterRestore, 1)?.let { it.weight to it.measure })
+            assertEquals("75" to "12", afterRestore.suggestionFor(rowAfterRestore, 1)?.let { it.weight to it.measure })
 
             // 5. Delete the completed workout in Room -> row loses history again and becomes calibratable.
             assertTrue(workouts.deleteCompletedWorkout(completedId))

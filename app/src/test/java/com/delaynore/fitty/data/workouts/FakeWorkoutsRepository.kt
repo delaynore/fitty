@@ -25,6 +25,7 @@ internal class FakeWorkoutsRepository(
     private val sessions = MutableStateFlow(emptyMap<Long, WorkoutSession>())
     private var nextSetId = 1L
     private var nextExerciseId = 1L
+    private var pendingSetDeletion: PreviousWorkout? = null
 
     private fun activeSession() = sessions.value.values.firstOrNull { it.summary.finishedAtMillis == null }
 
@@ -293,19 +294,50 @@ internal class FakeWorkoutsRepository(
         return true
     }
 
-    private fun editCompletedSet(sessionId: Long, setId: Long, edit: (LoggedSet) -> LoggedSet?): Boolean {
-        val exercise = sessions.value[sessionId]?.exercises?.find { it.sets.any { set -> set.id == setId } } ?: return false
-        return editExercise(sessionId, exercise.id) { it.copy(sets = it.sets.mapNotNull { set -> if (set.id == setId) edit(set) else set }) }
+    override suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult): Boolean {
+        pendingSetDeletion = null
+        val session = completedSession(sessionId) ?: return false
+        val exercise = session.exercises.find { it.sets.any { set -> set.id == setId } } ?: return false
+        if (exercise.type != result.type || !result.isValid()) return false
+        return editExercise(sessionId, exercise.id) {
+            it.copy(sets = it.sets.map { set -> if (set.id == setId) set.copy(result = result) else set })
+        }
     }
 
-    override suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult) =
-        editCompletedSet(sessionId, setId) { it.copy(result = result) }
+    override suspend fun deleteCompletedSetWithUndo(sessionId: Long, setId: Long): CompletedSetDeletion? {
+        pendingSetDeletion = null
+        val session = completedSession(sessionId) ?: return null
+        if (session.exercises.sumOf { it.sets.size } <= 1) return null
+        val exercise = session.exercises.find { it.sets.any { set -> set.id == setId } } ?: return null
+        val remaining = exercise.sets.filterNot { it.id == setId }
+        sessions.value += sessionId to session.copy(exercises = session.exercises.mapNotNull {
+            when {
+                it.id != exercise.id -> it
+                remaining.isEmpty() -> null
+                else -> it.copy(sets = remaining)
+            }
+        })
+        return PreviousWorkout(session).also { pendingSetDeletion = it }
+    }
 
-    override suspend fun deleteCompletedSet(sessionId: Long, setId: Long) = editCompletedSet(sessionId, setId) { null }
+    override suspend fun restoreCompletedSet(deletion: CompletedSetDeletion): Boolean {
+        val pending = pendingSetDeletion ?: return false
+        if (pending !== deletion) return false
+        pendingSetDeletion = null
+        val sessionId = pending.workout.summary.id
+        if (completedSession(sessionId) == null) return false
+        sessions.value += sessionId to pending.workout
+        return true
+    }
 
     override suspend fun deleteCompletedWorkout(sessionId: Long): Boolean {
-        if (sessions.value[sessionId]?.summary?.finishedAtMillis == null) return false
+        pendingSetDeletion = null
+        if (completedSession(sessionId) == null) return false
         sessions.value -= sessionId
         return true
     }
+
+    private fun completedSession(sessionId: Long) = sessions.value[sessionId]?.takeIf { it.summary.finishedAtMillis != null }
+
+    private class PreviousWorkout(val workout: WorkoutSession) : CompletedSetDeletion
 }
