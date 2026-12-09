@@ -3,16 +3,38 @@ package com.delaynore.fitty.data.workouts
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.domain.ProgressionPrompt
+import com.delaynore.fitty.domain.SessionLighteningMode
+import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.WeekVariant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 internal data class WorkoutSummary(
     val id: Long,
     val programName: String,
     val dayName: String,
     val finishedAtMillis: Long?,
-)
+    val programId: Long? = null,
+    val trainingDayId: Long? = null,
+    val weekVariant: WeekVariant = WeekVariant.REGULAR,
+    val isLightened: Boolean = false,
+    val activeLighteningMode: SessionLighteningMode? = null,
+    val startedAtMillis: Long? = null,
+) {
+    fun matchesProgram(programId: Long, programName: String): Boolean =
+        matchesProgramIdentity(this.programId, this.programName, programId, programName)
+}
 
 internal data class LoggedSet(val position: Int, val result: SetResult, val id: Long = 0)
+
+internal data class OriginalWorkoutExercise(
+    val catalogExerciseId: String?,
+    val name: String,
+    val type: ExerciseType,
+    val recommendedSets: Int? = null,
+    val goal: ExerciseGoal? = null,
+)
 
 internal data class WorkoutExercise(
     val id: Long,
@@ -24,26 +46,61 @@ internal data class WorkoutExercise(
     val catalogExerciseId: String? = null,
     val type: ExerciseType = ExerciseType.WEIGHT_AND_REPS,
     val hasEverLoggedSet: Boolean = false,
+    val originalExercise: OriginalWorkoutExercise? = null,
+    val progressionEnabled: Boolean = true,
 )
 
 internal data class RemovedWorkoutSet(val set: LoggedSet?)
 
+internal interface CompletedSetDeletion
+
 internal data class WorkoutSession(val summary: WorkoutSummary, val exercises: List<WorkoutExercise>)
 
-internal data class InProgressWorkout(val id: Long, val dayName: String, val setCount: Int)
+internal data class InProgressWorkout(
+    val id: Long,
+    val dayName: String,
+    val setCount: Int,
+    val programId: Long? = null,
+    val programName: String = "",
+    val trainingDayId: Long? = null,
+    val weekVariant: WeekVariant = WeekVariant.REGULAR,
+    val isLightened: Boolean = false,
+    val activeLighteningMode: SessionLighteningMode? = null,
+) {
+    fun matchesProgram(programId: Long, programName: String): Boolean =
+        matchesProgramIdentity(this.programId, this.programName, programId, programName)
+}
+
+private fun matchesProgramIdentity(
+    recordedProgramId: Long?,
+    recordedProgramName: String,
+    programId: Long,
+    programName: String,
+): Boolean = if (recordedProgramId != null) recordedProgramId == programId else recordedProgramName == programName
 
 internal interface WorkoutsRepository {
     val inProgressWorkout: Flow<InProgressWorkout?>
     val history: Flow<List<WorkoutSummary>>
+    val completedHistoryChanges: Flow<Unit>
+        get() = emptyFlow()
     suspend fun hasInProgressWorkout(): Boolean
     fun observeWorkout(id: Long): Flow<WorkoutSession?>
-    suspend fun startWorkout(dayId: Long): Long?
+    suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> = emptyMap()
+    suspend fun exercisesWithNormalHistory(sessionId: Long): Set<Long> = emptySet()
+    suspend fun recentComparableNormalWorkouts(sessionId: Long, limit: Int = 2): List<WorkoutSession> = emptyList()
+    suspend fun progressionPrompts(sessionId: Long): Map<Long, ProgressionPrompt> = emptyMap()
+    suspend fun startWorkout(
+        dayId: Long,
+        weekVariant: TrainingWeekVariant? = null,
+        activeLighteningMode: SessionLighteningMode? = null,
+    ): Long?
+    suspend fun setSessionLighteningMode(sessionId: Long, mode: SessionLighteningMode?): Boolean = false
     suspend fun replaceExercise(
         sessionId: Long,
         exerciseId: Long,
-        sourceCatalogId: String,
         replacement: CatalogExercise,
     ): Boolean
+    suspend fun revertWorkoutExercise(sessionId: Long, exerciseId: Long): Boolean
     suspend fun logSet(sessionId: Long, expectedExercise: WorkoutExercise, set: LoggedSet): Boolean
     suspend fun updateInProgressSet(sessionId: Long, exerciseId: Long, set: LoggedSet): Boolean
     suspend fun removeSetPosition(
@@ -56,6 +113,9 @@ internal interface WorkoutsRepository {
     suspend fun finishWorkout(sessionId: Long): Boolean
     suspend fun cancelWorkout(sessionId: Long): Boolean
     suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult): Boolean
-    suspend fun deleteCompletedSet(sessionId: Long, setId: Long): Boolean
+    suspend fun deleteCompletedSet(sessionId: Long, setId: Long): Boolean =
+        deleteCompletedSetWithUndo(sessionId, setId) != null
+    suspend fun deleteCompletedSetWithUndo(sessionId: Long, setId: Long): CompletedSetDeletion?
+    suspend fun restoreCompletedSet(deletion: CompletedSetDeletion): Boolean
     suspend fun deleteCompletedWorkout(sessionId: Long): Boolean
 }

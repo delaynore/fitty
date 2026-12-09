@@ -10,6 +10,9 @@ import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
 import com.delaynore.fitty.ui.settings.InstalledApp
 import com.delaynore.fitty.ui.settings.UpdateCoordinator
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState
+import com.delaynore.fitty.domain.TimerSignalPlayer
+import com.delaynore.fitty.domain.WorkoutPreferencesStore
+import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutPreferencesStore
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutTimerStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +24,9 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
     val programs = RoomProgramsRepository(application.database)
     val workouts = RoomWorkoutsRepository(application.database)
     val catalog = RoomExerciseCatalogRepository(application.database)
+    val workoutPreferences: WorkoutPreferencesStore =
+        SharedPreferencesWorkoutPreferencesStore(application, application.databaseName)
+    val timerSignalPlayer: TimerSignalPlayer = application.createTimerSignalPlayer(scope)
     val updateInstaller = application.updateInstaller
 
     val updates by lazy {
@@ -38,13 +44,13 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
     }
 
     val activeWorkout = ActiveWorkoutState(
-        workouts,
-        Settings.Global.getInt(application.contentResolver, Settings.Global.BOOT_COUNT, -1),
-        application::workoutTimerElapsedRealtime,
-        application.setTimerSignals,
-        catalog,
-        scope,
-        SharedPreferencesWorkoutTimerStore(application, application.databaseName),
+        workouts = workouts,
+        bootCount = Settings.Global.getInt(application.contentResolver, Settings.Global.BOOT_COUNT, -1),
+        timerClock = application::workoutTimerElapsedRealtime,
+        setTimerSignals = application.setTimerSignals,
+        scope = scope,
+        timerStore = SharedPreferencesWorkoutTimerStore(application, application.databaseName),
+        preferencesStore = workoutPreferences,
     )
 
     fun saveState() = Bundle().apply {
@@ -52,5 +58,8 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
         updates.pendingPermissionVersionCode?.let { putLong("pendingUpdatePermissionVersion", it) }
     }
 
-    fun close() = scope.cancel()
+    fun close() {
+        timerSignalPlayer.stop()
+        scope.cancel()
+    }
 }

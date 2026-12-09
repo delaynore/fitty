@@ -2,6 +2,7 @@ package com.delaynore.fitty.data.exercises
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExerciseGoalTest {
@@ -21,5 +22,14 @@ class ExerciseGoalTest {
         for (meters in listOf(0.0, Double.NaN, Double.POSITIVE_INFINITY)) {
             assertFalse(ExerciseGoal.Distance(meters).isValidFor(ExerciseType.DISTANCE))
         }
+    }
+
+    @Test
+    fun repetitionRangeRequiresMaxStrictlyGreaterThanMin() {
+        assertTrue(ExerciseGoal.Repetitions(8, 12).isValidFor(ExerciseType.WEIGHT_AND_REPS))
+        assertTrue(ExerciseGoal.Repetitions(8, 12).isValidFor(ExerciseType.REPS))
+        assertFalse(ExerciseGoal.Repetitions(8, 8).isValidFor(ExerciseType.WEIGHT_AND_REPS))
+        assertFalse(ExerciseGoal.Repetitions(12, 8).isValidFor(ExerciseType.REPS))
+        assertFalse(ExerciseGoal.Repetitions(0, 12).isValidFor(ExerciseType.WEIGHT_AND_REPS))
     }
 }

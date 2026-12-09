@@ -3,33 +3,34 @@ package com.delaynore.fitty.navigation
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -40,12 +41,21 @@ import androidx.navigation.navigation
 import androidx.navigation.toRoute
 import com.delaynore.fitty.AppContainer
 import com.delaynore.fitty.data.exercises.CatalogExercise
-import com.delaynore.fitty.ui.FittyGlyph
-import com.delaynore.fitty.ui.FittyIcon
-import com.delaynore.fitty.ui.exercises.ExerciseCardContent
+import com.delaynore.fitty.domain.DayReplacePreview
+import com.delaynore.fitty.domain.formatRecommendation
+import com.delaynore.fitty.ui.BottomBarContentPadding
+import com.delaynore.fitty.ui.BottomTabIcon
+import com.delaynore.fitty.ui.BottomTabItem
+import com.delaynore.fitty.ui.FittyBottomBar
+import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.exercises.ExerciseCardMode
+import com.delaynore.fitty.ui.exercises.ExerciseCardScreen
+import com.delaynore.fitty.ui.exercises.ExerciseCardViewModel
+import com.delaynore.fitty.ui.exercises.ExerciseCatalogMode
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCatalogViewModel
 import com.delaynore.fitty.ui.exercises.ExerciseEditorScreen
+import com.delaynore.fitty.ui.exercises.ExerciseEditorSubmitMode
 import com.delaynore.fitty.ui.exercises.ExerciseEditorViewModel
 import com.delaynore.fitty.ui.history.HistoryScreen
 import com.delaynore.fitty.ui.history.HistoryViewModel
@@ -53,8 +63,6 @@ import com.delaynore.fitty.ui.history.WorkoutDetailsScreen
 import com.delaynore.fitty.ui.history.WorkoutDetailsViewModel
 import com.delaynore.fitty.ui.home.HomeScreen
 import com.delaynore.fitty.ui.home.HomeViewModel
-import com.delaynore.fitty.ui.programs.ProgramDetailsScreen
-import com.delaynore.fitty.ui.programs.ProgramDetailsViewModel
 import com.delaynore.fitty.ui.programs.ProgramEditorScreen
 import com.delaynore.fitty.ui.programs.ProgramEditorViewModel
 import com.delaynore.fitty.platform.elapsedRealtime
@@ -62,11 +70,15 @@ import com.delaynore.fitty.ui.programs.ProgramsScreen
 import com.delaynore.fitty.ui.programs.ProgramsViewModel
 import com.delaynore.fitty.ui.programs.TrainingDayEditorScreen
 import com.delaynore.fitty.ui.settings.SettingsScreen
+import com.delaynore.fitty.ui.settings.SettingsViewModel
 import com.delaynore.fitty.ui.settings.UpdateInstallerEffect
 import com.delaynore.fitty.ui.workout.WorkoutScreen
+import com.delaynore.fitty.ui.workout.WorkoutSummaryScreen
+import com.delaynore.fitty.ui.workout.WorkoutSummaryViewModel
 import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.exercises.ExerciseEditorEvent
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 internal sealed interface TabRoute
@@ -74,7 +86,6 @@ internal sealed interface TabRoute
 // Serialization looks up object instances reflectively on the JVM.
 @Serializable internal object HomeRoute : TabRoute
 @Serializable internal object ProgramsRoute
-@Serializable private data class ProgramDetailsRoute(val programId: Long)
 @Serializable private data class ProgramEditorGraph(val programId: Long? = null)
 @Serializable internal object ProgramEditorRoute
 @Serializable private data class DayEditorRoute(val dayId: Long)
@@ -84,72 +95,122 @@ internal sealed interface TabRoute
 @Serializable private data class PickExerciseCardRoute(val dayId: Long, val replaceId: Long?, val exerciseId: String)
 @Serializable private data class CreateExerciseRoute(val dayId: Long, val name: String, val replaceId: Long?)
 @Serializable private data class WorkoutRoute(val workoutId: Long)
+@Serializable private data class WorkoutSummaryRoute(val workoutId: Long)
+@Serializable private data class WorkoutReplaceRoute(val workoutId: Long, val exerciseId: Long)
+@Serializable private data class WorkoutReplaceCardRoute(
+    val workoutId: Long,
+    val exerciseId: Long,
+    val catalogExerciseId: String,
+)
 @Serializable internal object HistoryRoute : TabRoute
 @Serializable private data class WorkoutDetailsRoute(val workoutId: Long)
 @Serializable internal object SettingsRoute : TabRoute
-@Serializable internal object EditorSettingsRoute
 @Serializable internal object BrowseCatalogRoute
+@Serializable private data class CreateCatalogExerciseRoute(val name: String = "")
 @Serializable private data class ExerciseCardRoute(val exerciseId: String)
 @Serializable private data class EditExerciseRoute(val exerciseId: String)
 
-private data class BottomTab(val route: TabRoute, val label: String, val icon: FittyIcon)
+private data class BottomTab(
+    val route: TabRoute,
+    val item: BottomTabItem,
+    val scrollState: ScrollableState,
+    val scrollToTop: suspend () -> Unit,
+)
 
-private val bottomTabs = listOf(
-    BottomTab(HomeRoute, "Главная", FittyIcon.Home),
-    BottomTab(HistoryRoute, "История", FittyIcon.History),
-    BottomTab(SettingsRoute, "Настройки", FittyIcon.Settings),
+internal data class WorkoutDeepLink(
+    val workoutId: Long,
+    val exerciseId: Long? = null,
 )
 
 @Composable
-internal fun FittyNavigation(container: AppContainer) {
+internal fun FittyNavigation(
+    container: AppContainer,
+    deepLink: WorkoutDeepLink? = null,
+    onConsumeDeepLink: (WorkoutDeepLink) -> Unit = {},
+) {
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
     val selected = current?.destination
     val back: () -> Unit = { nav.popBackStack() }
+    val homeScroll = rememberScrollState()
+    val historyListState = rememberLazyListState()
+    val settingsScroll = rememberScrollState()
+    val bottomTabs = remember(homeScroll, historyListState, settingsScroll) {
+        listOf(
+            BottomTab(HomeRoute, BottomTabItem("Главная", BottomTabIcon.Home), homeScroll) {
+                homeScroll.animateScrollTo(0)
+            },
+            BottomTab(HistoryRoute, BottomTabItem("История", BottomTabIcon.History), historyListState) {
+                historyListState.animateScrollToItem(0)
+            },
+            BottomTab(SettingsRoute, BottomTabItem("Настройки", BottomTabIcon.Settings), settingsScroll) {
+                settingsScroll.animateScrollTo(0)
+            },
+        )
+    }
+    val scope = rememberCoroutineScope()
     UpdateInstallerEffect(container.updates, container.updateInstaller) {
-        val destination = selected
-        destination?.hasRoute<SettingsRoute>() == true || destination?.hasRoute<EditorSettingsRoute>() == true
+        selected?.hasRoute<SettingsRoute>() == true
     }
 
-    Scaffold(
-        modifier = Modifier.imePadding(),
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            if (bottomTabs.any { selected?.hasRoute(it.route::class) == true }) {
-                TabBar(selected, nav::selectTab)
+    val currentOnConsumeDeepLink by rememberUpdatedState(onConsumeDeepLink)
+    val graphReady = selected != null
+    LaunchedEffect(deepLink, graphReady) {
+        val link = deepLink ?: return@LaunchedEffect
+        if (!graphReady) return@LaunchedEffect
+        container.activeWorkout.open(link.workoutId)
+        link.exerciseId?.let { container.activeWorkout.focusExerciseById(link.workoutId, it) }
+        val alreadyOnWorkout = nav.currentBackStackEntry?.destination?.hasRoute<WorkoutRoute>() == true
+        if (!alreadyOnWorkout) {
+            nav.navigate(WorkoutRoute(link.workoutId)) {
+                popUpTo<HomeRoute> { inclusive = false }
+                launchSingleTop = true
             }
-        },
-    ) { padding ->
+        }
+        currentOnConsumeDeepLink(link)
+    }
+
+    val windowPadding = ScaffoldDefaults.contentWindowInsets.exclude(WindowInsets.ime).asPaddingValues()
+    Box(
+        Modifier.fillMaxSize()
+            .imePadding()
+            .padding(windowPadding),
+    ) {
         NavHost(
             navController = nav,
             startDestination = HomeRoute,
-            modifier = Modifier.padding(padding),
+            modifier = Modifier.fillMaxSize(),
             enterTransition = { EnterTransition.None },
             exitTransition = { ExitTransition.None },
         ) {
             composable<HomeRoute> {
-                val home = viewModel { HomeViewModel(container.programs, container.workouts, container.activeWorkout::clear) }
+                val home = viewModel {
+                    HomeViewModel(
+                        programs = container.programs,
+                        workouts = container.workouts,
+                        activeWorkout = container.activeWorkout,
+                        preferencesStore = container.workoutPreferences,
+                        onWorkoutCancelled = container.activeWorkout::clear,
+                    )
+                }
                 HomeScreen(
                     viewModel = home,
                     onCreateProgram = { nav.navigate(ProgramEditorGraph()) },
                     onPrograms = { nav.navigate(ProgramsRoute) },
                     onWorkout = { nav.navigate(WorkoutRoute(it)) },
+                    scrollState = homeScroll,
+                    bottomContentPadding = BottomBarContentPadding,
                 )
             }
             composable<ProgramsRoute> {
-                val programs = viewModel { ProgramsViewModel(container.programs) }
+                val programs = viewModel { ProgramsViewModel(container.programs, container.workouts) }
                 ProgramsScreen(
                     viewModel = programs,
                     onBack = back,
                     onCreate = { nav.navigate(ProgramEditorGraph()) },
-                    onDetails = { nav.navigate(ProgramDetailsRoute(it)) },
+                    onOpenProgram = { nav.navigate(ProgramEditorGraph(it)) },
                     onSelected = { nav.popBackStack<HomeRoute>(inclusive = false) },
                 )
-            }
-            composable<ProgramDetailsRoute> { entry ->
-                val id = entry.toRoute<ProgramDetailsRoute>().programId
-                val details = viewModel { ProgramDetailsViewModel(id, container.programs) }
-                ProgramDetailsScreen(id, details, back) { nav.navigate(ProgramEditorGraph(it.id)) }
             }
             navigation<ProgramEditorGraph>(startDestination = ProgramEditorRoute) {
                 composable<ProgramEditorRoute> { entry ->
@@ -164,30 +225,81 @@ internal fun FittyNavigation(container: AppContainer) {
                         dayId = dayId,
                         onMissingDay = { nav.popBackStack<ProgramEditorRoute>(inclusive = false) },
                         onBack = back,
-                        onSettings = { nav.navigate(EditorSettingsRoute) },
                         onPickExercise = { replaceId -> nav.navigate(PickExerciseRoute(dayId, replaceId)) },
                     )
                 }
                 composable<PickExerciseRoute> { entry ->
                     val (dayId, replaceId) = entry.toRoute<PickExerciseRoute>()
                     val editor = programEditor(nav, entry, container)
+                    val editorState by editor.uiState.collectAsStateWithLifecycle()
+                    val day = remember(editorState.days, dayId) {
+                        editorState.days.find { it.id == dayId }
+                    }
+                    val replaceSlot = remember(day, replaceId) {
+                        replaceId?.let { id -> day?.exercises?.find { it.id == id } }
+                    }
+                    val inDayExerciseIds = remember(day, replaceId) {
+                        day?.exercises
+                            ?.filter { replaceId == null || it.id != replaceId }
+                            ?.mapNotNull { it.catalogExerciseId }
+                            ?.toSet()
+                            .orEmpty()
+                    }
                     val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
                     val select: (CatalogExercise) -> Unit = { nav.pickExercise(editor, dayId, replaceId, it) }
+                    val mode = if (replaceId != null) {
+                        ExerciseCatalogMode.DayReplace(
+                            currentExerciseName = replaceSlot?.name.orEmpty(),
+                            excludeCatalogExerciseId = replaceSlot?.catalogExerciseId,
+                            inDayExerciseIds = inDayExerciseIds,
+                        )
+                    } else {
+                        ExerciseCatalogMode.DayPick(inDayExerciseIds = inDayExerciseIds)
+                    }
                     ExerciseCatalogScreen(
                         viewModel = catalog,
                         onBack = back,
                         onOpenExercise = { nav.navigate(PickExerciseCardRoute(dayId, replaceId, it)) },
-                        onSelect = select.takeIf { replaceId == null },
+                        mode = mode,
+                        onSelect = select,
                         onCreate = { nav.navigate(CreateExerciseRoute(dayId, it, replaceId)) },
                     )
                 }
                 composable<PickExerciseCardRoute> { entry ->
                     val (dayId, replaceId, exerciseId) = entry.toRoute<PickExerciseCardRoute>()
                     val editor = programEditor(nav, entry, container)
-                    val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
-                    CatalogCard(catalog, exerciseId, back, replacing = replaceId != null, onSelect = {
-                        nav.pickExercise(editor, dayId, replaceId, it)
-                    })
+                    val editorState by editor.uiState.collectAsStateWithLifecycle()
+                    val day = remember(editorState.days, dayId) {
+                        editorState.days.find { it.id == dayId }
+                    }
+                    val replaceSlot = remember(day, replaceId) {
+                        replaceId?.let { id -> day?.exercises?.find { it.id == id } }
+                    }
+                    val alreadyInDay = remember(day, replaceId, exerciseId) {
+                        day?.exercises
+                            ?.any { (replaceId == null || it.id != replaceId) && it.catalogExerciseId == exerciseId } == true
+                    }
+                    val card = viewModel { ExerciseCardViewModel(exerciseId, container.catalog) }
+                    val mode = if (replaceId != null) {
+                        val preview = replaceSlot?.let { slot ->
+                            DayReplacePreview(
+                                sourceType = slot.type,
+                                sourceSummary = formatRecommendation(slot.heavyValidation.sets.value, slot.goal),
+                                sourceHeavySets = slot.heavyValidation.sets.value,
+                                alternatingWeeks = editorState.alternatingWeeks,
+                                lightWeekRule = editorState.lightWeekRule,
+                            )
+                        }
+                        ExerciseCardMode.DayReplace(alreadyInDay = alreadyInDay, preview = preview)
+                    } else {
+                        ExerciseCardMode.DayPick(alreadyInDay = alreadyInDay)
+                    }
+                    ExerciseCardScreen(
+                        viewModel = card,
+                        mode = mode,
+                        onBack = back,
+                        onSelect = { nav.pickExercise(editor, dayId, replaceId, it) },
+                    )
                 }
                 composable<CreateExerciseRoute> { entry ->
                     val route = entry.toRoute<CreateExerciseRoute>()
@@ -202,31 +314,124 @@ internal fun FittyNavigation(container: AppContainer) {
                             }
                         }
                     }
-                    ExerciseEditorDestination(exercise, back) {
-                        nav.pickExercise(editor, route.dayId, route.replaceId, it)
+                    val submitMode = if (route.replaceId != null) {
+                        ExerciseEditorSubmitMode.CreateForDayReplace
+                    } else {
+                        ExerciseEditorSubmitMode.CreateForDayPick
                     }
-                }
-                composable<EditorSettingsRoute> { entry ->
-                    val editor = programEditor(nav, entry, container)
-                    SettingsScreen(container.updates, back, { nav.navigate(BrowseCatalogRoute) }) {
-                        container.updates.startUpdate(editor.uiState.value.hasChanges)
+                    ExerciseEditorDestination(exercise, submitMode, back) {
+                        nav.pickExercise(editor, route.dayId, route.replaceId, it)
                     }
                 }
             }
             composable<WorkoutRoute> { entry ->
                 val id = entry.toRoute<WorkoutRoute>().workoutId
-                WorkoutScreen(id, container.activeWorkout, back) {
-                    if (nav.currentBackStackEntry == entry) {
-                        nav.popBackStack()
-                        nav.selectTab(HistoryRoute)
-                        nav.popBackStack<HistoryRoute>(inclusive = false)
-                        nav.navigate(WorkoutDetailsRoute(id))
+                WorkoutScreen(
+                    id = id,
+                    activeWorkout = container.activeWorkout,
+                    onBack = back,
+                    onOpenReplacement = { exerciseId -> nav.navigate(WorkoutReplaceRoute(id, exerciseId)) },
+                    onFinished = {
+                        if (nav.currentBackStackEntry == entry) {
+                            nav.navigate(WorkoutSummaryRoute(id)) {
+                                popUpTo(WorkoutRoute(id)) { inclusive = true }
+                            }
+                        }
+                    },
+                    catalog = container.catalog,
+                )
+            }
+            composable<WorkoutSummaryRoute> { entry ->
+                val id = entry.toRoute<WorkoutSummaryRoute>().workoutId
+                val summary = viewModel { WorkoutSummaryViewModel(id, container.workouts) }
+                WorkoutSummaryScreen(
+                    viewModel = summary,
+                    onDone = { nav.popBackStack<HomeRoute>(inclusive = false) },
+                )
+            }
+            composable<WorkoutReplaceRoute> { entry ->
+                val (workoutId, exerciseId) = entry.toRoute<WorkoutReplaceRoute>()
+                LaunchedEffect(container.activeWorkout, workoutId) { container.activeWorkout.open(workoutId) }
+                val workoutState by container.activeWorkout.uiState.collectAsStateWithLifecycle()
+                val session = workoutState.session?.takeIf { it.summary.id == workoutId }
+                val slot = remember(session, exerciseId) {
+                    session?.exercises?.find { it.id == exerciseId }
+                }
+                val unavailable = workoutState.sessionLoaded && (
+                    session == null ||
+                        session.summary.finishedAtMillis != null ||
+                        slot == null ||
+                        slot.sets.isNotEmpty()
+                    )
+                var exited by remember { mutableStateOf(false) }
+                LaunchedEffect(unavailable) {
+                    if (unavailable && !exited) {
+                        exited = true
+                        nav.popBackStack(WorkoutRoute(workoutId), inclusive = false)
                     }
                 }
+                if (session == null || slot == null) {
+                    CircularProgressIndicator()
+                    return@composable
+                }
+                val inWorkoutExerciseIds = remember(session, exerciseId) {
+                    session.exercises
+                        .filter { it.id != exerciseId }
+                        .mapNotNull { it.catalogExerciseId }
+                        .toSet()
+                }
+                val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
+                val mode = ExerciseCatalogMode.WorkoutReplace(
+                    currentExerciseName = slot.name,
+                    currentExerciseType = slot.type,
+                    excludeCatalogExerciseId = slot.catalogExerciseId,
+                    inWorkoutExerciseIds = inWorkoutExerciseIds,
+                    originalExerciseName = slot.originalExercise?.name,
+                )
+                ExerciseCatalogScreen(
+                    viewModel = catalog,
+                    onBack = back,
+                    onOpenExercise = { catalogExerciseId ->
+                        nav.navigate(WorkoutReplaceCardRoute(workoutId, exerciseId, catalogExerciseId))
+                    },
+                    mode = mode,
+                    onSelect = { chosen ->
+                        container.activeWorkout.replaceExercise(exerciseId, chosen)
+                        nav.popBackStack(WorkoutRoute(workoutId), inclusive = false)
+                    },
+                    onRevertOriginal = slot.originalExercise?.let {
+                        {
+                            container.activeWorkout.revertExercise(exerciseId)
+                            nav.popBackStack(WorkoutRoute(workoutId), inclusive = false)
+                        }
+                    },
+                )
+            }
+            composable<WorkoutReplaceCardRoute> { entry ->
+                val (workoutId, exerciseId, catalogExerciseId) = entry.toRoute<WorkoutReplaceCardRoute>()
+                val workoutState by container.activeWorkout.uiState.collectAsStateWithLifecycle()
+                val session = workoutState.session?.takeIf { it.summary.id == workoutId }
+                val alreadyInWorkout = remember(session, exerciseId, catalogExerciseId) {
+                    session?.exercises?.any {
+                        it.id != exerciseId && it.catalogExerciseId == catalogExerciseId
+                    } == true
+                }
+                val card = viewModel { ExerciseCardViewModel(catalogExerciseId, container.catalog) }
+                ExerciseCardScreen(
+                    viewModel = card,
+                    mode = ExerciseCardMode.WorkoutReplace(alreadyInWorkout = alreadyInWorkout),
+                    onBack = back,
+                    onSelect = { chosen ->
+                        container.activeWorkout.replaceExercise(exerciseId, chosen)
+                        nav.popBackStack(WorkoutRoute(workoutId), inclusive = false)
+                    },
+                )
             }
             composable<HistoryRoute> {
                 val history = viewModel { HistoryViewModel(container.workouts) }
-                HistoryScreen(history) { nav.navigate(WorkoutDetailsRoute(it)) }
+                HistoryScreen(history, listState = historyListState, bottomContentPadding = BottomBarContentPadding) {
+                    nav.navigate(WorkoutDetailsRoute(it))
+                }
             }
             composable<WorkoutDetailsRoute> { entry ->
                 val id = entry.toRoute<WorkoutDetailsRoute>().workoutId
@@ -234,18 +439,60 @@ internal fun FittyNavigation(container: AppContainer) {
                 WorkoutDetailsScreen(id, details, back)
             }
             composable<SettingsRoute> {
-                SettingsScreen(container.updates, null, { nav.navigate(BrowseCatalogRoute) }) {
-                    container.updates.startUpdate(hasUnsavedInput = false)
+                val settings = viewModel {
+                    SettingsViewModel(
+                        container.workoutPreferences,
+                        container.updates,
+                        container.timerSignalPlayer,
+                    )
                 }
+                SettingsScreen(
+                    viewModel = settings,
+                    onBrowseExercises = { nav.navigate(BrowseCatalogRoute) },
+                    scrollState = settingsScroll,
+                    bottomContentPadding = BottomBarContentPadding,
+                )
             }
             composable<BrowseCatalogRoute> {
                 val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
-                ExerciseCatalogScreen(catalog, back, onOpenExercise = { nav.navigate(ExerciseCardRoute(it)) })
+                ExerciseCatalogScreen(
+                    viewModel = catalog,
+                    onBack = back,
+                    onOpenExercise = { nav.navigate(ExerciseCardRoute(it)) },
+                    onCreate = { nav.navigate(CreateCatalogExerciseRoute(it)) },
+                )
+            }
+            composable<CreateCatalogExerciseRoute> { entry ->
+                val route = entry.toRoute<CreateCatalogExerciseRoute>()
+                val exercise = viewModel { ExerciseEditorViewModel(container.catalog) }
+                LaunchedEffect(entry) {
+                    if (exercise.uiState.value.draft == null) {
+                        if (entry.savedStateHandle.get<Boolean>(EDITOR_OPENED) == true) nav.popBackStack()
+                        else {
+                            exercise.open(route.name)
+                            entry.savedStateHandle[EDITOR_OPENED] = true
+                        }
+                    }
+                }
+                ExerciseEditorDestination(
+                    editor = exercise,
+                    submitMode = ExerciseEditorSubmitMode.CreateFromCatalog,
+                    onBack = back,
+                ) { saved ->
+                    nav.navigate(ExerciseCardRoute(saved.id)) {
+                        popUpTo<CreateCatalogExerciseRoute> { inclusive = true }
+                    }
+                }
             }
             composable<ExerciseCardRoute> { entry ->
                 val id = entry.toRoute<ExerciseCardRoute>().exerciseId
-                val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
-                CatalogCard(catalog, id, back, onEdit = { nav.navigate(EditExerciseRoute(it.id)) })
+                val card = viewModel { ExerciseCardViewModel(id, container.catalog) }
+                ExerciseCardScreen(
+                    viewModel = card,
+                    mode = ExerciseCardMode.SettingsBrowse,
+                    onBack = back,
+                    onEdit = { nav.navigate(EditExerciseRoute(it.id)) },
+                )
             }
             composable<EditExerciseRoute> { entry ->
                 val id = entry.toRoute<EditExerciseRoute>().exerciseId
@@ -260,7 +507,24 @@ internal fun FittyNavigation(container: AppContainer) {
                         entry.savedStateHandle[EDITOR_OPENED] = true
                     }
                 }
-                ExerciseEditorDestination(exercise, back) { nav.popBackStack() }
+                ExerciseEditorDestination(exercise, ExerciseEditorSubmitMode.Edit, back) { nav.popBackStack() }
+            }
+        }
+
+        val selectedTabIndex = bottomTabs.indexOfFirst { selected?.hasRoute(it.route::class) == true }
+        val activeTab = bottomTabs.getOrNull(selectedTabIndex)
+        if (activeTab != null) {
+            FittyBottomBar(
+                items = bottomTabs.map { it.item },
+                selectedIndex = selectedTabIndex,
+                scrollState = activeTab.scrollState,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) { index ->
+                if (index != selectedTabIndex) {
+                    nav.selectTab(bottomTabs[index].route)
+                } else if (activeTab.scrollState.canScrollBackward) {
+                    scope.launch { activeTab.scrollToTop() }
+                }
             }
         }
     }
@@ -295,10 +559,10 @@ private fun programEditor(
 ): ProgramEditorViewModel {
     val parent = remember(entry) { nav.getBackStackEntry<ProgramEditorGraph>() }
     val editor = viewModel<ProgramEditorViewModel>(viewModelStoreOwner = parent) {
-        ProgramEditorViewModel(container.programs, ::elapsedRealtime)
+        ProgramEditorViewModel(container.programs, ::elapsedRealtime, container.workouts)
     }
     LaunchedEffect(entry) {
-        if (editor.uiState.value.editing) return@LaunchedEffect
+        if (editor.isEditing) return@LaunchedEffect
         val id = parent.toRoute<ProgramEditorGraph>().programId
         val wasOpened = parent.savedStateHandle.get<Boolean>(EDITOR_OPENED) == true
         val program = if (id == null || wasOpened) null else container.programs.observeProgram(id).first()
@@ -329,18 +593,22 @@ private fun ProgramEditorDestination(editor: ProgramEditorViewModel, nav: NavHos
     }
     BackHandler(onBack = back)
     if (confirmDiscard) {
-        AlertDialog(
-            onDismissRequest = { confirmDiscard = false },
-            title = { Text("Выйти без сохранения?") },
-            confirmButton = { TextButton(onClick = exit) { Text("Выйти") } },
-            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Продолжить редактирование") } },
+        FittyConfirmationSheet(
+            title = "Выйти без сохранения?",
+            confirmLabel = "Выйти без сохранения",
+            dismissLabel = "Остаться в редакторе",
+            onConfirm = {
+                editor.dismissDayUndo()
+                exit()
+            },
+            onDismiss = { confirmDiscard = false },
+            destructive = true,
         )
     }
     ProgramEditorScreen(
         viewModel = editor,
         onBack = back,
         onEditDay = { nav.navigate(DayEditorRoute(it)) },
-        onSettings = { nav.navigate(EditorSettingsRoute) },
         onSaved = exit,
     )
 }
@@ -348,61 +616,13 @@ private fun ProgramEditorDestination(editor: ProgramEditorViewModel, nav: NavHos
 @Composable
 private fun ExerciseEditorDestination(
     editor: ExerciseEditorViewModel,
+    submitMode: ExerciseEditorSubmitMode,
     onBack: () -> Unit,
     onSaved: (CatalogExercise) -> Unit,
 ) {
     val state by editor.uiState.collectAsStateWithLifecycle()
-    val back = { if (editor.uiState.value.draft?.saving != true) onBack() }
-    BackHandler(onBack = back)
     UiEventEffect(state.pendingEvent, editor::consumeEvent) { event ->
         if (event is ExerciseEditorEvent.Saved) onSaved(event.exercise)
     }
-    ExerciseEditorScreen(editor, back)
-}
-
-@Composable
-private fun CatalogCard(
-    catalog: ExerciseCatalogViewModel,
-    id: String,
-    onBack: () -> Unit,
-    replacing: Boolean = false,
-    onSelect: ((CatalogExercise) -> Unit)? = null,
-    onEdit: ((CatalogExercise) -> Unit)? = null,
-) {
-    val state by catalog.uiState.collectAsStateWithLifecycle()
-    val exercises = state.exercises
-    val exercise = exercises?.find { it.id == id }
-    LaunchedEffect(exercises != null, exercise != null) {
-        if (exercises != null && exercise == null) onBack()
-    }
-    if (exercise == null) {
-        CircularProgressIndicator()
-        return
-    }
-    ExerciseCardContent(
-        exercise,
-        onBack = onBack,
-        selectionLabel = if (replacing) "Заменить упражнение" else "Добавить упражнение",
-        onSelect = onSelect?.let { { it(exercise) } },
-        onEdit = onEdit?.takeIf { exercise.isCustom }?.let { { it(exercise) } },
-    )
-}
-
-@Composable
-private fun TabBar(selected: NavDestination?, onSelect: (TabRoute) -> Unit) {
-    NavigationBar(
-        modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(26.dp)),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        windowInsets = WindowInsets(0, 0, 0, 0),
-    ) {
-        bottomTabs.forEach { tab ->
-            NavigationBarItem(
-                selected = selected?.hasRoute(tab.route::class) == true,
-                onClick = { onSelect(tab.route) },
-                label = { Text(tab.label) },
-                icon = { FittyGlyph(tab.icon) },
-            )
-        }
-    }
+    ExerciseEditorScreen(editor, onBack, submitMode = submitMode)
 }

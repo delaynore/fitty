@@ -15,12 +15,15 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.restoreGoal
+import com.delaynore.fitty.domain.LightWeekRule
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "training_programs")
 internal data class TrainingProgramEntity(
     val name: String,
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(defaultValue = "0") val alternatingWeeks: Boolean = false,
+    @ColumnInfo(defaultValue = "'EASIER_SETS'") val lightWeekRule: LightWeekRule = LightWeekRule.EASIER_SETS,
 )
 
 @Entity(
@@ -37,6 +40,7 @@ internal data class TrainingDayEntity(
     val programId: Long,
     val name: String,
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(defaultValue = "0") val position: Int = 0,
 )
 
 @Entity(
@@ -60,10 +64,31 @@ internal data class TrainingExerciseEntity(
     @ColumnInfo(defaultValue = "'WEIGHT_AND_REPS'") val type: ExerciseType = ExerciseType.WEIGHT_AND_REPS,
     val recommendedDurationSeconds: Int? = null,
     val recommendedDistanceMeters: Double? = null,
+    @ColumnInfo(defaultValue = "1") val progressionEnabled: Boolean = true,
+    val recommendedRepetitionsMax: Int? = null,
+    @ColumnInfo(defaultValue = "0") val lightManualOverride: Boolean = false,
+    val lightRecommendedSets: Int? = null,
+    val lightRecommendedRepetitions: Int? = null,
+    val lightRecommendedRepetitionsMax: Int? = null,
+    val lightRecommendedDurationSeconds: Int? = null,
+    val lightRecommendedDistanceMeters: Double? = null,
 )
 
 internal val TrainingExerciseEntity.goal
-    get() = type.restoreGoal(recommendedRepetitions, recommendedDurationSeconds, recommendedDistanceMeters)
+    get() = type.restoreGoal(
+        repetitions = recommendedRepetitions,
+        seconds = recommendedDurationSeconds,
+        meters = recommendedDistanceMeters,
+        repetitionsMax = recommendedRepetitionsMax,
+    )
+
+internal val TrainingExerciseEntity.lightGoal
+    get() = type.restoreGoal(
+        repetitions = lightRecommendedRepetitions,
+        seconds = lightRecommendedDurationSeconds,
+        meters = lightRecommendedDistanceMeters,
+        repetitionsMax = lightRecommendedRepetitionsMax,
+    )
 
 @Entity(
     tableName = "home_program",
@@ -96,9 +121,22 @@ internal data class StoredTrainingProgram(
     val days: List<StoredTrainingDay>,
 )
 
+// Migrated days all have position 0. Their IDs preserve the original order.
+internal fun List<StoredTrainingDay>.orderedDays() =
+    sortedWith(compareBy({ it.day.position }, { it.day.id }))
+
 internal data class StoredProgramSelection(
     @Embedded val program: TrainingProgramEntity,
+    @Relation(entity = TrainingDayEntity::class, parentColumn = "id", entityColumn = "programId")
+    val days: List<StoredTrainingDay>,
     val selected: Boolean,
+)
+
+internal data class StoredExerciseProgramUsage(
+    val programId: Long,
+    val programName: String,
+    val dayId: Long,
+    val dayName: String,
 )
 
 @Dao
@@ -107,6 +145,7 @@ internal interface ProgramDao {
     @Query("SELECT training_programs.* FROM training_programs JOIN home_program ON home_program.programId = training_programs.id WHERE home_program.id = 0")
     fun observeHomeProgram(): Flow<StoredTrainingProgram?>
 
+    @Transaction
     @Query("SELECT *, id = COALESCE((SELECT programId FROM home_program WHERE id = 0), 0) AS selected FROM training_programs ORDER BY id")
     fun observePrograms(): Flow<List<StoredProgramSelection>>
 
@@ -120,6 +159,12 @@ internal interface ProgramDao {
 
     @Query("SELECT programId FROM home_program WHERE id = 0")
     suspend fun homeProgramId(): Long?
+
+    @Query("SELECT COUNT(*) FROM training_programs")
+    suspend fun programCount(): Int
+
+    @Query("SELECT id FROM training_programs ORDER BY id LIMIT 1")
+    suspend fun firstProgramId(): Long?
 
     @Transaction
     @Query("SELECT * FROM training_days WHERE id = :dayId")
@@ -137,9 +182,31 @@ internal interface ProgramDao {
     @Update suspend fun updateDay(day: TrainingDayEntity)
     @Update suspend fun updateExercise(exercise: TrainingExerciseEntity)
 
+    @Query("DELETE FROM training_programs WHERE id = :programId")
+    suspend fun deleteProgram(programId: Long)
+
     @Query("DELETE FROM training_days WHERE id IN (:ids)")
     suspend fun deleteDays(ids: List<Long>)
 
     @Query("DELETE FROM training_exercises WHERE id IN (:ids)")
     suspend fun deleteExercises(ids: List<Long>)
+
+    @Query("UPDATE training_exercises SET name = :name WHERE catalogExerciseId = :exerciseId")
+    suspend fun renameCatalogExercise(exerciseId: String, name: String)
+
+    @Query(
+        """
+        SELECT DISTINCT
+            training_programs.id AS programId,
+            training_programs.name AS programName,
+            training_days.id AS dayId,
+            training_days.name AS dayName
+        FROM training_exercises
+        JOIN training_days ON training_days.id = training_exercises.dayId
+        JOIN training_programs ON training_programs.id = training_days.programId
+        WHERE training_exercises.catalogExerciseId = :exerciseId
+        ORDER BY training_programs.id, training_days.position, training_days.id
+        """,
+    )
+    suspend fun exerciseProgramUsages(exerciseId: String): List<StoredExerciseProgramUsage>
 }

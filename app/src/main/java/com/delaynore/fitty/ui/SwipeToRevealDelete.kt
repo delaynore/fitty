@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -41,7 +40,7 @@ internal fun SwipeToRevealDelete(
     val revealWidth = 64.dp
     val revealPx = with(LocalDensity.current) { revealWidth.toPx() }
     var offsetPx by remember { mutableFloatStateOf(0f) }
-    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))) {
+    Box(modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)) {
         if (offsetPx > 0f) {
             Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterStart) {
                 DeleteIconButton(description, onClick = onDelete, modifier = Modifier.width(revealWidth))

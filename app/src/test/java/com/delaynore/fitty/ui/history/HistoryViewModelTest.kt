@@ -7,8 +7,8 @@ import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.HistorySetDraft
 import com.delaynore.fitty.domain.SetInputErrors
-import com.delaynore.fitty.domain.toInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -40,19 +40,17 @@ class HistoryViewModelTest {
             runCurrent()
             val set = viewModel.uiState.value.details?.workout?.exercises?.single()?.sets?.single()
                 ?: error("Expected the completed set")
-            val input = set.result.toInput()
+            val input = HistorySetDraft.from(set.result)
             val invalid = input.copy(weight = "62,50001", measure = "0")
             viewModel.openSetEditor(set.id)
             viewModel.saveSet(set, invalid)
             runCurrent()
             assertEquals(set.id, viewModel.uiState.value.editingSetId)
-            assertEquals(SetInputErrors("Введи вес, например 62,5", "Целое число от 1"), viewModel.uiState.value.setErrors)
+            assertEquals(SetInputErrors("Введи вес, например 62,5", "Целое число от 1"), invalid.errors())
             assertEquals(set, viewModel.uiState.value.details?.workout?.exercises?.single()?.sets?.single())
 
             val corrected = input.copy(weight = "62,5", measure = "7")
-            viewModel.changeSetInput(corrected)
-            runCurrent()
-            assertEquals(SetInputErrors(), viewModel.uiState.value.setErrors)
+            assertEquals(SetInputErrors(), corrected.errors())
             viewModel.saveSet(set, corrected)
             runCurrent()
             assertNull(viewModel.uiState.value.editingSetId)
@@ -69,7 +67,7 @@ class HistoryViewModelTest {
     }
 }
 
-internal suspend fun completedWorkout(): Pair<FakeWorkoutsRepository, Long> {
+internal suspend fun completedWorkout(vararg additionalResults: SetResult.WeightAndReps): Pair<FakeWorkoutsRepository, Long> {
     val session = WorkoutSession(
         WorkoutSummary(0, "Strength", "Day A", null),
         listOf(WorkoutExercise(1, "Bench press", emptyList())),
@@ -77,6 +75,9 @@ internal suspend fun completedWorkout(): Pair<FakeWorkoutsRepository, Long> {
     val repository = FakeWorkoutsRepository(mapOf(1L to session))
     val id = requireNotNull(repository.startWorkout(1L))
     check(repository.logSet(id, session.exercises.single(), LoggedSet(1, SetResult.WeightAndReps(60.0, 6))))
+    additionalResults.forEachIndexed { index, result ->
+        check(repository.logSet(id, session.exercises.single(), LoggedSet(index + 2, result)))
+    }
     check(repository.finishWorkout(id))
     return repository to id
 }

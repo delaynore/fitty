@@ -1,11 +1,15 @@
 package com.delaynore.fitty
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.data.programs.TrainingDay
@@ -42,7 +46,7 @@ class WorkoutHistoryNavigationTest {
         runBlocking { assertTrue(application.appContainer(null).workouts.finishWorkout(id)) }
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            compose.onNodeWithText("История").performClick()
+            compose.onNodeWithContentDescription("История").performClick()
             compose.awaitText("День А")
             compose.onNodeWithText("День А").performClick()
             compose.awaitText("60,5 кг × 8")
@@ -57,17 +61,51 @@ class WorkoutHistoryNavigationTest {
     }
 
     @Test
+    fun historyPreservesScrollOnBackFromDetailsAndScrollsToTopOnActiveTabRetap() {
+        val completedIds = createCompletedWorkouts(count = 14)
+        val oldestId = completedIds.first()
+        val newestId = completedIds.last()
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.onNodeWithContentDescription("История").performClick()
+            compose.awaitText("День 14")
+
+            compose.onNodeWithTag("history-feed-list")
+                .performScrollToNode(hasTestTag("history-card-$oldestId"))
+            compose.onNodeWithText("День 1").assertIsDisplayed()
+            compose.onNodeWithText("День 14").assertDoesNotExist()
+
+            compose.onNodeWithTag("history-card-$oldestId").performClick()
+            compose.awaitText("60,5 кг × 8")
+            compose.onNodeWithTag("bottom-nav-bar").assertDoesNotExist()
+
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
+            compose.awaitText("День 1")
+            compose.onNodeWithText("День 1").assertIsDisplayed()
+            compose.onNodeWithText("День 14").assertDoesNotExist()
+
+            // Re-tap active History tab in bottom nav bar to scroll smoothly to top
+            compose.onNodeWithContentDescription("История").performClick()
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasTestTag("history-card-$newestId")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("День 14").assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun cancellingWorkoutRequiresConfirmationAndReturnsToTheTrainingDay() {
         createWorkout()
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.awaitText("Записано подходов: 1")
-            compose.onNodeWithText("Отменить тренировку").performClick()
+            compose.awaitText("1 подход")
+            compose.onNodeWithText("Отменить").performClick()
             compose.onNodeWithText("Отменить тренировку?").assertIsDisplayed()
             compose.onNodeWithText("Оставить тренировку").performClick()
             compose.onNodeWithText("Продолжить тренировку").assertIsDisplayed()
 
-            compose.onNodeWithText("Отменить тренировку").performClick()
             compose.onNodeWithText("Отменить").performClick()
+            compose.onNodeWithText("Отменить тренировку").performClick()
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose.onAllNodes(hasText("Начать тренировку") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             }
@@ -85,5 +123,21 @@ class WorkoutHistoryNavigationTest {
         val exercise = requireNotNull(container.workouts.observeWorkout(workoutId).first()).exercises.single()
         assertTrue(container.workouts.logSet(workoutId, exercise, LoggedSet(1, SetResult.WeightAndReps(60.5, 8))))
         workoutId
+    }
+
+    private fun createCompletedWorkouts(count: Int): List<Long> = runBlocking {
+        val container = application.appContainer(null)
+        val days = (1..count).map { index ->
+            TrainingDay(0, "День $index", listOf(TrainingExercise(0, "Жим штанги лёжа", null, null)))
+        }
+        container.programs.saveProgram(TrainingProgram(0, "Силовая", days))
+        val savedDays = requireNotNull(container.programs.homeProgram.first()).days
+        savedDays.map { day ->
+            val workoutId = requireNotNull(container.workouts.startWorkout(day.id))
+            val exercise = requireNotNull(container.workouts.observeWorkout(workoutId).first()).exercises.single()
+            assertTrue(container.workouts.logSet(workoutId, exercise, LoggedSet(1, SetResult.WeightAndReps(60.5, 8))))
+            assertTrue(container.workouts.finishWorkout(workoutId))
+            workoutId
+        }
     }
 }

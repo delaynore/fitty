@@ -12,6 +12,8 @@ Once these rules justify a Compose test, use [Compose UI testing patterns](../.a
 
 Set up JDK 21 and the Android SDK as described below. Gradle and the Kotlin toolchain use JDK 21 and target Java 17 bytecode for app code. If your Windows shell defaults to an older Java runtime, set `$env:JAVA_HOME` to your JDK 21 directory before invoking `.\gradlew.bat`.
 
+When working in a separate Git worktree on Windows, copy `local.properties` from the main checkout so Gradle finds the Android SDK. Before running `git worktree remove`, clear `app/build` (via `.\gradlew.bat clean` or `robocopy <emptyDir> <worktree> /MIR`) so nested Gradle output paths do not fail with `Filename too long` (`MAX_PATH`).
+
 From the repository root, run one JVM class while you work. This example reruns the Robolectric cursor test on API 36. A targeted run should take at most 15 seconds once Gradle is warm.
 
 ```powershell
@@ -21,7 +23,8 @@ From the repository root, run one JVM class while you work. This example reruns 
 Before handoff, run the JVM suite, build the app, run Android lint, and verify `git status` has no forgotten ADR or doc edits. Running `:app:testDebugUnitTest` separately from `:app:assembleDebug :app:assembleRelease :app:lintDebug` avoids long combined runs. (On Windows, file-backed Room/Robolectric tests may fail with `SQLiteCantOpenDatabaseException`; CI runs the full JVM suite on Linux.)
 
 ```powershell
-.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug
+.\gradlew.bat :app:testDebugUnitTest
+.\gradlew.bat :app:assembleDebug :app:assembleRelease :app:lintDebug
 ```
 
 Start a dedicated Android emulator with animations disabled. CI uses AOSP ATD API 36 on x86_64. Run the Smoke tests on the emulator by passing its serial to the script. The tests use a separate Room database and temporarily toggle airplane mode.
@@ -35,7 +38,9 @@ The script prints the test log path under `build/reports/android-device/`. It se
 
 The [Android checks workflow](../.github/workflows/android.yml) runs JVM tests, the debug build, the unsigned release build, Android lint, and the isolated Room migration tests on non-draft pull requests that change Android code, build files, or CI workflows. Draft pull requests skip all jobs and trigger automatically when marked ready for review; docs-only pull requests skip the Android jobs while keeping the required status checks clear. The four fast checks run in parallel and should finish within two minutes of workflow creation with warm caches. The migration job uses its own AOSP ATD emulator and does not add migration coverage to Smoke.
 
-The [Android Smoke workflow](../.github/workflows/android-smoke.yml) checks whether a non-draft PR into the default branch changes the Android app, its build, or its CI workflows (draft PRs skip all jobs until marked ready for review). Add the `android-smoke` label to run Smoke on the PR's current commit. With the label in place, a new commit gets its own run. The gate accepts a successful run for that same SHA and passes without Smoke for changes outside the Android app and build. For a release, run **Android Smoke** manually in Actions and select the release branch or tag. The emulator job should finish within four minutes of starting with warm caches. Its Gradle output and the `android-smoke-results` artifact contain the results.
+The [Android Smoke workflow](../.github/workflows/android-smoke.yml) gates non-draft PRs into the default branch. For changes to the Android app, build, or CI workflows, add the `android-smoke` label to run Smoke on the PR head. The gate accepts a successful emulator run for that same SHA.
+
+For a PR into `redesign/v2`, select the **PR head branch** when dispatching **Android Smoke** manually in Actions. Check that the run's head SHA matches the PR head SHA. For a release, dispatch Smoke on the release branch or tag. The emulator job should finish within four minutes of starting with warm caches. Its Gradle output and the `android-smoke-results` artifact contain the results.
 
 In GitHub, create the `android-smoke` label and require **Android Smoke gate** from GitHub Actions in the protection rule for the default branch. The gate handles the exemption for docs-only changes. The label and branch rule live in repository settings.
 
@@ -70,9 +75,11 @@ if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed' }
 
 For an update, compare the `Signer #1 certificate SHA-256 digest` with the previous signed APK. Check that `aapt` reports `com.delaynore.fitty`, the new `versionCode`, and the chosen `versionName`. [Android signing and verification](https://developer.android.com/tools/apksigner)
 
-Install the signed release APK and check navigation between Home, History, Settings, program details, and workout screens. Create a custom exercise and open it again from the exercise catalog. Start a workout and check both the exercise timer and rest timer, including returning to the workout after leaving the app.
+Install the signed release APK and check navigation between Home, History, Settings, My Programs, and workout screens. Create a custom exercise and open it again from the exercise catalog. Start a workout and check both the exercise timer and rest timer, including returning to the workout after leaving the app.
 
 ## Publish on GitHub
+
+For test builds from a feature or spec branch, run **Actions → Publish Test Prerelease** (`.github/workflows/prerelease.yml`) on that branch with `version_name` following `2.0.0-pre<step>(<n>)` (for example, `2.0.0-pre7(3)`) and leave `version_code` empty so the workflow auto-assigns `run_number + 100`.
 
 You can publish a stable release automatically from `master` using **Actions → Publish Stable Release → Run workflow** (requires `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, and optionally `RELEASE_KEY_ALIAS` in repository secrets), or manually:
 

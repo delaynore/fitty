@@ -16,7 +16,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.exercises.ExerciseType
-import com.delaynore.fitty.ui.FittyTheme
+import com.delaynore.fitty.ui.theme.FittyTheme
 import com.delaynore.fitty.ui.SetFields
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.ui.workout.WorkoutRowDrafts

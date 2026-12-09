@@ -1,0 +1,368 @@
+package com.delaynore.fitty.ui.history
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.domain.DistanceUnit
+import com.delaynore.fitty.domain.HistorySetDraft
+import com.delaynore.fitty.domain.formatHistoryExerciseTotal
+import com.delaynore.fitty.domain.formatQuickAdjustLabel
+import com.delaynore.fitty.ui.FittyGlyph
+import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyMetricText
+import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.FullWrapText
+import com.delaynore.fitty.ui.SET_WEIGHT_LABEL
+import com.delaynore.fitty.ui.measureLabel
+import com.delaynore.fitty.ui.measureTag
+import com.delaynore.fitty.ui.theme.FittyTheme
+
+@Composable
+internal fun HistorySetEditor(
+    exercise: WorkoutExercise,
+    set: LoggedSet,
+    lastSet: Boolean,
+    saving: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onClearError: () -> Unit,
+    onSave: (HistorySetDraft) -> Unit,
+    onDeleteSet: () -> Unit,
+    onDeleteWorkout: () -> Unit,
+) {
+    val initial = remember(set.id) { HistorySetDraft.from(set.result) }
+    var draft by rememberSaveable(stateSaver = listSaver(
+        save = { listOf(it.weight, it.measure, it.minutes, it.distanceUnit.name) },
+        restore = { initial.copy(weight = it[0], measure = it[1], minutes = it[2], distanceUnit = DistanceUnit.valueOf(it[3])) },
+    )) { mutableStateOf(initial) }
+    val result = draft.result()
+    val sets = exercise.sets.sortedBy { it.position }
+    val setNumber = sets.indexOfFirst { it.id == set.id } + 1
+    val projectedTotal = formatHistoryExerciseTotal(exercise.type, sets.map {
+        if (it.id == set.id && result != null) result else it.result
+    })
+
+    FittyModalSheet(onDismissRequest = onDismiss, dismissible = !saving) {
+        Column(
+            modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FullWrapText(
+                    text = exercise.name,
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text(
+                    "Подход $setNumber из ${sets.size}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            ExerciseTotalPreview(projectedTotal)
+            HistorySetFields(draft, enabled = !saving, onChange = {
+                draft = it(draft)
+                if (error != null) onClearError()
+            })
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            HistorySetActions(
+                lastSet = lastSet,
+                enabled = !saving,
+                saveEnabled = result != null,
+                onSave = { onSave(draft) },
+                onDeleteSet = onDeleteSet,
+                onDeleteWorkout = onDeleteWorkout,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExerciseTotalPreview(total: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Итог упражнения после правки",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FittyMetricText(
+                value = total.substringBeforeLast(' '),
+                unit = total.substringAfterLast(' ', ""),
+                modifier = Modifier.testTag("history-set-exercise-total"),
+                valueStyle = FittyTheme.typography.metric.copy(fontSize = 21.sp),
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistorySetFields(
+    draft: HistorySetDraft,
+    enabled: Boolean,
+    onChange: ((HistorySetDraft) -> HistorySetDraft) -> Unit,
+) {
+    val errors = draft.errors()
+    val measureTag = "history-set-${draft.type.measureTag}"
+    when (draft.type) {
+        ExerciseType.WEIGHT_AND_REPS, ExerciseType.REPS -> {
+            val weighted = draft.type == ExerciseType.WEIGHT_AND_REPS
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (weighted) {
+                    HistoryNumberInput(
+                        value = draft.weight, label = SET_WEIGHT_LABEL, error = errors.weight,
+                        enabled = enabled, keyboardType = KeyboardType.Decimal, tag = "history-set-weight",
+                        steps = listOf(-2.5, 2.5), modifier = Modifier.weight(1f),
+                        onChange = { text -> onChange { it.copy(weight = text) } },
+                        onStep = { delta -> onChange { it.adjustWeight(delta) } },
+                    )
+                }
+                HistoryNumberInput(
+                    value = draft.measure, label = draft.type.measureLabel, error = errors.measure,
+                    enabled = enabled, keyboardType = KeyboardType.Number, tag = measureTag,
+                    steps = if (weighted) listOf(-1.0, 1.0) else listOf(-2.0, -1.0, 1.0, 2.0),
+                    modifier = Modifier.weight(1f),
+                    onChange = { text -> onChange { it.copy(measure = text) } },
+                    onStep = { delta -> onChange { it.adjustRepetitions(delta.toInt()) } },
+                )
+            }
+        }
+        ExerciseType.DISTANCE -> {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                DistanceUnit.entries.forEachIndexed { index, unit ->
+                    SegmentedButton(
+                        selected = draft.distanceUnit == unit,
+                        onClick = { onChange { it.changeDistanceUnit(unit) } },
+                        enabled = enabled,
+                        shape = SegmentedButtonDefaults.itemShape(index, DistanceUnit.entries.size),
+                        icon = {},
+                    ) { Text(unit.label) }
+                }
+            }
+            HistoryNumberInput(
+                value = draft.measure, label = draft.type.measureLabel(draft.distanceUnit), error = errors.measure,
+                enabled = enabled, keyboardType = KeyboardType.Decimal, tag = measureTag,
+                steps = if (draft.distanceUnit == DistanceUnit.METERS) listOf(-10.0, -5.0, 5.0, 10.0)
+                else listOf(-0.5, -0.1, 0.1, 0.5),
+                onChange = { text -> onChange { it.copy(measure = text) } },
+                onStep = { delta -> onChange { it.adjustDistance(delta) } },
+            )
+        }
+        ExerciseType.DURATION -> {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                DurationStepper(
+                    label = "Минуты", value = draft.minutes, tag = "history-set-minutes", step = 1,
+                    enabled = enabled, invalid = errors.measure != null, modifier = Modifier.weight(1f),
+                    onChange = { text -> onChange { it.copy(minutes = text) } },
+                    onStep = { delta -> onChange { it.adjustDuration(delta * 60) } },
+                )
+                Text(":", modifier = Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
+                DurationStepper(
+                    label = "Секунды", value = draft.measure, tag = measureTag, step = 5,
+                    enabled = enabled, invalid = errors.measure != null, modifier = Modifier.weight(1f),
+                    onChange = { text -> onChange { it.copy(measure = text) } },
+                    onStep = { delta -> onChange { it.adjustDuration(delta) } },
+                )
+            }
+            errors.measure?.let { InputError(it) }
+        }
+    }
+}
+
+@Composable
+private fun HistoryNumberInput(
+    value: String,
+    label: String,
+    error: String?,
+    enabled: Boolean,
+    keyboardType: KeyboardType,
+    tag: String,
+    steps: List<Double>,
+    onChange: (String) -> Unit,
+    onStep: (Double) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            modifier = Modifier.fillMaxWidth().testTag(tag),
+            enabled = enabled,
+            isError = error != null,
+            singleLine = true,
+            label = { Text(label, maxLines = 1) },
+            textStyle = FittyTheme.typography.metric.copy(fontSize = 22.sp, textAlign = TextAlign.Center),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            steps.forEach { step ->
+                val stepLabel = formatQuickAdjustLabel(step)
+                OutlinedButton(
+                    onClick = { onStep(step) },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f).semantics { contentDescription = "$label, $stepLabel" },
+                    shape = MaterialTheme.shapes.small,
+                    contentPadding = PaddingValues(horizontal = 2.dp),
+                ) { Text(stepLabel, maxLines = 1, softWrap = false) }
+            }
+        }
+        error?.let { InputError(it) }
+    }
+}
+
+@Composable
+private fun DurationStepper(
+    label: String,
+    value: String,
+    tag: String,
+    step: Int,
+    enabled: Boolean,
+    invalid: Boolean,
+    modifier: Modifier,
+    onChange: (String) -> Unit,
+    onStep: (Int) -> Unit,
+) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.medium,
+            border = BorderStroke(1.dp, if (invalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { onStep(-step) }, enabled = enabled,
+                    modifier = Modifier.semantics { contentDescription = "$label, −$step" },
+                ) { Text("−", style = MaterialTheme.typography.titleMedium) }
+                val textColor = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDisabled
+                BasicTextField(
+                    value = value, onValueChange = onChange, enabled = enabled, singleLine = true,
+                    modifier = Modifier.weight(1f).testTag(tag).semantics { contentDescription = label },
+                    textStyle = FittyTheme.typography.metric.copy(fontSize = 22.sp, textAlign = TextAlign.Center, color = textColor),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                )
+                IconButton(
+                    onClick = { onStep(step) }, enabled = enabled,
+                    modifier = Modifier.semantics { contentDescription = "$label, +$step" },
+                ) { Text("+", style = MaterialTheme.typography.titleMedium) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InputError(message: String) {
+    Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+private fun HistorySetActions(
+    lastSet: Boolean,
+    enabled: Boolean,
+    saveEnabled: Boolean,
+    onSave: () -> Unit,
+    onDeleteSet: () -> Unit,
+    onDeleteWorkout: () -> Unit,
+) {
+    if (lastSet) {
+        Surface(
+            color = FittyTheme.colors.amberContainer,
+            contentColor = FittyTheme.colors.onAmberContainer,
+            border = BorderStroke(1.dp, FittyTheme.colors.amberBorder),
+            shape = MaterialTheme.shapes.medium,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Последний подход в тренировке", style = MaterialTheme.typography.titleSmall)
+                Text("В истории хранятся только тренировки с подходами. Можно исправить значения или удалить тренировку целиком.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!lastSet) {
+            Button(
+                onClick = onDeleteSet, enabled = enabled,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
+                border = BorderStroke(1.dp, FittyTheme.colors.errorBorder),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FittyGlyph(FittyIcon.Trash, size = 16.dp)
+                    Text("Удалить", maxLines = 1, softWrap = false)
+                }
+            }
+        }
+        Button(
+            onClick = onSave, enabled = enabled && saveEnabled,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
+        ) { Text("Сохранить", maxLines = 1, softWrap = false) }
+    }
+    if (lastSet) {
+        TextButton(onClick = onDeleteWorkout, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+            Text("Удалить тренировку из истории", color = MaterialTheme.colorScheme.error)
+        }
+    }
+}

@@ -26,8 +26,9 @@ import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
-import com.delaynore.fitty.domain.SetInput
+import com.delaynore.fitty.domain.HistorySetDraft
 import com.delaynore.fitty.domain.SetInputErrors
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.inputText
@@ -40,7 +41,7 @@ import com.delaynore.fitty.ui.history.HistoryViewModel
 import com.delaynore.fitty.ui.history.WorkoutDetailsViewModel
 import com.delaynore.fitty.ui.home.HomeViewModel
 import com.delaynore.fitty.ui.home.HomeEvent
-import com.delaynore.fitty.ui.programs.ProgramDetailsViewModel
+import com.delaynore.fitty.ui.home.HomeSheet
 import com.delaynore.fitty.ui.programs.ProgramEditorViewModel
 import com.delaynore.fitty.ui.programs.ProgramEditorEvent
 import com.delaynore.fitty.ui.programs.ProgramsViewModel
@@ -90,7 +91,7 @@ class RepositoryConsumerTest {
             backgroundScope.launch { home.uiState.collect() }
             runCurrent()
             assertEquals("Warmup", home.uiState.value.program?.name)
-            val programsList = ProgramsViewModel(programs)
+            val programsList = ProgramsViewModel(programs, workouts)
             try {
                 backgroundScope.launch { programsList.uiState.collect() }
                 runCurrent()
@@ -127,14 +128,14 @@ class RepositoryConsumerTest {
             home.consumeEvent(HomeEvent.OpenWorkout(active.id))
             runCurrent()
             assertNull(home.uiState.value.pendingEvent)
-            home.confirmCancelWorkout(active.id)
+            home.openCancelWorkoutSheet()
             runCurrent()
-            assertEquals(active.id, home.uiState.value.confirmingCancelWorkoutId)
-            home.cancelWorkout(active.id)
+            assertEquals(active.id, (home.uiState.value.sheet as? HomeSheet.CancelWorkout)?.workoutId)
+            home.confirmCancelWorkout()
             runCurrent()
             assertNull(home.uiState.value.inProgressWorkout)
             assertEquals(active.id, cancelledId)
-            assertNull(home.uiState.value.confirmingCancelWorkoutId)
+            assertNull(home.uiState.value.sheet)
         }
     }
 
@@ -150,23 +151,24 @@ class RepositoryConsumerTest {
         )
         val program = TrainingProgram(1, "Strength", days)
         programs.saveProgram(program)
-        withViewModel({ ProgramEditorViewModel(programs) { testScheduler.currentTime } }) { editor ->
+        withViewModel({ ProgramEditorViewModel(programs, { testScheduler.currentTime }, FakeWorkoutsRepository()) }) { editor ->
+            backgroundScope.launch { editor.uiState.collect() }
             editor.openEditor(program)
-            editor.removeDay(1)
             editor.removeDay(2)
-            assertEquals(listOf("C"), editor.uiState.value.visibleDays.map { it.name })
+            runCurrent()
+            assertEquals(listOf("A", "C"), editor.uiState.value.days.map { it.name })
             editor.restoreDay(2)
-            editor.restoreDay(1)
-            assertEquals(listOf("A", "B", "C"), editor.uiState.value.visibleDays.map { it.name })
+            runCurrent()
+            assertEquals(listOf("A", "B", "C"), editor.uiState.value.days.map { it.name })
 
+            // Single-slot undo: second deletion replaces the active undo snackbar
             advanceTimeBy(1)
             editor.removeDay(1)
-            advanceTimeBy(2_000)
+            advanceTimeBy(1_500)
             editor.removeDay(2)
-            advanceTimeBy(3_000)
             runCurrent()
-            assertEquals(listOf("B"), editor.uiState.value.removedDays.map { it.name })
-            editor.restoreDay(1)
+            assertEquals("B", editor.uiState.value.pendingDayUndo?.day?.name)
+            editor.restoreDay(1) // no-op because slot was replaced by day 2
             editor.restoreDay(2)
             editor.saveProgram()
             runCurrent()
@@ -176,42 +178,30 @@ class RepositoryConsumerTest {
             editor.removeDay(1)
             advanceTimeBy(2_000)
             editor.removeDay(2)
-            advanceTimeBy(3_000)
-            runCurrent()
-            assertEquals(listOf("B"), editor.uiState.value.removedDays.map { it.name })
             advanceTimeBy(2_000)
             runCurrent()
-            assertTrue(editor.uiState.value.removedDays.isEmpty())
-            assertEquals(listOf("C"), editor.uiState.value.visibleDays.map { it.name })
+            assertEquals("B", editor.uiState.value.pendingDayUndo?.day?.name)
+            advanceTimeBy(1_100)
+            runCurrent()
+            assertNull(editor.uiState.value.pendingDayUndo)
+            assertEquals(listOf("C"), editor.uiState.value.days.map { it.name })
         }
     }
 
     @Test
-    fun programDetailsFollowTheOpenIdAndSaveReadsTheLatestDraft() = runTest {
+    fun programEditorSaveReadsTheLatestDraftWithoutObservingAllPrograms() = runTest {
         val programs = FakeProgramsRepository()
         val day = TrainingDay(4, "A", listOf(TrainingExercise(8, "Squat", recommendedSets = null, goal = null)))
         val first = TrainingProgram(1, "First", listOf(day))
         val second = TrainingProgram(2, "Second", listOf(day))
         programs.saveProgram(first)
         programs.saveProgram(second)
-        val observed = mutableSetOf<Long>()
         var allProgramsObserved = false
         val repository = object : ProgramsRepository by programs {
             override val allPrograms = programs.allPrograms.onStart { allProgramsObserved = true }
-            override fun observeProgram(id: Long) = programs.observeProgram(id)
-                .onStart { observed.add(id) }
-                .onCompletion { observed.remove(id) }
         }
-        withViewModel({ ProgramDetailsViewModel(second.id, repository) }) { details ->
-            assertFalse(allProgramsObserved)
-            assertTrue(observed.isEmpty())
-            details.uiState.test {
-                assertNull(awaitItem().details)
-                assertEquals(second, awaitItem().details)
-                assertEquals(setOf(second.id), observed)
-            }
-        }
-        withViewModel({ ProgramEditorViewModel(repository) { testScheduler.currentTime } }) { editor ->
+        withViewModel({ ProgramEditorViewModel(repository, { testScheduler.currentTime }, FakeWorkoutsRepository()) }) { editor ->
+            backgroundScope.launch { editor.uiState.collect() }
             runCurrent()
             assertFalse(allProgramsObserved)
             editor.openEditor(first)
@@ -231,18 +221,24 @@ class RepositoryConsumerTest {
             assertTrue(editor.uiState.value.editing)
             assertEquals(ProgramEditorEvent.Saved, editor.uiState.value.pendingEvent)
             editor.consumeEvent(ProgramEditorEvent.OpenDay(day.id))
+            runCurrent()
             assertEquals(ProgramEditorEvent.Saved, editor.uiState.value.pendingEvent)
             editor.consumeEvent(ProgramEditorEvent.Saved)
+            runCurrent()
             assertNull(editor.uiState.value.pendingEvent)
 
             editor.openDay(day.id)
+            runCurrent()
             assertEquals(ProgramEditorEvent.OpenDay(day.id), editor.uiState.value.pendingEvent)
             editor.consumeEvent(ProgramEditorEvent.OpenDay(day.id))
+            runCurrent()
             assertNull(editor.uiState.value.pendingEvent)
 
             editor.finishDay()
+            runCurrent()
             assertEquals(ProgramEditorEvent.DayFinished, editor.uiState.value.pendingEvent)
             editor.consumeEvent(ProgramEditorEvent.DayFinished)
+            runCurrent()
             assertNull(editor.uiState.value.pendingEvent)
         }
     }
@@ -312,7 +308,15 @@ class RepositoryConsumerTest {
     fun exerciseEditorRemainsEditableWhenStorageFails() = runTest {
         val stored = FakeExerciseCatalogRepository()
         val failing = object : ExerciseCatalogRepository by stored {
-            override suspend fun create(name: String, type: ExerciseType): CatalogExercise =
+            override suspend fun create(
+                name: String,
+                type: ExerciseType,
+                equipment: Set<com.delaynore.fitty.data.exercises.Equipment>,
+                primaryMuscle: com.delaynore.fitty.data.exercises.MuscleGroup?,
+                assistingMuscles: Set<com.delaynore.fitty.data.exercises.MuscleGroup>,
+                difficulty: com.delaynore.fitty.data.exercises.TechniqueDifficulty?,
+                technique: String?,
+            ): CatalogExercise =
                 throw StorageException(IllegalStateException("storage failed"))
         }
         withViewModel({ ExerciseEditorViewModel(failing) }) { editor ->
@@ -335,10 +339,18 @@ class RepositoryConsumerTest {
         val saveStarted = CompletableDeferred<Unit>()
         val finishSave = CompletableDeferred<Unit>()
         val delayed = object : ExerciseCatalogRepository by stored {
-            override suspend fun create(name: String, type: ExerciseType): CatalogExercise {
+            override suspend fun create(
+                name: String,
+                type: ExerciseType,
+                equipment: Set<com.delaynore.fitty.data.exercises.Equipment>,
+                primaryMuscle: com.delaynore.fitty.data.exercises.MuscleGroup?,
+                assistingMuscles: Set<com.delaynore.fitty.data.exercises.MuscleGroup>,
+                difficulty: com.delaynore.fitty.data.exercises.TechniqueDifficulty?,
+                technique: String?,
+            ): CatalogExercise {
                 saveStarted.complete(Unit)
                 finishSave.await()
-                return stored.create(name, type)
+                return stored.create(name, type, equipment, primaryMuscle, assistingMuscles, difficulty, technique)
             }
         }
         withViewModel({ ExerciseEditorViewModel(delayed) }) { editor ->
@@ -365,9 +377,17 @@ class RepositoryConsumerTest {
         val stored = FakeExerciseCatalogRepository()
         var createCount = 0
         val counting = object : ExerciseCatalogRepository by stored {
-            override suspend fun create(name: String, type: ExerciseType): CatalogExercise {
+            override suspend fun create(
+                name: String,
+                type: ExerciseType,
+                equipment: Set<com.delaynore.fitty.data.exercises.Equipment>,
+                primaryMuscle: com.delaynore.fitty.data.exercises.MuscleGroup?,
+                assistingMuscles: Set<com.delaynore.fitty.data.exercises.MuscleGroup>,
+                difficulty: com.delaynore.fitty.data.exercises.TechniqueDifficulty?,
+                technique: String?,
+            ): CatalogExercise {
                 createCount += 1
-                return stored.create(name, type)
+                return stored.create(name, type, equipment, primaryMuscle, assistingMuscles, difficulty, technique)
             }
         }
         withViewModel({ ExerciseEditorViewModel(counting) }) { editor ->
@@ -389,31 +409,15 @@ class RepositoryConsumerTest {
     }
 
     @Test
-    fun workoutMergesDraftFieldsBeforeSavingAndObservesReplacementsOnlyWhileOpen() = runTest {
+    fun workoutMergesDraftFieldsBeforeSaving() = runTest {
         val exercise = WorkoutExercise(8, "Жим", emptyList(), catalogExerciseId = "barbell-bench-press")
-        val replacement = CatalogExercise("dumbbell-bench-press", "Жим гантелей", ExerciseType.WEIGHT_AND_REPS)
         val workouts = FakeWorkoutsRepository(mapOf(4L to workout(exercise)))
-        val catalog = FakeExerciseCatalogRepository()
-        catalog.allExercises.value = listOf(CatalogExercise("barbell-bench-press", "Жим", exercise.type), replacement)
         val workoutId = requireNotNull(workouts.startWorkout(4))
         val viewModel = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, catalog, backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
         )
         viewModel.open(workoutId)
         runCurrent()
-        assertEquals(0, catalog.allExercises.subscriptionCount.value)
-        viewModel.openReplacement()
-        assertNull(viewModel.uiState.value.replacement?.options)
-        runCurrent()
-        assertEquals(listOf(replacement), viewModel.uiState.value.replacement?.options?.similar)
-        assertEquals(1, catalog.allExercises.subscriptionCount.value)
-        viewModel.closeReplacement()
-        viewModel.openReplacement()
-        assertNull(viewModel.uiState.value.replacement?.options)
-        viewModel.closeReplacement()
-        runCurrent()
-        assertNull(viewModel.uiState.value.replacement)
-        assertEquals(0, catalog.allExercises.subscriptionCount.value)
 
         viewModel.changeDraft(exercise, 1, SetInputField.Weight, "62,5")
         viewModel.changeDraft(exercise, 1, SetInputField.Measure, "8")
@@ -435,7 +439,7 @@ class RepositoryConsumerTest {
         val workouts = FakeWorkoutsRepository(mapOf(4L to workout(exercise)))
         val workoutId = requireNotNull(workouts.startWorkout(4))
         val active = ActiveWorkoutState(
-            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, FakeExerciseCatalogRepository(), backgroundScope, NoopWorkoutTimerStore,
+            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
         )
         active.open(workoutId)
         runCurrent()
@@ -477,14 +481,14 @@ class RepositoryConsumerTest {
                 assertNull(awaitItem().details)
                 assertEquals(secondId, awaitItem().details?.workout?.summary?.id)
 
-                details.saveSet(set, SetInput(ExerciseType.REPS))
+                val draft = HistorySetDraft.from(set.result)
+                details.saveSet(set, draft.copy(measure = ""))
                 runCurrent()
-                assertEquals("Целое число от 1", details.uiState.value.setErrors?.measure)
-                details.saveSet(set, SetInput(ExerciseType.REPS, measure = "10"))
+                assertEquals(set.result, details.uiState.value.details?.workout?.exercises?.single()?.sets?.single()?.result)
+                details.saveSet(set, draft.copy(measure = "10"))
                 runCurrent()
                 val updated = details.uiState.value.details?.workout?.exercises?.single()?.sets?.single()
                 assertEquals(SetResult.Reps(10), updated?.result)
-                assertNull(details.uiState.value.setErrors)
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -501,29 +505,26 @@ class RepositoryConsumerTest {
             override suspend fun replaceExercise(
                 sessionId: Long,
                 exerciseId: Long,
-                sourceCatalogId: String,
                 replacement: CatalogExercise,
             ): Boolean {
-                val replaced = workouts.replaceExercise(sessionId, exerciseId, sourceCatalogId, replacement)
+                val replaced = workouts.replaceExercise(sessionId, exerciseId, replacement)
                 complete.await()
                 return replaced
             }
         }
         val workoutId = requireNotNull(workouts.startWorkout(4))
         val viewModel = ActiveWorkoutState(
-            repository, -1, { testScheduler.currentTime }, NoTimerSignals, catalog, backgroundScope, NoopWorkoutTimerStore,
+            repository, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
         )
         viewModel.open(workoutId)
         runCurrent()
         viewModel.changeDraft(exercise, 1, SetInputField.Weight, "62,5")
-        viewModel.openReplacement()
-        viewModel.replaceExercise(replacement)
+        viewModel.replaceExercise(exercise.id, replacement)
         runCurrent()
 
         val state = viewModel.uiState.value
         assertTrue(state.saving)
         assertEquals(replacement.id, state.session?.exercises?.single()?.catalogExerciseId)
-        assertNull(state.replacement)
         assertTrue(state.rows(exercise.id).inputs.isEmpty())
         complete.complete(Unit)
         runCurrent()
@@ -542,13 +543,17 @@ class RepositoryConsumerTest {
             override suspend fun download(update: FittyUpdate, installedVersionCode: Long, onProgress: (Int) -> Unit) =
                 UpdateDownloadResult.Downloaded(apk)
         }
+        val workouts = FakeWorkoutsRepository(
+            mapOf(1L to WorkoutSession(WorkoutSummary(0, "Strength", "A", null), emptyList())),
+        )
+        requireNotNull(workouts.startWorkout(1L))
         val settings = UpdateCoordinator(
-            installed, service, NoopSessionManager, NoopAttemptStore, FakeWorkoutsRepository(), backgroundScope,
+            installed, service, NoopSessionManager, NoopAttemptStore, workouts, backgroundScope,
         )
         settings.checkForUpdate()
         assertEquals(UpdateCheckState.Checking, settings.uiState.value.updateCheck)
         runCurrent()
-        settings.startUpdate(hasUnsavedInput = true)
+        settings.startUpdate()
         runCurrent()
         assertEquals(UpdateInstallState.Warning, settings.uiState.value.updateInstall)
         settings.confirmDownload()

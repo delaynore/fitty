@@ -9,7 +9,11 @@ import com.delaynore.fitty.data.updates.UpdateDownloadFailure
 import com.delaynore.fitty.data.updates.UpdateDownloadResult
 import com.delaynore.fitty.data.updates.UpdateService
 import com.delaynore.fitty.data.updates.UpdateSessionManager
+import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
+import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
@@ -46,7 +50,7 @@ class UpdateCoordinatorTest {
         try {
             coordinator.checkForUpdate()
             runCurrent()
-            coordinator.startUpdate(hasUnsavedInput = false)
+            coordinator.startUpdate()
             runCurrent()
             assertEquals(UpdateInstallState.Downloading(), coordinator.uiState.value.updateInstall)
 
@@ -54,7 +58,7 @@ class UpdateCoordinatorTest {
             runCurrent()
             assertEquals(UpdateInstallState.Idle, coordinator.uiState.value.updateInstall)
 
-            coordinator.startUpdate(hasUnsavedInput = false)
+            coordinator.startUpdate()
             runCurrent()
             assertEquals(UpdateInstallState.Downloading(25), coordinator.uiState.value.updateInstall)
 
@@ -108,11 +112,11 @@ class UpdateCoordinatorTest {
         runCurrent()
 
         for (reason in UpdateDownloadFailure.entries) {
-            coordinator.startUpdate(hasUnsavedInput = false)
+            coordinator.startUpdate()
             runCurrent()
             assertEquals(UpdateInstallState.DownloadFailed(reason), coordinator.uiState.value.updateInstall)
         }
-        coordinator.startUpdate(hasUnsavedInput = false)
+        coordinator.startUpdate()
         runCurrent()
 
         assertEquals(UpdateInstallState.Ready(apk, 8), coordinator.uiState.value.updateInstall)
@@ -120,8 +124,14 @@ class UpdateCoordinatorTest {
     }
 
     @Test
-    fun unsavedInputAndAnInProgressWorkoutRequireConfirmation() = runTest {
-        val session = WorkoutSession(WorkoutSummary(0, "Strength", "A", null), emptyList())
+    fun anInProgressWorkoutRequiresConfirmation() = runTest {
+        val exercise = WorkoutExercise(
+            id = 1,
+            name = "Bench",
+            sets = listOf(LoggedSet(1, SetResult.Reps(8))),
+            type = ExerciseType.REPS,
+        )
+        val session = WorkoutSession(WorkoutSummary(0, "Strength", "A", null), listOf(exercise))
         val workouts = FakeWorkoutsRepository(mapOf(1L to session))
         val updates = FakeUpdates()
         val coordinator = UpdateCoordinator(
@@ -130,15 +140,15 @@ class UpdateCoordinatorTest {
         coordinator.checkForUpdate()
         runCurrent()
 
-        coordinator.startUpdate(hasUnsavedInput = true)
+        val workoutId = requireNotNull(workouts.startWorkout(1L))
+        coordinator.startUpdate()
         runCurrent()
         assertEquals(UpdateInstallState.Warning, coordinator.uiState.value.updateInstall)
         assertEquals(0, updates.downloads)
         coordinator.dismissWarning()
         assertEquals(UpdateInstallState.Idle, coordinator.uiState.value.updateInstall)
 
-        val workoutId = requireNotNull(workouts.startWorkout(1L))
-        coordinator.startUpdate(hasUnsavedInput = false)
+        coordinator.startUpdate()
         runCurrent()
         assertEquals(UpdateInstallState.Warning, coordinator.uiState.value.updateInstall)
         assertEquals(0, updates.downloads)
@@ -149,14 +159,14 @@ class UpdateCoordinatorTest {
         coordinator.cancelDownload()
 
         check(workouts.finishWorkout(workoutId))
-        coordinator.startUpdate(hasUnsavedInput = false)
+        coordinator.startUpdate()
         runCurrent()
         assertEquals(UpdateInstallState.Downloading(), coordinator.uiState.value.updateInstall)
         assertEquals(2, updates.downloads)
         coordinator.cancelDownload()
 
         check(workouts.deleteCompletedWorkout(workoutId))
-        coordinator.startUpdate(hasUnsavedInput = false)
+        coordinator.startUpdate()
         runCurrent()
         assertEquals(UpdateInstallState.Downloading(), coordinator.uiState.value.updateInstall)
         assertEquals(3, updates.downloads)
@@ -176,11 +186,11 @@ class UpdateCoordinatorTest {
         coordinator.checkForUpdate()
         runCurrent()
 
-        coordinator.startUpdate(hasUnsavedInput = false)
+        coordinator.startUpdate()
         runCurrent()
 
         assertEquals(UpdateInstallState.WorkoutCheckFailed, coordinator.uiState.value.updateInstall)
-        coordinator.startUpdate(hasUnsavedInput = false)
+        coordinator.startUpdate()
         assertEquals(UpdateInstallState.CheckingWorkout, coordinator.uiState.value.updateInstall)
     }
 

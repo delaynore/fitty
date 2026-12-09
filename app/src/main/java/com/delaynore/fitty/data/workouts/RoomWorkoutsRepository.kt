@@ -8,12 +8,34 @@ import com.delaynore.fitty.data.exercises.restoreGoal
 import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.local.LoggedSetEntity
 import com.delaynore.fitty.data.local.RemovedSetPositionEntity
+import com.delaynore.fitty.data.local.StoredWorkout
+import com.delaynore.fitty.data.local.StoredWorkoutExercise
 import com.delaynore.fitty.data.local.WorkoutExerciseEntity
 import com.delaynore.fitty.data.local.WorkoutSessionEntity
 import com.delaynore.fitty.data.local.goal
+import com.delaynore.fitty.data.local.lightGoal
+import com.delaynore.fitty.data.local.orderedDays
 import com.delaynore.fitty.data.local.orderedExercises
 import com.delaynore.fitty.data.local.runStorageOperation
+import com.delaynore.fitty.data.local.saveDomainPass
+import com.delaynore.fitty.data.local.toDomain
+import com.delaynore.fitty.domain.ProgressionPrompt
+import com.delaynore.fitty.domain.SessionLighteningMode
+import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
+import com.delaynore.fitty.domain.resolveEffectiveLightTarget
+import com.delaynore.fitty.domain.resolveExercisesWithNormalHistory
+import com.delaynore.fitty.domain.resolveFirstSetSuggestions
+import com.delaynore.fitty.domain.resolveProgressionPrompts
+import com.delaynore.fitty.domain.selectComparableNormalSessions
+import com.delaynore.fitty.domain.toWeekVariant
+import com.delaynore.fitty.domain.transferWorkoutGoal
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal class RoomWorkoutsRepository(
     private val database: FittyDatabase,
@@ -21,76 +43,181 @@ internal class RoomWorkoutsRepository(
 ) : WorkoutsRepository {
     private val workouts = database.workouts()
     private val programs = database.programs()
+    private val trainingWeeks = database.trainingWeeks()
+    private val completedHistoryEdits = Mutex()
+    private var pendingSetDeletion: StoredCompletedSetDeletion? = null
 
     override val inProgressWorkout = workouts.observeInProgressWorkout().map { workout ->
-        workout?.let { InProgressWorkout(it.id, it.dayName, it.setCount) }
-    }
-
-    override val history = workouts.observeHistory().map { history -> history.map { it.toSummary() } }
-
-    override suspend fun hasInProgressWorkout(): Boolean = runStorageOperation { workouts.inProgressWorkoutId() != null }
-
-    override fun observeWorkout(id: Long) = workouts.observeWorkout(id).map { stored ->
-        stored?.let {
-            WorkoutSession(
-                summary = it.session.toSummary(),
-                exercises = it.exercises.sortedBy { exercise -> exercise.exercise.position }.map { exercise ->
-                    WorkoutExercise(
-                        id = exercise.exercise.id,
-                        name = exercise.exercise.name,
-                        sets = exercise.sets.sortedBy { set -> set.position }
-                            .map { set -> set.toLoggedSet(exercise.exercise.type) },
-                        recommendedSets = exercise.exercise.recommendedSets,
-                        goal = exercise.exercise.goal,
-                        removedPositions = exercise.removedPositions.toSet(),
-                        catalogExerciseId = exercise.exercise.catalogExerciseId,
-                        type = exercise.exercise.type,
-                        hasEverLoggedSet = exercise.exercise.hasEverLoggedSet,
-                    )
-                },
+        workout?.let {
+            InProgressWorkout(
+                id = it.id,
+                dayName = it.dayName,
+                setCount = it.setCount,
+                programId = it.programId,
+                programName = it.programName,
+                trainingDayId = it.trainingDayId,
+                weekVariant = it.weekVariant,
+                isLightened = it.isLightened,
+                activeLighteningMode = it.activeLighteningMode,
             )
         }
     }
 
-    override suspend fun startWorkout(dayId: Long): Long? = runStorageOperation { database.withTransaction {
-        val activeWorkoutId = workouts.inProgressWorkoutId()
-        if (activeWorkoutId != null) return@withTransaction activeWorkoutId
-        val day = programs.trainingDay(dayId) ?: return@withTransaction null
-        if (day.exercises.isEmpty()) return@withTransaction null
+    override val history = workouts.observeHistory().map { history -> history.map { it.toSummary() } }
 
-        val sessionId = workouts.insertSession(
-            WorkoutSessionEntity(
-                programName = programs.programName(day.day.programId),
-                dayName = day.day.name,
-                startedAtMillis = nowMillis(),
-            ),
-        )
-        workouts.insertExercises(day.orderedExercises().mapIndexed { position, exercise ->
-            WorkoutExerciseEntity(
-                sessionId = sessionId,
-                position = position,
-                name = exercise.name,
-                recommendedSets = exercise.recommendedSets,
-                catalogExerciseId = exercise.catalogExerciseId,
-                type = exercise.type,
-            ).withGoal(exercise.goal)
-        })
-        sessionId
-    } }
+    override val completedHistoryChanges = workouts.observeCompletedNormalSets()
+        .catch { failure -> runStorageOperation { throw failure } }
+        .distinctUntilChanged()
+        .map { }
+
+    override suspend fun hasInProgressWorkout(): Boolean = runStorageOperation { workouts.inProgressWorkoutId() != null }
+
+    override fun observeWorkout(id: Long) = workouts.observeWorkout(id).map { it?.toWorkoutSession() }
+
+    override suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> = runStorageOperation {
+        val current = workouts.workoutSnapshot(sessionId)?.toWorkoutSession() ?: return@runStorageOperation emptyMap()
+        val completed = workouts.completedNormalWorkouts().map { it.toWorkoutSession() }
+        resolveFirstSetSuggestions(current, completed)
+    }
+
+    override suspend fun exercisesWithNormalHistory(sessionId: Long): Set<Long> = runStorageOperation {
+        val current = workouts.workoutSnapshot(sessionId)?.toWorkoutSession() ?: return@runStorageOperation emptySet()
+        val completed = workouts.completedNormalWorkouts().map { it.toWorkoutSession() }
+        resolveExercisesWithNormalHistory(current, completed)
+    }
+
+    override suspend fun recentComparableNormalWorkouts(sessionId: Long, limit: Int): List<WorkoutSession> =
+        runStorageOperation {
+            if (limit <= 0) return@runStorageOperation emptyList()
+            val current = workouts.workoutSnapshot(sessionId)?.toWorkoutSession() ?: return@runStorageOperation emptyList()
+            comparableNormalWorkoutsFor(current, limit)
+        }
+
+    override suspend fun progressionPrompts(sessionId: Long): Map<Long, ProgressionPrompt> = runStorageOperation {
+        val current = workouts.workoutSnapshot(sessionId)?.toWorkoutSession() ?: return@runStorageOperation emptyMap()
+        val comparable = comparableNormalWorkoutsFor(current, limit = 2)
+        resolveProgressionPrompts(current, comparable)
+    }
+
+    private suspend fun comparableNormalWorkoutsFor(current: WorkoutSession, limit: Int): List<WorkoutSession> {
+        val trainingDayId = current.summary.trainingDayId
+        return if (trainingDayId != null) {
+            workouts.recentComparableNormalWorkouts(
+                trainingDayId = trainingDayId,
+                weekVariant = current.summary.weekVariant,
+                excludeSessionId = current.summary.id,
+                limit = limit,
+                beforeOrAtMillis = current.summary.finishedAtMillis ?: Long.MAX_VALUE,
+            ).map { it.toWorkoutSession() }
+        } else {
+            val completed = workouts.completedNormalWorkouts().map { it.toWorkoutSession() }
+            selectComparableNormalSessions(current, completed, limit = limit)
+        }
+    }
+
+    override suspend fun startWorkout(
+        dayId: Long,
+        weekVariant: TrainingWeekVariant?,
+        activeLighteningMode: SessionLighteningMode?,
+    ): Long? =
+        runStorageOperation { database.withTransaction {
+            val activeWorkoutId = workouts.inProgressWorkoutId()
+            if (activeWorkoutId != null) return@withTransaction activeWorkoutId
+            val day = programs.trainingDay(dayId) ?: return@withTransaction null
+            if (day.exercises.isEmpty()) return@withTransaction null
+            val storedProgram = programs.trainingProgram(day.day.programId) ?: return@withTransaction null
+
+            val sessionWeekVariant = if (storedProgram.program.alternatingWeeks) {
+                val dayIds = storedProgram.days.orderedDays().map { it.day.id }
+                val currentPass = trainingWeeks.pass(storedProgram.program.id)
+                    .toDomain()
+                    .reconcileWithProgram(dayIds, alternatingWeeks = true)
+                val effectivePass = if (weekVariant != null && !currentPass.isLocked(dayIds, hasActiveWorkout = false)) {
+                    currentPass.selectVariant(weekVariant, dayIds, hasActiveWorkout = false).also { updated ->
+                        trainingWeeks.saveDomainPass(storedProgram.program.id, updated)
+                    }
+                } else {
+                    currentPass
+                }
+                effectivePass.variant.toWeekVariant()
+            } else {
+                WeekVariant.REGULAR
+            }
+
+            val sessionId = workouts.insertSession(
+                WorkoutSessionEntity(
+                    programName = storedProgram.program.name,
+                    dayName = day.day.name,
+                    startedAtMillis = nowMillis(),
+                    programId = day.day.programId,
+                    trainingDayId = day.day.id,
+                    weekVariant = sessionWeekVariant,
+                    isLightened = false,
+                    activeLighteningMode = activeLighteningMode,
+                ),
+            )
+            workouts.insertExercises(day.orderedExercises().mapIndexed { position, exercise ->
+                val (sets, goal) = if (sessionWeekVariant == WeekVariant.LIGHT) {
+                    val target = resolveEffectiveLightTarget(
+                        type = exercise.type,
+                        heavySets = exercise.recommendedSets,
+                        heavyGoal = exercise.goal,
+                        lightWeekRule = storedProgram.program.lightWeekRule,
+                        progressionEnabled = exercise.progressionEnabled,
+                        lightManualOverride = exercise.lightManualOverride,
+                        lightSets = exercise.lightRecommendedSets,
+                        lightGoal = exercise.lightGoal,
+                    )
+                    target.sets to target.goal
+                } else {
+                    exercise.recommendedSets to exercise.goal
+                }
+                WorkoutExerciseEntity(
+                    sessionId = sessionId,
+                    position = position,
+                    name = exercise.name,
+                    recommendedSets = sets,
+                    catalogExerciseId = exercise.catalogExerciseId,
+                    type = exercise.type,
+                    progressionEnabled = exercise.progressionEnabled,
+                ).withGoal(goal)
+            })
+            sessionId
+        } }
+
+    override suspend fun setSessionLighteningMode(
+        sessionId: Long,
+        mode: SessionLighteningMode?,
+    ): Boolean = runStorageOperation {
+        workouts.updateActiveLighteningMode(sessionId, mode) == 1
+    }
 
     override suspend fun replaceExercise(
         sessionId: Long,
         exerciseId: Long,
-        sourceCatalogId: String,
         replacement: CatalogExercise,
     ): Boolean = runStorageOperation { database.withTransaction {
         val exercise = inProgressExercise(sessionId, exerciseId) ?: return@withTransaction false
-        if (exercise.hasEverLoggedSet || exercise.catalogExerciseId != sourceCatalogId ||
-            replacement.id == sourceCatalogId
+        if (workouts.hasLoggedSetsForExercise(exerciseId) ||
+            !replacement.isEligibleWorkoutReplacementFor(exercise.type, exercise.catalogExerciseId)
         ) return@withTransaction false
 
-        val goal = exercise.goal.takeIf { exercise.type == replacement.type }
-        val updated = exercise.copy(
+        val withOriginal = if (exercise.originalName == null) {
+            exercise.copy(
+                originalCatalogExerciseId = exercise.catalogExerciseId,
+                originalName = exercise.name,
+                originalType = exercise.type,
+                originalRecommendedSets = exercise.recommendedSets,
+                originalRecommendedRepetitions = exercise.recommendedRepetitions,
+                originalRecommendedRepetitionsMax = exercise.recommendedRepetitionsMax,
+                originalRecommendedDurationSeconds = exercise.recommendedDurationSeconds,
+                originalRecommendedDistanceMeters = exercise.recommendedDistanceMeters,
+            )
+        } else {
+            exercise
+        }
+        val goal = transferWorkoutGoal(exercise.goal, exercise.type, replacement.type)
+        val updated = withOriginal.copy(
             name = replacement.name,
             catalogExerciseId = replacement.id,
             type = replacement.type,
@@ -99,6 +226,36 @@ internal class RoomWorkoutsRepository(
         workouts.clearRemovedSetPositions(exerciseId)
         true
     } }
+
+    override suspend fun revertWorkoutExercise(sessionId: Long, exerciseId: Long): Boolean =
+        runStorageOperation { database.withTransaction {
+            val exercise = inProgressExercise(sessionId, exerciseId) ?: return@withTransaction false
+            if (workouts.hasLoggedSetsForExercise(exerciseId)) return@withTransaction false
+            val originalName = exercise.originalName ?: return@withTransaction false
+            val originalType = exercise.originalType ?: return@withTransaction false
+
+            val restored = exercise.copy(
+                catalogExerciseId = exercise.originalCatalogExerciseId,
+                name = originalName,
+                type = originalType,
+                recommendedSets = exercise.originalRecommendedSets,
+                recommendedRepetitions = exercise.originalRecommendedRepetitions,
+                recommendedRepetitionsMax = exercise.originalRecommendedRepetitionsMax,
+                recommendedDurationSeconds = exercise.originalRecommendedDurationSeconds,
+                recommendedDistanceMeters = exercise.originalRecommendedDistanceMeters,
+                originalCatalogExerciseId = null,
+                originalName = null,
+                originalType = null,
+                originalRecommendedSets = null,
+                originalRecommendedRepetitions = null,
+                originalRecommendedRepetitionsMax = null,
+                originalRecommendedDurationSeconds = null,
+                originalRecommendedDistanceMeters = null,
+            )
+            if (workouts.updateExercise(restored) != 1) return@withTransaction false
+            workouts.clearRemovedSetPositions(exerciseId)
+            true
+        } }
 
     override suspend fun logSet(sessionId: Long, expectedExercise: WorkoutExercise, set: LoggedSet): Boolean {
         if (!set.isValid()) return false
@@ -112,8 +269,12 @@ internal class RoomWorkoutsRepository(
             ) {
                 return@withTransaction false
             }
+            val session = workouts.session(sessionId) ?: return@withTransaction false
             workouts.insertSet(set.copy(id = 0).toEntity(exerciseId))
             if (!exercise.hasEverLoggedSet) workouts.markSetLogged(exerciseId)
+            if (session.activeLighteningMode != null && !session.isLightened) {
+                workouts.markSessionLightened(sessionId)
+            }
             true
         } }
     }
@@ -163,14 +324,35 @@ internal class RoomWorkoutsRepository(
         } }
 
     override suspend fun finishWorkout(sessionId: Long): Boolean = runStorageOperation { database.withTransaction {
-        workouts.hasLoggedSets(sessionId) && workouts.finishWorkout(sessionId, nowMillis()) == 1
+        if (!workouts.hasLoggedSets(sessionId)) return@withTransaction false
+        val session = workouts.session(sessionId) ?: return@withTransaction false
+        if (session.finishedAtMillis != null) return@withTransaction false
+        workouts.deleteExercisesWithoutLoggedSets(sessionId)
+        if (workouts.finishWorkout(sessionId, nowMillis()) != 1) return@withTransaction false
+
+        val programId = session.programId
+        val dayId = session.trainingDayId
+        if (programId != null && dayId != null && session.weekVariant != WeekVariant.REGULAR) {
+            val storedProgram = programs.trainingProgram(programId)
+            if (storedProgram != null && storedProgram.program.alternatingWeeks) {
+                val dayIds = storedProgram.days.orderedDays().map { it.day.id }
+                val currentPass = trainingWeeks.pass(programId)
+                    .toDomain()
+                    .reconcileWithProgram(dayIds, alternatingWeeks = true)
+                if (session.weekVariant == currentPass.variant.toWeekVariant()) {
+                    val updated = currentPass.completeDay(dayId, dayIds).pass
+                    trainingWeeks.saveDomainPass(programId, updated)
+                }
+            }
+        }
+        true
     } }
 
     override suspend fun cancelWorkout(sessionId: Long): Boolean = runStorageOperation { workouts.cancelWorkout(sessionId) == 1 }
 
     override suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult): Boolean {
         if (!result.isValid()) return false
-        return runStorageOperation { database.withTransaction {
+        return changeCompletedHistory { database.withTransaction {
             val stored = workouts.completedSet(sessionId, setId) ?: return@withTransaction false
             if (stored.type != result.type) return@withTransaction false
             val updated = LoggedSet(stored.set.position, result, stored.set.id)
@@ -178,11 +360,60 @@ internal class RoomWorkoutsRepository(
         } }
     }
 
-    override suspend fun deleteCompletedSet(sessionId: Long, setId: Long): Boolean =
-        runStorageOperation { workouts.deleteCompletedSet(sessionId, setId) == 1 }
+    override suspend fun deleteCompletedSetWithUndo(sessionId: Long, setId: Long): CompletedSetDeletion? =
+        changeCompletedHistory {
+            database.withTransaction {
+                val set = workouts.completedSet(sessionId, setId)?.set ?: return@withTransaction null
+                if (workouts.deleteCompletedSet(sessionId, setId) != 1) return@withTransaction null
+
+                val removedExercise = if (workouts.hasLoggedSetsForExercise(set.exerciseId)) {
+                    null
+                } else {
+                    checkNotNull(workouts.workoutExerciseSnapshot(set.exerciseId, sessionId)).also {
+                        workouts.deleteExercise(it.exercise)
+                    }
+                }
+                StoredCompletedSetDeletion(sessionId, set, removedExercise)
+            }.also { pendingSetDeletion = it }
+        }
+
+    override suspend fun restoreCompletedSet(deletion: CompletedSetDeletion): Boolean =
+        completedHistoryEdits.withLock {
+            val pending = pendingSetDeletion ?: return@withLock false
+            if (pending !== deletion) return@withLock false
+            pendingSetDeletion = null
+
+            runStorageOperation { database.withTransaction {
+                val (sessionId, set, removedExercise) = pending
+                if (workouts.session(sessionId)?.finishedAtMillis == null) return@withTransaction false
+                if (workouts.loggedSetAtPosition(set.exerciseId, set.position) != null) return@withTransaction false
+
+                if (removedExercise != null) {
+                    workouts.insertExercises(listOf(removedExercise.exercise))
+                    for (position in removedExercise.removedPositions) {
+                        workouts.insertRemovedSetPosition(RemovedSetPositionEntity(set.exerciseId, position))
+                    }
+                } else if (workouts.workoutExercise(set.exerciseId, sessionId) == null) {
+                    return@withTransaction false
+                }
+                workouts.insertSet(set)
+                true
+            } }
+        }
 
     override suspend fun deleteCompletedWorkout(sessionId: Long): Boolean =
-        runStorageOperation { workouts.deleteCompletedWorkout(sessionId) == 1 }
+        changeCompletedHistory { workouts.deleteCompletedWorkout(sessionId) == 1 }
+
+    private suspend fun <T> changeCompletedHistory(change: suspend () -> T): T = completedHistoryEdits.withLock {
+        pendingSetDeletion = null
+        runStorageOperation { change() }
+    }
+
+    private data class StoredCompletedSetDeletion(
+        val sessionId: Long,
+        val set: LoggedSetEntity,
+        val removedExercise: StoredWorkoutExercise?,
+    ) : CompletedSetDeletion
 
     private suspend fun inProgressExercise(sessionId: Long, exerciseId: Long): WorkoutExerciseEntity? =
         if (workouts.inProgressWorkoutId() == sessionId) workouts.workoutExercise(exerciseId, sessionId) else null
@@ -207,13 +438,68 @@ internal class RoomWorkoutsRepository(
     }
 
     private val WorkoutExerciseEntity.goal: ExerciseGoal?
-        get() = type.restoreGoal(recommendedRepetitions, recommendedDurationSeconds, recommendedDistanceMeters)
+        get() = type.restoreGoal(
+            repetitions = recommendedRepetitions,
+            seconds = recommendedDurationSeconds,
+            meters = recommendedDistanceMeters,
+            repetitionsMax = recommendedRepetitionsMax,
+        )
+
+    private val WorkoutExerciseEntity.originalExercise: OriginalWorkoutExercise?
+        get() {
+            val savedName = originalName ?: return null
+            val savedType = originalType ?: return null
+            return OriginalWorkoutExercise(
+                catalogExerciseId = originalCatalogExerciseId,
+                name = savedName,
+                type = savedType,
+                recommendedSets = originalRecommendedSets,
+                goal = savedType.restoreGoal(
+                    repetitions = originalRecommendedRepetitions,
+                    seconds = originalRecommendedDurationSeconds,
+                    meters = originalRecommendedDistanceMeters,
+                    repetitionsMax = originalRecommendedRepetitionsMax,
+                ),
+            )
+        }
 
     private fun WorkoutExerciseEntity.withGoal(goal: ExerciseGoal?) = copy(
         recommendedRepetitions = (goal as? ExerciseGoal.Repetitions)?.repetitions,
+        recommendedRepetitionsMax = (goal as? ExerciseGoal.Repetitions)?.maxRepetitions,
         recommendedDurationSeconds = (goal as? ExerciseGoal.Duration)?.seconds,
         recommendedDistanceMeters = (goal as? ExerciseGoal.Distance)?.meters,
     )
 
-    private fun WorkoutSessionEntity.toSummary() = WorkoutSummary(id, programName, dayName, finishedAtMillis)
+    private fun StoredWorkout.toWorkoutSession() = WorkoutSession(
+        summary = session.toSummary(),
+        exercises = exercises.sortedBy { exercise -> exercise.exercise.position }.map { exercise ->
+            WorkoutExercise(
+                id = exercise.exercise.id,
+                name = exercise.exercise.name,
+                sets = exercise.sets.sortedBy { set -> set.position }
+                    .map { set -> set.toLoggedSet(exercise.exercise.type) },
+                recommendedSets = exercise.exercise.recommendedSets,
+                goal = exercise.exercise.goal,
+                removedPositions = exercise.removedPositions.toSet(),
+                catalogExerciseId = exercise.exercise.catalogExerciseId,
+                type = exercise.exercise.type,
+                hasEverLoggedSet = exercise.exercise.hasEverLoggedSet,
+                originalExercise = exercise.exercise.originalExercise,
+                progressionEnabled = exercise.exercise.progressionEnabled,
+            )
+        },
+    )
+
+    private fun WorkoutSessionEntity.toSummary() = WorkoutSummary(
+        id = id,
+        programName = programName,
+        dayName = dayName,
+        finishedAtMillis = finishedAtMillis,
+        programId = programId,
+        trainingDayId = trainingDayId,
+        weekVariant = weekVariant,
+        isLightened = isLightened,
+        activeLighteningMode = activeLighteningMode,
+        startedAtMillis = startedAtMillis,
+    )
 }

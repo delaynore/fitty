@@ -1,7 +1,11 @@
 package com.delaynore.fitty
 
+import android.content.Intent
 import android.provider.Settings
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -23,6 +27,8 @@ import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.platform.workout.EXTRA_EXERCISE_ID
+import com.delaynore.fitty.platform.workout.EXTRA_WORKOUT_ID
 import com.delaynore.fitty.platform.workout.SetTimerSignalService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -61,9 +67,9 @@ class WorkoutTimerScreenTest {
         seedPlank(goal = 40)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             startWorkout()
-            tap("Старт")
-            compose.awaitText("Стоп")
-            compose.onNodeWithContentDescription("Запустить таймер отдыха").assertExists()
+            tapTag("workout-duration-start")
+            awaitTag("workout-duration-stop")
+            compose.onNodeWithContentDescription("Запустить таймер отдыха").assertDoesNotExist()
 
             withSetTimerSignalService {
                 scenario.moveToState(Lifecycle.State.CREATED)
@@ -74,23 +80,26 @@ class WorkoutTimerScreenTest {
                 compose.waitUntil(timeoutMillis = 5_000) { application.cues == 1 }
                 application.workoutTimeMillis = 57_000L
                 scenario.moveToState(Lifecycle.State.RESUMED)
-                compose.awaitText("0:47")
+                compose.awaitText("+0:07")
                 assertEquals(1, application.cues)
                 compose.onNodeWithTag("workout-logged-duration-1", useUnmergedTree = true).assertDoesNotExist()
-                tap("Стоп")
-                awaitLogged(1, "47")
+                tapTag("workout-duration-stop")
+                awaitLogged(1, "0:47")
                 compose.onNodeWithTag("workout-logged-duration-2", useUnmergedTree = true).assertDoesNotExist()
 
-                compose.onNodeWithContentDescription("Запустить таймер отдыха").performClick()
-                compose.awaitText("2:00")
-                tap("Завершить")
-                tap("Завершить тренировку")
-                compose.awaitText("47 с")
-                tap("47 с")
+                compose.onNodeWithContentDescription("Сбросить таймер отдыха").assertExists()
+                compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
+                compose.awaitText("Тренировка завершена")
+                compose.awaitText("0:47")
+                compose.onNodeWithTag("summary-done-button").performClick()
+                tap("История", description = true)
+                compose.awaitText("A")
+                tap("A")
+                awaitHistorySet("0:47").performClick()
                 compose.onNodeWithTag("history-set-duration").performTextReplacement("49")
 
                 tap("Сохранить")
-                compose.awaitText("49 с")
+                awaitHistorySet("0:49")
             }
         }
         assertPersistedHistoryDuration(49)
@@ -101,25 +110,34 @@ class WorkoutTimerScreenTest {
         seedPlank(goal = null)
         ActivityScenario.launch(MainActivity::class.java).use {
             startWorkout()
-            tap("Старт")
-            compose.awaitText("Стоп")
+            tapTag("workout-duration-start")
+            awaitTag("workout-duration-stop")
             application.workoutTimeMillis = 10_999L
             compose.awaitText("0:00")
-            tap("Стоп")
-            awaitLogged(1, "0")
-            tap("Завершить")
-            tap("Завершить тренировку")
-            compose.awaitText("0 с")
-            tap("0 с")
-            compose.onNodeWithTag("history-set-duration").performTextReplacement("0")
+            tapTag("workout-duration-stop")
+            compose.onNodeWithTag("workout-logged-duration-1", useUnmergedTree = true).assertDoesNotExist()
+            // Start again and stop at 1s -> logs 0:01
+            tapTag("workout-duration-start")
+            application.workoutTimeMillis = 12_000L
+            tapTag("workout-duration-stop")
+            awaitLogged(1, "0:01")
+            compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.awaitText("Тренировка завершена")
+            compose.awaitText("0:01")
+            compose.onNodeWithTag("summary-done-button").performClick()
+            tap("История", description = true)
+            compose.awaitText("A")
+            tap("A")
+            awaitHistorySet("0:01").performClick()
+            compose.onNodeWithTag("history-set-duration").performTextReplacement("2")
 
             tap("Сохранить")
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose.onAllNodes(hasTestTag("history-set-duration")).fetchSemanticsNodes().isEmpty()
             }
-            compose.awaitText("0 с")
+            awaitHistorySet("0:02")
         }
-        assertPersistedHistoryDuration(0)
+        assertPersistedHistoryDuration(2)
     }
 
     @Test
@@ -127,8 +145,8 @@ class WorkoutTimerScreenTest {
         seedPlank(goal = 40)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             startWorkout()
-            tap("Старт")
-            compose.awaitText("Стоп")
+            tapTag("workout-duration-start")
+            awaitTag("workout-duration-stop")
             scenario.moveToState(Lifecycle.State.CREATED)
             val original = requireNotNull(application.setTimerSignals.pending.value)
             application.setTimerSignals.cancel(original.token)
@@ -139,7 +157,7 @@ class WorkoutTimerScreenTest {
             }
             scenario.recreate()
             scenario.moveToState(Lifecycle.State.RESUMED)
-            compose.awaitText("0:15")
+            compose.awaitText("0:25")
             val restored = requireNotNull(application.setTimerSignals.pending.value)
             assertEquals(original, restored)
             assertEquals(50_000L, restored.deadlineMillis)
@@ -151,10 +169,10 @@ class WorkoutTimerScreenTest {
                 application.workoutTimeMillis = 50_000L
                 compose.waitUntil(timeoutMillis = 5_000) { application.cues == 1 }
                 application.workoutTimeMillis = 51_000L
-                compose.awaitText("0:41")
+                compose.awaitText("+0:01")
                 assertEquals(1, application.cues)
-                tap("Стоп")
-                awaitLogged(1, "41")
+                tapTag("workout-duration-stop")
+                awaitLogged(1, "0:41")
                 assertNull(application.setTimerSignals.pending.value)
             }
         }
@@ -165,7 +183,7 @@ class WorkoutTimerScreenTest {
         seedPlank(goal = null)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             startWorkout()
-            tap("Старт")
+            tapTag("workout-duration-start")
             scenario.moveToState(Lifecycle.State.CREATED)
             application.workoutTimeMillis = 25_000L
             scenario.onActivity {
@@ -175,8 +193,8 @@ class WorkoutTimerScreenTest {
             scenario.recreate()
             scenario.moveToState(Lifecycle.State.RESUMED)
             compose.awaitText("0:15")
-            tap("Стоп")
-            awaitLogged(1, "15")
+            tapTag("workout-duration-stop")
+            awaitLogged(1, "0:15")
             assertNull(application.setTimerSignals.pending.value)
         }
     }
@@ -253,6 +271,41 @@ class WorkoutTimerScreenTest {
         }
     }
 
+    @Test
+    fun deepLinkOpensWorkoutWithHomeOnBackStackAndFocusesTargetExercise() {
+        val (workoutId, secondExerciseId) = runBlocking {
+            val container = application.appContainer(null)
+            container.programs.saveProgram(
+                TrainingProgram(
+                    id = 0,
+                    name = "Strength",
+                    days = listOf(
+                        TrainingDay(
+                            id = 0,
+                            name = "A",
+                            exercises = listOf(
+                                TrainingExercise(0, "Жим штанги лёжа", null, null),
+                                TrainingExercise(0, "Планка на предплечьях", null, ExerciseGoal.Duration(45), type = ExerciseType.DURATION),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val dayId = requireNotNull(container.programs.homeProgram.first()).days.single().id
+            val id = requireNotNull(container.workouts.startWorkout(dayId))
+            val secondId = requireNotNull(container.workouts.observeWorkout(id).first()).exercises[1].id
+            id to secondId
+        }
+        val intent = Intent(application, MainActivity::class.java)
+            .putExtra(EXTRA_WORKOUT_ID, workoutId)
+            .putExtra(EXTRA_EXERCISE_ID, secondExerciseId)
+        ActivityScenario.launch<MainActivity>(intent).use {
+            compose.awaitText("Планка на предплечьях")
+            tap("Назад", description = true)
+            compose.awaitText("Продолжить тренировку")
+        }
+    }
+
     private fun withSetTimerSignalService(block: () -> Unit) {
         val service = Robolectric.buildService(SetTimerSignalService::class.java).create()
         try {
@@ -301,22 +354,35 @@ class WorkoutTimerScreenTest {
     }
 
     private fun startWorkout() {
+        val start = hasText("Начать тренировку") or hasText("Продолжить тренировку")
+        compose.awaitNode(start)
+        compose.scrollAboveBottomBar(compose.onNode(start)).performClick()
         compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodes(hasText("Начать тренировку") or hasText("Продолжить тренировку"))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNode(hasText("Начать тренировку") or hasText("Продолжить тренировку"))
-            .performScrollTo().performClick()
-        compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodes(hasText("Упражнение 1 из", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasTestTag("workout-rest-ring")).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     private fun awaitLogged(number: Int, text: String) {
         compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodes(hasTestTag("workout-logged-duration-$number") and hasText(text), useUnmergedTree = true)
+            compose.onAllNodes(hasTestTag("workout-logged-duration-$number") and hasText(text, substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun awaitHistorySet(duration: String): SemanticsNodeInteraction {
+        val row = hasText("Подход 1") and hasText(duration)
+        compose.awaitNode(row)
+        return compose.onNode(row)
+    }
+
+    private fun awaitTag(tag: String) {
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun tapTag(tag: String) {
+        compose.onNodeWithTag(tag).performClick()
     }
 
     private fun startRestTimerAtKnownTime() {

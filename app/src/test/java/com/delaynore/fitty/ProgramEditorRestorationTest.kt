@@ -3,6 +3,7 @@ package com.delaynore.fitty
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
@@ -29,7 +30,7 @@ class ProgramEditorRestorationTest {
             compose.awaitText("Создать программу")
             tap("Создать программу")
             compose.awaitText("Добавить день")
-            tap("Добавить день")
+            compose.onNodeWithText("Добавить день").performScrollTo().performClick()
             compose.awaitText("Тренировочный день")
             scenario.onActivity { it.viewModelStore.clear() }
             scenario.recreate()

@@ -8,7 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelStore
-import com.delaynore.fitty.ui.FittyTheme
+import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -36,13 +36,15 @@ class HistoryDeletionTest {
                 FittyTheme { WorkoutDetailsScreen(id, viewModel, onBack = { backCount++ }) }
             }
 
-            compose.onNodeWithText("Удалить тренировку").performScrollTo().performClick()
+            compose.onNodeWithText("Удалить тренировку из истории").performScrollTo().performClick()
             compose.onNodeWithText("Удалить тренировку?").assertExists()
-            compose.onNodeWithText("Отмена").performClick()
+            compose.onNodeWithText("Оставить тренировку").performClick()
             compose.onNodeWithText("Удалить тренировку?").assertDoesNotExist()
             compose.onNodeWithText("60 кг × 6").performClick()
-            compose.onNodeWithText("Удалить подход").assertDoesNotExist()
-            compose.onNodeWithText("Удалить тренировку целиком").performScrollTo().performClick()
+            compose.onNodeWithText("Удалить").assertDoesNotExist()
+            compose.onNodeWithText("Последний подход в тренировке").assertExists()
+            compose.onNode(hasAnyAncestor(isDialog()) and hasText("Удалить тренировку из истории"))
+                .performScrollTo().performClick()
             compose.onNodeWithText("Удалить тренировку?").assertExists()
             compose.runOnIdle {
                 assertEquals(listOf(id), runBlocking { workouts.history.first().map { it.id } })
