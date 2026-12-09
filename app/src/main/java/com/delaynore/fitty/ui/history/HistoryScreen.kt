@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +33,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -49,22 +53,35 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.HistoryDetailsStamp
 import com.delaynore.fitty.domain.HistoryLoadRibbon
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputErrors
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.calculateHistoryWorkoutTonnage
 import com.delaynore.fitty.domain.formatHistoryCalendarStamp
+import com.delaynore.fitty.domain.formatHistoryDetailsStamp
+import com.delaynore.fitty.domain.formatHistoryExerciseTotal
+import com.delaynore.fitty.domain.formatHistoryGroupedNumber
 import com.delaynore.fitty.domain.formatHistoryLoadBadgeLabel
-import com.delaynore.fitty.domain.formatResult
+import com.delaynore.fitty.domain.formatHistorySetResult
+import com.delaynore.fitty.domain.formatRussianSetCount
 import com.delaynore.fitty.domain.resolveHistoryLoadRibbon
 import com.delaynore.fitty.domain.toInput
 import com.delaynore.fitty.ui.CompactText
@@ -77,18 +94,10 @@ import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.PageHeader
-import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.SetFields
 import com.delaynore.fitty.ui.buildSessionLoadLamps
 import com.delaynore.fitty.ui.measureTag
 import com.delaynore.fitty.ui.theme.FittyTheme
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-
-private val HistoryDateFormat = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.forLanguageTag("ru"))
-private val HistoryTimeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.forLanguageTag("ru"))
 
 @Composable
 internal fun HistoryScreen(
@@ -394,69 +403,88 @@ internal fun HistoryLoadBadge(
 @Composable
 internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnBack by rememberUpdatedState(onBack)
     BackHandler(enabled = state.saving) {}
     val details = state.details.takeIf { state.workoutId == id }
-    var confirmingDeletion by rememberSaveable(id) { mutableStateOf(false) }
     val workout = details?.workout?.takeIf { it.summary.id == id }
-    val closeEditor = {
-        viewModel.closeSetEditor()
-    }
-    val confirmDeletion = {
-        closeEditor()
-        confirmingDeletion = true
-    }
 
     LaunchedEffect(details) {
-        if (details != null && workout == null) onBack()
+        if (details != null && workout == null) currentOnBack()
     }
 
-    ScreenColumn {
-        PageHeader(workout?.summary?.dayName ?: "Тренировка", onBack)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        WorkoutDetailsTopBar(
+            onBack = onBack,
+            enabled = !state.saving,
+        )
         if (workout == null) {
-            CircularProgressIndicator()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 32.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
         } else {
-            workout.summary.finishedAtMillis?.let { WorkoutDate(it) }
-            Text(workout.summary.programName, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            workout.exercises.forEach { exercise ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                        FullWrapText(
-                            exercise.name,
-                            Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.titleLarge,
+            val performedExercises = workout.exercises.filter { it.sets.isNotEmpty() }
+            val stamp = formatHistoryDetailsStamp(
+                startedAtMillis = workout.summary.startedAtMillis,
+                finishedAtMillis = workout.summary.finishedAtMillis,
+            )
+            val tonnage = calculateHistoryWorkoutTonnage(performedExercises)
+            val totalSets = performedExercises.sumOf { it.sets.size }
+
+            WorkoutDetailsHeroCard(
+                workout = workout,
+                stamp = stamp,
+                tonnage = tonnage,
+                totalSets = totalSets,
+                exerciseCount = performedExercises.size,
+            )
+
+            performedExercises.forEach { exercise ->
+                WorkoutDetailsExerciseCard(
+                    exercise = exercise,
+                    enabled = !state.saving,
+                    onEditSet = viewModel::openSetEditor,
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                TextButton(
+                    onClick = viewModel::openDeleteWorkoutConfirmation,
+                    enabled = !state.saving,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("workout-details-delete-button"),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) {
+                            FittyGlyph(FittyIcon.Trash, size = 18.dp)
+                        }
+                        Text(
+                            text = "Удалить тренировку из истории",
+                            color = MaterialTheme.colorScheme.error,
                         )
-                        if (exercise.sets.isEmpty()) {
-                            Text(
-                                "Без записанных подходов",
-                                Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        exercise.sets.forEachIndexed { index, set ->
-                            HorizontalDivider()
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .clickable(enabled = !state.saving) {
-                                        viewModel.openSetEditor(set.id)
-                                    }
-                                    .heightIn(min = 48.dp)
-                                    .padding(horizontal = 18.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("Подход ${index + 1}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(set.result.formatResult())
-                            }
-                        }
                     }
                 }
-            }
-            TextButton(
-                onClick = confirmDeletion,
-                enabled = !state.saving,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Удалить тренировку", color = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -471,54 +499,459 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
                 lastSet = workout.exercises.sumOf { it.sets.size } == 1,
                 saving = state.saving,
                 error = state.error,
-                onDismiss = closeEditor,
+                onDismiss = viewModel::closeSetEditor,
                 setErrors = state.setErrors,
                 onEdit = viewModel::changeSetInput,
                 onSave = { input -> viewModel.saveSet(set, input) },
                 onDeleteSet = { viewModel.deleteSet(set.id) },
-                onDeleteWorkout = confirmDeletion,
+                onDeleteWorkout = viewModel::openDeleteWorkoutConfirmation,
             )
         }
     }
 
-    if (confirmingDeletion && workout != null) {
-        val closeConfirmation = {
-            if (!viewModel.uiState.value.saving) {
-                viewModel.clearError()
-                confirmingDeletion = false
+    if (state.confirmingDeleteWorkout && workout != null) {
+        val stamp = formatHistoryDetailsStamp(
+            startedAtMillis = workout.summary.startedAtMillis,
+            finishedAtMillis = workout.summary.finishedAtMillis,
+        )
+        val totalSets = workout.exercises.sumOf { it.sets.size }
+        DeleteWorkoutConfirmationSheet(
+            workout = workout,
+            stamp = stamp,
+            totalSets = totalSets,
+            saving = state.saving,
+            error = state.error,
+            onConfirm = viewModel::deleteWorkout,
+            onDismiss = viewModel::closeDeleteWorkoutConfirmation,
+        )
+    }
+}
+
+@Composable
+private fun WorkoutDetailsTopBar(
+    onBack: () -> Unit,
+    enabled: Boolean,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        IconButton(
+            onClick = onBack,
+            enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = "Назад" },
+        ) {
+            FittyGlyph(FittyIcon.Back)
+        }
+        Text(
+            text = "Детали тренировки",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WorkoutDetailsHeroCard(
+    workout: WorkoutSession,
+    stamp: HistoryDetailsStamp?,
+    tonnage: Double?,
+    totalSets: Int,
+    exerciseCount: Int,
+) {
+    val ribbon = resolveHistoryLoadRibbon(workout.summary.weekVariant, workout.summary.isLightened)
+    val heroGradient = Brush.linearGradient(
+        colors = listOf(
+            FittyTheme.colors.historyHeroStart,
+            MaterialTheme.colorScheme.surface,
+        ),
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(heroGradient)
+            .testTag("workout-details-hero"),
+    ) {
+        if (ribbon != HistoryLoadRibbon.NONE) {
+            HistoryLoadRibbonBar(
+                ribbon = ribbon,
+                modifier = Modifier.matchParentSize(),
+                tag = "workout-details-hero-ribbon",
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = if (ribbon != HistoryLoadRibbon.NONE) 19.dp else 16.dp,
+                    end = 16.dp,
+                    top = 14.dp,
+                    bottom = 14.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (stamp != null) {
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(
+                                MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                ).toSpanStyle(),
+                            ) {
+                                append(stamp.date)
+                            }
+                            withStyle(
+                                MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontFeatureSettings = "tnum",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ).toSpanStyle(),
+                            ) {
+                                append(" · ")
+                                append(stamp.time)
+                            }
+                        },
+                    )
+                }
+                HistoryLoadBadge(
+                    weekVariant = workout.summary.weekVariant,
+                    isLightened = workout.summary.isLightened,
+                    modifier = Modifier.testTag("workout-details-hero-badge"),
+                )
+            }
+            FullWrapText(
+                text = workout.summary.dayName,
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            FullWrapText(
+                text = workout.summary.programName,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(top = 8.dp, bottom = 7.dp),
+                color = FittyTheme.colors.surfaceHairline,
+            )
+            WorkoutDetailsSummaryStrip(
+                tonnage = tonnage,
+                duration = stamp?.duration,
+                totalSets = totalSets,
+                exerciseCount = exerciseCount,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WorkoutDetailsSummaryStrip(
+    tonnage: Double?,
+    duration: String?,
+    totalSets: Int,
+    exerciseCount: Int,
+) {
+    val cells = buildList<@Composable (Modifier) -> Unit> {
+        if (tonnage != null) {
+            add { cellModifier ->
+                Column(
+                    modifier = cellModifier.testTag("workout-details-tonnage"),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "ТОННАЖ",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            letterSpacing = 0.25.sp,
+                        ),
+                        color = FittyTheme.colors.textDim,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    FittyMetricText(
+                        value = formatHistoryGroupedNumber(tonnage),
+                        unit = "кг",
+                        valueStyle = FittyTheme.typography.metric.copy(
+                            fontSize = 20.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        ),
+                        unitStyle = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        ),
+                    )
+                }
             }
         }
-        FittyConfirmationSheet(
-            title = "Удалить тренировку?",
-            confirmLabel = "Удалить тренировку",
-            dismissLabel = "Отмена",
-            onConfirm = viewModel::deleteWorkout,
-            onDismiss = closeConfirmation,
-            destructive = true,
-            busy = state.saving,
-        ) {
-            Text(workout.summary.dayName, style = MaterialTheme.typography.titleMedium)
-            workout.summary.finishedAtMillis?.let { WorkoutDate(it) }
-            Text("Все записанные подходы будут удалены из истории.")
-            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (duration != null) {
+            add { cellModifier ->
+                Column(
+                    modifier = cellModifier.testTag("workout-details-duration"),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "ДЛИТЕЛЬНОСТЬ",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            letterSpacing = 0.25.sp,
+                        ),
+                        color = FittyTheme.colors.textDim,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    HistoryHeroDurationText(duration = duration)
+                }
+            }
+        }
+        add { cellModifier ->
+            Column(
+                modifier = cellModifier.testTag("workout-details-sets"),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "ПОДХОДЫ",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        letterSpacing = 0.25.sp,
+                    ),
+                    color = FittyTheme.colors.textDim,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                FittyMetricText(
+                    value = totalSets.toString(),
+                    valueStyle = FittyTheme.typography.metric.copy(
+                        fontSize = 20.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                )
+                Text(
+                    text = "$exerciseCount упр.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FittyTheme.colors.textDim,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("workout-details-summary-strip"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.Start),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        cells.forEachIndexed { index, cell ->
+            Box {
+                cell(Modifier.padding(start = if (index == 0) 0.dp else 13.dp))
+                if (index > 0) {
+                    Box(Modifier.matchParentSize()) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(FittyTheme.colors.surfaceHairline)
+                                .testTag("workout-details-summary-divider"),
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun WorkoutDate(millis: Long) {
-    val dateTime = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun HistoryHeroDurationText(duration: String) {
+    val metricSpan = FittyTheme.typography.metric.copy(
+        fontSize = 20.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+    ).toSpanStyle()
+    val unitSpan = MaterialTheme.typography.labelMedium.copy(
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+    ).toSpanStyle()
+    Text(
+        text = buildAnnotatedString {
+            var index = 0
+            while (index < duration.length) {
+                val isNumeric = duration[index].isDigit() || duration[index] == '<'
+                val start = index
+                while (index < duration.length && (duration[index].isDigit() || duration[index] == '<') == isNumeric) {
+                    index++
+                }
+                withStyle(if (isNumeric) metricSpan else unitSpan) {
+                    append(duration.substring(start, index))
+                }
+            }
+        },
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
+@Composable
+private fun WorkoutDetailsExerciseCard(
+    exercise: WorkoutExercise,
+    enabled: Boolean,
+    onEditSet: (Long) -> Unit,
+) {
+    val sortedSets = exercise.sets.sortedBy { it.position }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("workout-details-exercise-${exercise.id}"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FullWrapText(
+                    text = exercise.name,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = formatHistoryExerciseTotal(exercise),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            sortedSets.forEachIndexed { index, set ->
+                HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = enabled) { onEditSet(set.id) }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("workout-details-set-${set.id}"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Подход ${index + 1}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = formatHistorySetResult(set.result),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.textDim) {
+                            FittyGlyph(FittyIcon.Edit, size = 16.dp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DeleteWorkoutConfirmationSheet(
+    workout: WorkoutSession,
+    stamp: HistoryDetailsStamp?,
+    totalSets: Int,
+    saving: Boolean,
+    error: String?,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    FittyConfirmationSheet(
+        title = "Удалить тренировку?",
+        confirmLabel = "Удалить тренировку",
+        dismissLabel = "Оставить тренировку",
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        destructive = true,
+        busy = saving,
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("delete-workout-summary-card"),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FullWrapText(
+                        text = workout.summary.dayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    HistoryLoadBadge(
+                        weekVariant = workout.summary.weekVariant,
+                        isLightened = workout.summary.isLightened,
+                    )
+                }
+                if (stamp != null) {
+                    Text(
+                        text = "${stamp.date} · ${stamp.timeAndDuration}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = "${workout.summary.programName} · ${formatRussianSetCount(totalSets)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Text(
-            dateTime.format(HistoryDateFormat),
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.labelLarge,
-        )
-        Text(
-            dateTime.format(HistoryTimeFormat),
+            text = "Запись удалится навсегда без возможности отмены. Статус тренировочной недели не изменится.",
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelLarge,
         )
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
 

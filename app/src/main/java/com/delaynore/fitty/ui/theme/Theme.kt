@@ -142,6 +142,7 @@ internal data class FittyExtendedColors(
     val summaryHeroEasedStart: Color,
     val summaryProgressCardBg: Color,
     val summaryProgressCardBorder: Color,
+    val historyHeroStart: Color,
 )
 
 internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
@@ -236,6 +237,7 @@ internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
     summaryHeroEasedStart = SummaryHeroEasedStart,
     summaryProgressCardBg = SummaryProgressCardBg,
     summaryProgressCardBorder = SummaryProgressCardBorder,
+    historyHeroStart = HistoryHeroStart,
 )
 
 private val LocalFittyExtendedColors = staticCompositionLocalOf { FittyDarkExtendedColors }

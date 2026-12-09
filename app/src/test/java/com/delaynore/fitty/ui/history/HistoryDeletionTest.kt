@@ -36,9 +36,9 @@ class HistoryDeletionTest {
                 FittyTheme { WorkoutDetailsScreen(id, viewModel, onBack = { backCount++ }) }
             }
 
-            compose.onNodeWithText("Удалить тренировку").performScrollTo().performClick()
+            compose.onNodeWithText("Удалить тренировку из истории").performScrollTo().performClick()
             compose.onNodeWithText("Удалить тренировку?").assertExists()
-            compose.onNodeWithText("Отмена").performClick()
+            compose.onNodeWithText("Оставить тренировку").performClick()
             compose.onNodeWithText("Удалить тренировку?").assertDoesNotExist()
             compose.onNodeWithText("60 кг × 6").performClick()
             compose.onNodeWithText("Удалить подход").assertDoesNotExist()

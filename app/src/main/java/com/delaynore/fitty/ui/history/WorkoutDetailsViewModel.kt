@@ -23,6 +23,7 @@ internal data class WorkoutDetailsUiState(
     val error: String? = null,
     val setErrors: SetInputErrors? = null,
     val editingSetId: Long? = null,
+    val confirmingDeleteWorkout: Boolean = false,
 )
 
 internal class WorkoutDetailsViewModel(
@@ -42,8 +43,23 @@ internal class WorkoutDetailsViewModel(
         localState.update { it.copy(error = null, setErrors = null) }
     }
 
-    fun openSetEditor(id: Long) { localState.update { it.copy(editingSetId = id, error = null, setErrors = null) } }
-    fun closeSetEditor() { localState.update { it.copy(editingSetId = null, error = null, setErrors = null) } }
+    fun openSetEditor(id: Long) {
+        localState.update { it.copy(editingSetId = id, confirmingDeleteWorkout = false, error = null, setErrors = null) }
+    }
+
+    fun closeSetEditor() {
+        localState.update { it.copy(editingSetId = null, error = null, setErrors = null) }
+    }
+
+    fun openDeleteWorkoutConfirmation() {
+        localState.update { it.copy(editingSetId = null, confirmingDeleteWorkout = true, error = null, setErrors = null) }
+    }
+
+    fun closeDeleteWorkoutConfirmation() {
+        localState.update { state ->
+            if (state.saving) state else state.copy(confirmingDeleteWorkout = false, error = null, setErrors = null)
+        }
+    }
 
     fun changeSetInput(input: SetInput) {
         localState.update { it.copy(error = null, setErrors = it.setErrors?.let { input.validate().errors }) }
@@ -76,7 +92,9 @@ internal class WorkoutDetailsViewModel(
             onFailure = { it.copy(error = failureMessage) },
             onFinish = { it.copy(saving = false) },
         ) {
-            change().also { success -> if (success) localState.update { it.copy(editingSetId = null) } }
+            change().also { success ->
+                if (success) localState.update { it.copy(editingSetId = null, confirmingDeleteWorkout = false) }
+            }
         }
     }
 }
