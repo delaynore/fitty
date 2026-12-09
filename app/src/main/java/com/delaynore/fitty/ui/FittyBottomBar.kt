@@ -2,8 +2,11 @@ package com.delaynore.fitty.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -14,6 +17,11 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -30,11 +38,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -45,6 +61,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterIsInstance
 
 private val TabBarHeight = 64.dp
 private val TabBarBottomMargin = 12.dp
@@ -92,6 +112,17 @@ internal fun FittyBottomBar(
     ) {
         items.forEachIndexed { index, tab ->
             val active = index == selectedIndex
+            val interactions = remember { MutableInteractionSource() }
+            val pressed by interactions.collectIsPressedAsState()
+            val focused by interactions.collectIsFocusedAsState()
+            val hovered by interactions.collectIsHoveredAsState()
+            val pulse = remember { Animatable(1f) }
+            LaunchedEffect(interactions) {
+                interactions.interactions.filterIsInstance<PressInteraction.Release>().collectLatest {
+                    pulse.snapTo(0f)
+                    pulse.animateTo(1f, tween(durationMillis = 380, easing = LinearEasing))
+                }
+            }
             val selection = updateTransition(active, label = "Tab selection")
             val weight by selection.animateFloat(label = "Tab width") { if (it) 2f else 1f }
             val containerColor by selection.animateColor(label = "Tab background") {
@@ -107,7 +138,13 @@ internal fun FittyBottomBar(
                 modifier = Modifier
                     .weight(weight)
                     .fillMaxHeight()
-                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) })
+                    .selectable(
+                        selected = active,
+                        interactionSource = interactions,
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = { onSelect(index) },
+                    )
                     .semantics { contentDescription = tab.label },
                 contentAlignment = Alignment.Center,
             ) {
@@ -115,7 +152,47 @@ internal fun FittyBottomBar(
                     modifier = Modifier
                         .height(48.dp)
                         .widthIn(min = 48.dp)
-                        .background(containerColor, CircleShape)
+                        .graphicsLayer {
+                            val progress = pulse.value
+                            val stretch = sin(2f * PI.toFloat() * progress) * (1f - progress)
+                            scaleX = 1f + 0.12f * stretch
+                            scaleY = 1f - 0.16f * stretch
+                        }
+                        .clip(CircleShape)
+                        .background(containerColor)
+                        .drawBehind {
+                            val highlight = if (active) colors.onPrimary else colors.primary
+                            if (pressed || hovered || focused) {
+                                drawRect(highlight.copy(alpha = if (pressed) 0.11f else 0.08f))
+                            }
+                            if (focused) {
+                                val stroke = 2.dp.toPx()
+                                drawRoundRect(
+                                    color = highlight.copy(alpha = 0.8f),
+                                    topLeft = Offset(stroke, stroke),
+                                    size = Size(size.width - 2 * stroke, size.height - 2 * stroke),
+                                    cornerRadius = CornerRadius(center.y - stroke),
+                                    style = Stroke(stroke),
+                                )
+                            }
+                            val progress = pulse.value
+                            if (progress < 1f) {
+                                val waveSize = Size(
+                                    width = size.width * (0.24f + 0.8f * progress),
+                                    height = size.height * (0.32f + 0.64f * progress),
+                                )
+                                drawRoundRect(
+                                    color = highlight.copy(alpha = 0.38f * (1f - progress)),
+                                    topLeft = Offset(
+                                        center.x - waveSize.width / 2f,
+                                        center.y - waveSize.height / 2f,
+                                    ),
+                                    size = waveSize,
+                                    cornerRadius = CornerRadius(waveSize.minDimension / 2f),
+                                    style = Stroke(1.5.dp.toPx()),
+                                )
+                            }
+                        }
                         .padding(horizontal = horizontalPadding),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
