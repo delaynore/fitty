@@ -8,6 +8,7 @@ import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 internal data class WorkoutSummary(
     val id: Long,
@@ -51,6 +52,8 @@ internal data class WorkoutExercise(
 
 internal data class RemovedWorkoutSet(val set: LoggedSet?)
 
+internal interface CompletedSetDeletion
+
 internal data class WorkoutSession(val summary: WorkoutSummary, val exercises: List<WorkoutExercise>)
 
 internal data class InProgressWorkout(
@@ -78,6 +81,8 @@ private fun matchesProgramIdentity(
 internal interface WorkoutsRepository {
     val inProgressWorkout: Flow<InProgressWorkout?>
     val history: Flow<List<WorkoutSummary>>
+    val completedHistoryChanges: Flow<Unit>
+        get() = emptyFlow()
     suspend fun hasInProgressWorkout(): Boolean
     fun observeWorkout(id: Long): Flow<WorkoutSession?>
     suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> = emptyMap()
@@ -108,6 +113,9 @@ internal interface WorkoutsRepository {
     suspend fun finishWorkout(sessionId: Long): Boolean
     suspend fun cancelWorkout(sessionId: Long): Boolean
     suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult): Boolean
-    suspend fun deleteCompletedSet(sessionId: Long, setId: Long): Boolean
+    suspend fun deleteCompletedSet(sessionId: Long, setId: Long): Boolean =
+        deleteCompletedSetWithUndo(sessionId, setId) != null
+    suspend fun deleteCompletedSetWithUndo(sessionId: Long, setId: Long): CompletedSetDeletion?
+    suspend fun restoreCompletedSet(deletion: CompletedSetDeletion): Boolean
     suspend fun deleteCompletedWorkout(sessionId: Long): Boolean
 }

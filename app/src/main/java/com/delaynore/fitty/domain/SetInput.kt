@@ -4,9 +4,11 @@ import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
+import java.math.BigDecimal
 import kotlin.math.roundToLong
 
 private val decimalPattern = Regex("[0-9]+([.,][0-9]{1,4})?")
+private val distanceDecimalPattern = Regex("[0-9]+([.,][0-9]+)?")
 internal data class SetInputErrors(val weight: String? = null, val measure: String? = null)
 internal enum class SetInputField { Weight, Measure }
 
@@ -16,15 +18,15 @@ internal enum class DistanceUnit(val label: String) {
 }
 
 internal fun parseDistanceMeters(text: String, unit: DistanceUnit): Double? {
-    val trimmed = text.trim()
-    if (!decimalPattern.matches(trimmed)) return null
-    val raw = trimmed.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return null
-    val meters = when (unit) {
-        DistanceUnit.METERS -> raw
-        DistanceUnit.KILOMETERS -> (raw * 1_000.0 * 100.0).roundToLong() / 100.0
-    }
-    return meters.takeIf { it.isFinite() && it > 0.0 }
+    val amount = parseDistanceAmount(text) ?: return null
+    val meters = if (unit == DistanceUnit.KILOMETERS) amount.movePointRight(3) else amount
+    return meters.toDouble().takeIf { it.isFinite() && it > 0.0 }
 }
+
+internal fun parseDistanceAmount(text: String): BigDecimal? = text.trim()
+    .takeIf(distanceDecimalPattern::matches)?.replace(',', '.')?.toBigDecimalOrNull()
+
+internal fun BigDecimal.toDecimalInputText(): String = stripTrailingZeros().toPlainString().replace('.', ',')
 
 internal fun formatDistanceValue(meters: Double, unit: DistanceUnit): String = when (unit) {
     DistanceUnit.METERS -> formatDecimal(meters)
@@ -33,8 +35,11 @@ internal fun formatDistanceValue(meters: Double, unit: DistanceUnit): String = w
 
 internal fun convertDistanceDraft(text: String, from: DistanceUnit, to: DistanceUnit): String {
     if (from == to || text.isBlank()) return text
-    val meters = parseDistanceMeters(text, from) ?: return text
-    return formatDistanceValue(meters, to)
+    val amount = parseDistanceAmount(text) ?: return text
+    return when (to) {
+        DistanceUnit.METERS -> amount.movePointRight(3)
+        DistanceUnit.KILOMETERS -> amount.movePointLeft(3)
+    }.toDecimalInputText()
 }
 
 internal fun quickAdjustSteps(
@@ -140,5 +145,9 @@ internal fun SetResult.toInput(distanceUnit: DistanceUnit = DistanceUnit.METERS)
     is SetResult.WeightAndReps -> formatDecimal(weightKg).let { SetInput(type, it, repetitions.toString(), originalWeight = it) }
     is SetResult.Reps -> SetInput(type, measure = repetitions.toString())
     is SetResult.Duration -> SetInput(type, measure = seconds.toString())
-    is SetResult.Distance -> SetInput(type, measure = formatDistanceValue(meters, distanceUnit), distanceUnit = distanceUnit)
+    is SetResult.Distance -> SetInput(
+        type,
+        measure = convertDistanceDraft(formatDecimal(meters), DistanceUnit.METERS, distanceUnit),
+        distanceUnit = distanceUnit,
+    )
 }

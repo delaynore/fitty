@@ -135,3 +135,6 @@ internal val SummaryHeroStart = Color(0xFF1E2813)
 internal val SummaryHeroEasedStart = Color(0xFF251B38)
 internal val SummaryProgressCardBg = Color(0xFF161E13)
 internal val SummaryProgressCardBorder = Color(0xFF2A381D)
+
+// Workout history surface tokens
+internal val HistoryHeroStart = Color(0xFF192116)

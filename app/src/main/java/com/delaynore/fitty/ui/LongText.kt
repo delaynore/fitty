@@ -33,12 +33,14 @@ internal fun ListTitleText(
     modifier: Modifier = Modifier,
     style: TextStyle = LocalTextStyle.current,
     color: Color = Color.Unspecified,
+    minLines: Int = 1,
 ) {
     Text(
         text = text,
         modifier = modifier,
         style = style,
         color = color,
+        minLines = minLines,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
     )

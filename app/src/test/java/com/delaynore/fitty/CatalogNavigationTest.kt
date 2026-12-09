@@ -812,8 +812,10 @@ class CatalogNavigationTest {
     private fun openDayDraft(name: String) {
         awaitText("Создать программу")
         tap("Создать программу")
+        compose.awaitNode(hasTestTag("program-name"))
         compose.onNodeWithTag("program-name").performTextReplacement("Силовая")
         compose.onNodeWithText("Добавить день").performScrollTo().performClick()
+        compose.awaitNode(hasTestTag("day-name"))
         compose.onNodeWithTag("day-name").performTextReplacement(name)
     }
 

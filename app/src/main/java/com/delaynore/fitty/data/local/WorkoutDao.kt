@@ -2,6 +2,7 @@ package com.delaynore.fitty.data.local
 
 import androidx.room.ColumnInfo
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -147,6 +148,18 @@ internal interface WorkoutDao {
     @Query("SELECT * FROM workout_sessions WHERE finishedAtMillis IS NOT NULL ORDER BY finishedAtMillis DESC, id DESC")
     fun observeHistory(): Flow<List<WorkoutSessionEntity>>
 
+    @Query(
+        """
+        SELECT logged_sets.*
+        FROM logged_sets
+        JOIN workout_exercises ON workout_exercises.id = logged_sets.exerciseId
+        JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
+        WHERE workout_sessions.finishedAtMillis IS NOT NULL AND workout_sessions.isLightened = 0
+        ORDER BY logged_sets.id
+        """,
+    )
+    fun observeCompletedNormalSets(): Flow<List<LoggedSetEntity>>
+
     @Transaction
     @Query("SELECT * FROM workout_sessions WHERE id = :id")
     fun observeWorkout(id: Long): Flow<StoredWorkout?>
@@ -211,6 +224,13 @@ internal interface WorkoutDao {
 
     @Query("SELECT * FROM workout_exercises WHERE id = :exerciseId AND sessionId = :sessionId")
     suspend fun workoutExercise(exerciseId: Long, sessionId: Long): WorkoutExerciseEntity?
+
+    @Transaction
+    @Query("SELECT * FROM workout_exercises WHERE id = :exerciseId AND sessionId = :sessionId")
+    suspend fun workoutExerciseSnapshot(exerciseId: Long, sessionId: Long): StoredWorkoutExercise?
+
+    @Delete
+    suspend fun deleteExercise(exercise: WorkoutExerciseEntity)
 
     @Update
     suspend fun updateExercise(exercise: WorkoutExerciseEntity): Int

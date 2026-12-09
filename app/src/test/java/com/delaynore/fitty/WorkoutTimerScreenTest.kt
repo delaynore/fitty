@@ -3,6 +3,7 @@ package com.delaynore.fitty
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -94,12 +95,11 @@ class WorkoutTimerScreenTest {
                 tap("История")
                 compose.awaitText("A")
                 tap("A")
-                compose.awaitText("47 с")
-                tap("47 с")
+                awaitHistorySet("0:47").performClick()
                 compose.onNodeWithTag("history-set-duration").performTextReplacement("49")
 
                 tap("Сохранить")
-                compose.awaitText("49 с")
+                awaitHistorySet("0:49")
             }
         }
         assertPersistedHistoryDuration(49)
@@ -128,15 +128,14 @@ class WorkoutTimerScreenTest {
             tap("История")
             compose.awaitText("A")
             tap("A")
-            compose.awaitText("1 с")
-            tap("1 с")
+            awaitHistorySet("0:01").performClick()
             compose.onNodeWithTag("history-set-duration").performTextReplacement("2")
 
             tap("Сохранить")
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose.onAllNodes(hasTestTag("history-set-duration")).fetchSemanticsNodes().isEmpty()
             }
-            compose.awaitText("2 с")
+            awaitHistorySet("0:02")
         }
         assertPersistedHistoryDuration(2)
     }
@@ -371,6 +370,12 @@ class WorkoutTimerScreenTest {
             compose.onAllNodes(hasTestTag("workout-logged-duration-$number") and hasText(text, substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun awaitHistorySet(duration: String): SemanticsNodeInteraction {
+        val row = hasText("Подход 1") and hasText(duration)
+        compose.awaitNode(row)
+        return compose.onNode(row)
     }
 
     private fun awaitTag(tag: String) {

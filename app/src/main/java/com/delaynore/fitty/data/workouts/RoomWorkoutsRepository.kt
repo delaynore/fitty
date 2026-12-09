@@ -9,6 +9,7 @@ import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.local.LoggedSetEntity
 import com.delaynore.fitty.data.local.RemovedSetPositionEntity
 import com.delaynore.fitty.data.local.StoredWorkout
+import com.delaynore.fitty.data.local.StoredWorkoutExercise
 import com.delaynore.fitty.data.local.WorkoutExerciseEntity
 import com.delaynore.fitty.data.local.WorkoutSessionEntity
 import com.delaynore.fitty.data.local.goal
@@ -30,7 +31,11 @@ import com.delaynore.fitty.domain.resolveProgressionPrompts
 import com.delaynore.fitty.domain.selectComparableNormalSessions
 import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.transferWorkoutGoal
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal class RoomWorkoutsRepository(
     private val database: FittyDatabase,
@@ -39,6 +44,8 @@ internal class RoomWorkoutsRepository(
     private val workouts = database.workouts()
     private val programs = database.programs()
     private val trainingWeeks = database.trainingWeeks()
+    private val completedHistoryEdits = Mutex()
+    private var pendingSetDeletion: StoredCompletedSetDeletion? = null
 
     override val inProgressWorkout = workouts.observeInProgressWorkout().map { workout ->
         workout?.let {
@@ -57,6 +64,11 @@ internal class RoomWorkoutsRepository(
     }
 
     override val history = workouts.observeHistory().map { history -> history.map { it.toSummary() } }
+
+    override val completedHistoryChanges = workouts.observeCompletedNormalSets()
+        .catch { failure -> runStorageOperation { throw failure } }
+        .distinctUntilChanged()
+        .map { }
 
     override suspend fun hasInProgressWorkout(): Boolean = runStorageOperation { workouts.inProgressWorkoutId() != null }
 
@@ -340,7 +352,7 @@ internal class RoomWorkoutsRepository(
 
     override suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult): Boolean {
         if (!result.isValid()) return false
-        return runStorageOperation { database.withTransaction {
+        return changeCompletedHistory { database.withTransaction {
             val stored = workouts.completedSet(sessionId, setId) ?: return@withTransaction false
             if (stored.type != result.type) return@withTransaction false
             val updated = LoggedSet(stored.set.position, result, stored.set.id)
@@ -348,11 +360,60 @@ internal class RoomWorkoutsRepository(
         } }
     }
 
-    override suspend fun deleteCompletedSet(sessionId: Long, setId: Long): Boolean =
-        runStorageOperation { workouts.deleteCompletedSet(sessionId, setId) == 1 }
+    override suspend fun deleteCompletedSetWithUndo(sessionId: Long, setId: Long): CompletedSetDeletion? =
+        changeCompletedHistory {
+            database.withTransaction {
+                val set = workouts.completedSet(sessionId, setId)?.set ?: return@withTransaction null
+                if (workouts.deleteCompletedSet(sessionId, setId) != 1) return@withTransaction null
+
+                val removedExercise = if (workouts.hasLoggedSetsForExercise(set.exerciseId)) {
+                    null
+                } else {
+                    checkNotNull(workouts.workoutExerciseSnapshot(set.exerciseId, sessionId)).also {
+                        workouts.deleteExercise(it.exercise)
+                    }
+                }
+                StoredCompletedSetDeletion(sessionId, set, removedExercise)
+            }.also { pendingSetDeletion = it }
+        }
+
+    override suspend fun restoreCompletedSet(deletion: CompletedSetDeletion): Boolean =
+        completedHistoryEdits.withLock {
+            val pending = pendingSetDeletion ?: return@withLock false
+            if (pending !== deletion) return@withLock false
+            pendingSetDeletion = null
+
+            runStorageOperation { database.withTransaction {
+                val (sessionId, set, removedExercise) = pending
+                if (workouts.session(sessionId)?.finishedAtMillis == null) return@withTransaction false
+                if (workouts.loggedSetAtPosition(set.exerciseId, set.position) != null) return@withTransaction false
+
+                if (removedExercise != null) {
+                    workouts.insertExercises(listOf(removedExercise.exercise))
+                    for (position in removedExercise.removedPositions) {
+                        workouts.insertRemovedSetPosition(RemovedSetPositionEntity(set.exerciseId, position))
+                    }
+                } else if (workouts.workoutExercise(set.exerciseId, sessionId) == null) {
+                    return@withTransaction false
+                }
+                workouts.insertSet(set)
+                true
+            } }
+        }
 
     override suspend fun deleteCompletedWorkout(sessionId: Long): Boolean =
-        runStorageOperation { workouts.deleteCompletedWorkout(sessionId) == 1 }
+        changeCompletedHistory { workouts.deleteCompletedWorkout(sessionId) == 1 }
+
+    private suspend fun <T> changeCompletedHistory(change: suspend () -> T): T = completedHistoryEdits.withLock {
+        pendingSetDeletion = null
+        runStorageOperation { change() }
+    }
+
+    private data class StoredCompletedSetDeletion(
+        val sessionId: Long,
+        val set: LoggedSetEntity,
+        val removedExercise: StoredWorkoutExercise?,
+    ) : CompletedSetDeletion
 
     private suspend fun inProgressExercise(sessionId: Long, exerciseId: Long): WorkoutExerciseEntity? =
         if (workouts.inProgressWorkoutId() == sessionId) workouts.workoutExercise(exerciseId, sessionId) else null

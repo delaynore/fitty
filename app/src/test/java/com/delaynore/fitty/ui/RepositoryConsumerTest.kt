@@ -28,7 +28,7 @@ import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
-import com.delaynore.fitty.domain.SetInput
+import com.delaynore.fitty.domain.HistorySetDraft
 import com.delaynore.fitty.domain.SetInputErrors
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.inputText
@@ -481,14 +481,14 @@ class RepositoryConsumerTest {
                 assertNull(awaitItem().details)
                 assertEquals(secondId, awaitItem().details?.workout?.summary?.id)
 
-                details.saveSet(set, SetInput(ExerciseType.REPS))
+                val draft = HistorySetDraft.from(set.result)
+                details.saveSet(set, draft.copy(measure = ""))
                 runCurrent()
-                assertEquals("Целое число от 1", details.uiState.value.setErrors?.measure)
-                details.saveSet(set, SetInput(ExerciseType.REPS, measure = "10"))
+                assertEquals(set.result, details.uiState.value.details?.workout?.exercises?.single()?.sets?.single()?.result)
+                details.saveSet(set, draft.copy(measure = "10"))
                 runCurrent()
                 val updated = details.uiState.value.details?.workout?.exercises?.single()?.sets?.single()
                 assertEquals(SetResult.Reps(10), updated?.result)
-                assertNull(details.uiState.value.setErrors)
                 cancelAndIgnoreRemainingEvents()
             }
         }

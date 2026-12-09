@@ -226,10 +226,35 @@ class WorkoutSummaryModelTest {
         assertNull(formatWorkoutDuration(null, 60_000L))
         assertNull(formatWorkoutDuration(10_000L, null))
         assertNull(formatWorkoutDuration(20_000L, 10_000L))
+        assertNull(formatWorkoutDuration(1_000L, 0L))
+        assertEquals("< 1 мин", formatWorkoutDuration(0L, 0L))
         assertEquals("< 1 мин", formatWorkoutDuration(0L, 45_000L))
+        assertEquals("< 1 мин", formatWorkoutDuration(0L, 59_000L))
         assertEquals("1 мин", formatWorkoutDuration(0L, 60_000L))
+        assertEquals("44 мин", formatWorkoutDuration(0L, 44 * 60_000L))
         assertEquals("1 ч", formatWorkoutDuration(0L, 60 * 60_000L))
+        assertEquals("1 ч 15 мин", formatWorkoutDuration(0L, 75 * 60_000L))
         assertEquals("2 ч 5 мин", formatWorkoutDuration(0L, 125 * 60_000L))
+        assertEquals("8 ч", formatWorkoutDuration(0L, 8 * 60 * 60_000L))
+        assertNull(formatWorkoutDuration(0L, 8 * 60 * 60_000L + 1_000L))
+        assertNull(formatWorkoutDuration(0L, (8 * 60 + 1) * 60_000L))
+        assertNull(formatWorkoutDuration(0L, 12 * 60 * 60_000L))
+
+        val overEightHours = buildWorkoutSummaryDisplay(
+            WorkoutSession(
+                summary = WorkoutSummary(
+                    id = 99L,
+                    programName = "Силовая",
+                    dayName = "День А",
+                    startedAtMillis = 0L,
+                    finishedAtMillis = (8 * 60 + 1) * 60_000L,
+                ),
+                exercises = listOf(
+                    WorkoutExercise(1L, "Отжимания", listOf(LoggedSet(1, SetResult.Reps(15))), type = ExerciseType.REPS),
+                ),
+            ),
+        )
+        assertNull(overEightHours.durationLabel)
 
         val regular = buildWorkoutSummaryDisplay(
             WorkoutSession(

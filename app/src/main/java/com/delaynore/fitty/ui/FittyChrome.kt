@@ -106,6 +106,8 @@ internal enum class FittyIcon {
     TrendUp,
     TrendDown,
     Close,
+    Edit,
+    Trash,
 }
 
 @Composable
@@ -364,6 +366,28 @@ internal fun FittyGlyph(
                 drawLine(color, Offset(6 * scale, 6 * scale), Offset(18 * scale, 18 * scale), stroke.width, StrokeCap.Round)
                 drawLine(color, Offset(18 * scale, 6 * scale), Offset(6 * scale, 18 * scale), stroke.width, StrokeCap.Round)
             }
+            FittyIcon.Edit -> {
+                path.moveTo(16.5f * scale, 4.5f * scale)
+                path.lineTo(19.5f * scale, 7.5f * scale)
+                path.lineTo(8.5f * scale, 18.5f * scale)
+                path.lineTo(4.5f * scale, 19.5f * scale)
+                path.lineTo(5.5f * scale, 15.5f * scale)
+                path.close()
+                drawLine(color, Offset(14 * scale, 7 * scale), Offset(17 * scale, 10 * scale), stroke.width, StrokeCap.Round)
+            }
+            FittyIcon.Trash -> {
+                drawLine(color, Offset(4 * scale, 6.5f * scale), Offset(20 * scale, 6.5f * scale), stroke.width, StrokeCap.Round)
+                path.moveTo(9 * scale, 6.5f * scale)
+                path.lineTo(9.8f * scale, 4 * scale)
+                path.lineTo(14.2f * scale, 4 * scale)
+                path.lineTo(15 * scale, 6.5f * scale)
+                path.moveTo(6.5f * scale, 6.5f * scale)
+                path.lineTo(7.5f * scale, 19.5f * scale)
+                path.lineTo(16.5f * scale, 19.5f * scale)
+                path.lineTo(17.5f * scale, 6.5f * scale)
+                drawLine(color, Offset(10 * scale, 10.5f * scale), Offset(10 * scale, 16 * scale), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(14 * scale, 10.5f * scale), Offset(14 * scale, 16 * scale), stroke.width, StrokeCap.Round)
+            }
         }
         drawPath(path, color, style = stroke)
     }
@@ -386,15 +410,35 @@ internal fun FittyMetricText(
             color = color,
         )
     } else {
-        Text(
-            text = buildAnnotatedString {
-                withStyle(valueStyle.toSpanStyle()) { append(value) }
-                append(' ')
-                withStyle(unitStyle.toSpanStyle()) { append(unit) }
-            },
+        FittyMetricText(
+            metrics = listOf(value to unit),
             modifier = modifier,
-            style = valueStyle,
+            valueStyle = valueStyle,
+            unitStyle = unitStyle,
             color = color,
         )
     }
+}
+
+@Composable
+internal fun FittyMetricText(
+    metrics: List<Pair<String, String>>,
+    modifier: Modifier = Modifier,
+    valueStyle: TextStyle = FittyTheme.typography.metric,
+    unitStyle: TextStyle = MaterialTheme.typography.labelMedium,
+    color: Color = Color.Unspecified,
+) {
+    Text(
+        text = buildAnnotatedString {
+            metrics.forEachIndexed { index, (value, unit) ->
+                if (index > 0) append(' ')
+                withStyle(valueStyle.toSpanStyle()) { append(value) }
+                append(' ')
+                withStyle(unitStyle.toSpanStyle()) { append(unit) }
+            }
+        },
+        modifier = modifier,
+        style = valueStyle,
+        color = color,
+    )
 }

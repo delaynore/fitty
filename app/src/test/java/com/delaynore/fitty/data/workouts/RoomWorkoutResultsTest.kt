@@ -112,7 +112,13 @@ class RoomWorkoutResultsTest {
                 assertTrue(repository.deleteCompletedSet(id, set.id))
             }
             assertFalse(repository.deleteCompletedSet(id, sets.last().id))
-            assertEquals(listOf(sets.last()), repository.workout(id).exercises.flatMap { it.sets })
+        }
+
+        open { database ->
+            val repository = RoomWorkoutsRepository(database)
+            val remaining = repository.workout(id).exercises.single()
+            assertEquals(ExerciseType.DISTANCE, remaining.type)
+            assertEquals(edited.last(), remaining.sets.single().result)
             assertTrue(repository.deleteCompletedWorkout(id))
             assertEquals(emptyList<WorkoutSummary>(), repository.history.first())
         }

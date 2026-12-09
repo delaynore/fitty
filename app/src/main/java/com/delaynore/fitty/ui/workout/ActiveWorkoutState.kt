@@ -25,6 +25,7 @@ import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
+import com.delaynore.fitty.domain.StorageException
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
@@ -52,8 +53,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -200,6 +203,7 @@ internal data class WorkoutUiState(
 
     fun distanceUnitFor(exercise: WorkoutExercise): DistanceUnit =
         distanceUnitsByExercise[exercise.id]
+            ?: rows(exercise.id).inputs.values.firstOrNull { it.measure.isNotBlank() }?.distanceUnit
             ?: if ((effectiveGoal(exercise) as? ExerciseGoal.Distance)?.meters?.let { it >= 1_000.0 } == true) {
                 DistanceUnit.KILOMETERS
             } else {
@@ -304,7 +308,7 @@ internal class ActiveWorkoutState(
     )
     val uiState = state.asStateFlow()
     private var sessionJob: Job? = null
-    private var suggestionJob: Job? = null
+    private var historyRefreshJob: Job? = null
     private var restGuardJob: Job? = null
     private var calibrationSnackbarJob: Job? = null
     private var calibrationSnackbarDraft: CalibrationSnackbarDraft? = null
@@ -340,7 +344,7 @@ internal class ActiveWorkoutState(
             return
         }
         sessionJob?.cancel()
-        suggestionJob?.cancel()
+        historyRefreshJob?.cancel()
         clearCalibrationSnackbarTracking()
         discardSetTimer()
         val timer = restoreSetTimer(timers.setTimer, id, bootCount, timerClock())
@@ -370,13 +374,28 @@ internal class ActiveWorkoutState(
                 ),
             )
         }
+        requestHistoryRefresh(id)
         sessionJob = scope.launch {
-            refreshHistoryContext(id)
+            launch {
+                workouts.completedHistoryChanges
+                    .retryWhen { failure, _ ->
+                        if (failure !is StorageException) return@retryWhen false
+                        delay(1_000)
+                        true
+                    }
+                    .collect { requestHistoryRefresh(id) }
+            }
             workouts.observeWorkout(id).collect { workout ->
                 validateSetTimer(id, workout)
                 showSession(workout)
             }
         }
+    }
+
+    private fun requestHistoryRefresh(sessionId: Long) {
+        if (state.value.sessionId != sessionId) return
+        historyRefreshJob?.cancel()
+        historyRefreshJob = scope.launch { refreshHistoryContext(sessionId) }
     }
 
     private suspend fun refreshHistoryContext(sessionId: Long) {
@@ -401,6 +420,7 @@ internal class ActiveWorkoutState(
         } catch (_: Exception) {
             emptyMap()
         }
+        kotlin.coroutines.coroutineContext.ensureActive()
         if (state.value.sessionId == sessionId) {
             updateStateSyncingCalibrationSnackbar { current ->
                 current.copy(
@@ -479,8 +499,7 @@ internal class ActiveWorkoutState(
             }
         }
         if (replaced.isNotEmpty() && workout != null) {
-            suggestionJob?.cancel()
-            suggestionJob = scope.launch { refreshHistoryContext(workout.summary.id) }
+            requestHistoryRefresh(workout.summary.id)
         }
     }
 
@@ -813,10 +832,7 @@ internal class ActiveWorkoutState(
         if (current.session?.summary?.activeLighteningMode == mode) return
         save("Не удалось изменить режим облегчения") {
             if (!workouts.setSessionLighteningMode(sessionId, mode)) return@save false
-            if (mode == null && state.value.sessionId == sessionId) {
-                suggestionJob?.cancel()
-                refreshHistoryContext(sessionId)
-            }
+            if (mode == null) requestHistoryRefresh(sessionId)
             true
         }
     }
@@ -855,8 +871,7 @@ internal class ActiveWorkoutState(
             if (!workouts.replaceExercise(sessionId, exerciseId, replacement)) return@save false
             if (state.value.sessionId != sessionId) return@save true
             clearReplacedSlotState(exerciseId)
-            suggestionJob?.cancel()
-            refreshHistoryContext(sessionId)
+            requestHistoryRefresh(sessionId)
             true
         }
     }
@@ -867,8 +882,7 @@ internal class ActiveWorkoutState(
             if (!workouts.revertWorkoutExercise(sessionId, exerciseId)) return@save false
             if (state.value.sessionId != sessionId) return@save true
             clearReplacedSlotState(exerciseId)
-            suggestionJob?.cancel()
-            refreshHistoryContext(sessionId)
+            requestHistoryRefresh(sessionId)
             true
         }
     }
@@ -1540,7 +1554,7 @@ internal class ActiveWorkoutState(
         ))
         if (state.value.sessionId == sessionId) {
             sessionJob?.cancel()
-            suggestionJob?.cancel()
+            historyRefreshJob?.cancel()
             clearCalibrationSnackbarTracking()
             val prefs = preferencesStore.preferences.value
             state.value = nextState.copy(
