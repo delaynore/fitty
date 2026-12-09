@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,10 +43,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,14 +61,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.HistoryDetailsStamp
 import com.delaynore.fitty.domain.HistoryLoadRibbon
-import com.delaynore.fitty.domain.SetInput
-import com.delaynore.fitty.domain.SetInputErrors
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.calculateHistoryWorkoutTonnage
 import com.delaynore.fitty.domain.formatHistoryCalendarStamp
@@ -83,20 +76,16 @@ import com.delaynore.fitty.domain.formatHistoryLoadBadgeLabel
 import com.delaynore.fitty.domain.formatHistorySetResult
 import com.delaynore.fitty.domain.formatRussianSetCount
 import com.delaynore.fitty.domain.resolveHistoryLoadRibbon
-import com.delaynore.fitty.domain.toInput
 import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyMetricText
-import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.PageHeader
-import com.delaynore.fitty.ui.SetFields
 import com.delaynore.fitty.ui.buildSessionLoadLamps
-import com.delaynore.fitty.ui.measureTag
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
@@ -493,16 +482,15 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
     val set = exercise?.sets?.find { it.id == state.editingSetId }
     if (workout != null && exercise != null && set != null) {
         key(set.id) {
-            EditSetSheet(
-                exerciseName = exercise.name,
+            HistorySetEditor(
+                exercise = exercise,
                 set = set,
                 lastSet = workout.exercises.sumOf { it.sets.size } == 1,
                 saving = state.saving,
                 error = state.error,
                 onDismiss = viewModel::closeSetEditor,
-                setErrors = state.setErrors,
-                onEdit = viewModel::changeSetInput,
-                onSave = { input -> viewModel.saveSet(set, input) },
+                onClearError = viewModel::clearError,
+                onSave = { draft -> viewModel.saveSet(set, draft) },
                 onDeleteSet = { viewModel.deleteSet(set.id) },
                 onDeleteWorkout = viewModel::openDeleteWorkoutConfirmation,
             )
@@ -952,66 +940,5 @@ private fun DeleteWorkoutConfirmationSheet(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    }
-}
-
-@Composable
-private fun EditSetSheet(
-    exerciseName: String,
-    set: LoggedSet,
-    lastSet: Boolean,
-    saving: Boolean,
-    error: String?,
-    setErrors: SetInputErrors?,
-    onDismiss: () -> Unit,
-    onEdit: (SetInput) -> Unit,
-    onSave: (SetInput) -> Unit,
-    onDeleteSet: () -> Unit,
-    onDeleteWorkout: () -> Unit,
-) {
-    val original = set.result.toInput()
-    var weight by rememberSaveable { mutableStateOf(original.weight) }
-    var measure by rememberSaveable { mutableStateOf(original.measure) }
-    val input = original.copy(weight = weight, measure = measure, errors = setErrors)
-    FittyModalSheet(
-        onDismissRequest = onDismiss,
-        dismissible = !saving,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Изменить подход", style = MaterialTheme.typography.headlineSmall)
-            Text(exerciseName, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SetFields(
-                input = input,
-                onInput = {
-                    weight = it.weight
-                    measure = it.measure
-                    onEdit(it)
-                },
-                enabled = !saving,
-                weightModifier = Modifier.fillMaxWidth().testTag("history-set-weight"),
-                measureModifier = Modifier.fillMaxWidth().testTag("history-set-${input.type.measureTag}"),
-                showLabels = true,
-            )
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Button(onClick = { onSave(input) }, modifier = Modifier.fillMaxWidth(), enabled = !saving) {
-                Text("Сохранить")
-            }
-            if (lastSet) {
-                Text(
-                    "Это последний подход. Чтобы убрать его из истории, удали тренировку целиком.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = onDeleteWorkout, modifier = Modifier.fillMaxWidth(), enabled = !saving) {
-                    Text("Удалить тренировку целиком", color = MaterialTheme.colorScheme.error)
-                }
-            } else {
-                TextButton(onClick = onDeleteSet, modifier = Modifier.fillMaxWidth(), enabled = !saving) {
-                    Text("Удалить подход", color = MaterialTheme.colorScheme.error)
-                }
-            }
-        }
     }
 }

@@ -5,8 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
-import com.delaynore.fitty.domain.SetInput
-import com.delaynore.fitty.domain.SetInputErrors
+import com.delaynore.fitty.domain.HistorySetDraft
 import com.delaynore.fitty.ui.launchPersistenceSave
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,7 +20,6 @@ internal data class WorkoutDetailsUiState(
     val details: WorkoutDetails? = null,
     val saving: Boolean = false,
     val error: String? = null,
-    val setErrors: SetInputErrors? = null,
     val editingSetId: Long? = null,
     val confirmingDeleteWorkout: Boolean = false,
 )
@@ -40,39 +38,31 @@ internal class WorkoutDetailsViewModel(
     )
 
     fun clearError() {
-        localState.update { it.copy(error = null, setErrors = null) }
+        localState.update { it.copy(error = null) }
     }
 
     fun openSetEditor(id: Long) {
-        localState.update { it.copy(editingSetId = id, confirmingDeleteWorkout = false, error = null, setErrors = null) }
+        localState.update { it.copy(editingSetId = id, confirmingDeleteWorkout = false, error = null) }
     }
 
     fun closeSetEditor() {
-        localState.update { it.copy(editingSetId = null, error = null, setErrors = null) }
+        localState.update { it.copy(editingSetId = null, error = null) }
     }
 
     fun openDeleteWorkoutConfirmation() {
-        localState.update { it.copy(editingSetId = null, confirmingDeleteWorkout = true, error = null, setErrors = null) }
+        localState.update { it.copy(editingSetId = null, confirmingDeleteWorkout = true, error = null) }
     }
 
     fun closeDeleteWorkoutConfirmation() {
         localState.update { state ->
-            if (state.saving) state else state.copy(confirmingDeleteWorkout = false, error = null, setErrors = null)
+            if (state.saving) state else state.copy(confirmingDeleteWorkout = false, error = null)
         }
     }
 
-    fun changeSetInput(input: SetInput) {
-        localState.update { it.copy(error = null, setErrors = it.setErrors?.let { input.validate().errors }) }
-    }
-
-    fun saveSet(set: LoggedSet, input: SetInput) {
-        val updated = input.toLoggedSet(set.position)
-        if (updated == null) {
-            localState.update { it.copy(setErrors = input.validate().errors) }
-            return
-        }
+    fun saveSet(set: LoggedSet, draft: HistorySetDraft) {
+        val result = draft.result() ?: return
         changeHistory("Не удалось сохранить подход") {
-            workouts.updateCompletedSet(workoutId, set.id, updated.result)
+            workouts.updateCompletedSet(workoutId, set.id, result)
         }
     }
 
@@ -88,7 +78,7 @@ internal class WorkoutDetailsViewModel(
         viewModelScope.launchPersistenceSave(
             state = localState,
             isBusy = { it.saving },
-            onStart = { it.copy(saving = true, error = null, setErrors = null) },
+            onStart = { it.copy(saving = true, error = null) },
             onFailure = { it.copy(error = failureMessage) },
             onFinish = { it.copy(saving = false) },
         ) {

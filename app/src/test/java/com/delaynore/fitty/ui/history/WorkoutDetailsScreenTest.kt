@@ -7,9 +7,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -38,6 +42,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -175,13 +180,49 @@ class WorkoutDetailsScreenTest {
 
             // Clicking a set row opens the set editor; closing it returns to details
             compose.onNodeWithTag("workout-details-set-51").performScrollTo().performClick()
-            compose.onNodeWithText("Изменить подход").assertIsDisplayed()
+            compose.onNodeWithText("Итог упражнения после правки").assertIsDisplayed()
             compose.runOnIdle { viewModel.closeSetEditor() }
-            compose.onNodeWithText("Изменить подход").assertDoesNotExist()
+            compose.onNodeWithText("Итог упражнения после правки").assertDoesNotExist()
 
             // Back arrow triggers onBack
             compose.onNodeWithContentDescription("Назад").performScrollTo().performClick()
             assertEquals(1, backClicks)
+        } finally {
+            compose.runOnIdle { store.clear() }
+        }
+    }
+
+    @Test
+    fun aWeightedSetDraftUpdatesThePreviewThenSavingUpdatesBothPersistedTotals() {
+        val (workouts, id) = runBlocking { completedWorkout(SetResult.WeightAndReps(60.0, 4)) }
+        val store = ViewModelStore()
+        val viewModel = WorkoutDetailsViewModel(id, workouts)
+        store.put("details", viewModel)
+        try {
+            compose.setContent { FittyTheme { WorkoutDetailsScreen(id, viewModel, onBack = {}) } }
+            val tonnage = hasAnyAncestor(hasTestTag("workout-details-tonnage"))
+            val exerciseTotal = hasAnyAncestor(hasTestTag("workout-details-exercise-1"))
+            compose.onNodeWithText("60 кг × 6").performScrollTo().performClick()
+            compose.onNodeWithText("Подход 1 из 2").assertExists()
+
+            val preview = compose.onNodeWithTag("history-set-exercise-total")
+            preview.assertTextEquals("600 кг")
+            compose.onNodeWithContentDescription("Вес, кг, +2,5").performClick()
+            preview.assertTextEquals("615 кг")
+            compose.onNode(tonnage and hasText("600 кг")).assertExists()
+
+            val repetitions = compose.onNodeWithTag("history-set-repetitions")
+            repetitions.performTextReplacement("0")
+            compose.onNodeWithText("Целое число от 1").assertExists()
+            compose.onNodeWithText("Сохранить").assertIsNotEnabled()
+            repetitions.performTextReplacement("7")
+            preview.assertTextEquals("677,5 кг")
+            compose.onNodeWithText("Сохранить").performScrollTo().performClick()
+
+            preview.assertDoesNotExist()
+            compose.onNodeWithText("62,5 кг × 7").assertExists()
+            compose.onNode(exerciseTotal and hasText("677,5 кг")).assertExists()
+            compose.onNode(tonnage and hasText("677,5 кг")).assertExists()
         } finally {
             compose.runOnIdle { store.clear() }
         }
