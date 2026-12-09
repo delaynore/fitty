@@ -92,7 +92,7 @@ class WorkoutTimerScreenTest {
                 compose.awaitText("Тренировка завершена")
                 compose.awaitText("0:47")
                 compose.onNodeWithTag("summary-done-button").performClick()
-                tap("История")
+                tap("История", description = true)
                 compose.awaitText("A")
                 tap("A")
                 awaitHistorySet("0:47").performClick()
@@ -125,7 +125,7 @@ class WorkoutTimerScreenTest {
             compose.awaitText("Тренировка завершена")
             compose.awaitText("0:01")
             compose.onNodeWithTag("summary-done-button").performClick()
-            tap("История")
+            tap("История", description = true)
             compose.awaitText("A")
             tap("A")
             awaitHistorySet("0:01").performClick()
@@ -354,12 +354,9 @@ class WorkoutTimerScreenTest {
     }
 
     private fun startWorkout() {
-        compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodes(hasText("Начать тренировку") or hasText("Продолжить тренировку"))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNode(hasText("Начать тренировку") or hasText("Продолжить тренировку"))
-            .performScrollTo().performClick()
+        val start = hasText("Начать тренировку") or hasText("Продолжить тренировку")
+        compose.awaitNode(start)
+        compose.scrollAboveBottomBar(compose.onNode(start)).performClick()
         compose.waitUntil(timeoutMillis = 5_000) {
             compose.onAllNodes(hasTestTag("workout-rest-ring")).fetchSemanticsNodes().isNotEmpty()
         }

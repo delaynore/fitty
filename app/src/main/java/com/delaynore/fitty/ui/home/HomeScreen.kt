@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.programs.TrainingDay
@@ -85,6 +86,7 @@ internal fun HomeScreen(
     onPrograms: () -> Unit,
     onWorkout: (Long) -> Unit,
     scrollState: ScrollState = rememberScrollState(),
+    bottomContentPadding: Dp = 0.dp,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     UiEventEffect(state.pendingEvent, viewModel::consumeEvent) { event ->
@@ -98,6 +100,7 @@ internal fun HomeScreen(
         onPrograms = onPrograms,
         onWorkout = onWorkout,
         scrollState = scrollState,
+        bottomContentPadding = bottomContentPadding,
         onSelectDay = viewModel::selectDay,
         onSelectWeekVariant = viewModel::selectWeekVariant,
         onLockedWeekClick = viewModel::openLockedWeekSheet,
@@ -127,6 +130,7 @@ private fun HomeContent(
     onPrograms: () -> Unit,
     onWorkout: (Long) -> Unit,
     scrollState: ScrollState,
+    bottomContentPadding: Dp,
     onSelectDay: (Long) -> Unit,
     onSelectWeekVariant: (TrainingWeekVariant) -> Unit,
     onLockedWeekClick: () -> Unit,
@@ -151,6 +155,7 @@ private fun HomeContent(
         ScreenColumn(
             modifier = Modifier.weight(1f),
             scrollState = scrollState,
+            bottomContentPadding = if (state.undoBanner == null) bottomContentPadding else 0.dp,
         ) {
             PageHeader("Fitty")
             val program = state.program
@@ -306,6 +311,7 @@ private fun HomeContent(
                 enabled = !state.busy,
                 onUndo = onUndo,
                 modifier = Modifier
+                    .padding(bottom = bottomContentPadding)
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .testTag("home-undo-snackbar"),
             )

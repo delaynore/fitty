@@ -3,21 +3,19 @@ package com.delaynore.fitty.navigation
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,14 +25,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -47,8 +43,10 @@ import com.delaynore.fitty.AppContainer
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.formatRecommendation
-import com.delaynore.fitty.ui.FittyGlyph
-import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.BottomBarContentPadding
+import com.delaynore.fitty.ui.BottomTabIcon
+import com.delaynore.fitty.ui.BottomTabItem
+import com.delaynore.fitty.ui.FittyBottomBar
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.exercises.ExerciseCardMode
 import com.delaynore.fitty.ui.exercises.ExerciseCardScreen
@@ -112,12 +110,11 @@ internal sealed interface TabRoute
 @Serializable private data class ExerciseCardRoute(val exerciseId: String)
 @Serializable private data class EditExerciseRoute(val exerciseId: String)
 
-private data class BottomTab(val route: TabRoute, val label: String, val icon: FittyIcon)
-
-private val bottomTabs = listOf(
-    BottomTab(HomeRoute, "Главная", FittyIcon.Home),
-    BottomTab(HistoryRoute, "История", FittyIcon.History),
-    BottomTab(SettingsRoute, "Настройки", FittyIcon.Settings),
+private data class BottomTab(
+    val route: TabRoute,
+    val item: BottomTabItem,
+    val scrollState: ScrollableState,
+    val scrollToTop: suspend () -> Unit,
 )
 
 internal data class WorkoutDeepLink(
@@ -138,6 +135,19 @@ internal fun FittyNavigation(
     val homeScroll = rememberScrollState()
     val historyListState = rememberLazyListState()
     val settingsScroll = rememberScrollState()
+    val bottomTabs = remember(homeScroll, historyListState, settingsScroll) {
+        listOf(
+            BottomTab(HomeRoute, BottomTabItem("Главная", BottomTabIcon.Home), homeScroll) {
+                homeScroll.animateScrollTo(0)
+            },
+            BottomTab(HistoryRoute, BottomTabItem("История", BottomTabIcon.History), historyListState) {
+                historyListState.animateScrollToItem(0)
+            },
+            BottomTab(SettingsRoute, BottomTabItem("Настройки", BottomTabIcon.Settings), settingsScroll) {
+                settingsScroll.animateScrollTo(0)
+            },
+        )
+    }
     val scope = rememberCoroutineScope()
     UpdateInstallerEffect(container.updates, container.updateInstaller) {
         selected?.hasRoute<SettingsRoute>() == true
@@ -160,36 +170,16 @@ internal fun FittyNavigation(
         currentOnConsumeDeepLink(link)
     }
 
-    Scaffold(
-        modifier = Modifier.imePadding(),
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            if (bottomTabs.any { selected?.hasRoute(it.route::class) == true }) {
-                TabBar(selected) { route ->
-                    if (selected?.hasRoute(route::class) == true) {
-                        scope.launch {
-                            when (route) {
-                                HomeRoute -> if (homeScroll.value > 0) homeScroll.animateScrollTo(0)
-                                HistoryRoute -> if (
-                                    historyListState.firstVisibleItemIndex > 0 ||
-                                    historyListState.firstVisibleItemScrollOffset > 0
-                                ) {
-                                    historyListState.animateScrollToItem(0)
-                                }
-                                SettingsRoute -> if (settingsScroll.value > 0) settingsScroll.animateScrollTo(0)
-                            }
-                        }
-                    } else {
-                        nav.selectTab(route)
-                    }
-                }
-            }
-        },
-    ) { padding ->
+    val windowPadding = ScaffoldDefaults.contentWindowInsets.exclude(WindowInsets.ime).asPaddingValues()
+    Box(
+        Modifier.fillMaxSize()
+            .imePadding()
+            .padding(windowPadding),
+    ) {
         NavHost(
             navController = nav,
             startDestination = HomeRoute,
-            modifier = Modifier.padding(padding),
+            modifier = Modifier.fillMaxSize(),
             enterTransition = { EnterTransition.None },
             exitTransition = { ExitTransition.None },
         ) {
@@ -209,6 +199,7 @@ internal fun FittyNavigation(
                     onPrograms = { nav.navigate(ProgramsRoute) },
                     onWorkout = { nav.navigate(WorkoutRoute(it)) },
                     scrollState = homeScroll,
+                    bottomContentPadding = BottomBarContentPadding,
                 )
             }
             composable<ProgramsRoute> {
@@ -438,7 +429,9 @@ internal fun FittyNavigation(
             }
             composable<HistoryRoute> {
                 val history = viewModel { HistoryViewModel(container.workouts) }
-                HistoryScreen(history, listState = historyListState) { nav.navigate(WorkoutDetailsRoute(it)) }
+                HistoryScreen(history, listState = historyListState, bottomContentPadding = BottomBarContentPadding) {
+                    nav.navigate(WorkoutDetailsRoute(it))
+                }
             }
             composable<WorkoutDetailsRoute> { entry ->
                 val id = entry.toRoute<WorkoutDetailsRoute>().workoutId
@@ -457,6 +450,7 @@ internal fun FittyNavigation(
                     viewModel = settings,
                     onBrowseExercises = { nav.navigate(BrowseCatalogRoute) },
                     scrollState = settingsScroll,
+                    bottomContentPadding = BottomBarContentPadding,
                 )
             }
             composable<BrowseCatalogRoute> {
@@ -514,6 +508,23 @@ internal fun FittyNavigation(
                     }
                 }
                 ExerciseEditorDestination(exercise, ExerciseEditorSubmitMode.Edit, back) { nav.popBackStack() }
+            }
+        }
+
+        val selectedTabIndex = bottomTabs.indexOfFirst { selected?.hasRoute(it.route::class) == true }
+        val activeTab = bottomTabs.getOrNull(selectedTabIndex)
+        if (activeTab != null) {
+            FittyBottomBar(
+                items = bottomTabs.map { it.item },
+                selectedIndex = selectedTabIndex,
+                scrollState = activeTab.scrollState,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) { index ->
+                if (index != selectedTabIndex) {
+                    nav.selectTab(bottomTabs[index].route)
+                } else if (activeTab.scrollState.canScrollBackward) {
+                    scope.launch { activeTab.scrollToTop() }
+                }
             }
         }
     }
@@ -614,26 +625,4 @@ private fun ExerciseEditorDestination(
         if (event is ExerciseEditorEvent.Saved) onSaved(event.exercise)
     }
     ExerciseEditorScreen(editor, onBack, submitMode = submitMode)
-}
-
-@Composable
-private fun TabBar(selected: NavDestination?, onSelect: (TabRoute) -> Unit) {
-    NavigationBar(
-        modifier = Modifier
-            .navigationBarsPadding()
-            .height(64.dp)
-            .testTag("bottom-nav-bar"),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 0.dp,
-        windowInsets = WindowInsets(0, 0, 0, 0),
-    ) {
-        bottomTabs.forEach { tab ->
-            NavigationBarItem(
-                selected = selected?.hasRoute(tab.route::class) == true,
-                onClick = { onSelect(tab.route) },
-                label = { Text(tab.label) },
-                icon = { FittyGlyph(tab.icon) },
-            )
-        }
-    }
 }

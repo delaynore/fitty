@@ -5,6 +5,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -36,14 +37,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.ui.theme.FittyTheme
 
+internal fun screenContentPadding(bottomContentPadding: Dp = 0.dp): PaddingValues =
+    PaddingValues(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 14.dp + bottomContentPadding)
+
 @Composable
 internal fun ScreenColumn(
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
+    bottomContentPadding: Dp = 0.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
-        modifier.fillMaxSize().verticalScroll(scrollState).padding(horizontal = 20.dp, vertical = 14.dp),
+        modifier.fillMaxSize().verticalScroll(scrollState)
+            .padding(screenContentPadding(bottomContentPadding)),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
     )
@@ -127,29 +133,32 @@ internal fun FittyGlyph(
                 path.lineTo(12 * scale, 3 * scale)
                 path.lineTo(21 * scale, 11 * scale)
                 path.lineTo(21 * scale, 20 * scale)
-                path.lineTo(3 * scale, 20 * scale)
+                path.quadraticTo(21 * scale, 21 * scale, 20 * scale, 21 * scale)
+                path.lineTo(15 * scale, 21 * scale)
+                path.lineTo(15 * scale, 15 * scale)
+                path.lineTo(9 * scale, 15 * scale)
+                path.lineTo(9 * scale, 21 * scale)
+                path.lineTo(4 * scale, 21 * scale)
+                path.quadraticTo(3 * scale, 21 * scale, 3 * scale, 20 * scale)
                 path.close()
-                path.moveTo(9 * scale, 20 * scale)
-                path.lineTo(9 * scale, 14 * scale)
-                path.lineTo(15 * scale, 14 * scale)
-                path.lineTo(15 * scale, 20 * scale)
             }
             FittyIcon.History -> {
                 drawCircle(color, radius = 9 * scale, center = Offset(12 * scale, 12 * scale), style = stroke)
                 path.moveTo(12 * scale, 7 * scale)
                 path.lineTo(12 * scale, 12 * scale)
-                path.lineTo(16 * scale, 14 * scale)
+                path.lineTo(15 * scale, 14 * scale)
             }
             FittyIcon.Settings -> {
-                drawLine(color, Offset(4 * scale, 7 * scale), Offset(20 * scale, 7 * scale), stroke.width, StrokeCap.Round)
-                drawLine(color, Offset(4 * scale, 12 * scale), Offset(20 * scale, 12 * scale), stroke.width, StrokeCap.Round)
-                drawLine(color, Offset(4 * scale, 17 * scale), Offset(20 * scale, 17 * scale), stroke.width, StrokeCap.Round)
-                path.moveTo(9 * scale, 5 * scale)
-                path.lineTo(9 * scale, 9 * scale)
-                path.moveTo(15 * scale, 10 * scale)
-                path.lineTo(15 * scale, 14 * scale)
-                path.moveTo(9 * scale, 15 * scale)
-                path.lineTo(9 * scale, 19 * scale)
+                path.moveTo(4 * scale, 7 * scale)
+                path.lineTo(14 * scale, 7 * scale)
+                path.moveTo(18 * scale, 7 * scale)
+                path.lineTo(20 * scale, 7 * scale)
+                path.moveTo(4 * scale, 17 * scale)
+                path.lineTo(6 * scale, 17 * scale)
+                path.moveTo(10 * scale, 17 * scale)
+                path.lineTo(20 * scale, 17 * scale)
+                drawCircle(color, radius = 2 * scale, center = Offset(16 * scale, 7 * scale), style = stroke)
+                drawCircle(color, radius = 2 * scale, center = Offset(8 * scale, 17 * scale), style = stroke)
             }
             FittyIcon.Back -> {
                 path.moveTo(13 * scale, 5 * scale)

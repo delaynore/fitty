@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.navigation.FittyNavigation
 import com.delaynore.fitty.navigation.WorkoutDeepLink
@@ -31,13 +33,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             FittyTheme {
                 val pendingLink = deepLink.collectAsStateWithLifecycle().value
-                FittyNavigation(
-                    container = container,
-                    deepLink = pendingLink,
-                    onConsumeDeepLink = { consumed ->
-                        if (deepLink.value == consumed) deepLink.value = null
-                    },
-                )
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    FittyNavigation(
+                        container = container,
+                        deepLink = pendingLink,
+                        onConsumeDeepLink = { consumed ->
+                            if (deepLink.value == consumed) deepLink.value = null
+                        },
+                    )
+                }
             }
         }
     }

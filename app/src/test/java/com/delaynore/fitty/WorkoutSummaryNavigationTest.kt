@@ -70,7 +70,7 @@ class WorkoutSummaryNavigationTest {
             compose.onNodeWithTag("summary-hero-card").assertIsDisplayed()
             compose.onNodeWithTag("bottom-nav-bar").assertDoesNotExist()
             compose.onNodeWithContentDescription("Назад").assertDoesNotExist()
-            compose.onNodeWithText("История").assertDoesNotExist()
+            compose.onNodeWithContentDescription("История").assertDoesNotExist()
 
             compose.onNodeWithTag("summary-done-button").performClick()
 

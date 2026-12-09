@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -108,10 +109,9 @@ class CatalogNavigationTest {
 
     @Test
     fun settingsCatalogPreservesSearchAndFiltersAcrossCardAndResetsOnExit() {
-        awaitText("Настройки")
-        tap("Настройки")
+        tapTab("Настройки")
         awaitText("Каталог упражнений")
-        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
 
         search("гантелей жим")
         awaitText("Жим гантелей лёжа")
@@ -130,7 +130,7 @@ class CatalogNavigationTest {
 
         back()
         awaitText("Каталог упражнений")
-        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
         compose.onNodeWithContentDescription("Фильтры").assertIsDisplayed()
         compose.onNodeWithTag("catalog-search-input").assertTextContains("")
     }
@@ -226,10 +226,9 @@ class CatalogNavigationTest {
             Quad(created.id, historyId, activeId, program)
         }
 
-        awaitText("Настройки")
-        tap("Настройки")
+        tapTab("Настройки")
         awaitText("Каталог упражнений")
-        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
 
         compose.onNodeWithTag("chip-custom-only").performClick()
         search("тяга")
@@ -290,10 +289,9 @@ class CatalogNavigationTest {
 
     @Test
     fun settingsCreatePrefillsLongQueryClosesWithoutDiscardWhenUntouchedAndOpensCardPoppingCreate() {
-        awaitText("Настройки")
-        tap("Настройки")
+        tapTab("Настройки")
         awaitText("Каталог упражнений")
-        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
 
         // Active filter + long search query (> 60 chars)
         compose.onNodeWithTag("chip-custom-only").performClick()
@@ -375,10 +373,9 @@ class CatalogNavigationTest {
             )
         }
 
-        awaitText("Настройки")
-        tap("Настройки")
+        tapTab("Настройки")
         awaitText("Каталог упражнений")
-        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
 
         compose.onNodeWithTag("chip-custom-only").performClick()
         awaitText(initialName)
@@ -799,8 +796,7 @@ class CatalogNavigationTest {
         compose.onNodeWithText("Жим гантелей лёжа").assertIsDisplayed()
         compose.onNodeWithText("24 кг").assertIsDisplayed()
         compose.onNodeWithTag("summary-done-button").performClick()
-        awaitText("История")
-        tap("История")
+        tapTab("История")
         awaitText("День А")
         tap("День А")
         awaitText("24 кг × 10")
@@ -824,6 +820,11 @@ class CatalogNavigationTest {
     }
 
     private fun tap(text: String) = compose.onNodeWithText(text).performClick()
+
+    private fun tapTab(label: String) {
+        compose.awaitNode(hasContentDescription(label))
+        compose.onNodeWithContentDescription(label).performClick()
+    }
 
     private fun back() = compose.onNodeWithContentDescription("Назад").performClick()
 

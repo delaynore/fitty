@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,16 +89,27 @@ import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.buildSessionLoadLamps
+import com.delaynore.fitty.ui.screenContentPadding
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
 internal fun HistoryScreen(
     viewModel: HistoryViewModel,
     listState: LazyListState = rememberLazyListState(),
+    bottomContentPadding: Dp = 0.dp,
     onOpen: (Long) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val history = uiState.history
+    HistoryContent(uiState.history, onOpen, listState, bottomContentPadding)
+}
+
+@Composable
+private fun HistoryContent(
+    history: List<WorkoutSummary>?,
+    onOpen: (Long) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    bottomContentPadding: Dp = 0.dp,
+) {
     val isNarrowScreen = LocalConfiguration.current.screenWidthDp <= 360
 
     when {
@@ -104,7 +117,7 @@ internal fun HistoryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(screenContentPadding()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 PageHeader("История")
@@ -115,14 +128,21 @@ internal fun HistoryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(screenContentPadding()),
             ) {
                 PageHeader("История")
-                HistoryEmptyState(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                )
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    val minContentHeight = (maxHeight - bottomContentPadding).coerceAtLeast(0.dp)
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        state = listState,
+                        contentPadding = PaddingValues(bottom = bottomContentPadding),
+                    ) {
+                        item {
+                            HistoryEmptyState(Modifier.fillMaxWidth().heightIn(min = minContentHeight))
+                        }
+                    }
+                }
             }
         }
         else -> {
@@ -131,7 +151,7 @@ internal fun HistoryScreen(
                     .fillMaxSize()
                     .testTag("history-feed-list"),
                 state = listState,
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                contentPadding = screenContentPadding(bottomContentPadding),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "history-header") {
@@ -154,9 +174,7 @@ internal fun HistoryScreen(
 @Composable
 private fun HistoryEmptyState(modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 24.dp),
+        modifier = modifier.padding(horizontal = 20.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
     ) {
