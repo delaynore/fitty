@@ -354,12 +354,9 @@ class WorkoutTimerScreenTest {
     }
 
     private fun startWorkout() {
-        compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodes(hasText("Начать тренировку") or hasText("Продолжить тренировку"))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNode(hasText("Начать тренировку") or hasText("Продолжить тренировку"))
-            .performScrollTo().performClick()
+        val start = hasText("Начать тренировку") or hasText("Продолжить тренировку")
+        compose.awaitNode(start)
+        compose.scrollAboveBottomBar(compose.onNode(start)).performClick()
         compose.waitUntil(timeoutMillis = 5_000) {
             compose.onAllNodes(hasTestTag("workout-rest-ring")).fetchSemanticsNodes().isNotEmpty()
         }

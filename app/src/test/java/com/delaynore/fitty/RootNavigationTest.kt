@@ -16,10 +16,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -27,6 +32,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.ui.FittyConfirmationSheet
@@ -69,7 +78,7 @@ class RootNavigationTest {
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
         compose.onNodeWithContentDescription("Настройки").assertIsSelected()
 
-        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
         compose.awaitText("Каталог упражнений")
         compose.onNodeWithTag("bottom-nav-bar").assertDoesNotExist()
 
@@ -82,6 +91,38 @@ class RootNavigationTest {
         compose.awaitText("Fitty")
         compose.onNodeWithText("Приложение и обновления").assertDoesNotExist()
     }
+
+    @Test
+    fun floatingBarHandlesHorizontalAndVerticalSwipesAndTapsAboveTheIcon() {
+        compose.awaitText("Fitty")
+        val bar = compose.onNodeWithTag("bottom-nav-bar")
+        bar.performTouchInput { swipeLeft() }
+        compose.awaitText("Завершённых тренировок пока нет")
+        compose.onNodeWithContentDescription("История").assertIsSelected()
+
+        compose.onNodeWithContentDescription("Настройки").performTouchInput {
+            click(center.copy(y = height * 0.06f))
+        }
+        compose.onNodeWithContentDescription("Настройки").assertIsSelected()
+        val settingsHeader = compose.onNodeWithText("Настройки").assertIsDisplayed()
+
+        bar.performTouchInput { swipe(center, center.copy(y = -height * 4f)) }
+        settingsHeader.assertIsNotDisplayed()
+        compose.onNodeWithContentDescription("Настройки").assertIsSelected()
+    }
+}
+
+internal fun ComposeTestRule.scrollAboveBottomBar(text: String): SemanticsNodeInteraction =
+    scrollAboveBottomBar(onNodeWithText(text))
+
+internal fun ComposeTestRule.scrollAboveBottomBar(node: SemanticsNodeInteraction): SemanticsNodeInteraction {
+    node.performScrollTo()
+    val bar = onNodeWithTag("bottom-nav-bar")
+    val overlap = node.fetchSemanticsNode().boundsInRoot.bottom - bar.fetchSemanticsNode().boundsInRoot.top
+    if (overlap > 0) {
+        bar.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> scrollBy(0f, overlap) }
+    }
+    return node
 }
 
 @RunWith(RobolectricTestRunner::class)

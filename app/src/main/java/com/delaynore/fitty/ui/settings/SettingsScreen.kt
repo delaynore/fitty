@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.R
@@ -73,11 +74,13 @@ internal fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBrowseExercises: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
+    bottomContentPadding: Dp = 0.dp,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     SettingsContent(
         state = state,
         scrollState = scrollState,
+        bottomContentPadding = bottomContentPadding,
         onSelectRestSeconds = viewModel::setRestDefaultSeconds,
         onStepRestSeconds = viewModel::stepRestDefaultSeconds,
         onToggleRestAutoStart = viewModel::setRestAutoStart,
@@ -119,6 +122,7 @@ internal fun SettingsContent(
     onCancelDownload: () -> Unit,
     onContinueInstallation: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
+    bottomContentPadding: Dp = 0.dp,
 ) {
     val installedApp = state.installedApp
     val check = state.updateCheck
@@ -127,7 +131,7 @@ internal fun SettingsContent(
     var showOneRmFormulaSheet by rememberSaveable { mutableStateOf(false) }
     var showTimerSignalSheet by rememberSaveable { mutableStateOf(false) }
 
-    ScreenColumn(scrollState = scrollState) {
+    ScreenColumn(scrollState = scrollState, bottomContentPadding = bottomContentPadding) {
         PageHeader("Настройки")
 
         SettingsSection("Тренировка") {

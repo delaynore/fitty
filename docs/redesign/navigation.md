@@ -3,6 +3,7 @@
 > Part of [Android redesign](../android-redesign.md).
 
 - Show the three-tab bottom bar (`Главная`, `История`, `Настройки`) only on the three root tab screens. Hide it on all child screens and focused flows (`Мои программы`, program and day editors, `Exercise catalog`, exercise card and editor, `In-progress workout`, Workout summary, and `Workout history` details).
+- Float the translucent bar above the scrolling content. Allow the last item to scroll fully above it. Make each tab tappable across the full height of its segment. A horizontal swipe on the bar selects the adjacent tab, and a vertical swipe scrolls the current tab.
 - Preserve each root tab's scroll position across tab switches while the process stays alive. Tapping the already-active root tab smoothly scrolls that screen back to the top (no-op when already at the top).
 - On root tabs, system Back from `История` or `Настройки` returns directly to `Главная` (without walking through prior tab history); system Back from `Главная` exits or minimizes Fitty immediately without a confirmation prompt.
 - Apply a single system Back priority order across all screens: dismiss the on-screen keyboard first, close any open `#1C231C` modal bottom sheet or anchored `⋮` context menu next, ignore Back while an asynchronous save (`saving = true`) is in flight, and otherwise navigate back one step.

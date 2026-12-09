@@ -40,10 +40,12 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 internal fun ScreenColumn(
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
+    bottomContentPadding: Dp = 0.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
-        modifier.fillMaxSize().verticalScroll(scrollState).padding(horizontal = 20.dp, vertical = 14.dp),
+        modifier.fillMaxSize().verticalScroll(scrollState)
+            .padding(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 14.dp + bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
     )

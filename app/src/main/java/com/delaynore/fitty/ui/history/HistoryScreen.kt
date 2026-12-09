@@ -58,6 +58,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -93,6 +94,7 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 internal fun HistoryScreen(
     viewModel: HistoryViewModel,
     listState: LazyListState = rememberLazyListState(),
+    bottomContentPadding: Dp = 0.dp,
     onOpen: (Long) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -121,7 +123,8 @@ internal fun HistoryScreen(
                 HistoryEmptyState(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .weight(1f)
+                        .padding(bottom = bottomContentPadding),
                 )
             }
         }
@@ -131,7 +134,12 @@ internal fun HistoryScreen(
                     .fillMaxSize()
                     .testTag("history-feed-list"),
                 state = listState,
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    top = 14.dp,
+                    end = 20.dp,
+                    bottom = 14.dp + bottomContentPadding,
+                ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "history-header") {

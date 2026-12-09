@@ -111,7 +111,7 @@ class CatalogNavigationTest {
     fun settingsCatalogPreservesSearchAndFiltersAcrossCardAndResetsOnExit() {
         tapTab("Настройки")
         awaitText("Каталог упражнений")
-        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
 
         search("гантелей жим")
         awaitText("Жим гантелей лёжа")
@@ -130,7 +130,7 @@ class CatalogNavigationTest {
 
         back()
         awaitText("Каталог упражнений")
-        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
         compose.onNodeWithContentDescription("Фильтры").assertIsDisplayed()
         compose.onNodeWithTag("catalog-search-input").assertTextContains("")
     }
@@ -228,7 +228,7 @@ class CatalogNavigationTest {
 
         tapTab("Настройки")
         awaitText("Каталог упражнений")
-        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
 
         compose.onNodeWithTag("chip-custom-only").performClick()
         search("тяга")
@@ -291,7 +291,7 @@ class CatalogNavigationTest {
     fun settingsCreatePrefillsLongQueryClosesWithoutDiscardWhenUntouchedAndOpensCardPoppingCreate() {
         tapTab("Настройки")
         awaitText("Каталог упражнений")
-        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
 
         // Active filter + long search query (> 60 chars)
         compose.onNodeWithTag("chip-custom-only").performClick()
@@ -375,7 +375,7 @@ class CatalogNavigationTest {
 
         tapTab("Настройки")
         awaitText("Каталог упражнений")
-        compose.onNodeWithText("Каталог упражнений").performScrollTo().performClick()
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
 
         compose.onNodeWithTag("chip-custom-only").performClick()
         awaitText(initialName)
