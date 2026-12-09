@@ -24,6 +24,8 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -109,6 +111,31 @@ class RootNavigationTest {
         bar.performTouchInput { swipe(center, center.copy(y = -height * 4f)) }
         settingsHeader.assertIsNotDisplayed()
         compose.onNodeWithContentDescription("Настройки").assertIsSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h230dp")
+    fun floatingBarScrollsEmptyHistoryAndRetapReturnsToTop() {
+        compose.awaitText("Fitty")
+        val historyTab = compose.onNodeWithContentDescription("История")
+        historyTab.performClick()
+
+        val emptyIconTag = "history-empty-icon"
+        compose.awaitNode(hasTestTag(emptyIconTag))
+        val emptyIcon = compose.onNodeWithTag(emptyIconTag).assertIsDisplayed()
+        val initialTop = emptyIcon.getUnclippedBoundsInRoot().top
+        val bar = compose.onNodeWithTag("bottom-nav-bar")
+        bar.performTouchInput { swipe(center, center.copy(y = -height.toFloat())) }
+        val scrolledTop = emptyIcon.getUnclippedBoundsInRoot().top
+        assertTrue("The bar should scroll the empty History state", scrolledTop < initialTop)
+
+        compose.onNodeWithContentDescription("Главная").performClick()
+        historyTab.performClick()
+        compose.awaitNode(hasTestTag(emptyIconTag))
+        assertEquals(scrolledTop, emptyIcon.getUnclippedBoundsInRoot().top)
+
+        historyTab.performClick()
+        assertEquals(initialTop, emptyIcon.getUnclippedBoundsInRoot().top)
     }
 }
 

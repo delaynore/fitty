@@ -1,49 +1,22 @@
 package com.delaynore.fitty.navigation
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColor
-import androidx.compose.animation.core.animateDp
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.exclude
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScaffoldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,17 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
@@ -80,9 +43,11 @@ import com.delaynore.fitty.AppContainer
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.formatRecommendation
-import com.delaynore.fitty.ui.FittyGlyph
-import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.BottomBarContentPadding
+import com.delaynore.fitty.ui.BottomTabItem
+import com.delaynore.fitty.ui.FittyBottomBar
 import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.exercises.ExerciseCardMode
 import com.delaynore.fitty.ui.exercises.ExerciseCardScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCardViewModel
@@ -145,17 +110,12 @@ internal sealed interface TabRoute
 @Serializable private data class ExerciseCardRoute(val exerciseId: String)
 @Serializable private data class EditExerciseRoute(val exerciseId: String)
 
-private data class BottomTab(val route: TabRoute, val label: String, val icon: FittyIcon)
-
-private val bottomTabs = listOf(
-    BottomTab(HomeRoute, "Главная", FittyIcon.Home),
-    BottomTab(HistoryRoute, "История", FittyIcon.History),
-    BottomTab(SettingsRoute, "Настройки", FittyIcon.Settings),
+private data class BottomTab(
+    val route: TabRoute,
+    val item: BottomTabItem,
+    val scrollState: ScrollableState,
+    val scrollToTop: suspend () -> Unit,
 )
-
-private val TabBarHeight = 64.dp
-private val TabBarBottomMargin = 12.dp
-private val TabBarContentPadding = TabBarHeight + TabBarBottomMargin
 
 internal data class WorkoutDeepLink(
     val workoutId: Long,
@@ -175,6 +135,19 @@ internal fun FittyNavigation(
     val homeScroll = rememberScrollState()
     val historyListState = rememberLazyListState()
     val settingsScroll = rememberScrollState()
+    val bottomTabs = remember(homeScroll, historyListState, settingsScroll) {
+        listOf(
+            BottomTab(HomeRoute, BottomTabItem("Главная", FittyIcon.Home), homeScroll) {
+                homeScroll.animateScrollTo(0)
+            },
+            BottomTab(HistoryRoute, BottomTabItem("История", FittyIcon.History), historyListState) {
+                historyListState.animateScrollToItem(0)
+            },
+            BottomTab(SettingsRoute, BottomTabItem("Настройки", FittyIcon.Settings), settingsScroll) {
+                settingsScroll.animateScrollTo(0)
+            },
+        )
+    }
     val scope = rememberCoroutineScope()
     UpdateInstallerEffect(container.updates, container.updateInstaller) {
         selected?.hasRoute<SettingsRoute>() == true
@@ -226,7 +199,7 @@ internal fun FittyNavigation(
                     onPrograms = { nav.navigate(ProgramsRoute) },
                     onWorkout = { nav.navigate(WorkoutRoute(it)) },
                     scrollState = homeScroll,
-                    bottomContentPadding = TabBarContentPadding,
+                    bottomContentPadding = BottomBarContentPadding,
                 )
             }
             composable<ProgramsRoute> {
@@ -456,7 +429,7 @@ internal fun FittyNavigation(
             }
             composable<HistoryRoute> {
                 val history = viewModel { HistoryViewModel(container.workouts) }
-                HistoryScreen(history, listState = historyListState, bottomContentPadding = TabBarContentPadding) {
+                HistoryScreen(history, listState = historyListState, bottomContentPadding = BottomBarContentPadding) {
                     nav.navigate(WorkoutDetailsRoute(it))
                 }
             }
@@ -477,7 +450,7 @@ internal fun FittyNavigation(
                     viewModel = settings,
                     onBrowseExercises = { nav.navigate(BrowseCatalogRoute) },
                     scrollState = settingsScroll,
-                    bottomContentPadding = TabBarContentPadding,
+                    bottomContentPadding = BottomBarContentPadding,
                 )
             }
             composable<BrowseCatalogRoute> {
@@ -538,33 +511,19 @@ internal fun FittyNavigation(
             }
         }
 
-        val activeTab = bottomTabs.firstOrNull { selected?.hasRoute(it.route::class) == true }
+        val selectedTabIndex = bottomTabs.indexOfFirst { selected?.hasRoute(it.route::class) == true }
+        val activeTab = bottomTabs.getOrNull(selectedTabIndex)
         if (activeTab != null) {
-            val scrollState = when (activeTab.route) {
-                HomeRoute -> homeScroll
-                HistoryRoute -> historyListState
-                SettingsRoute -> settingsScroll
-            }
-            TabBar(
-                selected = activeTab.route,
-                scrollState = scrollState,
+            FittyBottomBar(
+                items = bottomTabs.map { it.item },
+                selectedIndex = selectedTabIndex,
+                scrollState = activeTab.scrollState,
                 modifier = Modifier.align(Alignment.BottomCenter),
-            ) { route ->
-                if (route == activeTab.route) {
-                    scope.launch {
-                        when (route) {
-                            HomeRoute -> if (homeScroll.value > 0) homeScroll.animateScrollTo(0)
-                            HistoryRoute -> if (
-                                historyListState.firstVisibleItemIndex > 0 ||
-                                historyListState.firstVisibleItemScrollOffset > 0
-                            ) {
-                                historyListState.animateScrollToItem(0)
-                            }
-                            SettingsRoute -> if (settingsScroll.value > 0) settingsScroll.animateScrollTo(0)
-                        }
-                    }
-                } else {
-                    nav.selectTab(route)
+            ) { index ->
+                if (index != selectedTabIndex) {
+                    nav.selectTab(bottomTabs[index].route)
+                } else if (activeTab.scrollState.canScrollBackward) {
+                    scope.launch { activeTab.scrollToTop() }
                 }
             }
         }
@@ -666,96 +625,4 @@ private fun ExerciseEditorDestination(
         if (event is ExerciseEditorEvent.Saved) onSaved(event.exercise)
     }
     ExerciseEditorScreen(editor, onBack, submitMode = submitMode)
-}
-
-@Composable
-private fun TabBar(
-    selected: TabRoute,
-    scrollState: ScrollableState,
-    modifier: Modifier = Modifier,
-    onSelect: (TabRoute) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val currentOnSelect by rememberUpdatedState(onSelect)
-    val layoutDirection = LocalLayoutDirection.current
-    Row(
-        modifier = modifier
-            .padding(start = 16.dp, end = 16.dp, bottom = TabBarBottomMargin)
-            .fillMaxWidth()
-            .height(TabBarHeight)
-            .testTag("bottom-nav-bar")
-            .clip(CircleShape)
-            .background(colors.surfaceContainer.copy(alpha = 0.64f))
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.72f), CircleShape)
-            .scrollable(state = scrollState, orientation = Orientation.Vertical, reverseDirection = true)
-            .pointerInput(selected, layoutDirection) {
-                var dragDistance = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { dragDistance = 0f },
-                    onHorizontalDrag = { _, amount -> dragDistance += amount },
-                    onDragEnd = {
-                        if (kotlin.math.abs(dragDistance) >= 24.dp.toPx()) {
-                            val wentLeft = dragDistance < 0
-                            val forward = wentLeft == (layoutDirection == LayoutDirection.Ltr)
-                            val index = bottomTabs.indexOfFirst { it.route == selected }
-                            bottomTabs.getOrNull(index + if (forward) 1 else -1)?.let {
-                                currentOnSelect(it.route)
-                            }
-                        }
-                    },
-                )
-            }
-            .selectableGroup(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        bottomTabs.forEach { tab ->
-            val active = tab.route == selected
-            val selection = updateTransition(active, label = "Tab selection")
-            val weight by selection.animateFloat(label = "Tab width") { if (it) 2f else 1f }
-            val containerColor by selection.animateColor(label = "Tab background") {
-                colors.primary.copy(alpha = if (it) 0.88f else 0f)
-            }
-            val contentColor by selection.animateColor(label = "Tab content") {
-                if (it) colors.onPrimary else colors.onSurfaceVariant
-            }
-            val horizontalPadding by selection.animateDp(label = "Tab padding") {
-                if (it) 18.dp else 12.dp
-            }
-            Box(
-                modifier = Modifier
-                    .weight(weight)
-                    .fillMaxHeight()
-                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(tab.route) })
-                    .semantics { contentDescription = tab.label },
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .widthIn(min = 48.dp)
-                        .background(containerColor, CircleShape)
-                        .padding(horizontal = horizontalPadding),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CompositionLocalProvider(LocalContentColor provides contentColor) {
-                        FittyGlyph(tab.icon)
-                        selection.AnimatedVisibility(
-                            visible = { it },
-                            enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
-                            exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut(),
-                        ) {
-                            Text(
-                                text = tab.label,
-                                modifier = Modifier.padding(start = 6.dp).clearAndSetSemantics {},
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

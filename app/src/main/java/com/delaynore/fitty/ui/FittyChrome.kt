@@ -5,6 +5,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -36,6 +37,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.ui.theme.FittyTheme
 
+internal fun screenContentPadding(bottomContentPadding: Dp = 0.dp): PaddingValues =
+    PaddingValues(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 14.dp + bottomContentPadding)
+
 @Composable
 internal fun ScreenColumn(
     modifier: Modifier = Modifier,
@@ -45,7 +49,7 @@ internal fun ScreenColumn(
 ) {
     Column(
         modifier.fillMaxSize().verticalScroll(scrollState)
-            .padding(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 14.dp + bottomContentPadding),
+            .padding(screenContentPadding(bottomContentPadding)),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
     )
