@@ -200,7 +200,6 @@ internal fun FittyNavigation(
     val windowPadding = ScaffoldDefaults.contentWindowInsets.exclude(WindowInsets.ime).asPaddingValues()
     Box(
         Modifier.fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .imePadding()
             .padding(windowPadding),
     ) {
