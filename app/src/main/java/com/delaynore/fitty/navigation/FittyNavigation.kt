@@ -19,6 +19,7 @@ import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -147,7 +148,6 @@ internal fun FittyNavigation(
             },
         )
     }
-    val scope = rememberCoroutineScope()
     val settingsVisible = onRoot && selectedTab == RootTab.Settings
     UpdateInstallerEffect(container.updates, container.updateInstaller) { settingsVisible }
 
@@ -197,15 +197,21 @@ internal fun FittyNavigation(
                                         onWorkoutCancelled = container.activeWorkout::clear,
                                     )
                                 }
+                                val homeActive = {
+                                    selectedTab == RootTab.Home &&
+                                        current?.destination?.hasRoute<HomeRoute>() == true &&
+                                        nav.currentDestination?.hasRoute<HomeRoute>() == true
+                                }
                                 HomeScreen(
                                     viewModel = home,
                                     onCreateProgram = {
                                         if (selectedTab == tab) nav.navigate(ProgramEditorGraph())
                                     },
                                     onPrograms = { if (selectedTab == tab) nav.navigate(ProgramsRoute) },
-                                    onWorkout = { if (selectedTab == tab) nav.navigate(WorkoutRoute(it)) },
+                                    onWorkout = { if (homeActive()) nav.navigate(WorkoutRoute(it)) },
                                     scrollState = homeScroll,
                                     bottomContentPadding = BottomBarContentPadding,
+                                    canOpenWorkout = homeActive,
                                 )
                             }
                             RootTab.History -> {
@@ -531,6 +537,7 @@ internal fun FittyNavigation(
             selectedTab = RootTab.Home
         }
         if (onRoot) {
+            val scrollScope = key(selectedTab) { rememberCoroutineScope() }
             FittyBottomBar(
                 items = bottomTabs.map { it.item },
                 selectedIndex = selectedTab.ordinal,
@@ -542,7 +549,7 @@ internal fun FittyNavigation(
                 if (tab != selectedTab) {
                     selectedTab = tab
                 } else if (tappedTab.scrollState.canScrollBackward) {
-                    scope.launch { tappedTab.scrollToTop() }
+                    scrollScope.launch { tappedTab.scrollToTop() }
                 }
             }
         }

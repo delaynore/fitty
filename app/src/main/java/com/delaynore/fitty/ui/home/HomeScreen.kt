@@ -88,9 +88,10 @@ internal fun HomeScreen(
     onWorkout: (Long) -> Unit,
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
+    canOpenWorkout: () -> Boolean = { true },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    UiEventEffect(state.pendingEvent, viewModel::consumeEvent) { event ->
+    UiEventEffect(state.pendingEvent, viewModel::consumeEvent, canHandle = canOpenWorkout) { event ->
         when (event) {
             is HomeEvent.OpenWorkout -> onWorkout(event.id)
         }

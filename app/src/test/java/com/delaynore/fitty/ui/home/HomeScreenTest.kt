@@ -2,6 +2,9 @@ package com.delaynore.fitty.ui.home
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -27,6 +30,7 @@ import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
@@ -37,6 +41,7 @@ import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.ui.theme.FittyTheme
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,6 +63,65 @@ import org.robolectric.annotation.Config
 class HomeScreenTest {
     @get:Rule
     val rule = createComposeRule()
+
+    @Test
+    fun workoutStartedWhileHomeIsLeavingOpensOnceWhenHomeIsActiveAgain() {
+        val programs = FakeProgramsRepository()
+        runBlocking {
+            programs.saveProgram(
+                TrainingProgram(
+                    id = 1,
+                    name = "Базовая силовая",
+                    days = listOf(
+                        TrainingDay(10, "День А", listOf(TrainingExercise(101, "Жим штанги лёжа", 4, null))),
+                    ),
+                ),
+            )
+        }
+        val base = FakeWorkoutsRepository(programs = programs)
+        val startRequested = CompletableDeferred<Unit>()
+        val finishStart = CompletableDeferred<Unit>()
+        val workouts = object : WorkoutsRepository by base {
+            override suspend fun startWorkout(
+                dayId: Long,
+                weekVariant: TrainingWeekVariant?,
+                activeLighteningMode: SessionLighteningMode?,
+            ): Long? {
+                startRequested.complete(Unit)
+                finishStart.await()
+                return base.startWorkout(dayId, weekVariant, activeLighteningMode)
+            }
+        }
+        val viewModel = HomeViewModel(programs, workouts)
+        var homeActive by mutableStateOf(true)
+        val opened = mutableListOf<Long>()
+        rule.setContent {
+            FittyTheme {
+                HomeScreen(
+                    viewModel = viewModel,
+                    onCreateProgram = {},
+                    onPrograms = {},
+                    onWorkout = { if (homeActive) opened += it },
+                    canOpenWorkout = { homeActive },
+                )
+            }
+        }
+
+        rule.onNodeWithTag("home-start-workout-button").performScrollTo().performClick()
+        rule.waitUntil(5_000) { startRequested.isCompleted }
+        rule.runOnIdle {
+            homeActive = false
+            finishStart.complete(Unit)
+        }
+        rule.waitForIdle()
+        val pending = viewModel.uiState.value.pendingEvent as HomeEvent.OpenWorkout
+        assertEquals(emptyList<Long>(), opened)
+
+        rule.runOnIdle { homeActive = true }
+        rule.waitForIdle()
+        assertEquals(listOf(pending.id), opened)
+        assertNull(viewModel.uiState.value.pendingEvent)
+    }
 
     @Test
     fun nonAlternatingProgramRendersCleanBaselineWithoutWeekFooterOrStatusBadges() {
