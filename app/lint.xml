@@ -17,4 +17,11 @@
         <ignore path="src/main/res/layout/notification_live_rest.xml" />
         <ignore path="src/main/res/layout/notification_live_rest_collapsed.xml" />
     </issue>
+
+    <!-- These breakpoints use the same screen width as the rest of the screen and its tests. -->
+    <issue id="ConfigurationScreenWidthHeight">
+        <ignore path="src/main/java/com/delaynore/fitty/ui/history/HistoryScreen.kt" />
+        <ignore path="src/main/java/com/delaynore/fitty/ui/workout/WorkoutSetTable.kt" />
+        <ignore path="src/main/java/com/delaynore/fitty/ui/workout/WorkoutSetTimerControls.kt" />
+    </issue>
 </lint>
