@@ -1,8 +1,8 @@
-# Fitty settings and updates
+# Fitty app updates
 
 ## Settings
 
-Add Settings («Настройки») as the third bottom tab after Home and History. The App and updates section («Приложение и обновления») shows the Kinetic `F.` icon, Fitty's name, the installed version and build number, and the Check for updates button («Проверить обновления»). For example, «Версия 1.1 · сборка 4».
+The App and updates card in Settings shows the installed version and build number and provides access to update checks. See the [Settings specification](redesign/settings.md) for the card layout and states.
 
 Fitty checks for updates only when the lifter taps the button. It reads the latest stable GitHub Release and compares the APK's advertised Android version code with the installed code. If the release has a higher code, Fitty shows the available version and the Update button («Обновить до v<version>»). If the installed build is current or there are no stable releases yet, Fitty says there is no update available. If the check fails or a published release is missing its APK, Fitty explains the problem and offers to retry. The workout workflow works offline.
 
@@ -17,4 +17,4 @@ Fitty checks for updates only when the lifter taps the button. It reads the late
 
 Build and sign `fitty-<versionCode>.apk` with the existing application ID and signing key. Attach one signed APK to the latest stable GitHub Release. Its filename contains the APK's Android version code and the release title matches the APK's Android version name. [Publishing steps](android-development.md#publish-on-github)
 
-Install the first build with Settings using the existing APK installation process. Verify the new flow with two signed builds: install the older one with training data, run the check and update from Settings, then verify the installed version and saved data. Follow the existing device checks for an APK update. [Android development](android-development.md#install-or-update-fitty) · [Update channel decision](adr/0001-distribute-app-updates-through-github-releases.md)
+To verify in-app updates, install an older signed build with training data, run the update from Settings, and check the installed version and saved data. [APK update checks](android-development.md#install-or-update-fitty) · [Update channel decision](adr/0001-distribute-app-updates-through-github-releases.md)

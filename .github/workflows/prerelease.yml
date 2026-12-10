@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Display version name (use 2.0.0-pre<step>(<n>) for v2 spec builds; defaults to 1.2.0-test.<code> (<branch>))'
+        description: 'Display version name (defaults to test.<code> (<branch>))'
         required: false
         default: ''
       version_code:
@@ -52,7 +52,7 @@ jobs:
             exit 1
           fi
           branch_slug="${GITHUB_REF_NAME//\//-}"
-          version_name="${INPUT_VERSION_NAME:-1.2.0-test.${version_code} (${branch_slug})}"
+          version_name="${INPUT_VERSION_NAME:-test.${version_code} (${branch_slug})}"
           tag="pre-build-${version_code}-${GITHUB_RUN_ID}"
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
           echo "version_name=$version_name" >> "$GITHUB_OUTPUT"

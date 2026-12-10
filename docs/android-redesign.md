@@ -1,8 +1,6 @@
-# Android redesign
+# Android feature specifications
 
-The [consolidated redesign prototype](android-redesign-prototype.html) captures every approved v2 UI decision in one interactive HTML file. Open it in a browser to inspect screen layouts, typography, colors, components, and interactions.
-
-The owner accepts losing existing local data when moving the current personal installation to the redesigned app. This exception applies to that transition only. Clearing data is optional.
+The [Fitty 2.0 design prototype](android-redesign-prototype.html) is an interactive reference for the original layouts, typography, colors, components, and interactions.
 
 ## Feature specifications
 

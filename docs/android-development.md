@@ -40,7 +40,7 @@ The [Android checks workflow](../.github/workflows/android.yml) runs JVM tests, 
 
 The [Android Smoke workflow](../.github/workflows/android-smoke.yml) gates non-draft PRs into the default branch. For changes to the Android app, build, or CI workflows, add the `android-smoke` label to run Smoke on the PR head. The gate accepts a successful emulator run for that same SHA.
 
-For a PR into `redesign/v2`, select the **PR head branch** when dispatching **Android Smoke** manually in Actions. Check that the run's head SHA matches the PR head SHA. For a release, dispatch Smoke on the release branch or tag. The emulator job should finish within four minutes of starting with warm caches. Its Gradle output and the `android-smoke-results` artifact contain the results.
+To run **Android Smoke** manually in Actions, select the PR head branch or the release branch or tag. Check that the run's head SHA matches the commit you intend to verify. The Gradle output and the `android-smoke-results` artifact contain the results.
 
 In GitHub, create the `android-smoke` label and require **Android Smoke gate** from GitHub Actions in the protection rule for the default branch. The gate handles the exemption for docs-only changes. The label and branch rule live in repository settings.
 
@@ -79,9 +79,11 @@ Install the signed release APK and check navigation between Home, History, Setti
 
 ## Publish on GitHub
 
-For test builds from a feature or spec branch, run **Actions → Publish Test Prerelease** (`.github/workflows/prerelease.yml`) on that branch with `version_name` following `2.0.0-pre<step>(<n>)` (for example, `2.0.0-pre7(3)`) and leave `version_code` empty so the workflow auto-assigns `run_number + 100`.
+For a test build, run **Actions → Publish Test Prerelease** on the branch you want to test. Leave `version_name` and `version_code` empty to use `test.<code> (<branch>)` and `run_number + 100`.
 
-You can publish a stable release automatically from `master` using **Actions → Publish Stable Release → Run workflow** (requires `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, and optionally `RELEASE_KEY_ALIAS` in repository secrets), or manually:
+To publish a stable release from `master`, run **Actions → Publish Stable Release**. Enter the release's `version_name` and a `version_code` higher than the last stable release. The workflow uses the `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, and optional `RELEASE_KEY_ALIAS` repository secrets.
+
+To publish manually, follow these steps.
 
 1. In the public `delaynore/fitty` repository, open **Releases** and choose **Draft a new release**. Tag the commit used to build the APK. Use a unique tag such as `v1.1-build-5` so a later build can reuse the Android version name.
 2. Set the release title to the exact `versionName` from the APK, such as `1.1`.
