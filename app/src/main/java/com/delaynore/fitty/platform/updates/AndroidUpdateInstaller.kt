@@ -68,6 +68,8 @@ internal class AndroidUpdateInstaller(
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
                     val pending = PendingIntent.getBroadcast(context, id, callback, flags)
                     ensureActive()
+                    // Fitty is distributed directly and opens the installer on user request.
+                    //noinspection AndroidLintRequestInstallPackagesPolicy
                     session.commit(pending.intentSender)
                     // The receiver needs the attempt even if the caller is cancelled on return from IO.
                     submitted = InstallSession(id, requestId)
