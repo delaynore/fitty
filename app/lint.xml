@@ -4,4 +4,9 @@
     <issue id="ApplySharedPref">
         <ignore path="src/main/java/com/delaynore/fitty/platform/updates/SharedPreferencesUpdateAttemptStore.kt" />
     </issue>
+
+    <!-- Target API 37 migration is tracked in issue #202. -->
+    <issue id="OldTargetApi">
+        <ignore path="build.gradle.kts" />
+    </issue>
 </lint>
