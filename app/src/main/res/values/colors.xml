@@ -4,7 +4,6 @@
     <color name="notif_title">#1B241A</color>
     <color name="notif_subtitle">#4D5A4B</color>
     <color name="notif_accent">#3D6900</color>
-    <color name="notif_btn_primary_bg">#C5FA55</color>
     <color name="notif_btn_primary_fg">#1A2506</color>
     <color name="notif_btn_tonal_bg">#E6F5C4</color>
     <color name="notif_btn_tonal_stroke">#A8D654</color>
