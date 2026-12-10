@@ -24,4 +24,9 @@
         <ignore path="src/main/java/com/delaynore/fitty/ui/workout/WorkoutSetTable.kt" />
         <ignore path="src/main/java/com/delaynore/fitty/ui/workout/WorkoutSetTimerControls.kt" />
     </issue>
+
+    <!-- Keep the API 26 resource qualifier on the adaptive launcher icons. -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
 </lint>
