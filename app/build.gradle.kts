@@ -32,7 +32,7 @@ android {
         resValue("string", "app_name", "Fitty")
         applicationId = "com.delaynore.fitty"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = fittyVersionCode
         versionName = fittyVersionName
         testInstrumentationRunner = "com.delaynore.fitty.FittyTestRunner"

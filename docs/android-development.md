@@ -44,9 +44,20 @@ To run **Android Smoke** manually in Actions, select the PR head branch or the r
 
 In GitHub, create the `android-smoke` label and require **Android Smoke gate** from GitHub Actions in the protection rule for the default branch. The gate handles the exemption for docs-only changes. The label and branch rule live in repository settings.
 
+### Verify on Android 17
+
+Install an Android 17 (API 37 or 37.1) system image in Android Studio's SDK Manager and create a phone or resizable device in Device Manager. A physical device running Android 17 also works. The SDK platform used to compile Fitty is separate from the system image used to run it. [Android 17 SDK setup](https://developer.android.com/about/versions/17/setup-sdk)
+
+Run the Smoke script above with the Android 17 device serial. Check the following on Android 17 in addition to the regular CI checks:
+
+- Start a workout and enter a set. Verify that Back dismisses the keyboard first and that the workout stays available from Home. On a large or resizable screen, rotate and resize the window during set entry and check that the input, current exercise, and navigation state are preserved.
+- Start the exercise timer with a target and start the rest timer in a separate run. In normal sound mode, verify that each cue is audible with Fitty in the background and with the screen locked. Check that the notification opens the workout and that its timer actions work. [Android 17 background audio rules](https://developer.android.com/about/versions/17/changes/bg-audio)
+- From Settings, check for updates to exercise the GitHub connection. [Android 17 changes for apps targeting API 37](https://developer.android.com/about/versions/17/behavior-changes-17)
+- Run the signed APK upgrade check in [Install or update Fitty](#install-or-update-fitty) to verify that existing workout data survives.
+
 ## Build and sign an APK
 
-Install JDK 21, Android SDK Platform 37.1, Build Tools 36.0.0, and Platform Tools. Set `JAVA_HOME` and `ANDROID_HOME` to the JDK and SDK directories. The commands below use PowerShell from the repository root.
+Install JDK 21, Android SDK Platform 37.1, Build Tools 36.0.0, and Platform Tools. Fitty compiles against API 37.1 and targets API 37. Set `JAVA_HOME` and `ANDROID_HOME` to the JDK and SDK directories. The commands below use PowerShell from the repository root.
 
 Create a signing key once, before the first installation. Keep the keystore and its password outside the repository. Back up the key so you can sign future updates with it.
 
