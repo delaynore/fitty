@@ -348,14 +348,12 @@ internal class SetTimerSignalService : Service() {
 
     private suspend fun handleExerciseTimer(info: LiveExerciseNotification) {
         val goalAt = info.goalAtMillis
-        var signalled = goalAt == null || fitty.workoutTimerElapsedRealtime() >= goalAt
-        if (!signalled && goalAt != null) {
+        if (goalAt != null && fitty.workoutTimerElapsedRealtime() < goalAt) {
             val wakeLock = acquireWakeLock((goalAt - fitty.workoutTimerElapsedRealtime()).coerceAtLeast(0L))
             try {
                 while (fitty.setTimerSignals.exerciseNotification.value == info) {
                     val now = fitty.workoutTimerElapsedRealtime()
                     if (now >= goalAt) {
-                        signalled = true
                         fitty.playSetTimerSignal()
                         fitty.setTimerSignals.clearPendingSignal(info.token)
                         updateNotificationSafe()
