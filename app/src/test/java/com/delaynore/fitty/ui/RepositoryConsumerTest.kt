@@ -498,7 +498,6 @@ class RepositoryConsumerTest {
     fun replacementDropsThePreviousExercisesDraftWhenRoomPublishesFirst() = runTest {
         val exercise = WorkoutExercise(8, "Жим", emptyList(), catalogExerciseId = "barbell-bench-press")
         val replacement = CatalogExercise("dumbbell-bench-press", "Жим гантелей", exercise.type)
-        val catalog = FakeExerciseCatalogRepository()
         val workouts = FakeWorkoutsRepository(mapOf(4L to workout(exercise)))
         val complete = CompletableDeferred<Unit>()
         val repository = object : WorkoutsRepository by workouts {
