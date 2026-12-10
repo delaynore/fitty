@@ -52,7 +52,7 @@
                 android:paddingBottom="2dp"
                 android:text="Цель ✓"
                 android:textColor="@color/notif_goal_pill_fg"
-                android:textSize="10sp"
+                android:textSize="11sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
         </LinearLayout>
