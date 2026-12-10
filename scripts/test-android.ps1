@@ -57,11 +57,30 @@ try {
         $testFilter = @('-e', 'annotation', 'com.delaynore.fitty.SmokeTest')
     }
 
-    & $adb -s $Serial shell am instrument -w -r @testFilter com.delaynore.fitty.test/com.delaynore.fitty.FittyTestRunner |
-        Tee-Object -FilePath $log
+    $passed = $false
+    try {
+        & $adb -s $Serial shell am instrument -w -r @testFilter com.delaynore.fitty.test/com.delaynore.fitty.FittyTestRunner |
+            Tee-Object -FilePath $log
 
-    if ($LASTEXITCODE -ne 0 -or -not (Select-String -Path $log -Pattern '^OK \([1-9][0-9]* tests?\)$' -Quiet)) {
-        throw "Instrumented tests did not pass. See $log."
+        if ($LASTEXITCODE -ne 0 -or -not (Select-String -LiteralPath $log -Pattern '^OK \([1-9][0-9]* tests?\)$' -Quiet)) {
+            throw "Instrumented tests did not pass. See $log."
+        }
+        $passed = $true
+    } finally {
+        if (-not $passed) {
+            try {
+                Add-Content -LiteralPath $log -Value "`nWindow focus on $Serial"
+                $windows = & $adb -s $Serial shell dumpsys window 2>&1
+                $focus = $windows | Select-String -Pattern 'mCurrentFocus|mFocusedApp'
+                if ($LASTEXITCODE -eq 0 -and $focus) {
+                    $focus.Line | Add-Content -LiteralPath $log
+                } else {
+                    Add-Content -LiteralPath $log -Value 'Window focus unavailable.'
+                }
+            } catch {
+                Write-Warning "Could not append window focus to ${log}. $($_.Exception.Message)"
+            }
+        }
     }
 } finally {
     Pop-Location

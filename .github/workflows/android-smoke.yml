@@ -5,6 +5,11 @@ on:
     types: [opened, reopened, synchronize, ready_for_review, labeled, edited]
   workflow_dispatch:
 
+# Let the first run publish its result before the next plan checks the same PR head.
+concurrency:
+  group: android-smoke-${{ github.event.pull_request.number || github.run_id }}-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
+
 permissions:
   actions: read
   contents: read
