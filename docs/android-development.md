@@ -10,7 +10,7 @@ Choose the lightest test layer that catches the regression. Start with a targete
 
 Once these rules justify a Compose test, use [Compose UI testing patterns](../.agents/skills/compose-ui-testing-patterns/SKILL.md) for mechanics such as semantics, input, and synchronization. Use the Fitty rules above to decide whether to automate and which layer to use.
 
-Set up JDK 21 and the Android SDK as described below. Gradle and the Kotlin toolchain use JDK 21 and target Java 17 bytecode for app code. If your Windows shell defaults to an older Java runtime, set `$env:JAVA_HOME` to your JDK 21 directory before invoking `.\gradlew.bat`.
+Install JDK 21 and the Android SDK as described below. The Gradle wrapper can launch from an older Java runtime and selects an installed JDK 21 for this project's daemon. If Gradle cannot find it, point `JAVA_HOME` to the JDK 21 directory. App code targets Java 17 bytecode.
 
 When working in a separate Git worktree on Windows, copy `local.properties` from the main checkout so Gradle finds the Android SDK. Before running `git worktree remove`, clear `app/build` (via `.\gradlew.bat clean` or `robocopy <emptyDir> <worktree> /MIR`) so nested Gradle output paths do not fail with `Filename too long` (`MAX_PATH`).
 
@@ -34,7 +34,7 @@ Start a dedicated Android emulator with animations disabled. CI uses AOSP ATD AP
 .\scripts\test-android.ps1 -Serial emulator-5556 -Smoke
 ```
 
-The script prints the test log path under `build/reports/android-device/`. It selects methods marked with `@SmokeTest` when you pass `-Smoke`. Omit the switch to run the full instrumented suite while investigating a failure.
+The script prints the test log path under `build/reports/android-device/`. On an instrumentation failure, it also records the emulator's focused window and app in that log. The script selects methods marked with `@SmokeTest` when you pass `-Smoke`. Omit the switch to run the full instrumented suite while investigating a failure.
 
 The [Android checks workflow](../.github/workflows/android.yml) runs JVM tests, the debug build, the unsigned release build, Android lint, and the isolated Room migration tests on non-draft pull requests that change Android code, build files, or CI workflows. Draft pull requests skip all jobs and trigger automatically when marked ready for review; docs-only pull requests skip the Android jobs while keeping the required status checks clear. The four fast checks run in parallel and should finish within two minutes of workflow creation with warm caches. The migration job uses its own AOSP ATD emulator and does not add migration coverage to Smoke.
 
