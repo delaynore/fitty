@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Persist pending install outcomes before the receiver or app process exits. -->
+    <issue id="ApplySharedPref">
+        <ignore path="src/main/java/com/delaynore/fitty/platform/updates/SharedPreferencesUpdateAttemptStore.kt" />
+    </issue>
+</lint>
