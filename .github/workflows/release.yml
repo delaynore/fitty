@@ -4,13 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Display version name (e.g. 1.2.0)'
+        description: 'Display version name'
         required: true
-        default: '1.2.0'
       version_code:
         description: 'Android versionCode (positive integer, higher than the previous release)'
         required: true
-        default: '8'
       release_notes:
         description: 'Optional short summary (prepended to auto-generated PR changelog)'
         required: false
