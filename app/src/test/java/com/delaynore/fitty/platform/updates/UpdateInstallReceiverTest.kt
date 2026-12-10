@@ -8,9 +8,6 @@ import com.delaynore.fitty.FittyApplication
 import com.delaynore.fitty.data.updates.InstallOutcome
 import com.delaynore.fitty.data.updates.UpdateAttempt
 import com.delaynore.fitty.data.updates.UpdateAttemptPhase
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

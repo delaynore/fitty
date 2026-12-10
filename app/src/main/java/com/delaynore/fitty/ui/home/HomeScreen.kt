@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.programs.TrainingDay
@@ -500,7 +501,7 @@ private fun UnlockedWeekToggleFooter(
             )
             Box(
                 modifier = Modifier
-                    .offset(x = pillOffset)
+                    .offset { IntOffset(pillOffset.roundToPx(), 0) }
                     .width(segmentWidth)
                     .height(segmentHeight)
                     .clip(MaterialTheme.shapes.extraSmall)

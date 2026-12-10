@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Persist pending install outcomes before the receiver or app process exits. -->
+    <issue id="ApplySharedPref">
+        <ignore path="src/main/java/com/delaynore/fitty/platform/updates/SharedPreferencesUpdateAttemptStore.kt" />
+    </issue>
+
+    <!-- Target API 37 migration is tracked in issue #202. -->
+    <issue id="OldTargetApi">
+        <ignore path="build.gradle.kts" />
+    </issue>
+
+    <!-- These RemoteViews layouts use the same Russian labels as the workout screens. -->
+    <issue id="HardcodedText">
+        <ignore path="src/main/res/layout/notification_live_exercise.xml" />
+        <ignore path="src/main/res/layout/notification_live_exercise_collapsed.xml" />
+        <ignore path="src/main/res/layout/notification_live_rest.xml" />
+        <ignore path="src/main/res/layout/notification_live_rest_collapsed.xml" />
+    </issue>
+
+    <!-- These breakpoints use the same screen width as the rest of the screen and its tests. -->
+    <issue id="ConfigurationScreenWidthHeight">
+        <ignore path="src/main/java/com/delaynore/fitty/ui/history/HistoryScreen.kt" />
+        <ignore path="src/main/java/com/delaynore/fitty/ui/workout/WorkoutSetTable.kt" />
+        <ignore path="src/main/java/com/delaynore/fitty/ui/workout/WorkoutSetTimerControls.kt" />
+    </issue>
+
+    <!-- Keep the API 26 resource qualifier on the adaptive launcher icons. -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+</lint>

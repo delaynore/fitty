@@ -1,7 +1,5 @@
 package com.delaynore.fitty
 
-import android.view.KeyEvent
-import androidx.activity.ComponentDialog
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box

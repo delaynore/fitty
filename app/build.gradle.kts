@@ -2,7 +2,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
@@ -23,9 +22,14 @@ val fittyVersionName = providers.gradleProperty("fittyVersionName").map { value 
 
 android {
     namespace = "com.delaynore.fitty"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
+        resValue("string", "app_name", "Fitty")
         applicationId = "com.delaynore.fitty"
         minSdk = 26
         targetSdk = 36
@@ -36,7 +40,6 @@ android {
 
     buildTypes {
         debug {
-            resValue("string", "app_name", "Fitty")
             buildConfigField("boolean", "PRERELEASE_UPDATES", "false")
         }
         release {
@@ -46,7 +49,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            resValue("string", "app_name", "Fitty")
             buildConfigField("boolean", "PRERELEASE_UPDATES", "false")
         }
         create("prerelease") {
@@ -61,11 +63,12 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     testOptions.unitTests.isIncludeAndroidResources = true
 
-    sourceSets["androidTest"].assets.srcDir(layout.projectDirectory.dir("schemas"))
+    sourceSets["androidTest"].assets.directories.add(layout.projectDirectory.dir("schemas").asFile.path)
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

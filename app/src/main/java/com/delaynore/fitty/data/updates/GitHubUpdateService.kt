@@ -133,6 +133,8 @@ internal suspend fun downloadReleaseApk(
     update: FittyUpdate,
     destination: File,
     onProgress: (Int) -> Unit,
+    // UpdateApkCache invokes the production fetcher on Dispatchers.IO.
+    @Suppress("BlockingMethodInNonBlockingContext")
     openConnection: (URL) -> HttpsURLConnection = { it.openConnection() as HttpsURLConnection },
 ) = coroutineScope {
     var url = URL(update.apkUrl)

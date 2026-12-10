@@ -77,7 +77,7 @@ internal fun calculateLightTarget(
     heavyValid: Boolean = true,
 ): LightTargetResult {
     if (!heavyValid) return LightTargetResult.PausedInvalidHeavy
-    if (!progressionEnabled || rule == LightWeekRule.MANUAL) {
+    if (!progressionEnabled) {
         return LightTargetResult.Computed(sets = heavySets, goal = heavyGoal, hint = null)
     }
 

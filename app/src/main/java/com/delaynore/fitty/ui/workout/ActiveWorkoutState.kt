@@ -26,7 +26,6 @@ import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.domain.StorageException
-import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import com.delaynore.fitty.domain.WorkoutTimerStore
@@ -41,7 +40,6 @@ import com.delaynore.fitty.domain.evaluateRepMaxCalibration
 import com.delaynore.fitty.domain.formatDecimal
 import com.delaynore.fitty.domain.isExerciseEligibleForProgressionPrompt
 import com.delaynore.fitty.domain.parseCalibrationTrial
-import com.delaynore.fitty.domain.parseDistanceMeters
 import com.delaynore.fitty.domain.restoreSetTimer
 import com.delaynore.fitty.domain.roundCalibrationWeightKg
 import com.delaynore.fitty.domain.saved

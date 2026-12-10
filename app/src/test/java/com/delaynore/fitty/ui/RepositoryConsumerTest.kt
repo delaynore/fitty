@@ -1,6 +1,5 @@
 package com.delaynore.fitty.ui
 
-import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
@@ -59,7 +58,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -498,7 +496,6 @@ class RepositoryConsumerTest {
     fun replacementDropsThePreviousExercisesDraftWhenRoomPublishesFirst() = runTest {
         val exercise = WorkoutExercise(8, "Жим", emptyList(), catalogExerciseId = "barbell-bench-press")
         val replacement = CatalogExercise("dumbbell-bench-press", "Жим гантелей", exercise.type)
-        val catalog = FakeExerciseCatalogRepository()
         val workouts = FakeWorkoutsRepository(mapOf(4L to workout(exercise)))
         val complete = CompletableDeferred<Unit>()
         val repository = object : WorkoutsRepository by workouts {

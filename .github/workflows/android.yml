@@ -19,7 +19,7 @@ jobs:
     outputs:
       required: ${{ steps.plan.outputs.required }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/android-gradle-check
         with:
           name: JVM tests
@@ -61,11 +61,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/android-gradle-check
         with:
           name: Debug build
           task: ':app:assembleDebug'
+      - name: Check AGP warnings
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          bash ./gradlew :app:help --console=plain --warning-mode=all --no-configuration-cache 2>&1 |
+            awk '{ print } /^(WARNING:|w: .*deprecated)|has been deprecated/ {
+              message = $0
+              gsub(/%/, "%25", message)
+              gsub(/\r/, "%0D", message)
+              print "::warning::" message
+            }'
 
   release-build:
     name: Release build
@@ -74,7 +85,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/android-gradle-check
         with:
           name: Release build
@@ -87,7 +98,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/android-gradle-check
         with:
           name: Android lint
@@ -100,8 +111,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
