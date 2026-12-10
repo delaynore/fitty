@@ -9,7 +9,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.R
 import com.delaynore.fitty.domain.WeekVariant

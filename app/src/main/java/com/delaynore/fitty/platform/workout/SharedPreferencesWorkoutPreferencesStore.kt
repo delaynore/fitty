@@ -1,8 +1,6 @@
 package com.delaynore.fitty.platform.workout
 
 import android.content.Context
-import com.delaynore.fitty.domain.OneRmFormula
-import com.delaynore.fitty.domain.TimerSound
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import kotlinx.coroutines.flow.MutableStateFlow

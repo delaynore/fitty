@@ -1,7 +1,6 @@
 package com.delaynore.fitty.data.workouts
 
 import com.delaynore.fitty.data.exercises.ExerciseGoal
-import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
