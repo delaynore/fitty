@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -134,6 +135,39 @@ class RootNavigationTest {
 
         historyTab.performClick()
         assertEquals(initialTop, emptyIcon.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h230dp")
+    fun leavingHistoryStopsItsRetapScrollAtTheCurrentPosition() {
+        compose.awaitText("Fitty")
+        val history = compose.onNodeWithContentDescription("История")
+        history.performClick()
+        compose.awaitNode(hasTestTag("history-empty-icon"))
+        val icon = compose.onNodeWithTag("history-empty-icon")
+        val initialTop = icon.getUnclippedBoundsInRoot().top
+        compose.onNodeWithTag("bottom-nav-bar").performTouchInput {
+            swipe(center, center.copy(y = -height.toFloat()))
+        }
+        val scrolledTop = icon.getUnclippedBoundsInRoot().top
+        assertTrue(scrolledTop < initialTop)
+
+        compose.mainClock.autoAdvance = false
+        history.performClick()
+        repeat(4) { compose.mainClock.advanceTimeByFrame() }
+        assertTrue(icon.getUnclippedBoundsInRoot().top > scrolledTop)
+
+        val home = compose.onNodeWithContentDescription("Главная")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeUntil(192) { home.fetchSemanticsNode().config[SemanticsProperties.Selected] }
+        val topAfterLeaving = icon.getUnclippedBoundsInRoot().top
+        assertTrue(topAfterLeaving < initialTop)
+        compose.mainClock.advanceTimeBy(600)
+        compose.mainClock.autoAdvance = true
+        history.performClick()
+        compose.awaitNode(hasTestTag("history-empty-icon"))
+
+        assertEquals(topAfterLeaving, icon.getUnclippedBoundsInRoot().top)
     }
 }
 

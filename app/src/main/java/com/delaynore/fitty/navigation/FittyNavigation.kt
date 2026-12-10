@@ -19,11 +19,13 @@ import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,10 +82,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
-internal sealed interface TabRoute
+internal enum class RootTab { Home, History, Settings }
 
 // Serialization looks up object instances reflectively on the JVM.
-@Serializable internal object HomeRoute : TabRoute
+@Serializable internal object HomeRoute
 @Serializable internal object ProgramsRoute
 @Serializable private data class ProgramEditorGraph(val programId: Long? = null)
 @Serializable internal object ProgramEditorRoute
@@ -101,16 +103,13 @@ internal sealed interface TabRoute
     val exerciseId: Long,
     val catalogExerciseId: String,
 )
-@Serializable internal object HistoryRoute : TabRoute
 @Serializable private data class WorkoutDetailsRoute(val workoutId: Long)
-@Serializable internal object SettingsRoute : TabRoute
 @Serializable internal object BrowseCatalogRoute
 @Serializable private data class CreateCatalogExerciseRoute(val name: String = "")
 @Serializable private data class ExerciseCardRoute(val exerciseId: String)
 @Serializable private data class EditExerciseRoute(val exerciseId: String)
 
 private data class BottomTab(
-    val route: TabRoute,
     val item: BottomTabItem,
     val scrollState: ScrollableState,
     val scrollToTop: suspend () -> Unit,
@@ -129,31 +128,31 @@ internal fun FittyNavigation(
 ) {
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
-    val selected = current?.destination
+    val destination = current?.destination
+    val onRoot = destination?.hasRoute<HomeRoute>() == true
+    var selectedTab by rememberSaveable { mutableStateOf(RootTab.Home) }
     val back: () -> Unit = { nav.popBackStack() }
     val homeScroll = rememberScrollState()
     val historyListState = rememberLazyListState()
     val settingsScroll = rememberScrollState()
     val bottomTabs = remember(homeScroll, historyListState, settingsScroll) {
         listOf(
-            BottomTab(HomeRoute, BottomTabItem("Главная", BottomTabIcon.Home), homeScroll) {
+            BottomTab(BottomTabItem("Главная", BottomTabIcon.Home), homeScroll) {
                 homeScroll.animateScrollTo(0)
             },
-            BottomTab(HistoryRoute, BottomTabItem("История", BottomTabIcon.History), historyListState) {
+            BottomTab(BottomTabItem("История", BottomTabIcon.History), historyListState) {
                 historyListState.animateScrollToItem(0)
             },
-            BottomTab(SettingsRoute, BottomTabItem("Настройки", BottomTabIcon.Settings), settingsScroll) {
+            BottomTab(BottomTabItem("Настройки", BottomTabIcon.Settings), settingsScroll) {
                 settingsScroll.animateScrollTo(0)
             },
         )
     }
-    val scope = rememberCoroutineScope()
-    UpdateInstallerEffect(container.updates, container.updateInstaller) {
-        selected?.hasRoute<SettingsRoute>() == true
-    }
+    val settingsVisible = onRoot && selectedTab == RootTab.Settings
+    UpdateInstallerEffect(container.updates, container.updateInstaller) { settingsVisible }
 
     val currentOnConsumeDeepLink by rememberUpdatedState(onConsumeDeepLink)
-    val graphReady = selected != null
+    val graphReady = destination != null
     LaunchedEffect(deepLink, graphReady) {
         val link = deepLink ?: return@LaunchedEffect
         if (!graphReady) return@LaunchedEffect
@@ -161,6 +160,7 @@ internal fun FittyNavigation(
         link.exerciseId?.let { container.activeWorkout.focusExerciseById(link.workoutId, it) }
         val alreadyOnWorkout = nav.currentBackStackEntry?.destination?.hasRoute<WorkoutRoute>() == true
         if (!alreadyOnWorkout) {
+            selectedTab = RootTab.Home
             nav.navigate(WorkoutRoute(link.workoutId)) {
                 popUpTo<HomeRoute> { inclusive = false }
                 launchSingleTop = true
@@ -183,23 +183,67 @@ internal fun FittyNavigation(
             exitTransition = { ExitTransition.None },
         ) {
             composable<HomeRoute> {
-                val home = viewModel {
-                    HomeViewModel(
-                        programs = container.programs,
-                        workouts = container.workouts,
-                        activeWorkout = container.activeWorkout,
-                        preferencesStore = container.workoutPreferences,
-                        onWorkoutCancelled = container.activeWorkout::clear,
-                    )
+                val tabState = rememberSaveableStateHolder()
+                RootTabTransition(selectedTab) { tab ->
+                    tabState.SaveableStateProvider(tab.name) {
+                        when (tab) {
+                            RootTab.Home -> {
+                                val home = viewModel {
+                                    HomeViewModel(
+                                        programs = container.programs,
+                                        workouts = container.workouts,
+                                        activeWorkout = container.activeWorkout,
+                                        preferencesStore = container.workoutPreferences,
+                                        onWorkoutCancelled = container.activeWorkout::clear,
+                                    )
+                                }
+                                val homeActive = {
+                                    selectedTab == RootTab.Home &&
+                                        current?.destination?.hasRoute<HomeRoute>() == true &&
+                                        nav.currentDestination?.hasRoute<HomeRoute>() == true
+                                }
+                                HomeScreen(
+                                    viewModel = home,
+                                    onCreateProgram = {
+                                        if (selectedTab == tab) nav.navigate(ProgramEditorGraph())
+                                    },
+                                    onPrograms = { if (selectedTab == tab) nav.navigate(ProgramsRoute) },
+                                    onWorkout = { if (homeActive()) nav.navigate(WorkoutRoute(it)) },
+                                    scrollState = homeScroll,
+                                    bottomContentPadding = BottomBarContentPadding,
+                                    canOpenWorkout = homeActive,
+                                )
+                            }
+                            RootTab.History -> {
+                                val history = viewModel { HistoryViewModel(container.workouts) }
+                                HistoryScreen(
+                                    viewModel = history,
+                                    listState = historyListState,
+                                    bottomContentPadding = BottomBarContentPadding,
+                                ) {
+                                    if (selectedTab == tab) nav.navigate(WorkoutDetailsRoute(it))
+                                }
+                            }
+                            RootTab.Settings -> {
+                                val settings = viewModel {
+                                    SettingsViewModel(
+                                        container.workoutPreferences,
+                                        container.updates,
+                                        container.timerSignalPlayer,
+                                    )
+                                }
+                                SettingsScreen(
+                                    viewModel = settings,
+                                    onBrowseExercises = {
+                                        if (selectedTab == tab) nav.navigate(BrowseCatalogRoute)
+                                    },
+                                    scrollState = settingsScroll,
+                                    bottomContentPadding = BottomBarContentPadding,
+                                )
+                            }
+                        }
+                    }
                 }
-                HomeScreen(
-                    viewModel = home,
-                    onCreateProgram = { nav.navigate(ProgramEditorGraph()) },
-                    onPrograms = { nav.navigate(ProgramsRoute) },
-                    onWorkout = { nav.navigate(WorkoutRoute(it)) },
-                    scrollState = homeScroll,
-                    bottomContentPadding = BottomBarContentPadding,
-                )
             }
             composable<ProgramsRoute> {
                 val programs = viewModel { ProgramsViewModel(container.programs, container.workouts) }
@@ -426,31 +470,10 @@ internal fun FittyNavigation(
                     },
                 )
             }
-            composable<HistoryRoute> {
-                val history = viewModel { HistoryViewModel(container.workouts) }
-                HistoryScreen(history, listState = historyListState, bottomContentPadding = BottomBarContentPadding) {
-                    nav.navigate(WorkoutDetailsRoute(it))
-                }
-            }
             composable<WorkoutDetailsRoute> { entry ->
                 val id = entry.toRoute<WorkoutDetailsRoute>().workoutId
                 val details = viewModel { WorkoutDetailsViewModel(id, container.workouts) }
                 WorkoutDetailsScreen(id, details, back)
-            }
-            composable<SettingsRoute> {
-                val settings = viewModel {
-                    SettingsViewModel(
-                        container.workoutPreferences,
-                        container.updates,
-                        container.timerSignalPlayer,
-                    )
-                }
-                SettingsScreen(
-                    viewModel = settings,
-                    onBrowseExercises = { nav.navigate(BrowseCatalogRoute) },
-                    scrollState = settingsScroll,
-                    bottomContentPadding = BottomBarContentPadding,
-                )
             }
             composable<BrowseCatalogRoute> {
                 val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
@@ -510,19 +533,23 @@ internal fun FittyNavigation(
             }
         }
 
-        val selectedTabIndex = bottomTabs.indexOfFirst { selected?.hasRoute(it.route::class) == true }
-        val activeTab = bottomTabs.getOrNull(selectedTabIndex)
-        if (activeTab != null) {
+        BackHandler(enabled = onRoot && selectedTab != RootTab.Home) {
+            selectedTab = RootTab.Home
+        }
+        if (onRoot) {
+            val scrollScope = key(selectedTab) { rememberCoroutineScope() }
             FittyBottomBar(
                 items = bottomTabs.map { it.item },
-                selectedIndex = selectedTabIndex,
-                scrollState = activeTab.scrollState,
+                selectedIndex = selectedTab.ordinal,
+                scrollState = bottomTabs[selectedTab.ordinal].scrollState,
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) { index ->
-                if (index != selectedTabIndex) {
-                    nav.selectTab(bottomTabs[index].route)
-                } else if (activeTab.scrollState.canScrollBackward) {
-                    scope.launch { activeTab.scrollToTop() }
+                val tab = RootTab.entries[index]
+                val tappedTab = bottomTabs[index]
+                if (tab != selectedTab) {
+                    selectedTab = tab
+                } else if (tappedTab.scrollState.canScrollBackward) {
+                    scrollScope.launch { tappedTab.scrollToTop() }
                 }
             }
         }
@@ -530,15 +557,6 @@ internal fun FittyNavigation(
 }
 
 private const val EDITOR_OPENED = "editorOpened"
-
-private fun NavHostController.selectTab(route: TabRoute) {
-    if (currentDestination?.hasRoute(route::class) == true) return
-    navigate(route) {
-        popUpTo<HomeRoute> { saveState = true }
-        launchSingleTop = true
-        restoreState = true
-    }
-}
 
 private fun NavHostController.pickExercise(
     editor: ProgramEditorViewModel,

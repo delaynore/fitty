@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +51,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -75,6 +76,7 @@ private val PillEdgeInset = 10.dp
 private val IconSize = 22.dp
 private val LabelGap = 2.dp
 private val TabMotionEasing = CubicBezierEasing(0.22f, 0.62f, 0.31f, 1f)
+private val TabPositionMotion = tween<Dp>(340, easing = TabMotionEasing)
 internal val BottomBarContentPadding = TabBarHeight + TabBarBottomMargin
 
 internal data class BottomTabItem(val label: String, val icon: BottomTabIcon)
@@ -187,7 +189,14 @@ internal fun FittyBottomBar(
             }
         }
 
-        Row(Modifier.fillMaxSize()) {
+        val tabBoundaries = (1 until items.size).map { index ->
+            animateDpAsState(
+                targetValue = tabWidth * (index + if (selectedIndex < index) 1 else 0),
+                animationSpec = TabPositionMotion,
+                label = "Tab touch boundary",
+            )
+        }
+        Layout(modifier = Modifier.fillMaxSize(), content = {
             items.forEachIndexed { index, tab ->
                 val active = index == selectedIndex
                 val interactions = remember { MutableInteractionSource() }
@@ -198,7 +207,6 @@ internal fun FittyBottomBar(
                 val feedbackWidth = if (active) pillWidth else minOf(48.dp, tabWidth)
                 Box(
                     Modifier
-                        .weight(if (active) 2f else 1f)
                         .fillMaxHeight()
                         .drawBehind {
                             if (!pressed.value && !focused.value && !hovered.value) return@drawBehind
@@ -248,6 +256,19 @@ internal fun FittyBottomBar(
                         .semantics { contentDescription = tab.label },
                 )
             }
+        }) { measurables, constraints ->
+            var start = 0
+            val tabs = measurables.mapIndexed { index, measurable ->
+                val end = tabBoundaries.getOrNull(index)?.value?.roundToPx()
+                    ?.coerceIn(start, constraints.maxWidth) ?: constraints.maxWidth
+                val width = end - start
+                val tab = measurable.measure(constraints.copy(minWidth = width, maxWidth = width)) to start
+                start = end
+                tab
+            }
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                tabs.forEach { (tab, left) -> tab.placeRelative(left, 0) }
+            }
         }
 
         items.forEachIndexed { index, tab ->
@@ -257,12 +278,12 @@ internal fun FittyBottomBar(
             val contentHeight = if (active) IconSize + LabelGap + labelHeight else IconSize
             val left = animateDpAsState(
                 targetValue = tabCenter - pillWidth / 2,
-                animationSpec = tween(340, easing = TabMotionEasing),
+                animationSpec = TabPositionMotion,
                 label = "Tab horizontal position",
             )
             val top = animateDpAsState(
                 targetValue = ((TabBarHeight - contentHeight) / 2).coerceAtLeast(0.dp),
-                animationSpec = tween(340, easing = TabMotionEasing),
+                animationSpec = TabPositionMotion,
                 label = "Tab vertical position",
             )
             val color = animateColorAsState(

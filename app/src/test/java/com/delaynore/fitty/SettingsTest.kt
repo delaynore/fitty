@@ -442,7 +442,7 @@ class SettingsTest {
             awaitReadyToInstall(updates)
             compose.runOnIdle { assertEquals(0, updates.installAttempts.get()) }
 
-            compose.onNodeWithContentDescription("Настройки").performClick()
+            compose.onNodeWithContentDescription("Настройки").performClick().assertIsSelected()
             assertInstallerOpened(updates)
             compose.onNodeWithContentDescription("Главная").performClick()
             compose.onNodeWithContentDescription("Настройки").performClick()
