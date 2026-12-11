@@ -4,7 +4,7 @@
 
 The App and updates card in Settings shows the installed version and build number and provides access to update checks. See the [Settings specification](redesign/settings.md) for the card layout and states.
 
-Fitty checks for updates only when the lifter taps the button. It reads the latest stable GitHub Release and compares the APK's advertised Android version code with the installed code. If the release has a higher code, Fitty shows the available version and the Update button («Обновить до v<version>»). If the installed build is current or there are no stable releases yet, Fitty says there is no update available. If the check fails or a published release is missing its APK, Fitty explains the problem and offers to retry. The workout workflow works offline.
+Fitty checks for updates only when the lifter taps the button. Fitty reads the latest stable GitHub Release. Fitty Test shows `Предрелиз` in the card and checks GitHub prereleases. Both compare the APK's advertised Android version code with the installed code. If the release has a higher code, Fitty shows the available version and the Update button («Обновить до v<version>»). If the installed build is current or the channel has no releases yet, Fitty says there is no update available. If the check fails or a published release is missing its APK, Fitty explains the problem and offers to retry. The workout workflow works offline.
 
 ## Install an update
 

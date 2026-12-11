@@ -79,3 +79,6 @@ The record of completed workout sessions and the sets logged in each. Exercises 
 
 **Fitty update**:
 A newer Fitty release that can replace the installed app while preserving the lifter's training programs and workout records.
+
+**Fitty Test**:
+The separately installed edition of Fitty for trying prereleases alongside the stable app.
