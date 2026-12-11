@@ -3,6 +3,9 @@ package com.delaynore.fitty.navigation
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -16,7 +19,9 @@ import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -92,6 +97,7 @@ internal enum class RootTab { Home, History, Settings }
 @Serializable private data class ProgramEditorGraph(val programId: Long? = null)
 @Serializable internal object ProgramEditorRoute
 @Serializable private data class DayEditorRoute(val dayId: Long)
+private const val DAY_EDITOR_SLIDE_DURATION_MILLIS = 360
 // Exercise picking routes repeat flat dayId and replaceId fields: a nested @Serializable argument
 // would need a custom NavType. pickExercise keeps the shared selection logic in one place.
 @Serializable private data class PickExerciseRoute(val dayId: Long, val replaceId: Long? = null)
@@ -277,11 +283,48 @@ internal fun FittyNavigation(
                 )
             }
             navigation<ProgramEditorGraph>(startDestination = ProgramEditorRoute) {
-                composable<ProgramEditorRoute> { entry ->
+                composable<ProgramEditorRoute>(
+                    exitTransition = {
+                        if (targetState.destination.hasRoute<DayEditorRoute>()) {
+                            slideOutHorizontally(tween(DAY_EDITOR_SLIDE_DURATION_MILLIS)) { -it }
+                        } else {
+                            ExitTransition.None
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.hasRoute<DayEditorRoute>()) {
+                            slideInHorizontally(tween(DAY_EDITOR_SLIDE_DURATION_MILLIS)) { -it }
+                        } else {
+                            EnterTransition.None
+                        }
+                    },
+                    popExitTransition = { ExitTransition.None },
+                ) { entry ->
                     val editor = programEditor(nav, entry, container)
-                    ProgramEditorDestination(editor, nav)
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        ProgramEditorDestination(editor, nav)
+                    }
                 }
-                composable<DayEditorRoute> { entry ->
+                composable<DayEditorRoute>(
+                    enterTransition = {
+                        if (initialState.destination.hasRoute<ProgramEditorRoute>()) {
+                            slideInHorizontally(tween(DAY_EDITOR_SLIDE_DURATION_MILLIS)) { it }
+                        } else {
+                            EnterTransition.None
+                        }
+                    },
+                    popEnterTransition = { EnterTransition.None },
+                    popExitTransition = {
+                        if (targetState.destination.hasRoute<ProgramEditorRoute>()) {
+                            slideOutHorizontally(tween(DAY_EDITOR_SLIDE_DURATION_MILLIS)) { it }
+                        } else {
+                            ExitTransition.None
+                        }
+                    },
+                ) { entry ->
                     val (dayId) = entry.toRoute<DayEditorRoute>()
                     val editor = programEditor(nav, entry, container)
                     TrainingDayEditorScreen(

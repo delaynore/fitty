@@ -259,6 +259,7 @@ internal data class ProgramEditorUiState(
     val pendingDayUndo: PendingDayUndo? = null,
     val pendingExerciseUndo: PendingExerciseUndo? = null,
     val editingDayId: Long? = null,
+    val newDayId: Long? = null,
     val expandedExerciseId: Long? = null,
     val isCopyDaySession: Boolean = false,
     val saving: Boolean = false,
@@ -267,12 +268,13 @@ internal data class ProgramEditorUiState(
     val showDayErrors: Boolean = false,
     val pendingEvent: ProgramEditorEvent? = null,
 ) {
+    val programDays get() = if (newDayId == null) days else days.filterNot { it.id == newDayId }
     val editingDay get() = days.find { it.id == editingDayId }
     val manualLightOverridesCount: Int
-        get() = days.sumOf { it.manualLightOverridesCount }
+        get() = programDays.sumOf { it.manualLightOverridesCount }
     val hasChanges
         get() = name != initialName ||
-            days != initialDays ||
+            programDays != initialDays ||
             alternatingWeeks != initialAlternatingWeeks ||
             lightWeekRule != initialLightWeekRule
     val editingExistingProgram get() = programId > 0
@@ -297,7 +299,6 @@ internal class ProgramEditorViewModel(
 
     private var nextDraftId = -1L
     private var nextUndoToken = 1L
-    private var isNewDaySession = false
     private var copyDayInitialDraft: TrainingDayDraft? = null
 
     fun openEditor(program: TrainingProgram? = null) {
@@ -334,7 +335,6 @@ internal class ProgramEditorViewModel(
             })
         }
         val programId = program?.id ?: 0L
-        isNewDaySession = false
         copyDayInitialDraft = null
         state.update {
             it.copy(
@@ -352,6 +352,7 @@ internal class ProgramEditorViewModel(
                 pendingDayUndo = null,
                 pendingExerciseUndo = null,
                 editingDayId = null,
+                newDayId = null,
                 expandedExerciseId = null,
                 isCopyDaySession = false,
                 error = null,
@@ -410,14 +411,15 @@ internal class ProgramEditorViewModel(
     }
 
     fun addDay() {
+        if (state.value.newDayId != null) return
         val day = TrainingDayDraft(nextDraftId--, "", emptyList())
-        isNewDaySession = true
         copyDayInitialDraft = null
         state.update {
             it.copy(
                 days = it.days + day,
                 pendingDayUndo = null,
                 editingDayId = day.id,
+                newDayId = day.id,
                 expandedExerciseId = null,
                 isCopyDaySession = false,
                 showDayErrors = false,
@@ -434,7 +436,6 @@ internal class ProgramEditorViewModel(
             name = formatCopyDayName(source.name),
             exercises = source.exercises.map { it.copy(id = nextDraftId--) },
         )
-        isNewDaySession = false
         copyDayInitialDraft = copy
         state.update {
             it.copy(
@@ -451,7 +452,6 @@ internal class ProgramEditorViewModel(
     }
 
     fun openDay(id: Long) {
-        isNewDaySession = false
         copyDayInitialDraft = null
         state.update {
             it.withEditingDay(id).copy(
@@ -462,7 +462,6 @@ internal class ProgramEditorViewModel(
     }
 
     fun selectEditingDay(id: Long) {
-        isNewDaySession = false
         copyDayInitialDraft = null
         state.update { it.withEditingDay(id) }
     }
@@ -487,21 +486,20 @@ internal class ProgramEditorViewModel(
     }
 
     fun leaveDayEditor() {
-        val wasNewDay = isNewDaySession
         val initialCopy = copyDayInitialDraft
-        isNewDaySession = false
         copyDayInitialDraft = null
         state.update { current ->
             val day = current.editingDay
             val shouldDiscard = when {
                 day == null -> false
                 current.isCopyDaySession && day == initialCopy -> true
-                wasNewDay && day.name.isBlank() && day.exercises.isEmpty() -> true
+                day.id == current.newDayId && day.name.isBlank() && day.exercises.isEmpty() -> true
                 else -> false
             }
             current.copy(
                 days = if (shouldDiscard) current.days.filterNot { it.id == day!!.id } else current.days,
                 editingDayId = null,
+                newDayId = null,
                 expandedExerciseId = null,
                 pendingExerciseUndo = null,
                 isCopyDaySession = false,
@@ -769,13 +767,13 @@ internal class ProgramEditorViewModel(
     fun finishDay() {
         val day = state.value.editingDay
         if (day?.valid == true) {
-            isNewDaySession = false
             copyDayInitialDraft = null
             state.update {
                 it.copy(
                     expandedExerciseId = null,
                     pendingExerciseUndo = null,
                     isCopyDaySession = false,
+                    newDayId = null,
                     pendingEvent = ProgramEditorEvent.DayFinished,
                 )
             }
@@ -847,7 +845,7 @@ internal class ProgramEditorViewModel(
     fun saveProgram() {
         val current = state.value
         if (current.saving) return
-        val days = current.days
+        val days = current.programDays
         val nameError = validateProgramName(current.name)
         if (nameError != null) {
             state.update { it.copy(showProgramErrors = true, pendingDayUndo = null, error = null) }
@@ -866,7 +864,6 @@ internal class ProgramEditorViewModel(
         val invalidDay = days.firstOrNull { !it.valid }
         if (invalidDay != null) {
             val firstInvalidExerciseId = invalidDay.exercises.firstOrNull { !it.valid }?.id
-            isNewDaySession = false
             copyDayInitialDraft = null
             state.update {
                 it.copy(
