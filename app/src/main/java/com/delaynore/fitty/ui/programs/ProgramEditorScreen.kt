@@ -176,7 +176,7 @@ internal fun ProgramEditorContent(
                         day = day,
                         sideZoneWidth = sideZoneWidth,
                         isDragging = isDragging,
-                        showInvalid = state.showProgramErrors && !day.valid,
+                        showInvalid = !day.valid,
                         showManualLightPill = state.alternatingWeeks && day.manualLightOverridesCount > 0,
                         enabled = !state.saving,
                         handle = handle,
