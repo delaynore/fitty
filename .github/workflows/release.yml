@@ -6,9 +6,6 @@ on:
       version_name:
         description: 'Display version name'
         required: true
-      version_code:
-        description: 'Android versionCode (positive integer, higher than the previous release)'
-        required: true
       release_notes:
         description: 'Optional short summary (prepended to auto-generated PR changelog)'
         required: false
@@ -16,6 +13,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: publish-stable-release
+  queue: max
 
 jobs:
   publish-release:
@@ -37,36 +38,41 @@ jobs:
         with:
           cache-read-only: false
 
-      - name: Validate inputs and signing secrets
+      - name: Resolve version and validate signing secrets
         id: meta
         env:
           KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           INPUT_VERSION_NAME: ${{ inputs.version_name }}
-          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PASS" ]]; then
             echo "::error::Missing RELEASE_KEYSTORE_BASE64 or RELEASE_KEYSTORE_PASSWORD repository secrets."
             exit 1
           fi
-          version_name="$(printf '%s' "$INPUT_VERSION_NAME" | xargs)"
+          version_name="${INPUT_VERSION_NAME#"${INPUT_VERSION_NAME%%[![:space:]]*}"}"
+          version_name="${version_name%"${version_name##*[![:space:]]}"}"
           if [[ -z "$version_name" ]]; then
             echo "::error::version_name must not be blank."
             exit 1
           fi
-          if ! [[ "$INPUT_VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::version_code must be a positive integer, got: $INPUT_VERSION_CODE"
+          version_code=$(bash .github/scripts/next-version-code.sh stable)
+          tag="v${version_name}-build-${version_code}"
+          if ! git check-ref-format "refs/tags/$tag"; then
+            echo "::error::version_name must be usable in a Git tag."
             exit 1
           fi
-          echo "version_code=$INPUT_VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
           echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
-          echo "tag=v${version_name}-build-${INPUT_VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Build unsigned release APK
+        env:
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
         run: |
           bash ./gradlew :app:assembleRelease --build-cache \
             "-PfittyVersionCode=${{ steps.meta.outputs.version_code }}" \
-            "-PfittyVersionName=${{ steps.meta.outputs.version_name }}"
+            "-PfittyVersionName=$VERSION_NAME"
 
       - name: Sign and verify release APK
         id: sign
@@ -92,6 +98,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CUSTOM_NOTES: ${{ inputs.release_notes }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
         run: |
           prev_tag=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
           notes_args=(--generate-notes)
@@ -102,13 +110,14 @@ jobs:
             notes_file="$RUNNER_TEMP/release-notes.md"
             printf '%s\n\n---\n\n' "$CUSTOM_NOTES" > "$notes_file"
             gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
-              -f tag_name="${{ steps.meta.outputs.tag }}" \
+              -f tag_name="$RELEASE_TAG" \
               -f target_commitish="$GITHUB_SHA" \
               ${prev_tag:+-f previous_tag_name="$prev_tag"} \
               --jq .body >> "$notes_file"
             notes_args=(--notes-file "$notes_file")
           fi
-          gh release create "${{ steps.meta.outputs.tag }}" "${{ steps.sign.outputs.apk }}" \
+          gh release create "$RELEASE_TAG" "${{ steps.sign.outputs.apk }}" \
+            --target "$GITHUB_SHA" \
             --latest \
-            --title "${{ steps.meta.outputs.version_name }}" \
+            --title "$VERSION_NAME" \
             "${notes_args[@]}"

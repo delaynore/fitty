@@ -90,9 +90,11 @@ Install the signed release APK and check navigation between Home, History, Setti
 
 ## Publish on GitHub
 
-For a test build, run **Actions → Publish Test Prerelease** on the branch you want to test. Leave `version_name` and `version_code` empty to use `test.<code> (<branch>)` and `run_number + 100`.
+For a test build, run **Actions → Publish Test Prerelease** on the branch you want to test. Enter a target version such as `2.1.0` to publish `2.1.0-pre.141` when the assigned code is `141`. Leave `target_version` empty to publish `pre.141`. Fitty Test offers these prereleases across all branches.
 
-To publish a stable release from `master`, run **Actions → Publish Stable Release**. Enter the release's `version_name` and a `version_code` higher than the last stable release. The workflow uses the `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, and optional `RELEASE_KEY_ALIAS` repository secrets.
+To publish a stable release from `master`, run **Actions → Publish Stable Release** and enter its `version_name`. The workflow uses the `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, and optional `RELEASE_KEY_ALIAS` repository secrets.
+
+Each workflow queues publications for its channel and assigns one more than the highest code in that channel's published APK filenames. Keep the highest-code release and its APK in the history. When publishing manually, wait for the channel's workflow runs to finish and use a code higher than every code already published for that channel.
 
 To publish manually, follow these steps.
 

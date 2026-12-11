@@ -3,17 +3,17 @@ name: Publish Test Prerelease
 on:
   workflow_dispatch:
     inputs:
-      version_name:
-        description: 'Display version name (defaults to test.<code> (<branch>))'
-        required: false
-        default: ''
-      version_code:
-        description: 'Android versionCode (positive integer, defaults to run_number + 100)'
+      target_version:
+        description: 'Target stable version (optional, e.g. 2.1.0)'
         required: false
         default: ''
 
 permissions:
   contents: write
+
+concurrency:
+  group: publish-test-prerelease
+  queue: max
 
 jobs:
   publish-prerelease:
@@ -39,20 +39,19 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.PRERELEASE_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.PRERELEASE_KEYSTORE_PASSWORD }}
-          INPUT_VERSION_NAME: ${{ inputs.version_name }}
-          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          TARGET_VERSION: ${{ inputs.target_version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PASS" ]]; then
             echo "::error::Missing PRERELEASE_KEYSTORE_BASE64 or PRERELEASE_KEYSTORE_PASSWORD repository secrets."
             exit 1
           fi
-          version_code="${INPUT_VERSION_CODE:-$((GITHUB_RUN_NUMBER + 100))}"
-          if ! [[ "$version_code" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::version_code must be a positive integer, got: $version_code"
+          if [[ -n "$TARGET_VERSION" ]] && ! [[ "$TARGET_VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+            echo "::error::target_version must be a version such as 2.1.0."
             exit 1
           fi
-          branch_slug="${GITHUB_REF_NAME//\//-}"
-          version_name="${INPUT_VERSION_NAME:-test.${version_code} (${branch_slug})}"
+          version_code=$(bash .github/scripts/next-version-code.sh prerelease)
+          version_name="${TARGET_VERSION:+${TARGET_VERSION}-}pre.${version_code}"
           tag="pre-build-${version_code}-${GITHUB_RUN_ID}"
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
           echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
@@ -90,6 +89,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${{ steps.meta.outputs.tag }}" "${{ steps.sign.outputs.apk }}" \
+            --target "$GITHUB_SHA" \
             --prerelease \
             --title "${{ steps.meta.outputs.version_name }}" \
             --notes "Test prerelease from \`$GITHUB_REF_NAME\` (\`${GITHUB_SHA::7}\`), build ${{ steps.meta.outputs.version_code }}."
