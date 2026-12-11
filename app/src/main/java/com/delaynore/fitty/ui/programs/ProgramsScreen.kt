@@ -34,10 +34,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +70,8 @@ import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.PulsingStatusDot
 import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.theme.FittyTheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ProgramsScreen(
@@ -259,6 +265,9 @@ private fun ProgramCard(
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var pendingMenuRemoval by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
+    val scope = rememberCoroutineScope()
+    val openEditor by rememberUpdatedState(onEdit)
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         label = "program-chevron",
@@ -389,7 +398,9 @@ private fun ProgramCard(
                         .fillMaxHeight()
                         .heightIn(min = 64.dp)
                         .semantics { contentDescription = "Меню программы «${program.name}»" }
-                        .clickable(enabled = !busy, role = Role.Button) { menuExpanded = true },
+                        .clickable(enabled = !busy && pendingMenuRemoval == null, role = Role.Button) {
+                            menuExpanded = true
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -397,23 +408,44 @@ private fun ProgramCard(
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    FittyAnchoredMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        actions = listOf(
-                            AnchoredMenuAction(
-                                label = "Редактировать",
-                                enabled = !busy,
-                                onClick = onEdit,
+                    val menuRemoval = pendingMenuRemoval
+                    if (menuRemoval != null) {
+                        SideEffect { menuRemoval.complete(Unit) }
+                    } else {
+                        FittyAnchoredMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            actions = listOf(
+                                AnchoredMenuAction(
+                                    label = "Редактировать",
+                                    enabled = !busy,
+                                    onClick = {
+                                        if (pendingMenuRemoval == null) {
+                                            val removal = CompletableDeferred<Unit>()
+                                            pendingMenuRemoval = removal
+                                            scope.launch {
+                                                try {
+                                                    removal.await()
+                                                    // Give the UI a frame with the menu removed before navigating.
+                                                    withFrameNanos { }
+                                                    withFrameNanos { }
+                                                    openEditor()
+                                                } finally {
+                                                    pendingMenuRemoval = null
+                                                }
+                                            }
+                                        }
+                                    },
+                                ),
+                                AnchoredMenuAction(
+                                    label = "Удалить",
+                                    destructive = true,
+                                    enabled = !busy,
+                                    onClick = onDelete,
+                                ),
                             ),
-                            AnchoredMenuAction(
-                                label = "Удалить",
-                                destructive = true,
-                                enabled = !busy,
-                                onClick = onDelete,
-                            ),
-                        ),
-                    )
+                        )
+                    }
                 }
             }
 

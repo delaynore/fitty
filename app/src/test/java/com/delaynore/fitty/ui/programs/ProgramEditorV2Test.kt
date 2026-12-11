@@ -169,11 +169,31 @@ class ProgramEditorV2Test {
 
         viewModel.addDay()
         runCurrent()
-        assertEquals(2, viewModel.uiState.value.days.size)
+        assertEquals(1, viewModel.uiState.value.programDays.size)
+        assertTrue(viewModel.uiState.value.editingDay?.name?.isEmpty() == true)
+        assertFalse(viewModel.uiState.value.hasChanges)
         viewModel.leaveDayEditor()
         runCurrent()
         assertEquals(1, viewModel.uiState.value.days.size)
         assertFalse(viewModel.uiState.value.hasChanges)
+    }
+
+    @Test
+    fun newDayWithExerciseAppearsInProgramDraftOnBack() = runTest(dispatcher) {
+        val viewModel = ProgramEditorViewModel(FakeProgramsRepository(), { 0L }, FakeWorkoutsRepository())
+        backgroundScope.launch { viewModel.uiState.collect() }
+        viewModel.openEditor()
+        viewModel.addDay()
+        viewModel.selectExercise(CatalogExercise("squat", "Squat", ExerciseType.WEIGHT_AND_REPS), replaceId = null)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.programDays.isEmpty())
+
+        viewModel.leaveDayEditor()
+        runCurrent()
+        val day = viewModel.uiState.value.programDays.single()
+        assertEquals("squat", day.exercises.single().catalogExerciseId)
+        assertFalse(day.valid)
+        assertTrue(viewModel.uiState.value.hasChanges)
     }
 
     @Test

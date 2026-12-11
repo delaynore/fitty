@@ -163,7 +163,7 @@ internal fun ProgramEditorContent(
                 )
                 Text("Тренировочные дни", style = MaterialTheme.typography.titleMedium)
                 DragReorderColumn(
-                    items = state.days,
+                    items = state.programDays,
                     itemId = TrainingDayDraft::id,
                     itemLabel = { it.name.ifBlank { "День без названия" } },
                     scrollState = scrollState,
@@ -419,8 +419,10 @@ internal fun TrainingDayEditorScreen(
     onBack: () -> Unit,
     onPickExercise: (Long?) -> Unit,
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(viewModel, state.editing, dayId) {
+    val liveState by viewModel.uiState.collectAsStateWithLifecycle()
+    var closingState by remember(dayId) { mutableStateOf<ProgramEditorUiState?>(null) }
+    val state = closingState ?: liveState
+    LaunchedEffect(viewModel, liveState.editing, dayId) {
         val current = viewModel.uiState.value
         if (current.editing && current.editingDayId != dayId) {
             if (current.days.any { it.id == dayId }) viewModel.selectEditingDay(dayId)
@@ -429,12 +431,16 @@ internal fun TrainingDayEditorScreen(
     }
     if (state.editingDayId != dayId) return
 
-    val handleBack = {
-        viewModel.leaveDayEditor()
-        onBack()
+    val handleBack: () -> Unit = {
+        if (closingState == null) {
+            // Keep rendering the day during the exit even if Back discards an empty draft.
+            closingState = liveState
+            viewModel.leaveDayEditor()
+            onBack()
+        }
     }
-    BackHandler(onBack = handleBack)
-    UiEventEffect(state.pendingEvent as? ProgramEditorEvent.DayFinished, viewModel::consumeEvent) { onBack() }
+    BackHandler(enabled = closingState == null, onBack = handleBack)
+    UiEventEffect(liveState.pendingEvent as? ProgramEditorEvent.DayFinished, viewModel::consumeEvent) { onBack() }
     val day = state.editingDay ?: return
     key(state.draftVersion, day.id) {
         TrainingDayEditorContent(
