@@ -618,7 +618,9 @@ private fun programEditor(
 private fun ProgramEditorDestination(editor: ProgramEditorViewModel, nav: NavHostController) {
     val state by editor.uiState.collectAsStateWithLifecycle()
     if (!state.editing) {
-        CircularProgressIndicator()
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
         return
     }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
