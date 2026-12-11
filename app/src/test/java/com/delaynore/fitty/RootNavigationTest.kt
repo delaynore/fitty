@@ -38,6 +38,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.data.programs.TrainingDay
@@ -196,6 +197,51 @@ class RootNavigationTest {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(350)
         settings.assertIsSelected()
+    }
+
+    @Test
+    fun barSwipeReversedAfterTabSlideSelectsTheVisibleNeighbor() {
+        assertBarSwipeReversalAfterTabSlide(reverseBy = 32.dp, expectedTab = "Главная")
+    }
+
+    @Test
+    fun barSwipeReversedBelowThresholdAfterTabSlideStaysOnTheCurrentTab() {
+        assertBarSwipeReversalAfterTabSlide(reverseBy = 16.dp, expectedTab = "История")
+    }
+
+    private fun assertBarSwipeReversalAfterTabSlide(reverseBy: Dp, expectedTab: String) {
+        val home = compose.onNodeWithContentDescription("Главная")
+        val history = compose.onNodeWithContentDescription("История")
+        val heading = compose.onNodeWithText("История")
+        val bar = compose.onNodeWithTag("bottom-nav-bar")
+        compose.awaitText("Создать программу")
+        history.performClick()
+        compose.awaitText("Завершённых тренировок пока нет")
+        home.performClick()
+        compose.awaitText("Создать программу")
+        compose.mainClock.autoAdvance = false
+
+        history.performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(80)
+        history.assertIsSelected()
+        bar.performTouchInput {
+            down(center)
+            moveBy(Offset(-80.dp.toPx(), 0f))
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        val settledLeft = heading.getUnclippedBoundsInRoot().left
+
+        bar.performTouchInput { moveBy(Offset(reverseBy.toPx(), 0f)) }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(settledLeft + reverseBy, heading.getUnclippedBoundsInRoot().left)
+        bar.performTouchInput { up() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(350)
+        compose.onNodeWithContentDescription(expectedTab).assertIsSelected()
+        compose.mainClock.autoAdvance = true
     }
 
     @Test

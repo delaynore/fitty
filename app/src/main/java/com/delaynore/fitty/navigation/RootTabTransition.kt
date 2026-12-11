@@ -5,12 +5,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -53,6 +55,12 @@ internal class RootTabTransitionState(initialTab: RootTab) {
         completedDrags++
     }
 
+    fun resetTo(tab: RootTab) {
+        viewport = 0f
+        pages = mapOf(tab to 0)
+        previousTarget = tab
+    }
+
     suspend fun settle(selectedTab: RootTab) {
         val firstVisible = floor(viewport).toInt()
         val lastVisible = ceil(viewport).toInt()
@@ -82,6 +90,10 @@ internal fun RootTabTransition(
     state: RootTabTransitionState,
     content: @Composable (RootTab) -> Unit,
 ) {
+    val currentTab by rememberUpdatedState(selectedTab)
+    DisposableEffect(state) {
+        onDispose { state.resetTo(currentTab) }
+    }
     val dragging = state.dragging
     LaunchedEffect(state, selectedTab, dragging, state.completedDrags) {
         if (!dragging) state.settle(selectedTab)

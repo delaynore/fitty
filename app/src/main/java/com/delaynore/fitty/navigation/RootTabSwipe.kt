@@ -58,13 +58,16 @@ internal fun Modifier.rootTabSwipe(
             } ?: return@awaitEachGesture
 
             var distance = 0f
-            var dragOrigin: Float? = null
+            var dragging = false
             fun move(delta: Float) {
-                // A tap transition can finish while the pointer is down. Start moving
-                // the settled page from that point and keep the full distance for release.
-                if (dragOrigin == null && transition.tryStartDrag(tab)) dragOrigin = distance
+                // Once the page follows the pointer, use the same distance for
+                // placement and release. A swipe without a preview uses its full travel.
+                if (!dragging && transition.tryStartDrag(tab)) {
+                    dragging = true
+                    distance = 0f
+                }
                 distance += delta * direction
-                dragOrigin?.let { transition.dragTo(tab, (distance - it) / pageWidth) }
+                if (dragging) transition.dragTo(tab, distance / pageWidth)
             }
 
             try {
@@ -77,7 +80,7 @@ internal fun Modifier.rootTabSwipe(
                     tab.swipeNeighbor(distance)?.let(currentOnSelect)
                 }
             } finally {
-                if (dragOrigin != null) transition.endDrag()
+                if (dragging) transition.endDrag()
             }
         }
     }
