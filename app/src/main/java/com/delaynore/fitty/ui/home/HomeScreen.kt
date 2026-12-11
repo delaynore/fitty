@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +72,7 @@ import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyUndoSnackbar
+import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.LoadLamp
 import com.delaynore.fitty.ui.LoadLampKind
@@ -631,40 +634,46 @@ private fun LockedWeekProgressFooter(
         FittyTheme.colors.homeLockedHeavyText
     }
 
-    Row(
+    val labelStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+    val labelLineHeight = with(LocalDensity.current) { labelStyle.lineHeight.toDp() }
+
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.extraSmall)
-            .clickable(onClick = onLockedWeekClick)
+            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onLockedWeekClick)
             .padding(vertical = 2.dp)
             .testTag("home-week-locked-row"),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Surface(
             color = pillContainer,
             contentColor = pillContentColor,
             shape = CircleShape,
             border = BorderStroke(1.dp, pillBorder),
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.align(Alignment.CenterVertically),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                FittyGlyph(FittyIcon.Lock, size = 13.dp)
-                LoadLamp(kind = weekLamp)
-                CompactText(
-                    text = pillLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                )
+                Row(
+                    modifier = Modifier.height(labelLineHeight),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FittyGlyph(FittyIcon.Lock, size = 13.dp)
+                    LoadLamp(kind = weekLamp)
+                }
+                FullWrapText(text = pillLabel, style = labelStyle)
             }
         }
-        Spacer(Modifier.width(8.dp))
-        Row(
+        FlowRow(
+            modifier = Modifier
+                .align(Alignment.CenterVertically)
+                .padding(start = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             days.forEach { day ->
                 val status = trainingWeek.statusOf(day.id)
@@ -672,6 +681,7 @@ private fun LockedWeekProgressFooter(
                     runningDayId == day.id &&
                     status == TrainingWeekDayStatus.TODO
                 TrainingWeekProgressDot(
+                    modifier = Modifier.align(Alignment.CenterVertically),
                     status = status,
                     isLight = isLight,
                     isRunningTodo = isRunningTodo,
@@ -685,7 +695,11 @@ private fun LockedWeekProgressFooter(
                     fontFeatureSettings = "tnum",
                 ),
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
-                modifier = Modifier.testTag("home-week-progress-count"),
+                softWrap = false,
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .padding(start = 8.dp)
+                    .testTag("home-week-progress-count"),
             )
         }
     }
@@ -696,6 +710,7 @@ private fun TrainingWeekProgressDot(
     status: TrainingWeekDayStatus,
     isLight: Boolean,
     isRunningTodo: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val filledColor = if (isLight) FittyTheme.colors.loadLight else FittyTheme.colors.loadHeavy
     val ringColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.48f)
@@ -703,7 +718,7 @@ private fun TrainingWeekProgressDot(
     val runningStrokeColor = MaterialTheme.colorScheme.primary
     val runningFillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
 
-    Canvas(Modifier.size(8.dp)) {
+    Canvas(modifier.size(8.dp)) {
         val strokeWidth = 1.5.dp.toPx()
         val radius = (size.minDimension - strokeWidth) / 2f
         when {
