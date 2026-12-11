@@ -52,6 +52,20 @@ class CatalogNavigationTest {
     }
 
     @Test
+    fun returningFromAnIncompleteDayShowsItsErrorAndKeepsTheDraft() {
+        val name = "День без упражнений"
+        openDayDraft(name)
+        back()
+
+        val error = "Добавь хотя бы одно упражнение"
+        awaitText(error)
+        compose.onNodeWithText(error).performScrollTo().assertIsDisplayed()
+        tap(name)
+        compose.awaitNode(hasTestTag("day-name"))
+        compose.onNodeWithTag("day-name").assertTextContains(name)
+    }
+
+    @Test
     fun creatingADurationExerciseReturnsToTheDayWithItsExistingTarget() {
         openDayDraft("День А")
         val earlierExercise = "Жим штанги лёжа"
