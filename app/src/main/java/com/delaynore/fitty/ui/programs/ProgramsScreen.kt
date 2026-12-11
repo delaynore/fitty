@@ -34,10 +34,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -259,6 +262,8 @@ private fun ProgramCard(
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var editPending by remember { mutableStateOf(false) }
+    val openEditor by rememberUpdatedState(onEdit)
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         label = "program-chevron",
@@ -389,7 +394,7 @@ private fun ProgramCard(
                         .fillMaxHeight()
                         .heightIn(min = 64.dp)
                         .semantics { contentDescription = "Меню программы «${program.name}»" }
-                        .clickable(enabled = !busy, role = Role.Button) { menuExpanded = true },
+                        .clickable(enabled = !busy && !editPending, role = Role.Button) { menuExpanded = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -397,23 +402,34 @@ private fun ProgramCard(
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    FittyAnchoredMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        actions = listOf(
-                            AnchoredMenuAction(
-                                label = "Редактировать",
-                                enabled = !busy,
-                                onClick = onEdit,
+                    if (editPending) {
+                        LaunchedEffect(Unit) {
+                            // Wait through the interval between two frame callbacks so the popup
+                            // can disappear before navigation starts.
+                            withFrameNanos { }
+                            withFrameNanos { }
+                            editPending = false
+                            openEditor()
+                        }
+                    } else {
+                        FittyAnchoredMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            actions = listOf(
+                                AnchoredMenuAction(
+                                    label = "Редактировать",
+                                    enabled = !busy,
+                                    onClick = { editPending = true },
+                                ),
+                                AnchoredMenuAction(
+                                    label = "Удалить",
+                                    destructive = true,
+                                    enabled = !busy,
+                                    onClick = onDelete,
+                                ),
                             ),
-                            AnchoredMenuAction(
-                                label = "Удалить",
-                                destructive = true,
-                                enabled = !busy,
-                                onClick = onDelete,
-                            ),
-                        ),
-                    )
+                        )
+                    }
                 }
             }
 
