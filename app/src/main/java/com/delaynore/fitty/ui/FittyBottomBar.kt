@@ -11,7 +11,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -50,7 +49,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -106,21 +104,6 @@ internal fun FittyBottomBar(
             .clip(CircleShape)
             .background(colors.surfaceContainer.copy(alpha = 0.64f))
             .scrollable(state = scrollState, orientation = Orientation.Vertical, reverseDirection = true)
-            .pointerInput(selectedIndex, items.size, layoutDirection) {
-                var dragDistance = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { dragDistance = 0f },
-                    onHorizontalDrag = { _, amount -> dragDistance += amount },
-                    onDragEnd = {
-                        if (abs(dragDistance) >= 24.dp.toPx()) {
-                            val wentLeft = dragDistance < 0
-                            val forward = wentLeft == (layoutDirection == LayoutDirection.Ltr)
-                            val nextIndex = selectedIndex + if (forward) 1 else -1
-                            if (nextIndex in items.indices) currentOnSelect(nextIndex)
-                        }
-                    },
-                )
-            }
             .selectableGroup(),
     ) {
         val barWidth = maxWidth
