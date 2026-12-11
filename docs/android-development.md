@@ -88,6 +88,18 @@ For an update, compare the `Signer #1 certificate SHA-256 digest` with the previ
 
 Install the signed release APK and check navigation between Home, History, Settings, My Programs, and workout screens. Create a custom exercise and open it again from the exercise catalog. Start a workout and check both the exercise timer and rest timer, including returning to the workout after leaving the app.
 
+## Install a branch build locally
+
+On Windows, connect a phone with USB debugging enabled. From the Fitty checkout you want to test, run:
+
+```powershell
+.\scripts\install-fitty-branch.ps1
+```
+
+The script builds the files in the checkout, including local edits. It installs **Fitty Branch** with the package ID `com.delaynore.fitty.branch`. Fitty, Fitty Test, and Fitty Branch each have their own data. Branch builds update Fitty Branch in place. If an older branch cannot open a newer database, return to a compatible branch or clear only Fitty Branch data when you no longer need it.
+
+Use `-Serial` to select a device when multiple phones are connected or to target an emulator. If the branch predates the script, run the script from a checkout that contains it and pass `-ProjectPath` with the path to the checkout you want to build.
+
 ## Publish on GitHub
 
 For a test build, run **Actions → Publish Test Prerelease** on the branch you want to test. Enter a target version such as `2.1.0` to publish `2.1.0-pre.141` when the assigned code is `141`. Leave `target_version` empty to publish `pre.141`. Fitty Test offers these prereleases across all branches.

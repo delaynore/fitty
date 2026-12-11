@@ -1,0 +1,10 @@
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        project.extensions.getByName('androidComponents').finalizeDsl { android ->
+            android.buildTypes.getByName('debug').with {
+                applicationIdSuffix = '.branch'
+                resValue('string', 'app_name', 'Fitty Branch')
+            }
+        }
+    }
+}
