@@ -172,15 +172,20 @@ internal fun FittyNavigation(
     }
 
     val windowPadding = ScaffoldDefaults.contentWindowInsets.exclude(WindowInsets.ime).asPaddingValues()
-    val tabTransition = remember(onRoot) { RootTabTransitionState(selectedTab) }
+    val tabTransition = remember { RootTabTransitionState(selectedTab) }
     val swipe = if (onRoot) {
+        val swipeTab = selectedTab
         Modifier.rootTabSwipe(
-            tab = selectedTab,
+            tab = swipeTab,
             transition = tabTransition,
             systemGestures = WindowInsets.systemGestures,
             contentPadding = windowPadding,
             layoutDirection = LocalLayoutDirection.current,
-            onSelect = { selectedTab = it },
+            onSelect = {
+                if (selectedTab == swipeTab && nav.currentDestination?.hasRoute<HomeRoute>() == true) {
+                    selectedTab = it
+                }
+            },
         )
     } else {
         Modifier

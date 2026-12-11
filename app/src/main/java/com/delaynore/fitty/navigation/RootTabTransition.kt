@@ -9,8 +9,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -26,30 +26,31 @@ internal class RootTabTransitionState(initialTab: RootTab) {
         private set
     var dragging by mutableStateOf(false)
         private set
+    var completedDrags by mutableIntStateOf(0)
+        private set
     private var previousTarget = initialTab
 
-    fun canDrag(tab: RootTab): Boolean =
-        !dragging && pages.size == 1 && pages[tab]?.toFloat() == viewport
-
-    fun startDrag() {
+    fun tryStartDrag(tab: RootTab): Boolean {
+        if (dragging || pages.size != 1 || pages[tab]?.toFloat() != viewport) return false
         dragging = true
+        return true
     }
 
-    fun dragTo(tab: RootTab, displacement: Float): RootTab? {
+    fun dragTo(tab: RootTab, displacement: Float) {
         val origin = pages.getValue(tab)
-        val direction = if (displacement > 0) 1 else -1
-        val neighbor = RootTab.entries.getOrNull(tab.ordinal + direction)
+        val neighbor = tab.swipeNeighbor(displacement)
         if (neighbor == null) {
             viewport = origin.toFloat()
         } else {
-            if (neighbor !in pages) pages = mapOf(tab to origin, neighbor to origin + direction)
+            if (neighbor !in pages) pages = mapOf(tab to origin, neighbor to origin + (neighbor.ordinal - tab.ordinal))
             viewport = origin + displacement.coerceIn(-1f, 1f)
         }
-        return neighbor
     }
 
     fun endDrag() {
         dragging = false
+        // A complete input batch can start and end a drag before recomposition.
+        completedDrags++
     }
 
     suspend fun settle(selectedTab: RootTab) {
@@ -78,11 +79,11 @@ internal class RootTabTransitionState(initialTab: RootTab) {
 @Composable
 internal fun RootTabTransition(
     selectedTab: RootTab,
-    state: RootTabTransitionState = remember { RootTabTransitionState(selectedTab) },
+    state: RootTabTransitionState,
     content: @Composable (RootTab) -> Unit,
 ) {
     val dragging = state.dragging
-    LaunchedEffect(state, selectedTab, dragging) {
+    LaunchedEffect(state, selectedTab, dragging, state.completedDrags) {
         if (!dragging) state.settle(selectedTab)
     }
 
