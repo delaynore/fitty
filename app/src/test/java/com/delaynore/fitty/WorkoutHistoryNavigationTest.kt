@@ -1,6 +1,7 @@
 package com.delaynore.fitty
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -20,6 +21,7 @@ import com.delaynore.fitty.data.workouts.SetResult
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -57,6 +59,40 @@ class WorkoutHistoryNavigationTest {
             compose.onNodeWithText("60,5 кг × 8").assertDoesNotExist()
             compose.onNodeWithText("День А").assertIsDisplayed()
             compose.onNodeWithText("Силовая").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun backFromDetailsOpenedDuringTheHistorySlideShowsHistoryInPlace() {
+        val id = createCompletedWorkouts(count = 1).single()
+        val card = compose.onNodeWithTag("history-card-$id")
+        val history = compose.onNodeWithContentDescription("История")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            history.performClick()
+            compose.awaitNode(hasTestTag("history-card-$id"))
+            val settledBounds = card.getUnclippedBoundsInRoot()
+            compose.onNodeWithContentDescription("Главная").performClick()
+            compose.waitForIdle()
+
+            compose.mainClock.autoAdvance = false
+            history.performClick()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(160)
+            assertTrue(card.getUnclippedBoundsInRoot().left > settledBounds.left)
+            card.performClick()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(400)
+            compose.onNodeWithTag("bottom-nav-bar").assertDoesNotExist()
+            compose.mainClock.autoAdvance = true
+            compose.awaitText("60,5 кг × 8")
+
+            compose.mainClock.autoAdvance = false
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(64)
+            compose.onNodeWithText("60,5 кг × 8").assertDoesNotExist()
+            assertEquals(settledBounds, card.getUnclippedBoundsInRoot())
+            compose.mainClock.autoAdvance = true
         }
     }
 

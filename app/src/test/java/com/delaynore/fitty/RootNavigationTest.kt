@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -37,11 +38,16 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.delaynore.fitty.data.programs.TrainingDay
+import com.delaynore.fitty.data.programs.TrainingExercise
+import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -110,6 +116,132 @@ class RootNavigationTest {
         bar.performTouchInput { swipe(center, center.copy(y = -height * 4f)) }
         settingsHeader.assertIsNotDisplayed()
         compose.onNodeWithContentDescription("Настройки").assertIsSelected()
+    }
+
+    @Test
+    fun diagonalSwipeStaysInTrainingDayRowWhenDaysFit() {
+        assertDiagonalSwipeStaysInTrainingDayRow(dayCount = 1)
+    }
+
+    @Test
+    fun diagonalSwipeScrollsOverflowingTrainingDayRow() {
+        assertDiagonalSwipeStaysInTrainingDayRow(dayCount = 12)
+    }
+
+    private fun assertDiagonalSwipeStaysInTrainingDayRow(dayCount: Int) {
+        val programs = ApplicationProvider.getApplicationContext<FittyApplication>()
+            .appContainer(null).programs
+        runBlocking {
+            val exercise = TrainingExercise(0, "Bench press", null, null)
+            programs.saveProgram(
+                TrainingProgram(0, "Strength", List(dayCount) { TrainingDay(0, "Day ${it + 1}", listOf(exercise)) }),
+            )
+        }
+        compose.awaitNode(hasTestTag("home-day-chips"))
+        val row = compose.scrollAboveBottomBar(compose.onNodeWithTag("home-day-chips"))
+        val initialScroll = row.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
+        row.performTouchInput {
+            val slop = viewConfiguration.touchSlop
+            down(centerRight.copy(x = width * 0.8f))
+            // The diagonal crosses radial slop before it crosses horizontal slop.
+            moveBy(Offset(-0.8f * slop, 0.7f * slop))
+            moveTo(center.copy(x = width * 0.2f))
+            up()
+        }
+        compose.onNodeWithContentDescription("Главная").assertIsSelected()
+        val finalScroll = row.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
+        if (dayCount > 1) assertTrue(finalScroll > initialScroll)
+    }
+
+    @Test
+    fun barSwipeDuringTabSlideSelectsNeighborAndNextTapRedirectsSlide() {
+        compose.awaitText("Fitty")
+        val home = compose.onNodeWithContentDescription("Главная")
+        val history = compose.onNodeWithContentDescription("История")
+        val settings = compose.onNodeWithContentDescription("Настройки")
+        val bar = compose.onNodeWithTag("bottom-nav-bar")
+        compose.mainClock.autoAdvance = false
+
+        history.performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(80)
+        history.assertIsSelected()
+
+        bar.performTouchInput { swipeLeft(durationMillis = 100) }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(48)
+        settings.assertIsSelected()
+
+        home.performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(400)
+        home.assertIsSelected()
+        settings.assertIsNotSelected()
+        compose.onNodeWithText("Fitty").assertIsDisplayed()
+
+        history.performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(80)
+        history.assertIsSelected()
+        bar.performTouchInput {
+            down(centerRight.copy(x = width * 0.9f))
+            moveBy(Offset(-40.dp.toPx(), 0f))
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        history.assertIsSelected()
+        bar.performTouchInput {
+            moveTo(centerLeft)
+            up()
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(350)
+        settings.assertIsSelected()
+    }
+
+    @Test
+    fun barSwipeReversedAfterTabSlideSelectsTheVisibleNeighbor() {
+        assertBarSwipeReversalAfterTabSlide(reverseBy = 32.dp, expectedTab = "Главная")
+    }
+
+    @Test
+    fun barSwipeReversedBelowThresholdAfterTabSlideStaysOnTheCurrentTab() {
+        assertBarSwipeReversalAfterTabSlide(reverseBy = 16.dp, expectedTab = "История")
+    }
+
+    private fun assertBarSwipeReversalAfterTabSlide(reverseBy: Dp, expectedTab: String) {
+        val home = compose.onNodeWithContentDescription("Главная")
+        val history = compose.onNodeWithContentDescription("История")
+        val heading = compose.onNodeWithText("История")
+        val bar = compose.onNodeWithTag("bottom-nav-bar")
+        compose.awaitText("Создать программу")
+        history.performClick()
+        compose.awaitText("Завершённых тренировок пока нет")
+        home.performClick()
+        compose.awaitText("Создать программу")
+        compose.mainClock.autoAdvance = false
+
+        history.performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(80)
+        history.assertIsSelected()
+        bar.performTouchInput {
+            down(center)
+            moveBy(Offset(-80.dp.toPx(), 0f))
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        val settledLeft = heading.getUnclippedBoundsInRoot().left
+
+        bar.performTouchInput { moveBy(Offset(reverseBy.toPx(), 0f)) }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(settledLeft + reverseBy, heading.getUnclippedBoundsInRoot().left)
+        bar.performTouchInput { up() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(350)
+        compose.onNodeWithContentDescription(expectedTab).assertIsSelected()
+        compose.mainClock.autoAdvance = true
     }
 
     @Test

@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -218,7 +220,13 @@ private fun HomeContent(
                     )
 
                     LazyRow(
-                        modifier = Modifier.testTag("home-day-chips"),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home-day-chips")
+                            .pointerInput(Unit) {
+                                // Keep horizontal gestures in the row even when all days fit.
+                                detectHorizontalDragGestures { _, _ -> }
+                            },
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(program.days, key = { it.id }) { day ->

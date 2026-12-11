@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
@@ -170,8 +172,27 @@ internal fun FittyNavigation(
     }
 
     val windowPadding = ScaffoldDefaults.contentWindowInsets.exclude(WindowInsets.ime).asPaddingValues()
+    val tabTransition = remember { RootTabTransitionState(selectedTab) }
+    val swipe = if (onRoot) {
+        val swipeTab = selectedTab
+        Modifier.rootTabSwipe(
+            tab = swipeTab,
+            transition = tabTransition,
+            systemGestures = WindowInsets.systemGestures,
+            contentPadding = windowPadding,
+            layoutDirection = LocalLayoutDirection.current,
+            onSelect = {
+                if (selectedTab == swipeTab && nav.currentDestination?.hasRoute<HomeRoute>() == true) {
+                    selectedTab = it
+                }
+            },
+        )
+    } else {
+        Modifier
+    }
     Box(
         Modifier.fillMaxSize()
+            .then(swipe)
             .imePadding()
             .padding(windowPadding),
     ) {
@@ -184,7 +205,7 @@ internal fun FittyNavigation(
         ) {
             composable<HomeRoute> {
                 val tabState = rememberSaveableStateHolder()
-                RootTabTransition(selectedTab) { tab ->
+                RootTabTransition(selectedTab, tabTransition) { tab ->
                     tabState.SaveableStateProvider(tab.name) {
                         when (tab) {
                             RootTab.Home -> {
