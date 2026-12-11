@@ -1,26 +1,25 @@
 ---
 name: code-review
-description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code follow this repo's documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
+description: "Review a branch, PR, local changes, or changes since a given ref against project standards and the originating spec. Run both reviews in parallel sub-agents and report them side by side."
 ---
 
-Two-axis review of the diff between `HEAD` and a fixed point the user supplies:
+Review the requested changes along two axes:
 
 - **Standards**: does the code conform to this repo's documented coding standards?
 - **Spec**: does the code faithfully implement the originating issue / spec?
 
 Both axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings. Start every sub-agent with a fresh context window.
 
-The issue tracker should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
+Use the [tracker guide](../../../docs/agents/issue-tracker.md) for issues and PRs.
 
 ## Process
 
-### 1. Pin the fixed point
+### 1. Pin the review scope
 
-Whatever the user said is the fixed point (a commit SHA, branch name, tag, `main`, `HEAD~5`, etc.). If they didn't specify one, ask for it.
+- **Local work in progress** — Run `git status --short --untracked-files=all`, `git diff --cached` for staged changes, and `git diff` for unstaged changes. Read relevant untracked files directly. If the user requests only staged or only unstaged changes, limit the review accordingly.
+- **Branch or PR** — Identify the base and head from the request or PR metadata. For "since X", use X as the base and `HEAD` as the head. Verify both refs resolve locally, then use `git diff <base>...<head>` and `git log <base>..<head> --oneline`. Ask for a missing ref only if you cannot determine it.
 
-Capture the diff command once: `git diff <fixed-point>...HEAD` (three-dot, so the comparison is against the merge-base), plus a `--stat` overview and the commit list via `git log <fixed-point>..HEAD --oneline`. When the diff includes generated artifacts (such as Room schema JSON under `app/schemas/`, lockfiles, or large test fixtures), pass pathspec exclusions (e.g. `-- ':!app/schemas/**'`) so reviewers read production source diffs first and inspect generated or test files selectively.
-
-Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty. A bad ref or empty diff should fail here, not inside two parallel sub-agents.
+Record the commands, `--stat` overview, and any untracked paths or commits for both reviewers. If the scope is empty, stop and say so. Inspect generated files separately after the source changes. For example, append `-- ':!app/schemas/**'` to exclude Room schemas from the initial diff.
 
 ### 2. Identify the spec source
 
@@ -61,13 +60,13 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 
 **Standards sub-agent prompt** should include:
 
-- The full diff command (with `--stat` first and pathspec exclusions for generated/schema noise) and commit list.
+- The review scope from step 1, including any untracked paths.
 - The list of standards-source files you found in step 3, **plus the smell baseline from step 3** pasted in full (the sub-agent has no other access to it).
 - The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
 
 **Spec sub-agent prompt** should include:
 
-- The diff command and commit list.
+- The same review scope from step 1, including any untracked paths.
 - The path or fetched contents of the spec.
 - The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words."
 

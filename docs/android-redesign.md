@@ -4,7 +4,7 @@ The [Fitty 2.0 design prototype](android-redesign-prototype.html) is an interact
 
 ## Feature specifications
 
-Read only the file for the area you are changing:
+Read only the specs for the flows the change affects. For example, changing Back during set entry touches both Gym workflow and Navigation.
 
 - [Gym workflow](redesign/gym-workflow.md) — Home `In-progress workout` Hero card, set logging, `Rest timer` and `Exercise timer`, timer signals, two-tap soft guard, `Weight calibration`, finish/cancel flows, and workout sheets.
 - [Heavy and light weeks and progression](redesign/weeks-and-progression.md) — alternating heavy/light weeks, light-week formulas, editor week controls, double progression prompts, and Workout summary.
@@ -15,5 +15,6 @@ Read only the file for the area you are changing:
 - [Exercise catalog](redesign/exercise-catalog.md) — search, multi-filter sheet, exercise passport card, and unified custom exercise create/edit form.
 - [Exercise replacement](redesign/exercise-replacement.md) — temporary replacement during an `In-progress workout` and permanent replacement in the `Training day` editor.
 - [Settings](redesign/settings.md) — Workout preferences tiles, `Timer signal` picker, Exercise base card, and fixed-height `App and updates` card.
+- [App updates](app-updates.md) — stable and prerelease checks, downloads, installer handoff, and data preservation.
 - [Navigation](redesign/navigation.md) — bottom bar visibility, Back priority order, and cross-flow back-stack rules.
 - [Text length limits and app icon](redesign/text-limits-and-icon.md) — field length limits, three-tier truncation rules, and adaptive launcher/notification icon resources.

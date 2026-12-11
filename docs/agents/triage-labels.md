@@ -1,15 +1,13 @@
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker.
+Use one category and one state from the [triage skill](../../.agents/skills/triage/SKILL.md). Fitty uses the following GitHub labels.
 
-| Label in mattpocock/skills | Label in our tracker | Meaning                                  |
-| -------------------------- | -------------------- | ---------------------------------------- |
-| `needs-triage`             | `needs-triage`       | Maintainer needs to evaluate this issue  |
-| `needs-info`               | `needs-info`         | Waiting on reporter for more information |
-| `ready-for-agent`          | `ready-for-agent`    | Fully specified, ready for an AFK agent  |
-| `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
-| `wontfix`                  | `wontfix`            | Will not be actioned                     |
-
-When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
-
-Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
+| Role | GitHub label | Meaning |
+| --- | --- | --- |
+| Category | `bug` | Something is broken |
+| Category | `enhancement` | New feature or improvement |
+| State | `needs-triage` | Maintainer needs to evaluate the issue |
+| State | `needs-info` | Waiting for the reporter to provide more information |
+| State | `ready-for-agent` | Fully specified for an agent to implement |
+| State | `ready-for-human` | Requires human implementation |
+| State | `wontfix` | Maintainer declined the request |

@@ -12,7 +12,7 @@ Once these rules justify a Compose test, use [Compose UI testing patterns](../.a
 
 Install JDK 21 and the Android SDK as described below. The Gradle wrapper can launch from an older Java runtime and selects an installed JDK 21 for this project's daemon. If Gradle cannot find it, point `JAVA_HOME` to the JDK 21 directory. App code targets Java 17 bytecode.
 
-When working in a separate Git worktree on Windows, copy `local.properties` from the main checkout so Gradle finds the Android SDK. Before running `git worktree remove`, clear `app/build` (via `.\gradlew.bat clean` or `robocopy <emptyDir> <worktree> /MIR`) so nested Gradle output paths do not fail with `Filename too long` (`MAX_PATH`).
+When working in a separate Git worktree on Windows, copy `local.properties` from the main checkout if the worktree lacks it. Before removing the worktree, check `git status --short` there and preserve any uncommitted work. Run `.\gradlew.bat :app:clean` from that worktree's root to clear long paths under `app/build`, then run `git worktree remove <path>` from the main checkout.
 
 From the repository root, run one JVM class while you work. This example reruns the Robolectric cursor test on API 36. A targeted run should take at most 15 seconds once Gradle is warm.
 
@@ -46,9 +46,9 @@ In GitHub, create the `android-smoke` label and require **Android Smoke gate** f
 
 ### Verify on Android 17
 
-Install an Android 17 (API 37 or 37.1) system image in Android Studio's SDK Manager and create a phone or resizable device in Device Manager. A physical device running Android 17 also works. The SDK platform used to compile Fitty is separate from the system image used to run it. [Android 17 SDK setup](https://developer.android.com/about/versions/17/setup-sdk)
+Install an Android 17 (API 37 or 37.1) system image in Android Studio's SDK Manager and create a phone or resizable device in Device Manager. Run the Smoke script above with the emulator serial. The script accepts only emulators because Smoke toggles airplane mode. [Android 17 SDK setup](https://developer.android.com/about/versions/17/setup-sdk)
 
-Run the Smoke script above with the Android 17 device serial. Check the following on Android 17 in addition to the regular CI checks:
+Run these manual checks on an Android 17 emulator or physical device in addition to the regular CI checks.
 
 - Start a workout and enter a set. Verify that Back dismisses the keyboard first and that the workout stays available from Home. On a large or resizable screen, rotate and resize the window during set entry and check that the input, current exercise, and navigation state are preserved.
 - Start the exercise timer with a target and start the rest timer in a separate run. In normal sound mode, verify that each cue is audible with Fitty in the background and with the screen locked. Check that the notification opens the workout and that its timer actions work. [Android 17 background audio rules](https://developer.android.com/about/versions/17/changes/bg-audio)
