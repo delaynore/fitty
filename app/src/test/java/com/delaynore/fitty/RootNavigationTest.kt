@@ -38,6 +38,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -128,7 +130,25 @@ class RootNavigationTest {
         assertDiagonalSwipeStaysInTrainingDayRow(dayCount = 12)
     }
 
-    private fun assertDiagonalSwipeStaysInTrainingDayRow(dayCount: Int) {
+    @Test
+    fun swipingExerciseCardChangesOneDayAndStaysOnHomeAtBothEnds() {
+        showTrainingDays(2)
+        val card = compose.scrollAboveBottomBar(compose.onNodeWithTag("home-day-exercises"))
+        val title = compose.onNodeWithTag("home-selected-day-title")
+        title.assertTextEquals("Day 1")
+        card.performTouchInput { swipeLeft() }
+        title.assertTextEquals("Day 2")
+        card.performTouchInput { swipeLeft() }
+        compose.onNodeWithContentDescription("Главная").assertIsSelected()
+        title.assertTextEquals("Day 2")
+        card.performTouchInput { swipeRight() }
+        title.assertTextEquals("Day 1")
+        card.performTouchInput { swipeRight() }
+        title.assertTextEquals("Day 1")
+        compose.onNodeWithContentDescription("Главная").assertIsSelected()
+    }
+
+    private fun showTrainingDays(dayCount: Int) {
         val programs = ApplicationProvider.getApplicationContext<FittyApplication>()
             .appContainer(null).programs
         runBlocking {
@@ -138,6 +158,10 @@ class RootNavigationTest {
             )
         }
         compose.awaitNode(hasTestTag("home-day-chips"))
+    }
+
+    private fun assertDiagonalSwipeStaysInTrainingDayRow(dayCount: Int) {
+        showTrainingDays(dayCount)
         val row = compose.scrollAboveBottomBar(compose.onNodeWithTag("home-day-chips"))
         val initialScroll = row.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
         row.performTouchInput {

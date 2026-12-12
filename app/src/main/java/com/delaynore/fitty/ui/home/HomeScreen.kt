@@ -1,9 +1,13 @@
 package com.delaynore.fitty.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
@@ -48,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -235,18 +240,9 @@ private fun HomeContent(
 
                     val isPreWorkoutLightened = !hasActiveWorkout && state.selectedLighteningMode != null
                     HomeTrainingDayCard(
-                        day = selectedDay,
-                        isLightWeek = isLightWeek,
-                        runningDayId = state.runningDayId,
-                        onSelectDay = onSelectDay,
+                        state = state,
                         days = program.days,
-                        exercises = state.selectedDayExercises,
-                        trainingWeek = trainingWeek,
-                        dayStatus = state.selectedDayStatus,
-                        hasActiveWorkout = hasActiveWorkout,
-                        isViewingActiveWorkoutDay = state.isViewingActiveWorkoutDay,
-                        isPreWorkoutLightened = isPreWorkoutLightened,
-                        busy = state.busy,
+                        onSelectDay = onSelectDay,
                         onSkipDayClick = onSkipDayClick,
                         onRestoreSkippedDay = onRestoreSkippedDay,
                     )
@@ -969,24 +965,24 @@ private fun DayChipStatusBadge(
     }
 }
 
+private data class DayPage(
+    val day: TrainingDay,
+    val exercises: List<HomeExercisePreview>,
+    val status: TrainingWeekDayStatus?,
+    val isViewingActiveWorkoutDay: Boolean,
+)
+
 @Composable
 private fun HomeTrainingDayCard(
-    day: TrainingDay?,
-    isLightWeek: Boolean,
-    runningDayId: Long?,
-    onSelectDay: (Long) -> Unit,
+    state: HomeUiState,
     days: List<TrainingDay>,
-    exercises: List<HomeExercisePreview>,
-    trainingWeek: HomeTrainingWeekUi?,
-    dayStatus: TrainingWeekDayStatus?,
-    hasActiveWorkout: Boolean,
-    isViewingActiveWorkoutDay: Boolean,
-    isPreWorkoutLightened: Boolean,
-    busy: Boolean,
+    onSelectDay: (Long) -> Unit,
     onSkipDayClick: () -> Unit,
     onRestoreSkippedDay: () -> Unit,
 ) {
     val shape = MaterialTheme.shapes.large
+    val day = state.selectedDay
+    val currentOnSelectDay by rememberUpdatedState(onSelectDay)
     Column(
         modifier = Modifier
             .clip(shape)
@@ -996,181 +992,230 @@ private fun HomeTrainingDayCard(
         HomeDayTabs(
             days = days,
             selectedDayId = day?.id,
-            trainingWeek = trainingWeek,
-            isLightWeek = isLightWeek,
-            runningDayId = runningDayId,
+            trainingWeek = state.trainingWeek,
+            isLightWeek = state.isLightWeek,
+            runningDayId = state.runningDayId,
             onSelectDay = onSelectDay,
         )
         if (day == null) return@Column
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Column(
+        AnimatedContent(
+            targetState = DayPage(day, state.selectedDayExercises, state.selectedDayStatus, state.isViewingActiveWorkoutDay),
+            contentKey = { it.day.id },
+            modifier = Modifier
+                .testTag("home-day-exercises")
+                .pointerInput(days, day.id) {
+                    val index = days.indexOfFirst { it.id == day.id }
+                    val threshold = 24.dp.toPx()
+                    var distance = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { distance = 0f },
+                        onHorizontalDrag = { _, delta -> distance += delta },
+                        onDragEnd = {
+                            val next = when {
+                                distance <= -threshold -> days.getOrNull(index + 1)
+                                distance >= threshold -> days.getOrNull(index - 1)
+                                else -> null
+                            }
+                            if (next != null) currentOnSelectDay(next.id)
+                        },
+                    )
+                },
+            transitionSpec = {
+                val direction = if (days.indexOf(targetState.day) > days.indexOf(initialState.day)) {
+                    SlideDirection.Left
+                } else {
+                    SlideDirection.Right
+                }
+                (slideIntoContainer(direction, tween(240)) togetherWith
+                    slideOutOfContainer(direction, tween(240))).using(SizeTransform { _, _ -> tween(240) })
+            },
+            label = "Training day",
+        ) { page ->
+            DayExercises(page, days, state, onSkipDayClick, onRestoreSkippedDay)
+        }
+    }
+}
+
+@Composable
+private fun DayExercises(
+    page: DayPage,
+    days: List<TrainingDay>,
+    state: HomeUiState,
+    onSkipDayClick: () -> Unit,
+    onRestoreSkippedDay: () -> Unit,
+) {
+    val actionsEnabled = !state.busy && page.day.id == state.activeDayId
+    val trainingWeek = state.trainingWeek
+    val hasActiveWorkout = state.inProgressWorkout != null
+    val isPreWorkoutLightened = !hasActiveWorkout && state.selectedLighteningMode != null
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+    ) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top,
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val style = MaterialTheme.typography.titleSmall
-                        val measurer = rememberTextMeasurer()
-                        val width = constraints.maxWidth
-                        val lines = remember(days, measurer, style, width) {
-                            days.maxOf { candidate ->
-                                measurer.measure(
-                                    text = candidate.name,
-                                    style = style,
-                                    constraints = Constraints(maxWidth = width),
-                                ).lineCount
-                            }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val style = MaterialTheme.typography.titleSmall
+                    val measurer = rememberTextMeasurer()
+                    val width = constraints.maxWidth
+                    val lines = remember(days, measurer, style, width) {
+                        days.maxOf { candidate ->
+                            measurer.measure(
+                                text = candidate.name,
+                                style = style,
+                                constraints = Constraints(maxWidth = width),
+                            ).lineCount
                         }
-                        Text(
-                            text = day.name,
-                            modifier = Modifier.testTag("home-selected-day-title"),
-                            style = style,
-                            minLines = lines,
-                        )
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Text(
+                        text = page.day.name,
+                        modifier = Modifier.testTag("home-selected-day-title"),
+                        style = style,
+                        minLines = lines,
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${page.exercises.size} упр.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FittyTheme.colors.textDim,
+                    )
+                    if (page.isViewingActiveWorkoutDay) {
                         Text(
-                            text = "${exercises.size} упр.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = FittyTheme.colors.textDim,
+                            text = "· идёт сейчас",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
                         )
-                        if (isViewingActiveWorkoutDay) {
+                    } else {
+                        val metaLamps = buildSessionLoadLamps(
+                            weekVariant = trainingWeek?.variant?.toWeekVariant() ?: WeekVariant.REGULAR,
+                            isLightened = isPreWorkoutLightened,
+                        )
+                        if (metaLamps.isNotEmpty()) {
+                            LoadLamps(lamps = metaLamps)
+                        }
+                        if (isPreWorkoutLightened) {
                             Text(
-                                text = "· идёт сейчас",
+                                text = "Облегчён",
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.primary,
+                                color = FittyTheme.colors.onLoadEaseContainer,
+                                modifier = Modifier.testTag("home-preview-lightened-label"),
                             )
-                        } else {
-                            val metaLamps = buildSessionLoadLamps(
-                                weekVariant = trainingWeek?.variant?.toWeekVariant() ?: WeekVariant.REGULAR,
-                                isLightened = isPreWorkoutLightened,
-                            )
-                            if (metaLamps.isNotEmpty()) {
-                                LoadLamps(lamps = metaLamps)
-                            }
-                            if (isPreWorkoutLightened) {
-                                Text(
-                                    text = "Облегчён",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = FittyTheme.colors.onLoadEaseContainer,
-                                    modifier = Modifier.testTag("home-preview-lightened-label"),
-                                )
-                            }
                         }
                     }
                 }
-                if (trainingWeek != null) {
-                    Box(Modifier.widthIn(max = 144.dp)) {
-                        when {
-                            dayStatus == TrainingWeekDayStatus.COMPLETED -> {
-                                Text(
-                                    text = "Выполнен в проходе",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = FittyTheme.colors.doneCheckTint,
-                                )
-                            }
-                            !hasActiveWorkout && dayStatus == TrainingWeekDayStatus.TODO -> {
-                                Surface(
-                                    color = Color.Transparent,
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    shape = MaterialTheme.shapes.extraSmall,
-                                    modifier = Modifier
-                                        .clip(MaterialTheme.shapes.extraSmall)
-                                        .clickable(enabled = !busy, role = Role.Button, onClick = onSkipDayClick)
-                                        .testTag("home-skip-day-button"),
+            }
+            if (trainingWeek != null) {
+                Box(Modifier.widthIn(max = 144.dp)) {
+                    when {
+                        page.status == TrainingWeekDayStatus.COMPLETED -> {
+                            Text(
+                                text = "Выполнен в проходе",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = FittyTheme.colors.doneCheckTint,
+                            )
+                        }
+                        !hasActiveWorkout && page.status == TrainingWeekDayStatus.TODO -> {
+                            Surface(
+                                color = Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                shape = MaterialTheme.shapes.extraSmall,
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.extraSmall)
+                                    .clickable(enabled = actionsEnabled, role = Role.Button, onClick = onSkipDayClick)
+                                    .testTag("home-skip-day-button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        FittyGlyph(FittyIcon.Skip, size = 13.dp)
-                                        CompactText(
-                                            text = "Пропустить день",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
-                            !hasActiveWorkout && dayStatus == TrainingWeekDayStatus.SKIPPED -> {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    shape = CircleShape,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable(enabled = !busy, role = Role.Button, onClick = onRestoreSkippedDay)
-                                        .testTag("home-restore-day-button"),
-                                ) {
+                                    FittyGlyph(FittyIcon.Skip, size = 13.dp)
                                     CompactText(
-                                        text = "Вернуть в неделю",
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        text = "Пропустить день",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                            }
+                        }
+                        !hasActiveWorkout && page.status == TrainingWeekDayStatus.SKIPPED -> {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(enabled = actionsEnabled, role = Role.Button, onClick = onRestoreSkippedDay)
+                                    .testTag("home-restore-day-button"),
+                            ) {
+                                CompactText(
+                                    text = "Вернуть в неделю",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                )
                             }
                         }
                     }
                 }
             }
+        }
 
-            exercises.forEachIndexed { index, exercise ->
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                val nameColor = when (exercise.liveBadge) {
-                    is HomeExerciseLiveBadge.Done -> MaterialTheme.colorScheme.onSurfaceVariant
-                    is HomeExerciseLiveBadge.Current -> MaterialTheme.colorScheme.onPrimaryContainer
-                    null -> MaterialTheme.colorScheme.onSurface
-                }
-                val nameStyle = if (exercise.liveBadge is HomeExerciseLiveBadge.Current) {
-                    MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
-                } else {
-                    MaterialTheme.typography.bodyMedium
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "%02d".format(index + 1),
-                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                        color = FittyTheme.colors.textDim,
-                        modifier = Modifier.widthIn(min = 22.dp),
-                    )
-                    ListTitleText(
-                        text = exercise.name,
-                        modifier = Modifier.weight(1f),
-                        style = nameStyle,
-                        color = nameColor,
-                    )
-                    when (val badge = exercise.liveBadge) {
-                        is HomeExerciseLiveBadge.Done -> HomeLiveExercisePill(text = badge.text, isDone = true)
-                        is HomeExerciseLiveBadge.Current -> HomeLiveExercisePill(text = badge.text, isDone = false)
-                        null -> exercise.formattedTarget?.let { target ->
-                            HomeTargetTag(
-                                text = target,
-                                isLight = exercise.isLightTarget,
-                                isLightened = exercise.isLightenedTarget,
-                            )
-                        }
+        page.exercises.forEachIndexed { index, exercise ->
+            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+            val nameColor = when (exercise.liveBadge) {
+                is HomeExerciseLiveBadge.Done -> MaterialTheme.colorScheme.onSurfaceVariant
+                is HomeExerciseLiveBadge.Current -> MaterialTheme.colorScheme.onPrimaryContainer
+                null -> MaterialTheme.colorScheme.onSurface
+            }
+            val nameStyle = if (exercise.liveBadge is HomeExerciseLiveBadge.Current) {
+                MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+            } else {
+                MaterialTheme.typography.bodyMedium
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "%02d".format(index + 1),
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    color = FittyTheme.colors.textDim,
+                    modifier = Modifier.widthIn(min = 22.dp),
+                )
+                ListTitleText(
+                    text = exercise.name,
+                    modifier = Modifier.weight(1f),
+                    style = nameStyle,
+                    color = nameColor,
+                )
+                when (val badge = exercise.liveBadge) {
+                    is HomeExerciseLiveBadge.Done -> HomeLiveExercisePill(text = badge.text, isDone = true)
+                    is HomeExerciseLiveBadge.Current -> HomeLiveExercisePill(text = badge.text, isDone = false)
+                    null -> exercise.formattedTarget?.let { target ->
+                        HomeTargetTag(
+                            text = target,
+                            isLight = exercise.isLightTarget,
+                            isLightened = exercise.isLightenedTarget,
+                        )
                     }
                 }
             }
