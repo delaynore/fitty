@@ -41,11 +41,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.ripple
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -242,6 +243,23 @@ private fun HomeContent(
                         }
                         val peek = if (program.days.size > 1) 24.dp else 0.dp
                         val chipWidthLimit = (maxWidth - peek).coerceIn(100.dp, 250.dp).coerceAtMost(maxWidth)
+                        // When a gap would hide overflow, shorten the chip before it, keeping the start aligned.
+                        val density = LocalDensity.current
+                        val edgeLimit = remember(program.days, maxWidth, density, trainingWeek?.dayStatuses, state.runningDayId) {
+                            mutableStateOf<Pair<Long, Dp>?>(null)
+                        }
+                        LaunchedEffect(dayList, edgeLimit) {
+                            if (dayList.canScrollBackward || !dayList.canScrollForward) return@LaunchedEffect
+                            val layout = dayList.layoutInfo
+                            with(density) {
+                                val edge = layout.visibleItemsInfo.firstOrNull {
+                                    val remaining = layout.viewportEndOffset - it.offset - it.size
+                                    remaining in -8.dp.roundToPx() until peek.roundToPx() && it.index < program.days.lastIndex
+                                } ?: return@LaunchedEffect
+                                val available = (layout.viewportEndOffset - edge.offset).toDp() - peek
+                                edgeLimit.value = program.days[edge.index].id to available.coerceAtLeast(100.dp)
+                            }
+                        }
                         LaunchedEffect(dayList, selectedDay?.id, selectedIndex) {
                             if (selectedIndex < 0) return@LaunchedEffect
                             val layout = dayList.layoutInfo
@@ -271,7 +289,7 @@ private fun HomeContent(
                                     status = trainingWeek?.statusOf(day.id),
                                     isLightWeek = isLightWeek,
                                     horizontalPadding = chipPadding,
-                                    maxWidth = chipWidthLimit,
+                                    maxWidth = edgeLimit.value?.takeIf { it.first == day.id }?.second ?: chipWidthLimit,
                                     isRunning = state.runningDayId == day.id,
                                     onClick = { onSelectDay(day.id) },
                                 )
