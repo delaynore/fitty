@@ -1,18 +1,13 @@
 package com.delaynore.fitty.ui.home
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -22,68 +17,77 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.domain.SessionLighteningMode
+import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.TrainingWeekDayStatus
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
-import com.delaynore.fitty.domain.toWeekVariant
+import com.delaynore.fitty.ui.buildSessionLoadLamps
 import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -95,11 +99,11 @@ import com.delaynore.fitty.ui.LoadLampKind
 import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.PulsingLiveDot
-import com.delaynore.fitty.ui.ScreenColumn
-import com.delaynore.fitty.ui.UiEventEffect
-import com.delaynore.fitty.ui.buildSessionLoadLamps
-import com.delaynore.fitty.ui.toLoadLampKind
+import com.delaynore.fitty.ui.screenContentPadding
 import com.delaynore.fitty.ui.theme.FittyTheme
+import com.delaynore.fitty.ui.toLoadLampKind
+import com.delaynore.fitty.ui.UiEventEffect
+import kotlinx.coroutines.flow.drop
 
 @Composable
 internal fun HomeScreen(
@@ -174,71 +178,78 @@ private fun HomeContent(
     onOpenCancelWorkout: () -> Unit,
     onConfirmCancelWorkout: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
-        ScreenColumn(
-            modifier = Modifier.weight(1f),
-            scrollState = scrollState,
-            bottomContentPadding = if (state.undoBanner == null) bottomContentPadding else 0.dp,
-        ) {
-            PageHeader("Fitty")
-            val program = state.program
-            val inProgress = state.inProgressWorkout
-            val hero = state.activeWorkoutHero
-            if (hero != null) {
-                HomeActiveWorkoutHeroCard(
-                    hero = hero,
-                    busy = state.busy,
-                    nowMillis = nowMillis,
-                    onExpireRestTimer = onExpireRestTimer,
-                    onContinueWorkout = onWorkout,
-                    onCancelClick = onOpenCancelWorkout,
-                )
-            }
-            when {
-                state.loading -> CircularProgressIndicator()
-                program == null -> EmptyProgramsCard(onCreateProgram = onCreateProgram)
-                else -> {
-                    val selectedDay = state.selectedDay
-                    val trainingWeek = state.trainingWeek
-                    val isLightWeek = state.isLightWeek
-                    val hasActiveWorkout = inProgress != null
-
-                    HomeProgramCard(
-                        program = program,
-                        trainingWeek = trainingWeek,
-                        hasActiveWorkout = hasActiveWorkout,
-                        isActiveWorkoutInCurrentProgram = state.isActiveWorkoutInCurrentProgram,
-                        runningDayId = state.runningDayId,
-                        busy = state.busy,
-                        onPrograms = onPrograms,
-                        onSelectWeekVariant = onSelectWeekVariant,
-                        onLockedWeekClick = onLockedWeekClick,
-                    )
-
-                    if (state.showReadinessCheckIn) {
-                        HomeReadinessCheckInCard(
-                            answer = state.readinessAnswer,
-                            selectedMode = state.selectedLighteningMode,
+    val program = state.program
+    val selectedDay = state.selectedDay
+    val hasActiveWorkout = state.inProgressWorkout != null
+    val showDays = !state.loading && program != null
+    Column(
+        Modifier.fillMaxSize().padding(screenContentPadding(bottomContentPadding)),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Layout(
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState),
+            content = {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    PageHeader("Fitty")
+                    val hero = state.activeWorkoutHero
+                    if (hero != null) {
+                        HomeActiveWorkoutHeroCard(
+                            hero = hero,
                             busy = state.busy,
-                            onSelectRecovered = onSelectReadinessRecovered,
-                            onSelectFatigued = onSelectReadinessFatigued,
-                            onSelectMode = onSelectLighteningMode,
-                            onReset = onResetReadinessCheckIn,
+                            nowMillis = nowMillis,
+                            onExpireRestTimer = onExpireRestTimer,
+                            onContinueWorkout = onWorkout,
+                            onCancelClick = onOpenCancelWorkout,
                         )
                     }
+                    when {
+                        state.loading -> CircularProgressIndicator()
+                        program == null -> EmptyProgramsCard(onCreateProgram = onCreateProgram)
+                        else -> {
+                            val trainingWeek = state.trainingWeek
 
-                    val sectionTitle = when {
-                        hasActiveWorkout -> "Дни программы · просмотр"
-                        trainingWeek != null -> "Тренировочный день · ${trainingWeek.todoCount} осталось"
-                        else -> "Тренировочный день · ${program.days.size}"
+                            HomeProgramCard(
+                                program = program,
+                                trainingWeek = trainingWeek,
+                                hasActiveWorkout = hasActiveWorkout,
+                                isActiveWorkoutInCurrentProgram = state.isActiveWorkoutInCurrentProgram,
+                                runningDayId = state.runningDayId,
+                                busy = state.busy,
+                                onPrograms = onPrograms,
+                                onSelectWeekVariant = onSelectWeekVariant,
+                                onLockedWeekClick = onLockedWeekClick,
+                            )
+
+                            if (state.showReadinessCheckIn) {
+                                HomeReadinessCheckInCard(
+                                    answer = state.readinessAnswer,
+                                    selectedMode = state.selectedLighteningMode,
+                                    busy = state.busy,
+                                    onSelectRecovered = onSelectReadinessRecovered,
+                                    onSelectFatigued = onSelectReadinessFatigued,
+                                    onSelectMode = onSelectLighteningMode,
+                                    onReset = onResetReadinessCheckIn,
+                                )
+                            }
+
+                            val sectionTitle = when {
+                                hasActiveWorkout -> "Дни программы · просмотр"
+                                trainingWeek != null -> "Тренировочный день · ${trainingWeek.todoCount} осталось"
+                                else -> "Тренировочный день · ${program.days.size}"
+                            }
+                            Text(
+                                text = sectionTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                    Text(
-                        text = sectionTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    val isPreWorkoutLightened = !hasActiveWorkout && state.selectedLighteningMode != null
+                    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+                if (showDays && program != null) {
                     HomeTrainingDayCard(
                         state = state,
                         days = program.days,
@@ -246,65 +257,22 @@ private fun HomeContent(
                         onSkipDayClick = onSkipDayClick,
                         onRestoreSkippedDay = onRestoreSkippedDay,
                     )
-
-                    if (selectedDay != null) {
-                        if (!hasActiveWorkout) {
-                            val ctaLabel = homeStartCtaLabel(
-                                alternatingWeeks = program.alternatingWeeks,
-                                dayName = selectedDay.name,
-                                dayStatus = state.selectedDayStatus,
-                                isLightened = isPreWorkoutLightened,
-                            )
-                            val buttonColors = if (isLightWeek) {
-                                ButtonDefaults.buttonColors(
-                                    containerColor = FittyTheme.colors.loadLight,
-                                    contentColor = FittyTheme.colors.onLoadLight,
-                                )
-                            } else {
-                                ButtonDefaults.buttonColors()
-                            }
-                            Button(
-                                onClick = onStartWorkout,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .testTag("home-start-workout-button"),
-                                enabled = !state.busy && selectedDay.exercises.isNotEmpty(),
-                                colors = buttonColors,
-                                border = if (isPreWorkoutLightened) {
-                                    BorderStroke(2.dp, FittyTheme.colors.loadEase)
-                                } else {
-                                    null
-                                },
-                            ) {
-                                CompactText(ctaLabel)
-                            }
-                        } else if (!state.isViewingActiveWorkoutDay) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surface,
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("home-readonly-browse-note"),
-                            ) {
-                                Text(
-                                    text = "Режим просмотра · чтобы начать ${selectedDay.name}, " +
-                                        "завершите или отмените текущую тренировку",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = FittyTheme.colors.textDim,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                                )
-                            }
-                        }
-                    }
                 }
+            },
+        ) { children, constraints ->
+            // The scroll container preserves the viewport height as the minimum.
+            val viewport = constraints.minHeight
+            val header = children.first().measure(constraints.copy(minHeight = 0))
+            val cardTop = header.height + 12.dp.roundToPx()
+            val minCardHeight = minOf(viewport, 248.dp.roundToPx())
+            val cardHeight = maxOf(minCardHeight, viewport - cardTop)
+            val card = children.getOrNull(1)?.measure(Constraints.fixed(constraints.maxWidth, cardHeight))
+            val height = if (card == null) maxOf(viewport, header.height) else cardTop + cardHeight
+            layout(constraints.maxWidth, height) {
+                header.placeRelative(0, 0)
+                card?.placeRelative(0, cardTop)
             }
-            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-
         state.undoBanner?.let { undo ->
             FittyUndoSnackbar(
                 undoKey = undo.key,
@@ -312,10 +280,41 @@ private fun HomeContent(
                 enabled = !state.busy,
                 onUndo = onUndo,
                 modifier = Modifier
-                    .padding(bottom = bottomContentPadding)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
                     .testTag("home-undo-snackbar"),
             )
+        }
+        if (showDays && program != null && selectedDay != null && !hasActiveWorkout) {
+            val isPreWorkoutLightened = state.selectedLighteningMode != null
+            val ctaLabel = homeStartCtaLabel(
+                alternatingWeeks = program.alternatingWeeks,
+                dayName = selectedDay.name,
+                dayStatus = state.selectedDayStatus,
+                isLightened = isPreWorkoutLightened,
+            )
+            val buttonColors = if (state.isLightWeek) {
+                ButtonDefaults.buttonColors(
+                    containerColor = FittyTheme.colors.loadLight,
+                    contentColor = FittyTheme.colors.onLoadLight,
+                )
+            } else {
+                ButtonDefaults.buttonColors()
+            }
+            Button(
+                onClick = onStartWorkout,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("home-start-workout-button"),
+                enabled = !state.busy && selectedDay.exercises.isNotEmpty(),
+                colors = buttonColors,
+                border = if (isPreWorkoutLightened) {
+                    BorderStroke(2.dp, FittyTheme.colors.loadEase)
+                } else {
+                    null
+                },
+            ) {
+                CompactText(ctaLabel)
+            }
         }
     }
 
@@ -759,21 +758,37 @@ private fun HomeDayTabs(
         }
         val peek = if (days.size > 1) 24.dp else 0.dp
         val chipWidthLimit = (maxWidth - peek).coerceIn(100.dp, 250.dp).coerceAtMost(maxWidth)
-        LaunchedEffect(dayList, selectedDayId, selectedIndex) {
+        val edgeColor = MaterialTheme.colorScheme.surfaceContainerLow
+        val fadeWidth = 12.dp
+        val inset = with(LocalDensity.current) { fadeWidth.roundToPx() }
+        LaunchedEffect(dayList, selectedDayId, selectedIndex, inset) {
             if (selectedIndex < 0) return@LaunchedEffect
             val layout = dayList.layoutInfo
             val item = layout.visibleItemsInfo.firstOrNull { it.index == selectedIndex }
-            when {
-                item == null -> dayList.scrollToItem(selectedIndex)
-                item.offset < layout.viewportStartOffset -> dayList.animateScrollBy((item.offset - layout.viewportStartOffset).toFloat())
-                item.offset + item.size > layout.viewportEndOffset ->
-                    dayList.animateScrollBy((item.offset + item.size - layout.viewportEndOffset).toFloat())
+            if (item == null) {
+                dayList.animateScrollToItem(selectedIndex, scrollOffset = -inset)
+            } else {
+                val start = item.offset - layout.viewportStartOffset - inset
+                val end = item.offset + item.size - layout.viewportEndOffset + inset
+                val delta = minOf(start, 0) + maxOf(end, 0)
+                if (delta != 0) dayList.animateScrollBy(delta.toFloat(), tween(420))
             }
         }
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("home-day-chips")
+                .drawWithCache {
+                    val width = fadeWidth.toPx()
+                    val clear = edgeColor.copy(alpha = 0f)
+                    val start = Brush.horizontalGradient(listOf(edgeColor, clear), endX = width)
+                    val end = Brush.horizontalGradient(listOf(clear, edgeColor), startX = size.width - width)
+                    onDrawWithContent {
+                        drawContent()
+                        if (dayList.canScrollBackward) drawRect(start)
+                        if (dayList.canScrollForward) drawRect(end)
+                    }
+                }
                 .pointerInput(Unit) {
                     // Keep horizontal gestures in the row even when all days fit.
                     detectHorizontalDragGestures { _, _ -> }
@@ -965,13 +980,6 @@ private fun DayChipStatusBadge(
     }
 }
 
-private data class DayPage(
-    val day: TrainingDay,
-    val exercises: List<HomeExercisePreview>,
-    val status: TrainingWeekDayStatus?,
-    val isViewingActiveWorkoutDay: Boolean,
-)
-
 @Composable
 private fun HomeTrainingDayCard(
     state: HomeUiState,
@@ -985,6 +993,7 @@ private fun HomeTrainingDayCard(
     val currentOnSelectDay by rememberUpdatedState(onSelectDay)
     Column(
         modifier = Modifier
+            .fillMaxSize()
             .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
@@ -999,59 +1008,58 @@ private fun HomeTrainingDayCard(
         )
         if (day == null) return@Column
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        AnimatedContent(
-            targetState = DayPage(day, state.selectedDayExercises, state.selectedDayStatus, state.isViewingActiveWorkoutDay),
-            contentKey = { it.day.id },
-            modifier = Modifier
-                .testTag("home-day-exercises")
-                .pointerInput(days, day.id) {
-                    val index = days.indexOfFirst { it.id == day.id }
-                    val threshold = 24.dp.toPx()
-                    var distance = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { distance = 0f },
-                        onHorizontalDrag = { _, delta -> distance += delta },
-                        onDragEnd = {
-                            val next = when {
-                                distance <= -threshold -> days.getOrNull(index + 1)
-                                distance >= threshold -> days.getOrNull(index - 1)
-                                else -> null
-                            }
-                            if (next != null) currentOnSelectDay(next.id)
-                        },
-                    )
-                },
-            transitionSpec = {
-                val direction = if (days.indexOf(targetState.day) > days.indexOf(initialState.day)) {
-                    SlideDirection.Left
-                } else {
-                    SlideDirection.Right
+        val selectedIndex = days.indexOfFirst { it.id == day.id }
+        val pager = rememberPagerState(initialPage = selectedIndex) { days.size }
+        LaunchedEffect(pager, selectedIndex) {
+            if (pager.currentPage != selectedIndex) {
+                pager.animateScrollToPage(selectedIndex, animationSpec = tween(360))
+            }
+        }
+        LaunchedEffect(pager, days, selectedIndex) {
+            snapshotFlow { if (pager.isScrollInProgress) null else pager.settledPage }
+                .drop(1)
+                .collect { index ->
+                    if (index != null && index != selectedIndex) currentOnSelectDay(days[index].id)
                 }
-                (slideIntoContainer(direction, tween(240)) togetherWith
-                    slideOutOfContainer(direction, tween(240))).using(SizeTransform { _, _ -> tween(240) })
-            },
-            label = "Training day",
-        ) { page ->
-            DayExercises(page, days, state, onSkipDayClick, onRestoreSkippedDay)
+        }
+        HorizontalPager(
+            state = pager,
+            key = { days[it].id },
+            verticalAlignment = Alignment.Top,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("home-day-exercises")
+                .pointerInput(Unit) {
+                    // Keep swipes at either boundary inside the card.
+                    detectHorizontalDragGestures { _, _ -> }
+                },
+        ) { index ->
+            DayExercises(days[index], days, state, onSkipDayClick, onRestoreSkippedDay)
         }
     }
 }
 
 @Composable
 private fun DayExercises(
-    page: DayPage,
+    day: TrainingDay,
     days: List<TrainingDay>,
     state: HomeUiState,
     onSkipDayClick: () -> Unit,
     onRestoreSkippedDay: () -> Unit,
 ) {
-    val actionsEnabled = !state.busy && page.day.id == state.activeDayId
+    val selected = day.id == state.activeDayId
+    val actionsEnabled = !state.busy && selected
+    val exercises = remember(day, state.program, state.isLightWeek, state.selectedLighteningMode, state.runningDayId, state.runningDayExercises) {
+        state.exercisesFor(day)
+    }
+    val status = state.trainingWeek?.statusOf(day.id)
     val trainingWeek = state.trainingWeek
     val hasActiveWorkout = state.inProgressWorkout != null
     val isPreWorkoutLightened = !hasActiveWorkout && state.selectedLighteningMode != null
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
         Row(
@@ -1079,8 +1087,8 @@ private fun DayExercises(
                         }
                     }
                     Text(
-                        text = page.day.name,
-                        modifier = Modifier.testTag("home-selected-day-title"),
+                        text = day.name,
+                        modifier = if (selected) Modifier.testTag("home-selected-day-title") else Modifier,
                         style = style,
                         minLines = lines,
                     )
@@ -1090,11 +1098,11 @@ private fun DayExercises(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${page.exercises.size} упр.",
+                        text = "${exercises.size} упр.",
                         style = MaterialTheme.typography.bodySmall,
                         color = FittyTheme.colors.textDim,
                     )
-                    if (page.isViewingActiveWorkoutDay) {
+                    if (day.id == state.runningDayId) {
                         Text(
                             text = "· идёт сейчас",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
@@ -1122,14 +1130,14 @@ private fun DayExercises(
             if (trainingWeek != null) {
                 Box(Modifier.widthIn(max = 144.dp)) {
                     when {
-                        page.status == TrainingWeekDayStatus.COMPLETED -> {
+                        status == TrainingWeekDayStatus.COMPLETED -> {
                             Text(
                                 text = "Выполнен в проходе",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = FittyTheme.colors.doneCheckTint,
                             )
                         }
-                        !hasActiveWorkout && page.status == TrainingWeekDayStatus.TODO -> {
+                        !hasActiveWorkout && status == TrainingWeekDayStatus.TODO -> {
                             Surface(
                                 color = Color.Transparent,
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1153,7 +1161,7 @@ private fun DayExercises(
                                 }
                             }
                         }
-                        !hasActiveWorkout && page.status == TrainingWeekDayStatus.SKIPPED -> {
+                        !hasActiveWorkout && status == TrainingWeekDayStatus.SKIPPED -> {
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceVariant,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
@@ -1176,7 +1184,7 @@ private fun DayExercises(
             }
         }
 
-        page.exercises.forEachIndexed { index, exercise ->
+        exercises.forEachIndexed { index, exercise ->
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             val nameColor = when (exercise.liveBadge) {
                 is HomeExerciseLiveBadge.Done -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -1218,6 +1226,26 @@ private fun DayExercises(
                         )
                     }
                 }
+            }
+        }
+        if (hasActiveWorkout && day.id != state.runningDayId) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home-readonly-browse-note"),
+            ) {
+                Text(
+                    text = "Режим просмотра · чтобы начать ${day.name}, " +
+                        "завершите или отмените текущую тренировку",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FittyTheme.colors.textDim,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                )
             }
         }
     }
