@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -40,7 +43,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,11 +61,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingProgram
@@ -222,26 +232,66 @@ private fun HomeContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home-day-chips")
-                            .pointerInput(Unit) {
-                                // Keep horizontal gestures in the row even when all days fit.
-                                detectHorizontalDragGestures { _, _ -> }
-                            },
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(program.days, key = { it.id }) { day ->
-                            HomeDayChip(
-                                day = day,
-                                selected = day.id == selectedDay?.id,
-                                status = trainingWeek?.statusOf(day.id),
-                                isLightWeek = isLightWeek,
-                                hasActiveWorkout = hasActiveWorkout,
-                                isRunning = state.runningDayId == day.id,
-                                onClick = { onSelectDay(day.id) },
-                            )
+                    val dayList = rememberLazyListState()
+                    val selectedIndex = program.days.indexOfFirst { it.id == selectedDay?.id }
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val chipPadding = when (program.days.size) {
+                            1 -> 45.dp
+                            2 -> 39.dp
+                            3 -> 33.dp
+                            else -> 29.dp
+                        }
+                        val peek = if (program.days.size > 1) 24.dp else 0.dp
+                        val chipWidthLimit = (maxWidth - peek).coerceIn(100.dp, 250.dp).coerceAtMost(maxWidth)
+                        // If a gap lands on the viewport edge, expose part of the preceding chip.
+                        var leadingInset by remember(program.days, maxWidth, LocalDensity.current, trainingWeek) {
+                            mutableStateOf(0.dp)
+                        }
+                        val edgeThreshold = with(LocalDensity.current) { 16.dp.roundToPx() }
+                        LaunchedEffect(dayList, program.days, maxWidth, edgeThreshold, trainingWeek) {
+                            val layout = dayList.layoutInfo
+                            if (!dayList.canScrollBackward && dayList.canScrollForward) {
+                                val nearEdge = layout.visibleItemsInfo.any {
+                                    it.index > 0 && kotlin.math.abs(it.offset + it.size - layout.viewportSize.width) < edgeThreshold
+                                }
+                                leadingInset = if (nearEdge) 32.dp else 0.dp
+                            }
+                        }
+                        LaunchedEffect(dayList, selectedDay?.id, selectedIndex, leadingInset) {
+                            if (selectedIndex < 0) return@LaunchedEffect
+                            val layout = dayList.layoutInfo
+                            val item = layout.visibleItemsInfo.firstOrNull { it.index == selectedIndex }
+                            when {
+                                item == null -> dayList.scrollToItem(selectedIndex)
+                                item.offset < layout.viewportStartOffset -> dayList.animateScrollBy((item.offset - layout.viewportStartOffset).toFloat())
+                                item.offset + item.size > layout.viewportEndOffset ->
+                                    dayList.animateScrollBy((item.offset + item.size - layout.viewportEndOffset).toFloat())
+                            }
+                        }
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home-day-chips")
+                                .pointerInput(Unit) {
+                                    // Keep horizontal gestures in the row even when all days fit.
+                                    detectHorizontalDragGestures { _, _ -> }
+                                },
+                            state = dayList,
+                            contentPadding = PaddingValues(start = leadingInset),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        ) {
+                            items(program.days, key = { it.id }) { day ->
+                                HomeDayChip(
+                                    day = day,
+                                    selected = day.id == selectedDay?.id,
+                                    status = trainingWeek?.statusOf(day.id),
+                                    isLightWeek = isLightWeek,
+                                    horizontalPadding = chipPadding,
+                                    maxWidth = chipWidthLimit,
+                                    isRunning = state.runningDayId == day.id,
+                                    onClick = { onSelectDay(day.id) },
+                                )
+                            }
                         }
                     }
 
@@ -249,6 +299,7 @@ private fun HomeContent(
                         val isPreWorkoutLightened = !hasActiveWorkout && state.selectedLighteningMode != null
                         HomeExercisePreviewCard(
                             day = selectedDay,
+                            days = program.days,
                             exercises = state.selectedDayExercises,
                             trainingWeek = trainingWeek,
                             dayStatus = state.selectedDayStatus,
@@ -752,13 +803,13 @@ private fun HomeDayChip(
     selected: Boolean,
     status: TrainingWeekDayStatus?,
     isLightWeek: Boolean,
-    hasActiveWorkout: Boolean,
+    horizontalPadding: Dp,
+    maxWidth: Dp,
     isRunning: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.small
+    val shape = CircleShape
     val containerColor = when {
-        selected && hasActiveWorkout -> MaterialTheme.colorScheme.surfaceContainer
         selected && isLightWeek -> FittyTheme.colors.loadLight
         selected -> MaterialTheme.colorScheme.primary
         isRunning -> FittyTheme.colors.homeChipRunningBg
@@ -767,7 +818,6 @@ private fun HomeDayChip(
         else -> Color.Transparent
     }
     val contentColor = when {
-        selected && hasActiveWorkout -> MaterialTheme.colorScheme.onSurface
         selected && isLightWeek -> FittyTheme.colors.onLoadLight
         selected -> MaterialTheme.colorScheme.onPrimary
         isRunning -> MaterialTheme.colorScheme.onPrimaryContainer
@@ -776,7 +826,6 @@ private fun HomeDayChip(
         else -> MaterialTheme.colorScheme.onSurface
     }
     val solidBorder = when {
-        selected && hasActiveWorkout -> BorderStroke(1.5.dp, FittyTheme.colors.outlineStrong)
         selected -> null
         isRunning -> BorderStroke(1.5.dp, FittyTheme.colors.primaryBorder)
         status == TrainingWeekDayStatus.COMPLETED -> BorderStroke(1.5.dp, FittyTheme.colors.homeChipDoneBorder)
@@ -787,7 +836,7 @@ private fun HomeDayChip(
     val dashedModifier = if (!selected && !isRunning && status == TrainingWeekDayStatus.SKIPPED) {
         Modifier.drawBehind {
             val strokePx = 1.5.dp.toPx()
-            val radiusPx = 12.dp.toPx()
+            val radiusPx = size.minDimension / 2f
             drawRoundRect(
                 color = skippedBorderColor,
                 cornerRadius = CornerRadius(radiusPx, radiusPx),
@@ -807,26 +856,31 @@ private fun HomeDayChip(
         shape = shape,
         border = solidBorder,
         modifier = Modifier
-            .widthIn(max = 220.dp)
-            .heightIn(min = 44.dp)
-            .clip(shape)
-            .then(dashedModifier)
+            .widthIn(min = minOf(100.dp, maxWidth), max = maxWidth)
             .selectable(
                 selected = selected,
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .testTag("home-day-chip-${day.id}"),
+            .testTag("home-day-chip-${day.id}")
+            .padding(vertical = 8.dp)
+            .heightIn(min = 32.dp)
+            .then(dashedModifier),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CompactText(
+            Text(
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
                 text = day.name,
                 modifier = Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
                     textDecoration = if (!selected && !isRunning && status == TrainingWeekDayStatus.SKIPPED) {
                         TextDecoration.LineThrough
                     } else {
@@ -837,7 +891,7 @@ private fun HomeDayChip(
             )
             if (isRunning) {
                 PulsingLiveDot(
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (selected) contentColor else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.testTag("home-day-chip-live-dot-${day.id}"),
                 )
             } else {
@@ -845,23 +899,23 @@ private fun HomeDayChip(
                     TrainingWeekDayStatus.COMPLETED -> {
                         DayChipStatusBadge(
                             symbol = "✓",
-                            backgroundColor = if (selected && !hasActiveWorkout) {
+                            backgroundColor = if (selected) {
                                 MaterialTheme.colorScheme.background.copy(alpha = 0.16f)
                             } else {
                                 FittyTheme.colors.badgeDone
                             },
-                            contentColor = if (selected && !hasActiveWorkout) contentColor else MaterialTheme.colorScheme.primary,
+                            contentColor = if (selected) contentColor else MaterialTheme.colorScheme.primary,
                         )
                     }
                     TrainingWeekDayStatus.SKIPPED -> {
                         DayChipStatusBadge(
                             symbol = "⊘",
-                            backgroundColor = if (selected && !hasActiveWorkout) {
+                            backgroundColor = if (selected) {
                                 MaterialTheme.colorScheme.background.copy(alpha = 0.16f)
                             } else {
                                 FittyTheme.colors.homeChipSkippedBadgeBg
                             },
-                            contentColor = if (selected && !hasActiveWorkout) contentColor else FittyTheme.colors.homeChipSkippedBadgeText,
+                            contentColor = if (selected) contentColor else FittyTheme.colors.homeChipSkippedBadgeText,
                         )
                     }
                     TrainingWeekDayStatus.TODO, null -> Unit
@@ -895,6 +949,7 @@ private fun DayChipStatusBadge(
 @Composable
 private fun HomeExercisePreviewCard(
     day: TrainingDay,
+    days: List<TrainingDay>,
     exercises: List<HomeExercisePreview>,
     trainingWeek: HomeTrainingWeekUi?,
     dayStatus: TrainingWeekDayStatus?,
@@ -925,11 +980,26 @@ private fun HomeExercisePreviewCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    ListTitleText(
-                        text = day.name,
-                        modifier = Modifier.testTag("home-selected-day-title"),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val style = MaterialTheme.typography.titleSmall
+                        val measurer = rememberTextMeasurer()
+                        val width = constraints.maxWidth
+                        val lines = remember(days, measurer, style, width) {
+                            days.maxOf { candidate ->
+                                measurer.measure(
+                                    text = candidate.name,
+                                    style = style,
+                                    constraints = Constraints(maxWidth = width),
+                                ).lineCount
+                            }
+                        }
+                        Text(
+                            text = day.name,
+                            modifier = Modifier.testTag("home-selected-day-title"),
+                            style = style,
+                            minLines = lines,
+                        )
+                    }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -965,54 +1035,56 @@ private fun HomeExercisePreviewCard(
                     }
                 }
                 if (trainingWeek != null) {
-                    when {
-                        dayStatus == TrainingWeekDayStatus.COMPLETED -> {
-                            Text(
-                                text = "Выполнен в проходе",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = FittyTheme.colors.doneCheckTint,
-                            )
-                        }
-                        !hasActiveWorkout && dayStatus == TrainingWeekDayStatus.TODO -> {
-                            Surface(
-                                color = Color.Transparent,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                shape = MaterialTheme.shapes.extraSmall,
-                                modifier = Modifier
-                                    .clip(MaterialTheme.shapes.extraSmall)
-                                    .clickable(enabled = !busy, role = Role.Button, onClick = onSkipDayClick)
-                                    .testTag("home-skip-day-button"),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                    Box(Modifier.widthIn(max = 144.dp)) {
+                        when {
+                            dayStatus == TrainingWeekDayStatus.COMPLETED -> {
+                                Text(
+                                    text = "Выполнен в проходе",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = FittyTheme.colors.doneCheckTint,
+                                )
+                            }
+                            !hasActiveWorkout && dayStatus == TrainingWeekDayStatus.TODO -> {
+                                Surface(
+                                    color = Color.Transparent,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    shape = MaterialTheme.shapes.extraSmall,
+                                    modifier = Modifier
+                                        .clip(MaterialTheme.shapes.extraSmall)
+                                        .clickable(enabled = !busy, role = Role.Button, onClick = onSkipDayClick)
+                                        .testTag("home-skip-day-button"),
                                 ) {
-                                    FittyGlyph(FittyIcon.Skip, size = 13.dp)
-                                    CompactText(
-                                        text = "Пропустить день",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        FittyGlyph(FittyIcon.Skip, size = 13.dp)
+                                        CompactText(
+                                            text = "Пропустить день",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        !hasActiveWorkout && dayStatus == TrainingWeekDayStatus.SKIPPED -> {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                shape = CircleShape,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable(enabled = !busy, role = Role.Button, onClick = onRestoreSkippedDay)
-                                    .testTag("home-restore-day-button"),
-                            ) {
-                                CompactText(
-                                    text = "Вернуть в неделю",
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                )
+                            !hasActiveWorkout && dayStatus == TrainingWeekDayStatus.SKIPPED -> {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable(enabled = !busy, role = Role.Button, onClick = onRestoreSkippedDay)
+                                        .testTag("home-restore-day-button"),
+                                ) {
+                                    CompactText(
+                                        text = "Вернуть в неделю",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
                             }
                         }
                     }
