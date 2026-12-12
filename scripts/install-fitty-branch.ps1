@@ -5,14 +5,24 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$sdk = $env:ANDROID_HOME
+$sdk = $null
+$properties = Join-Path $ProjectPath 'local.properties'
+if (Test-Path -LiteralPath $properties -PathType Leaf) {
+    foreach ($line in Get-Content -LiteralPath $properties) {
+        if ($line -match '^\s*sdk\.dir\s*=\s*(.+)$') {
+            # Android Studio escapes drive letters and backslashes in Java properties.
+            $sdk = $Matches[1].Trim().Replace('\:', ':').Replace('\\', '\')
+        }
+    }
+}
+if (-not $sdk) { $sdk = $env:ANDROID_HOME }
 if (-not $sdk) { $sdk = $env:ANDROID_SDK_ROOT }
 if (-not $sdk) { $sdk = Join-Path $env:LOCALAPPDATA 'Android/Sdk' }
 $adb = Join-Path $sdk 'platform-tools/adb.exe'
 $aapt = Join-Path $sdk 'build-tools/36.0.0/aapt.exe'
 foreach ($tool in @($adb, $aapt)) {
     if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) {
-        throw "Android SDK tool missing at $tool. Check ANDROID_HOME."
+        throw "Android SDK tool missing at $tool. Check sdk.dir in $properties or ANDROID_HOME."
     }
 }
 
