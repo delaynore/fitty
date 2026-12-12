@@ -1,0 +1,5 @@
+interface:
+  display_name: "Software Factory"
+  short_description: "Design a software factory using shared terms"
+policy:
+  allow_implicit_invocation: false
