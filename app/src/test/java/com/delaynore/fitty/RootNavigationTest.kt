@@ -13,19 +13,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -36,10 +38,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
@@ -52,10 +56,10 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.RobolectricTestRunner
 import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
@@ -128,7 +132,49 @@ class RootNavigationTest {
         assertDiagonalSwipeStaysInTrainingDayRow(dayCount = 12)
     }
 
-    private fun assertDiagonalSwipeStaysInTrainingDayRow(dayCount: Int) {
+    @Test
+    fun swipingExerciseCardChangesOneDayAndStaysOnHomeAtBothEnds() {
+        showTrainingDays(2)
+        val card = compose.scrollAboveBottomBar(compose.onNodeWithTag("home-day-exercises"))
+        val title = compose.onNodeWithTag("home-selected-day-title")
+        title.assertTextEquals("Day 1")
+        card.performTouchInput { swipeLeft() }
+        title.assertTextEquals("Day 2")
+        card.performTouchInput { swipeLeft() }
+        compose.onNodeWithContentDescription("Главная").assertIsSelected()
+        title.assertTextEquals("Day 2")
+        card.performTouchInput { swipeRight() }
+        title.assertTextEquals("Day 1")
+        card.performTouchInput { swipeRight() }
+        title.assertTextEquals("Day 1")
+        compose.onNodeWithContentDescription("Главная").assertIsSelected()
+    }
+
+    @Test
+    fun draggingExercisesPreviewsTheNeighborBeforeReleaseAndCanBeReversed() {
+        showTrainingDays(2)
+        val card = compose.scrollAboveBottomBar(compose.onNodeWithTag("home-day-exercises"))
+        val title = compose.onNodeWithTag("home-selected-day-title")
+        val start = title.getUnclippedBoundsInRoot().left
+        card.performTouchInput {
+            down(center.copy(x = width * 0.8f))
+            moveBy(Offset(-width * 0.1f, 0f))
+            moveBy(Offset(-width * 0.55f, 0f))
+        }
+        assertTrue(title.getUnclippedBoundsInRoot().left < start)
+        val tabs = hasAnyAncestor(hasTestTag("home-day-chips"))
+        compose.onNode(tabs and hasText("Day 2")).assertIsSelected()
+        title.assertTextEquals("Day 1")
+        card.performTouchInput {
+            moveBy(Offset(width * 0.65f, 0f))
+            up()
+        }
+        title.assertTextEquals("Day 1")
+        compose.onNode(tabs and hasText("Day 1")).assertIsSelected()
+        assertEquals(start, title.getUnclippedBoundsInRoot().left)
+    }
+
+    private fun showTrainingDays(dayCount: Int) {
         val programs = ApplicationProvider.getApplicationContext<FittyApplication>()
             .appContainer(null).programs
         runBlocking {
@@ -138,6 +184,10 @@ class RootNavigationTest {
             )
         }
         compose.awaitNode(hasTestTag("home-day-chips"))
+    }
+
+    private fun assertDiagonalSwipeStaysInTrainingDayRow(dayCount: Int) {
+        showTrainingDays(dayCount)
         val row = compose.scrollAboveBottomBar(compose.onNodeWithTag("home-day-chips"))
         val initialScroll = row.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
         row.performTouchInput {

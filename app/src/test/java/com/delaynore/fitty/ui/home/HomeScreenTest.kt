@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
@@ -41,22 +43,22 @@ import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.ui.theme.FittyTheme
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -107,7 +109,7 @@ class HomeScreenTest {
             }
         }
 
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().performClick()
+        rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().performClick()
         rule.waitUntil(5_000) { startRequested.isCompleted }
         rule.runOnIdle {
             homeActive = false
@@ -147,7 +149,9 @@ class HomeScreenTest {
                             name = "День Б",
                             exercises = listOf(
                                 TrainingExercise(201, "Приседания", 4, ExerciseGoal.Repetitions(6)),
-                            ),
+                            ) + List(14) { index ->
+                                TrainingExercise(202L + index, "Упражнение ${index + 1}", 3, ExerciseGoal.Repetitions(10))
+                            },
                         ),
                     ),
                 ),
@@ -182,18 +186,25 @@ class HomeScreenTest {
 
         rule.onNodeWithText("Тренировочный день · 2").assertIsDisplayed()
         rule.onNodeWithTag("home-day-chip-10").assertIsSelected()
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithTag("home-selected-day-title").performScrollTo().assertTextEquals("День А").assertIsDisplayed()
         rule.onNodeWithText("2 упр.").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("01").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Жим штанги лёжа").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("4 × 8").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать тренировку").assertIsDisplayed()
+        val start = rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().assertTextEquals("Начать тренировку")
+        val buttonBounds = start.getUnclippedBoundsInRoot()
+        val card = rule.onNodeWithTag("home-day-exercises")
+        val cardBounds = card.getUnclippedBoundsInRoot()
 
         rule.onNodeWithTag("home-day-chip-20").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("home-selected-day-title").performScrollTo().assertTextEquals("День Б")
         rule.onNodeWithText("Приседания").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("4 × 6").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Упражнение 14").performScrollTo().assertIsDisplayed()
+        assertEquals(cardBounds, card.getUnclippedBoundsInRoot())
+        assertEquals(buttonBounds, start.getUnclippedBoundsInRoot())
     }
 
     @Test
@@ -248,6 +259,7 @@ class HomeScreenTest {
         rule.onNodeWithText("Тяжёлая · план").assertIsDisplayed()
         rule.onNodeWithText("Лёгкая").assertIsDisplayed()
         rule.onNodeWithText("Тренировочный день · 2 осталось").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithText("4 × 8").performScrollTo().assertIsDisplayed()
 
         // Switch to Light week -> live target recalculation from 4 × 8 to 4 × 6
@@ -255,10 +267,11 @@ class HomeScreenTest {
         rule.waitUntil(timeoutMillis = 3_000) {
             rule.onAllNodes(hasText("4 × 6")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithText("4 × 6").performScrollTo().assertIsDisplayed()
 
         // Start workout -> opens a LIGHT session
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().performClick()
+        rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().performClick()
         rule.waitForIdle()
         val startedId = openedWorkoutId
         assertNotNull(startedId)
@@ -316,26 +329,29 @@ class HomeScreenTest {
         rule.onNodeWithTag("home-week-toggle-heavy").assertDoesNotExist()
         rule.onNodeWithText("Тренировочный день · 1 осталось").performScrollTo().assertIsDisplayed()
 
-        // Day chip status badges
-        rule.onNodeWithTag("home-day-chips").performScrollTo()
-        rule.onNodeWithText("✓", useUnmergedTree = true).assertIsDisplayed()
-        rule.onNodeWithText("⊘", useUnmergedTree = true).assertIsDisplayed()
+        val days = rule.onNodeWithTag("home-day-chips").performScrollTo()
+        rule.onNodeWithTag("home-day-chip-30").assertIsSelected().assertIsDisplayed()
 
-        // Default selected day is remaining TODO Day 3 with full long name
-        rule.onNodeWithTag("home-day-chip-30").assertIsSelected()
+        // Browsing completed and skipped days preserves the selected TODO day.
+        days.performScrollToIndex(0)
+        rule.onNodeWithText("✓", useUnmergedTree = true).assertIsDisplayed()
+        days.performScrollToIndex(1)
+        rule.onNodeWithText("⊘", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithTag("home-selected-day-title").performScrollTo().assertTextEquals(longDayName).assertIsDisplayed()
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать тренировку")
+        rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().assertTextEquals("Начать тренировку")
 
         // Select COMPLETED Day A -> CTA becomes "Повторить · День А"
+        days.performScrollToIndex(0)
         rule.onNodeWithTag("home-day-chip-10").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Выполнен в проходе").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Повторить · День А")
+        rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().assertTextEquals("Повторить · День А")
 
         // Select SKIPPED Day B -> CTA becomes "Всё-таки начать · День Б"
         rule.onNodeWithTag("home-day-chip-20").performScrollTo().performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Всё-таки начать · День Б")
+        rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().assertTextEquals("Всё-таки начать · День Б")
     }
 
     @Test
@@ -393,6 +409,7 @@ class HomeScreenTest {
         rule.onNodeWithText("Тяжёлая").assertIsDisplayed()
         rule.onNodeWithText("Тренировочный день · 2 осталось").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("home-day-chip-10").assertIsSelected()
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithText("4 × 6").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("home-undo-snackbar").assertDoesNotExist()
     }
@@ -412,6 +429,7 @@ class HomeScreenTest {
         }
         rule.waitForIdle()
 
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithTag("home-skip-day-button").performScrollTo().assertIsDisplayed().performClick()
         rule.waitForIdle()
 
@@ -425,7 +443,8 @@ class HomeScreenTest {
         }
 
         rule.onNodeWithText("Пропустить День А в этой неделе?").assertDoesNotExist()
-        rule.onNodeWithTag("home-week-progress-count", useUnmergedTree = true).assertTextEquals("1/3").assertIsDisplayed()
+        rule.onNodeWithTag("home-week-progress-count", useUnmergedTree = true).performScrollTo().assertTextEquals("1/3").assertIsDisplayed()
+        rule.onNodeWithTag("home-day-chips").performScrollTo()
         rule.onNodeWithText("⊘", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("home-day-chip-20").assertIsSelected()
         rule.onNodeWithText("День А пропущен в этой неделе").assertIsDisplayed()
@@ -436,7 +455,7 @@ class HomeScreenTest {
             rule.onAllNodes(hasTestTag("home-undo-snackbar")).fetchSemanticsNodes().isEmpty()
         }
 
-        rule.onNodeWithText("Новый проход · 3 дн.").assertIsDisplayed()
+        rule.onNodeWithText("Новый проход · 3 дн.").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("⊘", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("home-day-chip-10").assertIsSelected()
     }
@@ -461,6 +480,7 @@ class HomeScreenTest {
         rule.waitForIdle()
 
         rule.onNodeWithTag("home-day-chip-30").assertIsSelected()
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithTag("home-skip-day-button").performScrollTo().performClick()
         rule.waitForIdle()
 
@@ -474,7 +494,7 @@ class HomeScreenTest {
             rule.onAllNodes(hasTestTag("home-week-toggle-light")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        rule.onNodeWithText("Новый проход · 3 дн.").assertIsDisplayed()
+        rule.onNodeWithText("Новый проход · 3 дн.").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Лёгкая · план").assertIsDisplayed()
         rule.onNodeWithTag("home-day-chip-10").assertIsSelected()
         rule.onNodeWithTag("home-undo-snackbar").assertIsDisplayed()
@@ -514,6 +534,7 @@ class HomeScreenTest {
         rule.onNodeWithTag("home-day-chip-20").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("home-skip-day-button").assertDoesNotExist()
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithTag("home-restore-day-button").performScrollTo().assertIsDisplayed().performClick()
         rule.waitUntil(timeoutMillis = 3_000) {
             rule.onAllNodes(hasTestTag("home-skip-day-button")).fetchSemanticsNodes().isNotEmpty()
@@ -522,7 +543,7 @@ class HomeScreenTest {
         rule.onNodeWithTag("home-restore-day-button").assertDoesNotExist()
         rule.onNodeWithText("⊘", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("home-week-progress-count", useUnmergedTree = true).assertTextEquals("1/3")
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать тренировку")
+        rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().assertTextEquals("Начать тренировку")
 
         // Select COMPLETED Day A -> calm label + repeat CTA, no skip/restore actions
         rule.onNodeWithTag("home-day-chips").performScrollTo()
@@ -531,7 +552,7 @@ class HomeScreenTest {
         rule.onNodeWithText("Выполнен в проходе").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("home-skip-day-button").assertDoesNotExist()
         rule.onNodeWithTag("home-restore-day-button").assertDoesNotExist()
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Повторить · День А")
+        rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().assertTextEquals("Повторить · День А")
     }
 
     @Test
@@ -617,6 +638,7 @@ class HomeScreenTest {
         rule.waitForIdle()
 
         // Skip Day A
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithTag("home-skip-day-button").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Пропустить День А").performClick()
@@ -739,6 +761,7 @@ class HomeScreenTest {
             rule.onNodeWithTag("home-start-workout-button").assertDoesNotExist()
 
             // Viewing active day shows live progress pills & temporary replacement
+            rule.onNodeWithTag("home-day-exercises").performScrollTo()
             rule.onNodeWithText("· идёт сейчас").performScrollTo().assertIsDisplayed()
             rule.onNodeWithText("2/2 ✓").performScrollTo().assertIsDisplayed()
             rule.onNodeWithText("1/3 · сейчас").performScrollTo().assertIsDisplayed()
@@ -842,6 +865,7 @@ class HomeScreenTest {
             // Cross-program badge shown even for REGULAR workout; no timer tile when idle
             rule.onNodeWithText("из «Базовая силовая»").assertIsDisplayed()
             rule.onNodeWithTag("home-hero-timer-tile").assertDoesNotExist()
+            rule.onNodeWithTag("home-day-exercises").performScrollTo()
             rule.onNodeWithTag("home-readonly-browse-note").performScrollTo().assertIsDisplayed()
 
             // Rest timer appears with "ОТДЫХ" and live countdown
@@ -978,7 +1002,7 @@ class HomeScreenTest {
 
             assertEquals(sessionId, cancelledId)
             rule.onNodeWithTag("home-cancel-workout-sheet").assertDoesNotExist()
-            rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed()
             rule.onNodeWithTag("home-week-progress-count", useUnmergedTree = true).assertTextEquals("1/2")
         } finally {
             scope.cancel()
@@ -1101,7 +1125,7 @@ class HomeScreenTest {
         rule.onNodeWithTag("home-readiness-inline-modes").assertDoesNotExist()
 
         // Leaving untouched and tapping Start launches normal workout in 0 extra taps, hiding readiness card
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать тренировку").performClick()
+        rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().assertTextEquals("Начать тренировку").performClick()
         rule.waitForIdle()
         assertNotNull(startedId)
         val session = runBlocking { requireNotNull(workouts.observeWorkout(requireNotNull(startedId)).first()) }
@@ -1180,6 +1204,7 @@ class HomeScreenTest {
         rule.waitUntil(timeoutMillis = 3_000) {
             rule.onAllNodes(hasText("4 × 6–10")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithText("3 × 60 с").performScrollTo().assertIsDisplayed()
 
         // Tap "Устал · облегчить" -> expands inline modes, defaults to FEWER_SETS, recalculates preview on top of light week
@@ -1190,15 +1215,17 @@ class HomeScreenTest {
         rule.onNodeWithText("Легче подходы").assertIsDisplayed()
         rule.onNodeWithText("Оставить обычный план").assertIsDisplayed()
         rule.onNodeWithText("На сегодня: −1 подход в каждом упражнении").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithTag("home-preview-lightened-label").performScrollTo().assertTextEquals("Облегчён").assertIsDisplayed()
         rule.onNodeWithText("3 × 6–10").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("2 × 60 с").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать облегчённую · Верх")
+        rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().assertTextEquals("Начать облегчённую · Верх")
 
         // Switch to "Легче подходы" -> recalculates reps & duration (including progressionEnabled=false!)
         rule.onNodeWithTag("home-readiness-mode-easier-sets").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("На сегодня: легче подходы без изменения программы").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithText("4 × 4–8").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("3 × 50 с").performScrollTo().assertIsDisplayed()
 
@@ -1208,9 +1235,10 @@ class HomeScreenTest {
         rule.onNodeWithTag("home-readiness-inline-modes").assertDoesNotExist()
         rule.onNodeWithText("Отлично — идём по обычному плану").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("home-preview-lightened-label").assertDoesNotExist()
+        rule.onNodeWithTag("home-day-exercises").performScrollTo()
         rule.onNodeWithText("4 × 6–10").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("3 × 60 с").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать тренировку")
+        rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().assertTextEquals("Начать тренировку")
 
         // Tap "Устал · облегчить" then "Оставить обычный план" -> resets to untouched
         rule.onNodeWithTag("home-readiness-tired-button").performScrollTo().performClick()
@@ -1225,7 +1253,7 @@ class HomeScreenTest {
         rule.waitForIdle()
         rule.onNodeWithTag("home-readiness-mode-easier-sets").performScrollTo().performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().performClick()
+        rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().performClick()
         rule.waitForIdle()
         assertNotNull(startedId)
 
@@ -1304,6 +1332,7 @@ class HomeScreenTest {
             rule.onNodeWithTag("home-readiness-card").assertDoesNotExist()
 
             // Active day preview badges reflect FEWER_SETS reduced plan (2/2 ✓, 1/3 · сейчас)
+            rule.onNodeWithTag("home-day-exercises").performScrollTo()
             rule.onNodeWithText("2/2 ✓").performScrollTo().assertIsDisplayed()
             rule.onNodeWithText("1/3 · сейчас").performScrollTo().assertIsDisplayed()
 
@@ -1374,7 +1403,7 @@ class HomeScreenTest {
         // Non-alternating eased CTA is "Начать облегчённую" and starts a REGULAR + FEWER_SETS workout
         rule.onNodeWithTag("home-readiness-tired-button").performScrollTo().performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать облегчённую").performClick()
+        rule.onNodeWithTag("home-start-workout-button").assertIsDisplayed().assertTextEquals("Начать облегчённую").performClick()
         rule.waitForIdle()
 
         // Regular + lightened Hero shows standalone "Облегчена" and lavender lamp only

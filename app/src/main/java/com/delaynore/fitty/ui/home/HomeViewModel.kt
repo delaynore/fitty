@@ -184,7 +184,7 @@ internal data class HomeUiState(
     val runningDayId: Long? = null,
     val selectedDayId: Long? = null,
     val suggestedDayId: Long? = null,
-    val selectedDayExercises: List<HomeExercisePreview> = emptyList(),
+    val runningDayExercises: List<HomeExercisePreview>? = null,
     val starting: Boolean = false,
     val updatingPass: Boolean = false,
     val error: String? = null,
@@ -205,6 +205,16 @@ internal data class HomeUiState(
 
     val selectedDay: TrainingDay?
         get() = program?.days?.firstOrNull { it.id == activeDayId }
+
+    val selectedDayExercises: List<HomeExercisePreview>
+        get() = selectedDay?.let(::exercisesFor).orEmpty()
+
+    fun exercisesFor(day: TrainingDay): List<HomeExercisePreview> {
+        if (day.id == runningDayId && runningDayExercises != null) return runningDayExercises
+        return day.exercises.map { exercise ->
+            resolvePreviewExercise(exercise, program, isLightWeek, selectedLighteningMode)
+        }
+    }
 
     val selectedDayStatus: TrainingWeekDayStatus?
         get() = activeDayId?.let { trainingWeek?.statusOf(it) }
@@ -386,14 +396,8 @@ internal class HomeViewModel(
         }
         val runningDayId = resolveRunningDayId(program, workout)
         val suggestedDayId = suggestDefaultDayId(program, pass, source.history, runningDayId)
-        val activeDayId = program?.days?.firstOrNull { it.id == manualDayId }?.id
-            ?: suggestedDayId
-            ?: program?.days?.firstOrNull()?.id
-        val selectedDay = program?.days?.firstOrNull { it.id == activeDayId }
         val isActiveWorkoutInCurrentProgram =
             workout != null && program != null && workout.matchesProgram(program.id, program.name)
-        val isViewingActiveWorkoutDay = workout != null && runningDayId != null && activeDayId == runningDayId
-        val useLightTargets = trainingWeek?.variant == TrainingWeekVariant.LIGHT
         val readinessEnabled = source.readinessCheckInEnabled
         val readinessAnswer = if (readinessEnabled && program != null && workout == null) {
             local.readinessAnswer
@@ -405,7 +409,7 @@ internal class HomeViewModel(
         } else {
             null
         }
-        val exercises = if (isViewingActiveWorkoutDay && source.activeSession != null) {
+        val runningExercises = if (runningDayId != null && source.activeSession != null) {
             resolveActiveSessionExercises(
                 session = source.activeSession,
                 currentExerciseIndex = hero?.currentExerciseIndex ?: 0,
@@ -415,14 +419,7 @@ internal class HomeViewModel(
                     .orEmpty(),
             )
         } else {
-            selectedDay?.exercises.orEmpty().map { exercise ->
-                resolvePreviewExercise(
-                    exercise = exercise,
-                    program = program,
-                    useLightTargets = useLightTargets,
-                    lighteningMode = selectedLighteningMode,
-                )
-            }
+            null
         }
         val resolvedSheet = resolveSheet(
             localSheet = local.localSheet,
@@ -448,7 +445,7 @@ internal class HomeViewModel(
             runningDayId = runningDayId,
             selectedDayId = manualDayId,
             suggestedDayId = suggestedDayId,
-            selectedDayExercises = exercises,
+            runningDayExercises = runningExercises,
             sheet = resolvedSheet,
             undoBanner = visibleUndo,
         )
