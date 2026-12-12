@@ -25,7 +25,9 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -157,14 +159,18 @@ class RootNavigationTest {
         card.performTouchInput {
             down(center.copy(x = width * 0.8f))
             moveBy(Offset(-width * 0.1f, 0f))
-            moveBy(Offset(-width * 0.25f, 0f))
+            moveBy(Offset(-width * 0.55f, 0f))
         }
         assertTrue(title.getUnclippedBoundsInRoot().left < start)
+        val tabs = hasAnyAncestor(hasTestTag("home-day-chips"))
+        compose.onNode(tabs and hasText("Day 2")).assertIsSelected()
+        title.assertTextEquals("Day 1")
         card.performTouchInput {
-            moveBy(Offset(width * 0.35f, 0f))
+            moveBy(Offset(width * 0.65f, 0f))
             up()
         }
         title.assertTextEquals("Day 1")
+        compose.onNode(tabs and hasText("Day 1")).assertIsSelected()
         assertEquals(start, title.getUnclippedBoundsInRoot().left)
     }
 

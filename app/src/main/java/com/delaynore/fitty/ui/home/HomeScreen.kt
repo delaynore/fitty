@@ -3,6 +3,7 @@ package com.delaynore.fitty.ui.home
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +34,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
@@ -49,6 +51,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -771,7 +775,7 @@ private fun HomeDayTabs(
                 val start = item.offset - layout.viewportStartOffset - inset
                 val end = item.offset + item.size - layout.viewportEndOffset + inset
                 val delta = minOf(start, 0) + maxOf(end, 0)
-                if (delta != 0) dayList.animateScrollBy(delta.toFloat(), tween(420))
+                if (delta != 0) dayList.animateScrollBy(delta.toFloat(), tween(200, easing = LinearOutSlowInEasing))
             }
         }
         LazyRow(
@@ -991,6 +995,8 @@ private fun HomeTrainingDayCard(
     val shape = MaterialTheme.shapes.large
     val day = state.selectedDay
     val currentOnSelectDay by rememberUpdatedState(onSelectDay)
+    val selectedIndex = days.indexOfFirst { it.id == day?.id }
+    var previewIndex by remember(selectedIndex, days) { mutableIntStateOf(selectedIndex) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1000,7 +1006,7 @@ private fun HomeTrainingDayCard(
     ) {
         HomeDayTabs(
             days = days,
-            selectedDayId = day?.id,
+            selectedDayId = days.getOrNull(previewIndex)?.id,
             trainingWeek = state.trainingWeek,
             isLightWeek = state.isLightWeek,
             runningDayId = state.runningDayId,
@@ -1008,22 +1014,27 @@ private fun HomeTrainingDayCard(
         )
         if (day == null) return@Column
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        val selectedIndex = days.indexOfFirst { it.id == day.id }
         val pager = rememberPagerState(initialPage = selectedIndex) { days.size }
         LaunchedEffect(pager, selectedIndex) {
             if (pager.currentPage != selectedIndex) {
-                pager.animateScrollToPage(selectedIndex, animationSpec = tween(360))
+                pager.animateScrollToPage(selectedIndex, animationSpec = tween(180, easing = LinearOutSlowInEasing))
             }
         }
         LaunchedEffect(pager, days, selectedIndex) {
-            snapshotFlow { if (pager.isScrollInProgress) null else pager.settledPage }
+            // Move the tabs with the drag, but commit the workout day only after release.
+            snapshotFlow { pager.currentPage to pager.isScrollInProgress }
                 .drop(1)
-                .collect { index ->
-                    if (index != null && index != selectedIndex) currentOnSelectDay(days[index].id)
+                .collect { (index, scrolling) ->
+                    if (!scrolling || pager.settledPage == selectedIndex) previewIndex = index
+                    if (!scrolling && index != selectedIndex) currentOnSelectDay(days[index].id)
                 }
         }
         HorizontalPager(
             state = pager,
+            flingBehavior = PagerDefaults.flingBehavior(
+                state = pager,
+                snapAnimationSpec = tween(150, easing = LinearOutSlowInEasing),
+            ),
             key = { days[it].id },
             verticalAlignment = Alignment.Top,
             modifier = Modifier
