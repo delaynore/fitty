@@ -11,13 +11,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,12 +41,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ripple
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -243,21 +242,7 @@ private fun HomeContent(
                         }
                         val peek = if (program.days.size > 1) 24.dp else 0.dp
                         val chipWidthLimit = (maxWidth - peek).coerceIn(100.dp, 250.dp).coerceAtMost(maxWidth)
-                        // If a gap lands on the viewport edge, expose part of the preceding chip.
-                        var leadingInset by remember(program.days, maxWidth, LocalDensity.current, trainingWeek) {
-                            mutableStateOf(0.dp)
-                        }
-                        val edgeThreshold = with(LocalDensity.current) { 16.dp.roundToPx() }
-                        LaunchedEffect(dayList, program.days, maxWidth, edgeThreshold, trainingWeek) {
-                            val layout = dayList.layoutInfo
-                            if (!dayList.canScrollBackward && dayList.canScrollForward) {
-                                val nearEdge = layout.visibleItemsInfo.any {
-                                    it.index > 0 && kotlin.math.abs(it.offset + it.size - layout.viewportSize.width) < edgeThreshold
-                                }
-                                leadingInset = if (nearEdge) 32.dp else 0.dp
-                            }
-                        }
-                        LaunchedEffect(dayList, selectedDay?.id, selectedIndex, leadingInset) {
+                        LaunchedEffect(dayList, selectedDay?.id, selectedIndex) {
                             if (selectedIndex < 0) return@LaunchedEffect
                             val layout = dayList.layoutInfo
                             val item = layout.visibleItemsInfo.firstOrNull { it.index == selectedIndex }
@@ -277,7 +262,6 @@ private fun HomeContent(
                                     detectHorizontalDragGestures { _, _ -> }
                                 },
                             state = dayList,
-                            contentPadding = PaddingValues(start = leadingInset),
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         ) {
                             items(program.days, key = { it.id }) { day ->
@@ -850,6 +834,7 @@ private fun HomeDayChip(
         Modifier
     }
 
+    val interactions = remember { MutableInteractionSource() }
     Surface(
         color = containerColor,
         contentColor = contentColor,
@@ -859,6 +844,8 @@ private fun HomeDayChip(
             .widthIn(min = minOf(100.dp, maxWidth), max = maxWidth)
             .selectable(
                 selected = selected,
+                interactionSource = interactions,
+                indication = null,
                 role = Role.Tab,
                 onClick = onClick,
             )
@@ -868,7 +855,9 @@ private fun HomeDayChip(
             .then(dashedModifier),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 6.dp),
+            modifier = Modifier
+                .indication(interactions, ripple())
+                .padding(horizontal = horizontalPadding, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
