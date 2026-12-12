@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
@@ -316,17 +317,19 @@ class HomeScreenTest {
         rule.onNodeWithTag("home-week-toggle-heavy").assertDoesNotExist()
         rule.onNodeWithText("Тренировочный день · 1 осталось").performScrollTo().assertIsDisplayed()
 
-        // Day chip status badges
-        rule.onNodeWithTag("home-day-chips").performScrollTo()
-        rule.onNodeWithText("✓", useUnmergedTree = true).assertIsDisplayed()
-        rule.onNodeWithText("⊘", useUnmergedTree = true).assertIsDisplayed()
+        val days = rule.onNodeWithTag("home-day-chips").performScrollTo()
+        rule.onNodeWithTag("home-day-chip-30").assertIsSelected().assertIsDisplayed()
 
-        // Default selected day is remaining TODO Day 3 with full long name
-        rule.onNodeWithTag("home-day-chip-30").assertIsSelected()
+        // Browsing completed and skipped days preserves the selected TODO day.
+        days.performScrollToIndex(0)
+        rule.onNodeWithText("✓", useUnmergedTree = true).assertIsDisplayed()
+        days.performScrollToIndex(1)
+        rule.onNodeWithText("⊘", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("home-selected-day-title").performScrollTo().assertTextEquals(longDayName).assertIsDisplayed()
         rule.onNodeWithTag("home-start-workout-button").performScrollTo().assertTextEquals("Начать тренировку")
 
         // Select COMPLETED Day A -> CTA becomes "Повторить · День А"
+        days.performScrollToIndex(0)
         rule.onNodeWithTag("home-day-chip-10").performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Выполнен в проходе").performScrollTo().assertIsDisplayed()

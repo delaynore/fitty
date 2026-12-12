@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -232,84 +233,25 @@ private fun HomeContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    val dayList = rememberLazyListState()
-                    val selectedIndex = program.days.indexOfFirst { it.id == selectedDay?.id }
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val chipPadding = when (program.days.size) {
-                            1 -> 45.dp
-                            2 -> 39.dp
-                            3 -> 33.dp
-                            else -> 29.dp
-                        }
-                        val peek = if (program.days.size > 1) 24.dp else 0.dp
-                        val chipWidthLimit = (maxWidth - peek).coerceIn(100.dp, 250.dp).coerceAtMost(maxWidth)
-                        LaunchedEffect(dayList, selectedDay?.id, selectedIndex) {
-                            if (selectedIndex < 0) return@LaunchedEffect
-                            val layout = dayList.layoutInfo
-                            val item = layout.visibleItemsInfo.firstOrNull { it.index == selectedIndex }
-                            when {
-                                item == null -> dayList.scrollToItem(selectedIndex)
-                                item.offset < layout.viewportStartOffset -> dayList.animateScrollBy((item.offset - layout.viewportStartOffset).toFloat())
-                                item.offset + item.size > layout.viewportEndOffset ->
-                                    dayList.animateScrollBy((item.offset + item.size - layout.viewportEndOffset).toFloat())
-                            }
-                        }
-                        LazyRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("home-day-chips")
-                                .pointerInput(Unit) {
-                                    // Keep horizontal gestures in the row even when all days fit.
-                                    detectHorizontalDragGestures { _, _ -> }
-                                },
-                            state = dayList,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        ) {
-                            items(program.days, key = { it.id }) { day ->
-                                HomeDayChip(
-                                    day = day,
-                                    selected = day.id == selectedDay?.id,
-                                    status = trainingWeek?.statusOf(day.id),
-                                    isLightWeek = isLightWeek,
-                                    horizontalPadding = chipPadding,
-                                    maxWidth = chipWidthLimit,
-                                    isRunning = state.runningDayId == day.id,
-                                    onClick = { onSelectDay(day.id) },
-                                )
-                            }
-                        }
-                        if (dayList.canScrollBackward) {
-                            FittyGlyph(
-                                FittyIcon.ChevronRight,
-                                modifier = Modifier.align(Alignment.CenterStart).offset(x = (-18).dp).rotate(180f),
-                                size = 16.dp,
-                            )
-                        }
-                        if (dayList.canScrollForward) {
-                            FittyGlyph(
-                                FittyIcon.ChevronRight,
-                                modifier = Modifier.align(Alignment.CenterEnd).offset(x = 18.dp),
-                                size = 16.dp,
-                            )
-                        }
-                    }
+                    val isPreWorkoutLightened = !hasActiveWorkout && state.selectedLighteningMode != null
+                    HomeTrainingDayCard(
+                        day = selectedDay,
+                        isLightWeek = isLightWeek,
+                        runningDayId = state.runningDayId,
+                        onSelectDay = onSelectDay,
+                        days = program.days,
+                        exercises = state.selectedDayExercises,
+                        trainingWeek = trainingWeek,
+                        dayStatus = state.selectedDayStatus,
+                        hasActiveWorkout = hasActiveWorkout,
+                        isViewingActiveWorkoutDay = state.isViewingActiveWorkoutDay,
+                        isPreWorkoutLightened = isPreWorkoutLightened,
+                        busy = state.busy,
+                        onSkipDayClick = onSkipDayClick,
+                        onRestoreSkippedDay = onRestoreSkippedDay,
+                    )
 
                     if (selectedDay != null) {
-                        val isPreWorkoutLightened = !hasActiveWorkout && state.selectedLighteningMode != null
-                        HomeExercisePreviewCard(
-                            day = selectedDay,
-                            days = program.days,
-                            exercises = state.selectedDayExercises,
-                            trainingWeek = trainingWeek,
-                            dayStatus = state.selectedDayStatus,
-                            hasActiveWorkout = hasActiveWorkout,
-                            isViewingActiveWorkoutDay = state.isViewingActiveWorkoutDay,
-                            isPreWorkoutLightened = isPreWorkoutLightened,
-                            busy = state.busy,
-                            onSkipDayClick = onSkipDayClick,
-                            onRestoreSkippedDay = onRestoreSkippedDay,
-                        )
-
                         if (!hasActiveWorkout) {
                             val ctaLabel = homeStartCtaLabel(
                                 alternatingWeeks = program.alternatingWeeks,
@@ -797,6 +739,83 @@ private fun TrainingWeekProgressDot(
 }
 
 @Composable
+private fun HomeDayTabs(
+    days: List<TrainingDay>,
+    selectedDayId: Long?,
+    trainingWeek: HomeTrainingWeekUi?,
+    isLightWeek: Boolean,
+    runningDayId: Long?,
+    onSelectDay: (Long) -> Unit,
+) {
+    val dayList = rememberLazyListState()
+    val selectedIndex = days.indexOfFirst { it.id == selectedDayId }
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+    ) {
+        val chipPadding = when (days.size) {
+            1 -> 45.dp
+            2 -> 39.dp
+            3 -> 33.dp
+            else -> 29.dp
+        }
+        val peek = if (days.size > 1) 24.dp else 0.dp
+        val chipWidthLimit = (maxWidth - peek).coerceIn(100.dp, 250.dp).coerceAtMost(maxWidth)
+        LaunchedEffect(dayList, selectedDayId, selectedIndex) {
+            if (selectedIndex < 0) return@LaunchedEffect
+            val layout = dayList.layoutInfo
+            val item = layout.visibleItemsInfo.firstOrNull { it.index == selectedIndex }
+            when {
+                item == null -> dayList.scrollToItem(selectedIndex)
+                item.offset < layout.viewportStartOffset -> dayList.animateScrollBy((item.offset - layout.viewportStartOffset).toFloat())
+                item.offset + item.size > layout.viewportEndOffset ->
+                    dayList.animateScrollBy((item.offset + item.size - layout.viewportEndOffset).toFloat())
+            }
+        }
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("home-day-chips")
+                .pointerInput(Unit) {
+                    // Keep horizontal gestures in the row even when all days fit.
+                    detectHorizontalDragGestures { _, _ -> }
+                },
+            state = dayList,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        ) {
+            items(days, key = { it.id }) { day ->
+                HomeDayChip(
+                    day = day,
+                    selected = day.id == selectedDayId,
+                    status = trainingWeek?.statusOf(day.id),
+                    isLightWeek = isLightWeek,
+                    horizontalPadding = chipPadding,
+                    maxWidth = chipWidthLimit,
+                    isRunning = runningDayId == day.id,
+                    onClick = { onSelectDay(day.id) },
+                )
+            }
+        }
+        if (dayList.canScrollBackward) {
+            FittyGlyph(
+                FittyIcon.ChevronRight,
+                modifier = Modifier.align(Alignment.CenterStart).offset(x = (-16).dp).rotate(180f),
+                size = 16.dp,
+            )
+        }
+        if (dayList.canScrollForward) {
+            FittyGlyph(
+                FittyIcon.ChevronRight,
+                modifier = Modifier.align(Alignment.CenterEnd).offset(x = 16.dp),
+                size = 16.dp,
+            )
+        }
+    }
+}
+
+@Composable
 private fun HomeDayChip(
     day: TrainingDay,
     selected: Boolean,
@@ -951,8 +970,11 @@ private fun DayChipStatusBadge(
 }
 
 @Composable
-private fun HomeExercisePreviewCard(
-    day: TrainingDay,
+private fun HomeTrainingDayCard(
+    day: TrainingDay?,
+    isLightWeek: Boolean,
+    runningDayId: Long?,
+    onSelectDay: (Long) -> Unit,
     days: List<TrainingDay>,
     exercises: List<HomeExercisePreview>,
     trainingWeek: HomeTrainingWeekUi?,
@@ -964,10 +986,23 @@ private fun HomeExercisePreviewCard(
     onSkipDayClick: () -> Unit,
     onRestoreSkippedDay: () -> Unit,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.large,
+    val shape = MaterialTheme.shapes.large
+    Column(
+        modifier = Modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
     ) {
+        HomeDayTabs(
+            days = days,
+            selectedDayId = day?.id,
+            trainingWeek = trainingWeek,
+            isLightWeek = isLightWeek,
+            runningDayId = runningDayId,
+            onSelectDay = onSelectDay,
+        )
+        if (day == null) return@Column
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(
             modifier = Modifier
                 .fillMaxWidth()

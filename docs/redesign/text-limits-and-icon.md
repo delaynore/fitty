@@ -24,6 +24,6 @@
 
 ## Home training-day chips
 
-Center the row when it fits. Use oval chips with centered `13 sp` text, a `32 dp` visible height at normal font scale, and at least a `48 dp` touch target. Size each chip to its name with horizontal padding per side of `45/39/33/29 dp` for one, two, three, or four or more days. Keep widths between `100 dp` and `250 dp` within the available space.
+Place the chips in the header of the outlined exercise card. Separate the scrollable header from the selected day with a thin divider. Center the row when it fits. Use oval chips with centered `13 sp` text, a `32 dp` visible height at normal font scale, and at least a `48 dp` touch target. Size each chip to its name with horizontal padding per side of `45/39/33/29 dp` for one, two, three, or four or more days. Keep widths between `100 dp` and `250 dp` within the available space.
 
 Show a small chevron in each side margin where more days are available. Keep neighboring chips visible when capping long names. Scrolling preserves selection. Bring a newly selected chip fully into view and fill it with the selection color. Mark completed days with a check and the running day with a dot. Keep the full name accessible and let it wrap in the exercise card heading.
