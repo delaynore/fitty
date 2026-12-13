@@ -158,6 +158,7 @@ internal fun WorkoutSetList(
     savedPosition: Int?,
     saving: Boolean,
     distanceUnit: DistanceUnit,
+    durationMode: DurationEntryMode = DurationEntryMode.Auto,
     sessionDurationTargetSeconds: Int?,
     suggestionFor: (Int) -> SetInput?,
     restGuardActive: Boolean,
@@ -174,6 +175,7 @@ internal fun WorkoutSetList(
     onCancelInput: (Int) -> Unit = {},
     onCancelLoggedSet: (Int) -> Unit = {},
     onSetDistanceUnit: (DistanceUnit) -> Unit,
+    onSelectDurationMode: (DurationEntryMode) -> Unit = {},
     onQuickAdjustMeasure: (Int, Double) -> Unit,
     onLogSet: (Int) -> Unit,
     onOpenSetEditor: (Int, LoggedSet) -> Unit,
@@ -181,7 +183,6 @@ internal fun WorkoutSetList(
     modifier: Modifier = Modifier,
 ) {
     val isSingleMeasureTable = !exercise.type.hasWeightField
-    var durationMode by rememberSaveable(exercise.id) { mutableStateOf(DurationEntryMode.Auto) }
     val compactScreen = LocalConfiguration.current.screenWidthDp < 380
     val metrics = remember(isSingleMeasureTable, compactScreen) {
         setTableMetricsFor(isSingleMeasureTable, compactScreen)
@@ -234,7 +235,7 @@ internal fun WorkoutSetList(
                 enabled = !saving,
                 onSelect = { nextMode ->
                     focus.clearFocus()
-                    durationMode = nextMode
+                    onSelectDurationMode(nextMode)
                 },
             )
         }

@@ -154,6 +154,7 @@ internal data class WorkoutUiState(
     val restAutoStart: Boolean = true,
     val oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
     val loadPromptsEnabled: Boolean = true,
+    val durationManualMode: Boolean = false,
     val sessionDurationTargets: Map<Long, Int?> = emptyMap(),
     val distanceUnitsByExercise: Map<Long, DistanceUnit> = emptyMap(),
     val firstSetSuggestions: Map<Long, SetResult> = emptyMap(),
@@ -301,6 +302,7 @@ internal class ActiveWorkoutState(
             restAutoStart = preferencesStore.preferences.value.restAutoStart,
             oneRmFormula = preferencesStore.preferences.value.oneRmFormula,
             loadPromptsEnabled = preferencesStore.preferences.value.loadPromptsEnabled,
+            durationManualMode = preferencesStore.preferences.value.durationManualMode,
         ),
     )
     val uiState = state.asStateFlow()
@@ -329,6 +331,7 @@ internal class ActiveWorkoutState(
                         restAutoStart = prefs.restAutoStart,
                         oneRmFormula = prefs.oneRmFormula,
                         loadPromptsEnabled = prefs.loadPromptsEnabled,
+                        durationManualMode = prefs.durationManualMode,
                     )
                 }
             }
@@ -359,6 +362,7 @@ internal class ActiveWorkoutState(
             restAutoStart = prefs.restAutoStart,
             oneRmFormula = prefs.oneRmFormula,
             loadPromptsEnabled = prefs.loadPromptsEnabled,
+            durationManualMode = prefs.durationManualMode,
             sessionDurationTargets = restoredSession?.durationTargets.orEmpty(),
             setTimer = timer,
         )
@@ -1604,8 +1608,13 @@ internal class ActiveWorkoutState(
                 restAutoStart = prefs.restAutoStart,
                 oneRmFormula = prefs.oneRmFormula,
                 loadPromptsEnabled = prefs.loadPromptsEnabled,
+                durationManualMode = prefs.durationManualMode,
             )
         }
+    }
+
+    fun setDurationManualMode(manual: Boolean) {
+        preferencesStore.update { it.copy(durationManualMode = manual) }
     }
 
     fun resetScreenState() {

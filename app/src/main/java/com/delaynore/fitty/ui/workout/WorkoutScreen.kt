@@ -106,6 +106,7 @@ private class WorkoutCallbacks(
     val onRevertReplacement: (Long) -> Unit,
     val onSetLighteningMode: (SessionLighteningMode?) -> Unit,
     val onDismissProgressionPrompt: (Long) -> Unit,
+    val onSetDurationManualMode: (Boolean) -> Unit = {},
     val calibration: WorkoutCalibrationCallbacks,
 )
 
@@ -214,6 +215,7 @@ internal fun WorkoutScreen(
         onRevertReplacement = activeWorkout::revertExercise,
         onSetLighteningMode = { mode -> activeWorkout.setLighteningMode(id, mode) },
         onDismissProgressionPrompt = activeWorkout::dismissProgressionPrompt,
+        onSetDurationManualMode = activeWorkout::setDurationManualMode,
         calibration = WorkoutCalibrationCallbacks(
             onOpen = activeWorkout::openCalibration,
             onClose = activeWorkout::closeCalibration,
@@ -371,6 +373,7 @@ private fun WorkoutContent(
                             savedPosition = uiState.savedPosition,
                             saving = uiState.saving,
                             distanceUnit = distanceUnit,
+                            durationMode = if (uiState.durationManualMode) DurationEntryMode.Manual else DurationEntryMode.Auto,
                             sessionDurationTargetSeconds = sessionDurationTargetSeconds,
                             suggestionFor = { position -> uiState.suggestionFor(exercise, position) },
                             restGuardActive = remainingRestMillisValue > 0L &&
@@ -391,6 +394,9 @@ private fun WorkoutContent(
                             onCancelInput = { position -> callbacks.onClearDraftInput(exercise, position) },
                             onCancelLoggedSet = { position -> callbacks.onClearLoggedSet(exercise, position) },
                             onSetDistanceUnit = { unit -> callbacks.onSetDistanceUnit(exercise, unit) },
+                            onSelectDurationMode = { mode ->
+                                callbacks.onSetDurationManualMode(mode == DurationEntryMode.Manual)
+                            },
                             onQuickAdjustMeasure = { position, delta -> callbacks.onQuickAdjustMeasure(exercise, position, delta) },
                             onLogSet = { callbacks.onLogSet(exercise, it) },
                             onOpenSetEditor = { number, set -> callbacks.onOpenSetEditor(exercise, number, set) },
