@@ -283,9 +283,15 @@ internal fun WorkoutSetList(
             val number = index + 1
             val loggedSet = logged[position]
             val canSwipeCancelLogged = loggedSet != null
+            val rowKind = when {
+                loggedSet != null -> 0
+                position == activePosition -> 1
+                else -> 2
+            }
             SwipeToRevealDelete(
                 description = "Удалить подход $number",
                 modifier = Modifier
+                    .animateItem()
                     .testTag("workout-set-row-$number")
                     .animateContentSize(animationSpec = tween(220, easing = FastOutSlowInEasing)),
                 endAction = if (canSwipeCancelLogged) {
@@ -307,56 +313,66 @@ internal fun WorkoutSetList(
                     onDeleteRow(position, number, loggedSet != null)
                 },
             ) {
-                if (loggedSet == null) {
-                    val active = position == activePosition
-                    val measuring = timer?.let { it.matches(exercise) && it.position == position } == true
-                    val rowSuggestion = if (active) suggestionFor(position) else null
-                    val armedForRow = restGuardArmed != null && restGuardArmed.position == position
-                    if (active) {
-                        val resetVersion = rows.resetVersions[position]
-                        key(resetVersion) {
-                            DraftSetRow(
+                Crossfade(
+                    targetState = rowKind,
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    label = "set-row-state-$position",
+                ) { kind ->
+                    when (kind) {
+                        0 -> {
+                            val currentLogged = loggedSet
+                            if (currentLogged != null) {
+                                LoggedSetRow(
+                                    number = number,
+                                    set = currentLogged,
+                                    effectiveGoal = effectiveTarget.goal,
+                                    distanceUnit = distanceUnit,
+                                    singleMeasureCentered = isSingleMeasureTable,
+                                    metrics = metrics,
+                                ) {
+                                    focus.clearFocus()
+                                    onOpenSetEditor(number, currentLogged)
+                                }
+                            }
+                        }
+                        1 -> {
+                            val measuring = timer?.let { it.matches(exercise) && it.position == position } == true
+                            val rowSuggestion = suggestionFor(position)
+                            val armedForRow = restGuardArmed != null && restGuardArmed.position == position
+                            val resetVersion = rows.resetVersions[position]
+                            key(resetVersion) {
+                                DraftSetRow(
+                                    number = number,
+                                    input = (rows.inputs[position] ?: SetInput(exercise.type, distanceUnit = distanceUnit))
+                                        .copy(distanceUnit = distanceUnit),
+                                    resetKey = resetVersion,
+                                    suggestion = rowSuggestion,
+                                    enabled = !measuring && !saving,
+                                    restGuardActive = restGuardActive,
+                                    restGuardArmed = armedForRow,
+                                    restGuardArmedKey = restGuardArmed?.armedAtMillis,
+                                    remainingRestMillis = remainingRestMillis,
+                                    distanceUnit = distanceUnit,
+                                    metrics = metrics,
+                                    onInput = { field, text -> onChangeDraft(position, field, text) },
+                                    onQuickAdjust = { delta -> onQuickAdjustMeasure(position, delta) },
+                                    onCancelInput = {
+                                        focus.clearFocus()
+                                        onCancelInput(position)
+                                    },
+                                    onLog = { onLogSet(position) },
+                                )
+                            }
+                        }
+                        else -> {
+                            FutureSetRow(
                                 number = number,
-                                input = (rows.inputs[position] ?: SetInput(exercise.type, distanceUnit = distanceUnit))
-                                    .copy(distanceUnit = distanceUnit),
-                                resetKey = resetVersion,
-                                suggestion = rowSuggestion,
-                                enabled = !measuring && !saving,
-                                restGuardActive = restGuardActive,
-                                restGuardArmed = armedForRow,
-                                restGuardArmedKey = restGuardArmed?.armedAtMillis,
-                                remainingRestMillis = remainingRestMillis,
+                                exercise = exercise,
+                                effectiveGoal = effectiveTarget.goal,
                                 distanceUnit = distanceUnit,
                                 metrics = metrics,
-                                onInput = { field, text -> onChangeDraft(position, field, text) },
-                                onQuickAdjust = { delta -> onQuickAdjustMeasure(position, delta) },
-                                onCancelInput = {
-                                    focus.clearFocus()
-                                    onCancelInput(position)
-                                },
-                                onLog = { onLogSet(position) },
                             )
                         }
-                    } else {
-                        FutureSetRow(
-                            number = number,
-                            exercise = exercise,
-                            effectiveGoal = effectiveTarget.goal,
-                            distanceUnit = distanceUnit,
-                            metrics = metrics,
-                        )
-                    }
-                } else {
-                    LoggedSetRow(
-                        number = number,
-                        set = loggedSet,
-                        effectiveGoal = effectiveTarget.goal,
-                        distanceUnit = distanceUnit,
-                        singleMeasureCentered = isSingleMeasureTable,
-                        metrics = metrics,
-                    ) {
-                        focus.clearFocus()
-                        onOpenSetEditor(number, loggedSet)
                     }
                 }
             }
