@@ -3,6 +3,7 @@ package com.delaynore.fitty.ui.workout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -284,7 +285,9 @@ internal fun WorkoutSetList(
             val canSwipeCancelLogged = loggedSet != null
             SwipeToRevealDelete(
                 description = "Удалить подход $number",
-                modifier = Modifier.testTag("workout-set-row-$number"),
+                modifier = Modifier
+                    .testTag("workout-set-row-$number")
+                    .animateContentSize(animationSpec = tween(220, easing = FastOutSlowInEasing)),
                 endAction = if (canSwipeCancelLogged) {
                     SwipeAction(
                         label = "Отменить ввод",
@@ -539,7 +542,7 @@ private fun FutureSetRow(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(0.5f)
-            .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 2.dp, bottom = 2.dp),
+            .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
     ) {
@@ -1132,7 +1135,7 @@ private fun LoggedSetRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = 56.dp)
                 .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
