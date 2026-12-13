@@ -12,6 +12,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
@@ -262,6 +265,167 @@ class WorkoutDurationManualUiTest {
             compose.waitForIdle()
             compose.onNodeWithTag("workout-duration-dial").assertIsDisplayed()
             compose.onNodeWithTag("workout-logged-duration-2").assertIsDisplayed()
+        } finally {
+            scope.cancel()
+        }
+        }
+    }
+
+    @Test
+    fun manualModeSwipeLeftRevealsCancelInputAndOnlyClearsAfterTap() {
+        runBlocking {
+        val workouts = FakeWorkoutsRepository(mapOf(10L to durationTemplate()))
+        val sessionId = requireNotNull(workouts.startWorkout(10L))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val state = newActiveWorkoutState(workouts, scope, now = { 10_000L }, restAutoStart = false)
+            state.open(sessionId)
+            val ex = state.uiState.value.session!!.exercises.single()
+            workouts.logSet(sessionId, ex, LoggedSet(1, SetResult.Duration(60)))
+            workouts.logSet(sessionId, ex, LoggedSet(2, SetResult.Duration(70)))
+            workouts.logSet(sessionId, ex, LoggedSet(3, SetResult.Duration(80)))
+
+            compose.setContent {
+                FittyTheme {
+                    WorkoutScreen(
+                        id = sessionId,
+                        activeWorkout = state,
+                        onBack = {},
+                        onFinished = {},
+                    )
+                }
+            }
+            compose.waitForIdle()
+
+            compose.onNodeWithTag("workout-duration-mode-manual").performClick()
+            compose.waitForIdle()
+
+            // Swipe left on logged set #2 -> reveals "Отменить ввод", result remains until tapped
+            compose.onNodeWithTag("workout-set-row-2").performTouchInput { swipeLeft() }
+            compose.waitForIdle()
+
+            compose.onNodeWithContentDescription("Отменить ввод подхода 2").assertIsDisplayed()
+            compose.onNodeWithText("1:10").assertIsDisplayed()
+            assertEquals(3, state.uiState.value.session!!.exercises.single().sets.size)
+
+            // Tap "Отменить ввод" -> #2 returns to draft input, #3 keeps its number and result
+            compose.onNodeWithContentDescription("Отменить ввод подхода 2").performClick()
+            compose.waitForIdle()
+
+            val updated = state.uiState.value.session!!.exercises.single()
+            assertEquals(listOf(1, 3), updated.sets.map { it.position }.sorted())
+            assertEquals(SetResult.Duration(80), updated.sets.first { it.position == 3 }.result)
+            compose.onNodeWithTag("workout-duration-2").assertIsDisplayed()
+            compose.onNodeWithText("1:20").assertIsDisplayed()
+        } finally {
+            scope.cancel()
+        }
+        }
+    }
+
+    @Test
+    fun manualModeSwipeRightRevealsDeleteAndOnlyRemovesAfterTap() {
+        runBlocking {
+        val workouts = FakeWorkoutsRepository(mapOf(10L to durationTemplate()))
+        val sessionId = requireNotNull(workouts.startWorkout(10L))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val state = newActiveWorkoutState(workouts, scope, now = { 10_000L }, restAutoStart = false)
+            state.open(sessionId)
+            val ex = state.uiState.value.session!!.exercises.single()
+            workouts.logSet(sessionId, ex, LoggedSet(1, SetResult.Duration(60)))
+            workouts.logSet(sessionId, ex, LoggedSet(2, SetResult.Duration(70)))
+            workouts.logSet(sessionId, ex, LoggedSet(3, SetResult.Duration(80)))
+
+            compose.setContent {
+                FittyTheme {
+                    WorkoutScreen(
+                        id = sessionId,
+                        activeWorkout = state,
+                        onBack = {},
+                        onFinished = {},
+                    )
+                }
+            }
+            compose.waitForIdle()
+
+            compose.onNodeWithTag("workout-duration-mode-manual").performClick()
+            compose.waitForIdle()
+
+            // Swipe right on logged set #2 -> reveals "Удалить", result remains until tapped
+            compose.onNodeWithTag("workout-set-row-2").performTouchInput { swipeRight() }
+            compose.waitForIdle()
+
+            compose.onNodeWithContentDescription("Удалить подход 2").assertIsDisplayed()
+            compose.onNodeWithText("1:10").assertIsDisplayed()
+            assertEquals(3, state.uiState.value.session!!.exercises.single().sets.size)
+
+            // Tap "Удалить" -> row #2 disappears
+            compose.onNodeWithContentDescription("Удалить подход 2").performClick()
+            compose.waitForIdle()
+
+            val updated = state.uiState.value.session!!.exercises.single()
+            assertEquals(
+                listOf(SetResult.Duration(60), SetResult.Duration(80)),
+                updated.sets.sortedBy { it.position }.map { it.result },
+            )
+            compose.onNodeWithText("1:10").assertDoesNotExist()
+            compose.onNodeWithText("1:20").assertIsDisplayed()
+        } finally {
+            scope.cancel()
+        }
+        }
+    }
+
+    @Test
+    fun tapLoggedSetOpensEditorWithBothActionsAndAutoModeChipSwipeScrollsList() {
+        runBlocking {
+        val workouts = FakeWorkoutsRepository(mapOf(10L to durationTemplate()))
+        val sessionId = requireNotNull(workouts.startWorkout(10L))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val state = newActiveWorkoutState(workouts, scope, now = { 10_000L }, restAutoStart = false)
+            state.open(sessionId)
+            val ex = state.uiState.value.session!!.exercises.single()
+            for (pos in 1..6) {
+                workouts.logSet(sessionId, ex, LoggedSet(pos, SetResult.Duration(50 + pos * 10)))
+            }
+
+            compose.setContent {
+                FittyTheme {
+                    WorkoutScreen(
+                        id = sessionId,
+                        activeWorkout = state,
+                        onBack = {},
+                        onFinished = {},
+                    )
+                }
+            }
+            compose.waitForIdle()
+
+            // Manual mode: tap on logged set #2 opens editor with both actions
+            compose.onNodeWithTag("workout-duration-mode-manual").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Изменить подход 2").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("workout-edit-cancel-input").assertIsDisplayed()
+            compose.onNodeWithText("Удалить подход").assertIsDisplayed()
+            state.closeSetEditor()
+            compose.waitForIdle()
+
+            // Auto mode: horizontal swipe on chips scrolls the list without triggering actions
+            compose.onNodeWithTag("workout-duration-mode-auto").performClick()
+            compose.waitForIdle()
+            val chip1Before = compose.onNodeWithTag("workout-logged-duration-1").getUnclippedBoundsInRoot()
+            compose.onNodeWithTag("workout-logged-duration-2").performTouchInput { swipeLeft() }
+            compose.waitForIdle()
+            val chip1After = compose.onNodeWithTag("workout-logged-duration-1").getUnclippedBoundsInRoot()
+
+            assertTrue(
+                "Expected chip #1 to scroll left (before=${chip1Before.left}, after=${chip1After.left})",
+                chip1After.left < chip1Before.left,
+            )
+            assertEquals(6, state.uiState.value.session!!.exercises.single().sets.size)
         } finally {
             scope.cancel()
         }

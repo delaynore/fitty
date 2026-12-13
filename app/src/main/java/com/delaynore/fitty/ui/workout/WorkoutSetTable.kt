@@ -169,6 +169,7 @@ internal fun WorkoutSetList(
     onDeleteRow: (Int, Int, Boolean) -> Unit,
     onChangeDraft: (Int, SetInputField, String) -> Unit,
     onCancelInput: (Int) -> Unit = {},
+    onCancelLoggedSet: (Int) -> Unit = {},
     onSetDistanceUnit: (DistanceUnit) -> Unit,
     onQuickAdjustMeasure: (Int, Double) -> Unit,
     onLogSet: (Int) -> Unit,
@@ -265,9 +266,21 @@ internal fun WorkoutSetList(
             val position = rowPosition(index, removedPositions)
             val number = index + 1
             val loggedSet = logged[position]
+            val canSwipeCancelLogged = exercise.type == ExerciseType.DURATION && loggedSet != null
             SwipeToRevealDelete(
                 description = "Удалить подход $number",
                 modifier = Modifier.testTag("workout-set-row-$number"),
+                endActionLabel = if (canSwipeCancelLogged) "Отменить ввод" else null,
+                endActionDescription = if (canSwipeCancelLogged) "Отменить ввод подхода $number" else null,
+                onEndAction = if (canSwipeCancelLogged) {
+                    {
+                        focus.clearFocus()
+                        onClearFocusRequest()
+                        onCancelLoggedSet(position)
+                    }
+                } else {
+                    null
+                },
                 onDelete = {
                     focus.clearFocus()
                     onClearFocusRequest()

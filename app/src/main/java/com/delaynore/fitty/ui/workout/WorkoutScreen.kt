@@ -386,6 +386,7 @@ private fun WorkoutContent(
                             onDeleteRow = { position, number, logged -> callbacks.onDeleteRow(exercise, position, number, logged) },
                             onChangeDraft = { position, field, text -> callbacks.onChangeDraft(exercise, position, field, text) },
                             onCancelInput = { position -> callbacks.onClearDraftInput(exercise, position) },
+                            onCancelLoggedSet = { position -> callbacks.onClearLoggedSet(exercise, position) },
                             onSetDistanceUnit = { unit -> callbacks.onSetDistanceUnit(exercise, unit) },
                             onQuickAdjustMeasure = { position, delta -> callbacks.onQuickAdjustMeasure(exercise, position, delta) },
                             onLogSet = { callbacks.onLogSet(exercise, it) },
