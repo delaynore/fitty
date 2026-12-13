@@ -1,25 +1,24 @@
 package com.delaynore.fitty.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -33,9 +32,10 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal data class SwipeAction(
@@ -58,52 +58,71 @@ internal fun SwipeToRevealDelete(
     val revealPx = with(density) { revealWidth.toPx() }
     val endRevealPx = with(density) { endRevealWidth.toPx() }
     val hasEndAction = endAction != null
-    var offsetPx by remember { mutableFloatStateOf(0f) }
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val settleSpec = remember { tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing) }
     LaunchedEffect(hasEndAction) {
-        if (!hasEndAction && offsetPx < 0f) offsetPx = 0f
+        if (!hasEndAction && offset.value < 0f) {
+            offset.animateTo(0f, settleSpec)
+        }
     }
     Box(modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)) {
-        if (offsetPx > 0f) {
+        val currentOffset = offset.value
+        if (currentOffset > 0f) {
+            val revealProgress = (currentOffset / revealPx).coerceIn(0f, 1f)
             Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterStart) {
                 DeleteIconButton(
                     description = description,
                     onClick = {
-                        offsetPx = 0f
-                        onDelete()
+                        scope.launch {
+                            offset.animateTo(0f, settleSpec)
+                            onDelete()
+                        }
                     },
-                    modifier = Modifier.width(revealWidth),
+                    modifier = Modifier
+                        .width(revealWidth)
+                        .alpha(revealProgress),
                 )
             }
         }
-        if (endAction != null && offsetPx < 0f) {
+        if (endAction != null && currentOffset < 0f) {
+            val revealProgress = (abs(currentOffset) / endRevealPx).coerceIn(0f, 1f)
             Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
                 UndoIconButton(
                     description = endAction.contentDescription,
                     onClick = {
-                        offsetPx = 0f
-                        endAction.onClick()
+                        scope.launch {
+                            offset.animateTo(0f, settleSpec)
+                            endAction.onClick()
+                        }
                     },
-                    modifier = Modifier.width(endRevealWidth),
+                    modifier = Modifier
+                        .width(endRevealWidth)
+                        .alpha(revealProgress),
                 )
             }
         }
         Box(
             Modifier.fillMaxWidth()
-                .offset { IntOffset(offsetPx.roundToInt(), 0) }
+                .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .semantics {
                     customActions = buildList {
                         add(
                             CustomAccessibilityAction(description) {
-                                offsetPx = 0f
-                                onDelete()
+                                scope.launch {
+                                    offset.animateTo(0f, settleSpec)
+                                    onDelete()
+                                }
                                 true
                             },
                         )
                         if (endAction != null) {
                             add(
                                 CustomAccessibilityAction(endAction.contentDescription) {
-                                    offsetPx = 0f
-                                    endAction.onClick()
+                                    scope.launch {
+                                        offset.animateTo(0f, settleSpec)
+                                        endAction.onClick()
+                                    }
                                     true
                                 },
                             )
@@ -114,16 +133,20 @@ internal fun SwipeToRevealDelete(
                     val minOffset = if (hasEndAction) -endRevealPx else 0f
                     detectHorizontalDragGestures(
                         onDragEnd = {
-                            offsetPx = when {
-                                offsetPx >= revealPx / 2f -> revealPx
-                                hasEndAction && offsetPx <= -endRevealPx / 2f -> -endRevealPx
+                            val target = when {
+                                offset.value >= revealPx / 2f -> revealPx
+                                hasEndAction && offset.value <= -endRevealPx / 2f -> -endRevealPx
                                 else -> 0f
                             }
+                            scope.launch { offset.animateTo(target, settleSpec) }
                         },
-                        onDragCancel = { offsetPx = 0f },
+                        onDragCancel = {
+                            scope.launch { offset.animateTo(0f, settleSpec) }
+                        },
                     ) { change, delta ->
                         change.consume()
-                        offsetPx = (offsetPx + delta).coerceIn(minOffset, revealPx)
+                        val next = (offset.value + delta).coerceIn(minOffset, revealPx)
+                        scope.launch { offset.snapTo(next) }
                     }
                 },
         ) { content() }
