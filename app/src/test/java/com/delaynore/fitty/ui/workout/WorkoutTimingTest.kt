@@ -573,7 +573,7 @@ class WorkoutTimingTest {
     }
 
     @Test
-    fun manualDurationLoggingBypassesSoftRestGuardWhileRestTimerRuns() = runTest {
+    fun manualDurationLoggingUsesSoftRestGuardWhileRestTimerRuns() = runTest {
         val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restDefaultSeconds = 90, restAutoStart = true))
         val (workout, id) = openWorkout(exerciseType = ExerciseType.DURATION, preferencesStore = prefs)
         val plank = workout.exercise()
@@ -584,9 +584,14 @@ class WorkoutTimingTest {
         assertEquals(1, workout.exercise().sets.size)
         assertTrue(workout.isRestGuardActiveFor(plank.id))
 
-        // Manual Duration entry must log in 1 tap even while rest timer runs on the same exercise
+        // Manual Duration entry uses the same two-tap soft rest guard while rest timer runs on the same exercise
         val updatedPlank = workout.exercise()
         workout.changeDraft(updatedPlank, 2, SetInputField.Measure, "35")
+        workout.logSet(id, updatedPlank, 2)
+        runCurrent()
+        assertEquals(2, workout.uiState.value.restGuardArmed?.position)
+        assertEquals(listOf(SetResult.Duration(30)), workout.exercise().sets.map { it.result })
+
         workout.logSet(id, updatedPlank, 2)
         runCurrent()
         assertNull(workout.uiState.value.restGuardArmed)

@@ -176,7 +176,10 @@ internal fun WorkoutSetList(
     onAddSetRow: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isSingleMeasureTable = exercise.type == ExerciseType.DISTANCE || exercise.type == ExerciseType.REPS
+    val isSingleMeasureTable = exercise.type == ExerciseType.DISTANCE ||
+        exercise.type == ExerciseType.REPS ||
+        exercise.type == ExerciseType.DURATION
+    var durationMode by remember(exercise.id) { mutableStateOf(DurationEntryMode.Auto) }
     val compactScreen = LocalConfiguration.current.screenWidthDp < 380
     val metrics = remember(isSingleMeasureTable, compactScreen) {
         setTableMetricsFor(isSingleMeasureTable, compactScreen)
@@ -215,20 +218,15 @@ internal fun WorkoutSetList(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
         )
     }
-    if (exercise.type == ExerciseType.DURATION) {
+    if (exercise.type == ExerciseType.DURATION && durationMode == DurationEntryMode.Auto) {
         val durationActivePosition = activePosition
             ?: if (exercise.sets.isEmpty() && lastPosition < Int.MAX_VALUE) lastPosition + 1 else null
-        val manualPosition = durationActivePosition
-        val manualInput = manualPosition?.let { rows.inputs[it] } ?: SetInput(ExerciseType.DURATION)
-        val manualResetKey = manualPosition?.let { rows.resetVersions[it] }
         DurationExerciseWorkspace(
             exercise = exercise,
             plannedGoal = effectiveTarget.goal,
             timer = timer,
             sessionTargetSeconds = sessionDurationTargetSeconds,
             activePosition = durationActivePosition,
-            manualInput = manualInput,
-            manualResetKey = manualResetKey,
             saving = saving,
             nowMillis = setTimerNowMillis,
             onStepSessionTarget = onStepSessionDurationTarget,
@@ -241,16 +239,9 @@ internal fun WorkoutSetList(
                 focus.clearFocus()
                 onOpenSetEditor(number, set)
             },
-            onManualInputChange = { field, text ->
-                if (manualPosition != null) onChangeDraft(manualPosition, field, text)
-            },
-            onCancelManualInput = { pos ->
+            onSelectMode = { nextMode ->
                 focus.clearFocus()
-                onCancelInput(pos)
-            },
-            onLogManualSet = { pos ->
-                focus.clearFocus()
-                onLogSet(pos)
+                durationMode = nextMode
             },
             onAddExtraSet = { onAddSetRow(lastPosition) },
             modifier = modifier,
@@ -355,6 +346,26 @@ internal fun WorkoutSetList(
                 }
             }
         }
+        if (exercise.type == ExerciseType.DURATION) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DurationModeToggle(
+                        mode = DurationEntryMode.Manual,
+                        manualEnabled = true,
+                        enabled = !saving,
+                        onSelect = { nextMode ->
+                            focus.clearFocus()
+                            durationMode = nextMode
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -407,6 +418,7 @@ private fun SetHeadings(
                     text = when (type) {
                         ExerciseType.DISTANCE -> "Дистанция"
                         ExerciseType.REPS -> "Повторения"
+                        ExerciseType.DURATION -> "Время, с"
                         else -> type.measureLabel
                     },
                     modifier = Modifier.weight(1f),
@@ -480,7 +492,9 @@ private fun FutureSetRow(
     distanceUnit: DistanceUnit,
     metrics: SetTableMetrics,
 ) {
-    val isSingleMeasure = exercise.type == ExerciseType.DISTANCE || exercise.type == ExerciseType.REPS
+    val isSingleMeasure = exercise.type == ExerciseType.DISTANCE ||
+        exercise.type == ExerciseType.REPS ||
+        exercise.type == ExerciseType.DURATION
     val slotShape = MaterialTheme.shapes.small
     Row(
         modifier = Modifier
@@ -501,6 +515,7 @@ private fun FutureSetRow(
                     val max = goal.maxRepetitions
                     if (max != null && max > min) "$min–$max повт." else "$min повт."
                 }
+                is ExerciseGoal.Duration -> formatMinSec(goal.seconds)
                 else -> "—"
             }
             Box(
@@ -561,7 +576,9 @@ private fun DraftSetRow(
     onCancelInput: () -> Unit = {},
     onLog: () -> Unit,
 ) {
-    val isSingleMeasure = input.type == ExerciseType.DISTANCE || input.type == ExerciseType.REPS
+    val isSingleMeasure = input.type == ExerciseType.DISTANCE ||
+        input.type == ExerciseType.REPS ||
+        input.type == ExerciseType.DURATION
     val hasManualEdit = input.weight.isNotBlank() || input.measure.isNotBlank()
     val hasUntouchedSuggestion = suggestion != null && !hasManualEdit
 
@@ -621,7 +638,11 @@ private fun DraftSetRow(
                     value = input.measure,
                     resetKey = resetKey,
                     placeholderText = suggestion?.measure.orEmpty(),
-                    unitLabel = if (input.type == ExerciseType.DISTANCE) distanceUnit.label else "повт.",
+                    unitLabel = when (input.type) {
+                        ExerciseType.DISTANCE -> distanceUnit.label
+                        ExerciseType.DURATION -> "с"
+                        else -> "повт."
+                    },
                     keyboardType = if (input.type == ExerciseType.DISTANCE) KeyboardType.Decimal else KeyboardType.Number,
                     enabled = enabled,
                     dashedSuggestion = hasUntouchedSuggestion,
@@ -1056,6 +1077,7 @@ private fun LoggedSetRow(
                 val (numText, unitText) = when (val r = set.result) {
                     is SetResult.Distance -> formatDistanceValue(r.meters, distanceUnit) to distanceUnit.label
                     is SetResult.Reps -> r.repetitions.toString() to "повт."
+                    is SetResult.Duration -> formatMinSec(r.seconds) to ""
                     else -> input.measure to ""
                 }
                 val badge = loggedPlanBadgeFor(effectiveGoal, set.result, distanceUnit)

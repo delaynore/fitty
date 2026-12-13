@@ -370,8 +370,7 @@ private fun WorkoutContent(
                             distanceUnit = distanceUnit,
                             sessionDurationTargetSeconds = sessionDurationTargetSeconds,
                             suggestionFor = { position -> uiState.suggestionFor(exercise, position) },
-                            restGuardActive = exercise.type != ExerciseType.DURATION &&
-                                remainingRestMillisValue > 0L &&
+                            restGuardActive = remainingRestMillisValue > 0L &&
                                 uiState.restOwnerExerciseId == exercise.id,
                             restGuardArmed = uiState.restGuardArmed?.takeIf { it.exerciseId == exercise.id },
                             remainingRestMillis = remainingRestMillisValue,

@@ -1049,7 +1049,7 @@ internal class ActiveWorkoutState(
             updateRows(exercise.id) { it.copy(inputs = it.inputs + (position to effective.validate().copy(weight = draft.weight, measure = draft.measure))) }
             return
         }
-        if (exercise.type != ExerciseType.DURATION && isRestGuardActiveFor(exercise.id)) {
+        if (isRestGuardActiveFor(exercise.id)) {
             val armed = current.restGuardArmed
             val isArmedForRow = armed != null &&
                 armed.exerciseId == exercise.id &&
