@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -112,6 +113,7 @@ import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.SET_WEIGHT_LABEL
 import com.delaynore.fitty.ui.SetFields
 import com.delaynore.fitty.ui.SingleMeasureCapsuleInput
+import com.delaynore.fitty.ui.SwipeAction
 import com.delaynore.fitty.ui.SwipeToRevealDelete
 import com.delaynore.fitty.ui.draftInputBorder
 import com.delaynore.fitty.ui.hasWeightField
@@ -177,10 +179,8 @@ internal fun WorkoutSetList(
     onAddSetRow: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isSingleMeasureTable = exercise.type == ExerciseType.DISTANCE ||
-        exercise.type == ExerciseType.REPS ||
-        exercise.type == ExerciseType.DURATION
-    var durationMode by remember(exercise.id) { mutableStateOf(DurationEntryMode.Auto) }
+    val isSingleMeasureTable = !exercise.type.hasWeightField
+    var durationMode by rememberSaveable(exercise.id) { mutableStateOf(DurationEntryMode.Auto) }
     val compactScreen = LocalConfiguration.current.screenWidthDp < 380
     val metrics = remember(isSingleMeasureTable, compactScreen) {
         setTableMetricsFor(isSingleMeasureTable, compactScreen)
@@ -270,14 +270,16 @@ internal fun WorkoutSetList(
             SwipeToRevealDelete(
                 description = "Удалить подход $number",
                 modifier = Modifier.testTag("workout-set-row-$number"),
-                endActionLabel = if (canSwipeCancelLogged) "Отменить ввод" else null,
-                endActionDescription = if (canSwipeCancelLogged) "Отменить ввод подхода $number" else null,
-                onEndAction = if (canSwipeCancelLogged) {
-                    {
-                        focus.clearFocus()
-                        onClearFocusRequest()
-                        onCancelLoggedSet(position)
-                    }
+                endAction = if (canSwipeCancelLogged) {
+                    SwipeAction(
+                        label = "Отменить ввод",
+                        contentDescription = "Отменить ввод подхода $number",
+                        onClick = {
+                            focus.clearFocus()
+                            onClearFocusRequest()
+                            onCancelLoggedSet(position)
+                        },
+                    )
                 } else {
                     null
                 },
@@ -505,9 +507,7 @@ private fun FutureSetRow(
     distanceUnit: DistanceUnit,
     metrics: SetTableMetrics,
 ) {
-    val isSingleMeasure = exercise.type == ExerciseType.DISTANCE ||
-        exercise.type == ExerciseType.REPS ||
-        exercise.type == ExerciseType.DURATION
+    val isSingleMeasure = !exercise.type.hasWeightField
     val slotShape = MaterialTheme.shapes.small
     Row(
         modifier = Modifier
@@ -589,9 +589,7 @@ private fun DraftSetRow(
     onCancelInput: () -> Unit = {},
     onLog: () -> Unit,
 ) {
-    val isSingleMeasure = input.type == ExerciseType.DISTANCE ||
-        input.type == ExerciseType.REPS ||
-        input.type == ExerciseType.DURATION
+    val isSingleMeasure = !input.type.hasWeightField
     val hasManualEdit = input.weight.isNotBlank() || input.measure.isNotBlank()
     val hasUntouchedSuggestion = suggestion != null && !hasManualEdit
 

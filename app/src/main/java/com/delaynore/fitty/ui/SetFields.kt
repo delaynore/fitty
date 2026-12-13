@@ -201,10 +201,11 @@ internal fun DistanceUnitToggle(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     uppercaseLabels: Boolean = true,
-    toggleTag: String = "workout-distance-unit-toggle",
-    metersTag: String = "workout-distance-unit-m",
-    kilometersTag: String = "workout-distance-unit-km",
+    tagPrefix: String = "workout",
 ) {
+    val toggleTag = "$tagPrefix-distance-unit-toggle"
+    val metersTag = "$tagPrefix-distance-unit-m"
+    val kilometersTag = "$tagPrefix-distance-unit-km"
     val segmentWidth = 38.dp
     val segmentHeight = 26.dp
     val segmentGap = 2.dp

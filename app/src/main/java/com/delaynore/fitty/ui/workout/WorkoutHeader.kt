@@ -309,25 +309,42 @@ internal fun WorkoutHeader(
     }
 }
 
+internal data class ProgressionPromptVisuals(
+    val accentColor: Color,
+    val iconContainerColor: Color,
+    val titleColor: Color,
+    val icon: FittyIcon,
+)
+
+@Composable
+internal fun progressionPromptVisuals(direction: ProgressionDirection): ProgressionPromptVisuals =
+    when (direction) {
+        ProgressionDirection.INCREASE -> ProgressionPromptVisuals(
+            accentColor = MaterialTheme.colorScheme.primary,
+            iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            titleColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            icon = FittyIcon.TrendUp,
+        )
+        ProgressionDirection.DECREASE -> ProgressionPromptVisuals(
+            accentColor = FittyTheme.colors.amber,
+            iconContainerColor = FittyTheme.colors.amberContainer,
+            titleColor = FittyTheme.colors.onAmberContainer,
+            icon = FittyIcon.TrendDown,
+        )
+    }
+
 @Composable
 private fun ProgressionPromptStrip(
     prompt: ProgressionPrompt,
     onClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val isIncrease = prompt.direction == ProgressionDirection.INCREASE
-    val accentColor = if (isIncrease) MaterialTheme.colorScheme.primary else FittyTheme.colors.amber
-    val iconContainerColor = if (isIncrease) {
-        MaterialTheme.colorScheme.primaryContainer
+    val visuals = progressionPromptVisuals(prompt.direction)
+    val directionTag = if (prompt.direction == ProgressionDirection.INCREASE) {
+        "workout-progression-prompt-increase"
     } else {
-        FittyTheme.colors.amberContainer
+        "workout-progression-prompt-decrease"
     }
-    val titleColor = if (isIncrease) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        FittyTheme.colors.onAmberContainer
-    }
-    val directionTag = if (isIncrease) "workout-progression-prompt-increase" else "workout-progression-prompt-decrease"
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -346,7 +363,7 @@ private fun ProgressionPromptStrip(
                     val inset = 8.dp.toPx()
                     val barHeight = (size.height - inset * 2f).coerceAtLeast(0f)
                     drawRoundRect(
-                        color = accentColor,
+                        color = visuals.accentColor,
                         topLeft = Offset(0f, inset),
                         size = Size(barWidth, barHeight),
                         cornerRadius = CornerRadius(barWidth, barWidth),
@@ -357,14 +374,14 @@ private fun ProgressionPromptStrip(
             verticalAlignment = Alignment.Top,
         ) {
             Surface(
-                color = iconContainerColor,
-                contentColor = accentColor,
+                color = visuals.iconContainerColor,
+                contentColor = visuals.accentColor,
                 shape = CircleShape,
                 modifier = Modifier.size(26.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     FittyGlyph(
-                        icon = if (isIncrease) FittyIcon.TrendUp else FittyIcon.TrendDown,
+                        icon = visuals.icon,
                         size = 14.dp,
                     )
                 }
@@ -379,7 +396,7 @@ private fun ProgressionPromptStrip(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
-                    color = titleColor,
+                    color = visuals.titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

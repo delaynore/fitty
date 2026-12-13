@@ -35,13 +35,17 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
+internal data class SwipeAction(
+    val label: String,
+    val contentDescription: String,
+    val onClick: () -> Unit,
+)
+
 @Composable
 internal fun SwipeToRevealDelete(
     description: String,
     modifier: Modifier = Modifier,
-    endActionLabel: String? = null,
-    endActionDescription: String? = null,
-    onEndAction: (() -> Unit)? = null,
+    endAction: SwipeAction? = null,
     onDelete: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -50,7 +54,7 @@ internal fun SwipeToRevealDelete(
     val density = LocalDensity.current
     val revealPx = with(density) { revealWidth.toPx() }
     val endRevealPx = with(density) { endRevealWidth.toPx() }
-    val hasEndAction = onEndAction != null && endActionLabel != null
+    val hasEndAction = endAction != null
     var offsetPx by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(hasEndAction) {
         if (!hasEndAction && offsetPx < 0f) offsetPx = 0f
@@ -68,21 +72,20 @@ internal fun SwipeToRevealDelete(
                 )
             }
         }
-        if (hasEndAction && offsetPx < 0f) {
-            val actionDescription = endActionDescription ?: endActionLabel
+        if (endAction != null && offsetPx < 0f) {
             Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
                 TextButton(
                     onClick = {
                         offsetPx = 0f
-                        onEndAction()
+                        endAction.onClick()
                     },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .width(endRevealWidth)
-                        .semantics { contentDescription = actionDescription },
+                        .semantics { contentDescription = endAction.contentDescription },
                 ) {
                     Text(
-                        text = endActionLabel,
+                        text = endAction.label,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -103,11 +106,11 @@ internal fun SwipeToRevealDelete(
                                 true
                             },
                         )
-                        if (hasEndAction) {
+                        if (endAction != null) {
                             add(
-                                CustomAccessibilityAction(endActionDescription ?: endActionLabel) {
+                                CustomAccessibilityAction(endAction.contentDescription) {
                                     offsetPx = 0f
-                                    onEndAction()
+                                    endAction.onClick()
                                     true
                                 },
                             )

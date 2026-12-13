@@ -79,7 +79,6 @@ import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.domain.LightenedSessionTarget
-import com.delaynore.fitty.domain.ProgressionDirection
 import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.WeekVariant
@@ -314,18 +313,7 @@ internal fun ProgressionPromptDetailSheet(
     prompt: ProgressionPrompt,
     onDismiss: () -> Unit,
 ) {
-    val isIncrease = prompt.direction == ProgressionDirection.INCREASE
-    val accentColor = if (isIncrease) MaterialTheme.colorScheme.primary else FittyTheme.colors.amber
-    val iconContainerColor = if (isIncrease) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        FittyTheme.colors.amberContainer
-    }
-    val titleColor = if (isIncrease) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        FittyTheme.colors.onAmberContainer
-    }
+    val visuals = progressionPromptVisuals(prompt.direction)
 
     FittyModalSheet(onDismissRequest = onDismiss) {
         Column(
@@ -342,14 +330,14 @@ internal fun ProgressionPromptDetailSheet(
                 verticalAlignment = Alignment.Top,
             ) {
                 Surface(
-                    color = iconContainerColor,
-                    contentColor = accentColor,
+                    color = visuals.iconContainerColor,
+                    contentColor = visuals.accentColor,
                     shape = CircleShape,
                     modifier = Modifier.size(32.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         FittyGlyph(
-                            icon = if (isIncrease) FittyIcon.TrendUp else FittyIcon.TrendDown,
+                            icon = visuals.icon,
                             size = 16.dp,
                         )
                     }
@@ -357,7 +345,7 @@ internal fun ProgressionPromptDetailSheet(
                 Text(
                     text = prompt.title,
                     style = MaterialTheme.typography.titleLarge,
-                    color = titleColor,
+                    color = visuals.titleColor,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("workout-progression-prompt-sheet-title"),

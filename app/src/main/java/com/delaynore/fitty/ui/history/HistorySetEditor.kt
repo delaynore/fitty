@@ -266,9 +266,7 @@ private fun HistorySetFields(
                         onSelect = { unit -> onProgrammaticMeasureChange { it.changeDistanceUnit(unit) } },
                         enabled = enabled,
                         uppercaseLabels = false,
-                        toggleTag = "history-distance-unit-toggle",
-                        metersTag = "history-distance-unit-m",
-                        kilometersTag = "history-distance-unit-km",
+                        tagPrefix = "history",
                     )
                 }
                 SingleMeasureCapsuleInput(
