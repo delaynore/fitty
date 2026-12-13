@@ -19,6 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -82,6 +85,8 @@ private class WorkoutCallbacks(
     val onStopSetTimer: (String) -> Unit,
     val onDeleteRow: (WorkoutExercise, Int, Int, Boolean) -> Unit,
     val onChangeDraft: (WorkoutExercise, Int, SetInputField, String) -> Unit,
+    val onClearDraftInput: (WorkoutExercise, Int) -> Unit = { _, _ -> },
+    val onClearLoggedSet: (WorkoutExercise, Int) -> Unit = { _, _ -> },
     val onLogSet: (WorkoutExercise, Int) -> Unit,
     val onOpenSetEditor: (WorkoutExercise, Int, LoggedSet) -> Unit,
     val onAddSetRow: (Long, Int) -> Unit,
@@ -101,6 +106,7 @@ private class WorkoutCallbacks(
     val onRevertReplacement: (Long) -> Unit,
     val onSetLighteningMode: (SessionLighteningMode?) -> Unit,
     val onDismissProgressionPrompt: (Long) -> Unit,
+    val onSetDurationManualMode: (Boolean) -> Unit = {},
     val calibration: WorkoutCalibrationCallbacks,
 )
 
@@ -183,6 +189,10 @@ internal fun WorkoutScreen(
             activeWorkout.deleteRow(id, currentExercise, position, number, logged)
         },
         onChangeDraft = activeWorkout::changeDraft,
+        onClearDraftInput = activeWorkout::clearDraftInput,
+        onClearLoggedSet = { currentExercise, position ->
+            activeWorkout.clearLoggedSet(id, currentExercise, position)
+        },
         onLogSet = { currentExercise, position ->
             if (current.restAutoStart) requestNotificationPermissionIfNeeded()
             activeWorkout.logSet(id, currentExercise, position)
@@ -205,6 +215,7 @@ internal fun WorkoutScreen(
         onRevertReplacement = activeWorkout::revertExercise,
         onSetLighteningMode = { mode -> activeWorkout.setLighteningMode(id, mode) },
         onDismissProgressionPrompt = activeWorkout::dismissProgressionPrompt,
+        onSetDurationManualMode = activeWorkout::setDurationManualMode,
         calibration = WorkoutCalibrationCallbacks(
             onOpen = activeWorkout::openCalibration,
             onClose = activeWorkout::closeCalibration,
@@ -255,6 +266,7 @@ private fun WorkoutContent(
     var showRestSettings by remember { mutableStateOf(false) }
     var showFinishZero by remember { mutableStateOf(false) }
     var showLighten by remember { mutableStateOf(false) }
+    var showProgressionPromptDetail by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val triggerFinish: () -> Unit = {
         focus.clearFocus()
@@ -296,6 +308,7 @@ private fun WorkoutContent(
             val hideRestRing = timer?.matches(exercise) == true
             val effectiveTarget = uiState.effectiveTarget(exercise)
             val activeCalibration = uiState.calibration?.takeIf { it.exerciseId == exercise.id }
+            val activeProgressionPrompt = uiState.activeProgressionPrompt(exercise)
             WorkoutHeader(
                 exercise = exercise,
                 weekVariant = workout.summary.weekVariant,
@@ -303,8 +316,15 @@ private fun WorkoutContent(
                 isLightened = uiState.isSessionLightened,
                 effectiveTarget = effectiveTarget,
                 showEaseHintNote = !(exercise.type == ExerciseType.DURATION && hideRestRing),
-                progressionPrompt = uiState.activeProgressionPrompt(exercise),
-                onDismissProgressionPrompt = { callbacks.onDismissProgressionPrompt(exercise.id) },
+                progressionPrompt = activeProgressionPrompt,
+                onOpenProgressionPrompt = {
+                    focus.clearFocus()
+                    showProgressionPromptDetail = true
+                },
+                onDismissProgressionPrompt = {
+                    showProgressionPromptDetail = false
+                    callbacks.onDismissProgressionPrompt(exercise.id)
+                },
                 saving = uiState.saving,
                 remainingRestMillis = remainingRestMillisValue,
                 restDeadlineMillis = restDeadlineMillis,
@@ -353,10 +373,10 @@ private fun WorkoutContent(
                             savedPosition = uiState.savedPosition,
                             saving = uiState.saving,
                             distanceUnit = distanceUnit,
+                            durationMode = if (uiState.durationManualMode) DurationEntryMode.Manual else DurationEntryMode.Auto,
                             sessionDurationTargetSeconds = sessionDurationTargetSeconds,
                             suggestionFor = { position -> uiState.suggestionFor(exercise, position) },
-                            restGuardActive = exercise.type != ExerciseType.DURATION &&
-                                remainingRestMillisValue > 0L &&
+                            restGuardActive = remainingRestMillisValue > 0L &&
                                 uiState.restOwnerExerciseId == exercise.id,
                             restGuardArmed = uiState.restGuardArmed?.takeIf { it.exerciseId == exercise.id },
                             remainingRestMillis = remainingRestMillisValue,
@@ -371,7 +391,12 @@ private fun WorkoutContent(
                             onClearFocusRequest = callbacks.onClearFocusRequest,
                             onDeleteRow = { position, number, logged -> callbacks.onDeleteRow(exercise, position, number, logged) },
                             onChangeDraft = { position, field, text -> callbacks.onChangeDraft(exercise, position, field, text) },
+                            onCancelInput = { position -> callbacks.onClearDraftInput(exercise, position) },
+                            onCancelLoggedSet = { position -> callbacks.onClearLoggedSet(exercise, position) },
                             onSetDistanceUnit = { unit -> callbacks.onSetDistanceUnit(exercise, unit) },
+                            onSelectDurationMode = { mode ->
+                                callbacks.onSetDurationManualMode(mode == DurationEntryMode.Manual)
+                            },
                             onQuickAdjustMeasure = { position, delta -> callbacks.onQuickAdjustMeasure(exercise, position, delta) },
                             onLogSet = { callbacks.onLogSet(exercise, it) },
                             onOpenSetEditor = { number, set -> callbacks.onOpenSetEditor(exercise, number, set) },
@@ -409,6 +434,7 @@ private fun WorkoutContent(
                 saving = uiState.saving,
                 onSelect = {
                     focus.clearFocus()
+                    showProgressionPromptDetail = false
                     callbacks.onSelectExercise(it)
                 },
                 onShowExercises = {
@@ -464,6 +490,12 @@ private fun WorkoutContent(
                         showFinishZero = true
                     },
                     onHoldFinishComplete = triggerFinish,
+                )
+            }
+            if (showProgressionPromptDetail && activeProgressionPrompt != null) {
+                ProgressionPromptDetailSheet(
+                    prompt = activeProgressionPrompt,
+                    onDismiss = { showProgressionPromptDetail = false },
                 )
             }
             if (showTechnique) {
@@ -561,6 +593,9 @@ private fun WorkoutContent(
                         onInput = callbacks.onChangeSetEdit,
                         onDismiss = callbacks.onCloseSetEditor,
                         onSave = callbacks.onSaveSetEdit,
+                        onCancelInput = editExercise?.let { target ->
+                            { callbacks.onClearLoggedSet(target, edit.position) }
+                        },
                         onDelete = editExercise?.let { target ->
                             {
                                 callbacks.onCloseSetEditor()
@@ -620,6 +655,7 @@ private fun EditSetSheet(
     onInput: (SetInputField, String) -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
+    onCancelInput: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
 ) {
     FittyModalSheet(
@@ -674,18 +710,58 @@ private fun EditSetSheet(
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Button(
-                onClick = onSave,
-                enabled = !saving,
+            var showMoreActions by remember { mutableStateOf(false) }
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Сохранить") }
-            if (onDelete != null) {
-                TextButton(
-                    onClick = onDelete,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onSave,
                     enabled = !saving,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Удалить подход", color = MaterialTheme.colorScheme.error)
+                    modifier = Modifier.weight(1f),
+                ) { Text("Сохранить") }
+                if (onCancelInput != null || onDelete != null) {
+                    Box {
+                        FilledTonalIconButton(
+                            onClick = { showMoreActions = true },
+                            enabled = !saving,
+                            modifier = Modifier
+                                .testTag("workout-edit-more-actions")
+                                .semantics { contentDescription = "Ещё действия" },
+                        ) {
+                            Text(
+                                text = "⋮",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMoreActions,
+                            onDismissRequest = { showMoreActions = false },
+                        ) {
+                            if (onCancelInput != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Отменить ввод") },
+                                    onClick = {
+                                        showMoreActions = false
+                                        onCancelInput()
+                                    },
+                                    modifier = Modifier.testTag("workout-edit-cancel-input"),
+                                )
+                            }
+                            if (onDelete != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Удалить подход", color = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        showMoreActions = false
+                                        onDelete()
+                                    },
+                                    modifier = Modifier.testTag("workout-edit-delete-set"),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

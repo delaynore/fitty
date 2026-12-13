@@ -3,6 +3,7 @@ package com.delaynore.fitty.ui.workout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -45,6 +46,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -105,10 +108,13 @@ import com.delaynore.fitty.domain.formatQuickAdjustLabel
 import com.delaynore.fitty.domain.parseDistanceMeters
 import com.delaynore.fitty.domain.quickAdjustSteps
 import com.delaynore.fitty.domain.toInput
+import com.delaynore.fitty.ui.DistanceUnitToggle
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.SET_WEIGHT_LABEL
 import com.delaynore.fitty.ui.SetFields
+import com.delaynore.fitty.ui.SingleMeasureCapsuleInput
+import com.delaynore.fitty.ui.SwipeAction
 import com.delaynore.fitty.ui.SwipeToRevealDelete
 import com.delaynore.fitty.ui.draftInputBorder
 import com.delaynore.fitty.ui.hasWeightField
@@ -152,6 +158,7 @@ internal fun WorkoutSetList(
     savedPosition: Int?,
     saving: Boolean,
     distanceUnit: DistanceUnit,
+    durationMode: DurationEntryMode = DurationEntryMode.Auto,
     sessionDurationTargetSeconds: Int?,
     suggestionFor: (Int) -> SetInput?,
     restGuardActive: Boolean,
@@ -165,14 +172,17 @@ internal fun WorkoutSetList(
     onClearFocusRequest: () -> Unit,
     onDeleteRow: (Int, Int, Boolean) -> Unit,
     onChangeDraft: (Int, SetInputField, String) -> Unit,
+    onCancelInput: (Int) -> Unit = {},
+    onCancelLoggedSet: (Int) -> Unit = {},
     onSetDistanceUnit: (DistanceUnit) -> Unit,
+    onSelectDurationMode: (DurationEntryMode) -> Unit = {},
     onQuickAdjustMeasure: (Int, Double) -> Unit,
     onLogSet: (Int) -> Unit,
     onOpenSetEditor: (Int, LoggedSet) -> Unit,
     onAddSetRow: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isSingleMeasureTable = exercise.type == ExerciseType.DISTANCE || exercise.type == ExerciseType.REPS
+    val isSingleMeasureTable = !exercise.type.hasWeightField
     val compactScreen = LocalConfiguration.current.screenWidthDp < 380
     val metrics = remember(isSingleMeasureTable, compactScreen) {
         setTableMetricsFor(isSingleMeasureTable, compactScreen)
@@ -212,17 +222,33 @@ internal fun WorkoutSetList(
         )
     }
     if (exercise.type == ExerciseType.DURATION) {
+        val isRunningForThis = timer?.matches(exercise) == true
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            DurationModeToggle(
+                mode = durationMode,
+                manualEnabled = !isRunningForThis,
+                enabled = !saving,
+                onSelect = { nextMode ->
+                    focus.clearFocus()
+                    onSelectDurationMode(nextMode)
+                },
+            )
+        }
+    }
+    if (exercise.type == ExerciseType.DURATION && durationMode == DurationEntryMode.Auto) {
         val durationActivePosition = activePosition
             ?: if (exercise.sets.isEmpty() && lastPosition < Int.MAX_VALUE) lastPosition + 1 else null
-        val manualPosition = durationActivePosition
-        val manualInput = manualPosition?.let { rows.inputs[it] } ?: SetInput(ExerciseType.DURATION)
         DurationExerciseWorkspace(
             exercise = exercise,
             plannedGoal = effectiveTarget.goal,
             timer = timer,
             sessionTargetSeconds = sessionDurationTargetSeconds,
             activePosition = durationActivePosition,
-            manualInput = manualInput,
             saving = saving,
             nowMillis = setTimerNowMillis,
             onStepSessionTarget = onStepSessionDurationTarget,
@@ -234,13 +260,6 @@ internal fun WorkoutSetList(
             onOpenSetEditor = { number, set ->
                 focus.clearFocus()
                 onOpenSetEditor(number, set)
-            },
-            onManualInputChange = { field, text ->
-                if (manualPosition != null) onChangeDraft(manualPosition, field, text)
-            },
-            onLogManualSet = { pos ->
-                focus.clearFocus()
-                onLogSet(pos)
             },
             onAddExtraSet = { onAddSetRow(lastPosition) },
             modifier = modifier,
@@ -264,61 +283,97 @@ internal fun WorkoutSetList(
             val position = rowPosition(index, removedPositions)
             val number = index + 1
             val loggedSet = logged[position]
+            val canSwipeCancelLogged = loggedSet != null
+            val rowKind = when {
+                loggedSet != null -> 0
+                position == activePosition -> 1
+                else -> 2
+            }
             SwipeToRevealDelete(
                 description = "Удалить подход $number",
-                modifier = Modifier.testTag("workout-set-row-$number"),
+                modifier = Modifier
+                    .animateItem()
+                    .testTag("workout-set-row-$number")
+                    .animateContentSize(animationSpec = tween(220, easing = FastOutSlowInEasing)),
+                endAction = if (canSwipeCancelLogged) {
+                    SwipeAction(
+                        label = "Отменить ввод",
+                        contentDescription = "Отменить ввод подхода $number",
+                        onClick = {
+                            focus.clearFocus()
+                            onClearFocusRequest()
+                            onCancelLoggedSet(position)
+                        },
+                    )
+                } else {
+                    null
+                },
                 onDelete = {
                     focus.clearFocus()
                     onClearFocusRequest()
                     onDeleteRow(position, number, loggedSet != null)
                 },
             ) {
-                if (loggedSet == null) {
-                    val active = position == activePosition
-                    val measuring = timer?.let { it.matches(exercise) && it.position == position } == true
-                    val rowSuggestion = if (active) suggestionFor(position) else null
-                    val armedForRow = restGuardArmed != null && restGuardArmed.position == position
-                    if (active) {
-                        val resetVersion = rows.resetVersions[position]
-                        key(resetVersion) {
-                            DraftSetRow(
+                Crossfade(
+                    targetState = rowKind,
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    label = "set-row-state-$position",
+                ) { kind ->
+                    when (kind) {
+                        0 -> {
+                            val currentLogged = loggedSet
+                            if (currentLogged != null) {
+                                LoggedSetRow(
+                                    number = number,
+                                    set = currentLogged,
+                                    effectiveGoal = effectiveTarget.goal,
+                                    distanceUnit = distanceUnit,
+                                    singleMeasureCentered = isSingleMeasureTable,
+                                    metrics = metrics,
+                                ) {
+                                    focus.clearFocus()
+                                    onOpenSetEditor(number, currentLogged)
+                                }
+                            }
+                        }
+                        1 -> {
+                            val measuring = timer?.let { it.matches(exercise) && it.position == position } == true
+                            val rowSuggestion = suggestionFor(position)
+                            val armedForRow = restGuardArmed != null && restGuardArmed.position == position
+                            val resetVersion = rows.resetVersions[position]
+                            key(resetVersion) {
+                                DraftSetRow(
+                                    number = number,
+                                    input = (rows.inputs[position] ?: SetInput(exercise.type, distanceUnit = distanceUnit))
+                                        .copy(distanceUnit = distanceUnit),
+                                    resetKey = resetVersion,
+                                    suggestion = rowSuggestion,
+                                    enabled = !measuring && !saving,
+                                    restGuardActive = restGuardActive,
+                                    restGuardArmed = armedForRow,
+                                    restGuardArmedKey = restGuardArmed?.armedAtMillis,
+                                    remainingRestMillis = remainingRestMillis,
+                                    distanceUnit = distanceUnit,
+                                    metrics = metrics,
+                                    onInput = { field, text -> onChangeDraft(position, field, text) },
+                                    onQuickAdjust = { delta -> onQuickAdjustMeasure(position, delta) },
+                                    onCancelInput = {
+                                        focus.clearFocus()
+                                        onCancelInput(position)
+                                    },
+                                    onLog = { onLogSet(position) },
+                                )
+                            }
+                        }
+                        else -> {
+                            FutureSetRow(
                                 number = number,
-                                input = (rows.inputs[position] ?: SetInput(exercise.type, distanceUnit = distanceUnit))
-                                    .copy(distanceUnit = distanceUnit),
-                                resetKey = resetVersion,
-                                suggestion = rowSuggestion,
-                                enabled = !measuring && !saving,
-                                restGuardActive = restGuardActive,
-                                restGuardArmed = armedForRow,
-                                restGuardArmedKey = restGuardArmed?.armedAtMillis,
-                                remainingRestMillis = remainingRestMillis,
+                                exercise = exercise,
+                                effectiveGoal = effectiveTarget.goal,
                                 distanceUnit = distanceUnit,
                                 metrics = metrics,
-                                onInput = { field, text -> onChangeDraft(position, field, text) },
-                                onQuickAdjust = { delta -> onQuickAdjustMeasure(position, delta) },
-                                onLog = { onLogSet(position) },
                             )
                         }
-                    } else {
-                        FutureSetRow(
-                            number = number,
-                            exercise = exercise,
-                            effectiveGoal = effectiveTarget.goal,
-                            distanceUnit = distanceUnit,
-                            metrics = metrics,
-                        )
-                    }
-                } else {
-                    LoggedSetRow(
-                        number = number,
-                        set = loggedSet,
-                        effectiveGoal = effectiveTarget.goal,
-                        distanceUnit = distanceUnit,
-                        singleMeasureCentered = isSingleMeasureTable,
-                        metrics = metrics,
-                    ) {
-                        focus.clearFocus()
-                        onOpenSetEditor(number, loggedSet)
                     }
                 }
             }
@@ -393,6 +448,7 @@ private fun SetHeadings(
                     text = when (type) {
                         ExerciseType.DISTANCE -> "Дистанция"
                         ExerciseType.REPS -> "Повторения"
+                        ExerciseType.DURATION -> "Время, с"
                         else -> type.measureLabel
                     },
                     modifier = Modifier.weight(1f),
@@ -413,67 +469,32 @@ private fun SetHeadings(
 }
 
 @Composable
-private fun DistanceUnitToggle(
-    selected: DistanceUnit,
-    onSelect: (DistanceUnit) -> Unit,
-    modifier: Modifier = Modifier,
+private fun DurationStepButton(
+    label: String,
+    description: String,
+    enabled: Boolean,
+    tag: String,
+    onClick: () -> Unit,
 ) {
-    val segmentWidth = 38.dp
-    val segmentHeight = 26.dp
-    val segmentGap = 2.dp
-    val pillOffset by animateDpAsState(
-        targetValue = if (selected == DistanceUnit.KILOMETERS) segmentWidth + segmentGap else 0.dp,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        label = "distance-unit-pill",
-    )
     Surface(
+        onClick = onClick,
+        enabled = enabled,
         color = MaterialTheme.colorScheme.surface,
+        contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDisabled,
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.testTag("workout-distance-unit-toggle"),
+        border = BorderStroke(1.dp, FittyTheme.colors.quickChipBorder),
+        modifier = Modifier
+            .height(48.dp)
+            .width(44.dp)
+            .testTag(tag)
+            .semantics { contentDescription = description },
     ) {
-        Box(modifier = Modifier.padding(3.dp)) {
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(pillOffset.roundToPx(), 0) }
-                    .size(width = segmentWidth, height = segmentHeight)
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .background(MaterialTheme.colorScheme.primary),
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = FittyTheme.typography.metric.copy(fontSize = 15.sp, lineHeight = 16.sp),
+                maxLines = 1,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(segmentGap)) {
-                DistanceUnit.entries.forEach { unit ->
-                    val isSelected = unit == selected
-                    val textColor by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        animationSpec = tween(durationMillis = 180),
-                        label = "distance-unit-text-${unit.name}",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(width = segmentWidth, height = segmentHeight)
-                            .clip(MaterialTheme.shapes.extraSmall)
-                            .clickable(role = Role.RadioButton) { onSelect(unit) }
-                            .testTag(
-                                if (unit == DistanceUnit.METERS) "workout-distance-unit-m" else "workout-distance-unit-km",
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = unit.label.uppercase(),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.4.sp,
-                            ),
-                            color = textColor,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -532,13 +553,13 @@ private fun FutureSetRow(
     distanceUnit: DistanceUnit,
     metrics: SetTableMetrics,
 ) {
-    val isSingleMeasure = exercise.type == ExerciseType.DISTANCE || exercise.type == ExerciseType.REPS
+    val isSingleMeasure = !exercise.type.hasWeightField
     val slotShape = MaterialTheme.shapes.small
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(0.5f)
-            .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 2.dp, bottom = 2.dp),
+            .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
     ) {
@@ -553,6 +574,7 @@ private fun FutureSetRow(
                     val max = goal.maxRepetitions
                     if (max != null && max > min) "$min–$max повт." else "$min повт."
                 }
+                is ExerciseGoal.Duration -> formatMinSec(goal.seconds)
                 else -> "—"
             }
             Box(
@@ -596,139 +618,6 @@ private fun FutureSetRow(
 }
 
 @Composable
-private fun SingleMeasureCapsuleInput(
-    value: String,
-    resetKey: Any?,
-    placeholderText: String,
-    unitLabel: String,
-    keyboardType: KeyboardType,
-    enabled: Boolean,
-    dashedSuggestion: Boolean,
-    hasValue: Boolean,
-    error: String?,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    fieldModifier: Modifier = Modifier,
-) {
-    // The field owns selection and IME composition. Only resetKey resets the buffer (ADR-0002).
-    var field by remember(resetKey) { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val localFocusRequester = remember { FocusRequester() }
-    val isError = error != null
-    val useDashed = dashedSuggestion && !focused && !hasValue && !isError
-    val borderColor = when {
-        isError -> MaterialTheme.colorScheme.error
-        focused || hasValue -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.outlineVariant
-    }
-    val containerColor = when {
-        isError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.32f)
-        focused -> MaterialTheme.colorScheme.surface
-        useDashed -> FittyTheme.colors.suggestionInputBg
-        else -> MaterialTheme.colorScheme.background
-    }
-    val textColor = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDisabled
-    val unitColor = if (hasValue || focused) MaterialTheme.colorScheme.onSurfaceVariant else FittyTheme.colors.textPlaceholder
-    val capsuleShape = MaterialTheme.shapes.small
-    val valueStyle = FittyTheme.typography.metric.copy(
-        fontSize = 22.sp,
-        lineHeight = 26.sp,
-        color = textColor,
-        textAlign = TextAlign.Center,
-    )
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .clip(capsuleShape)
-            .background(containerColor)
-            .draftInputBorder(
-                dashed = useDashed,
-                color = borderColor,
-                shape = capsuleShape,
-                cornerRadius = 12.dp,
-            )
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = { localFocusRequester.requestFocus() },
-            )
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        val measureText = field.text.ifEmpty { placeholderText.ifBlank { "—" } }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-        ) {
-            Box(
-                modifier = Modifier
-                    .height(32.dp)
-                    .widthIn(min = 24.dp, max = 160.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                // Invisible sizing text so BasicTextField expands dynamically for 3+ digits without clipping.
-                Text(
-                    text = measureText,
-                    style = valueStyle,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .alpha(0f)
-                        .padding(horizontal = 4.dp),
-                )
-                BasicTextField(
-                    value = field,
-                    onValueChange = { rawNext ->
-                        val next = normalizeDraftTextFieldValue(rawNext, singleLine = true)
-                        val changed = next.text != field.text
-                        field = next
-                        if (changed) onValueChange(next.text)
-                    },
-                    enabled = enabled,
-                    singleLine = true,
-                    textStyle = valueStyle,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
-                    interactionSource = interactionSource,
-                    cursorBrush = SolidColor(if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
-                    modifier = fieldModifier
-                        .focusRequester(localFocusRequester)
-                        .matchParentSize(),
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (field.text.isEmpty()) {
-                                Text(
-                                    text = placeholderText.ifBlank { "—" },
-                                    style = valueStyle.copy(color = FittyTheme.colors.textPlaceholder),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                            innerTextField()
-                        }
-                    },
-                )
-            }
-            Text(
-                text = unitLabel,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = unitColor,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
 private fun DraftSetRow(
     number: Int,
     input: SetInput,
@@ -743,9 +632,10 @@ private fun DraftSetRow(
     metrics: SetTableMetrics,
     onInput: (SetInputField, String) -> Unit,
     onQuickAdjust: (Double) -> Unit,
+    onCancelInput: () -> Unit = {},
     onLog: () -> Unit,
 ) {
-    val isSingleMeasure = input.type == ExerciseType.DISTANCE || input.type == ExerciseType.REPS
+    val isSingleMeasure = !input.type.hasWeightField
     val hasManualEdit = input.weight.isNotBlank() || input.measure.isNotBlank()
     val hasUntouchedSuggestion = suggestion != null && !hasManualEdit
 
@@ -795,28 +685,91 @@ private fun DraftSetRow(
             horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
         ) {
             Box(modifier = Modifier.width(metrics.numberColWidth), contentAlignment = Alignment.Center) {
-                SetNumberBadge(
-                    number = number,
-                    style = if (hasManualEdit) SetNumberStyle.ActiveEdited else SetNumberStyle.ActiveSuggestion,
-                )
+                if (hasManualEdit && enabled) {
+                    Surface(
+                        onClick = onCancelInput,
+                        enabled = enabled,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("workout-cancel-input-$number")
+                            .semantics { contentDescription = "Отменить ввод" },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            FittyGlyph(
+                                icon = FittyIcon.Close,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                } else {
+                    SetNumberBadge(
+                        number = number,
+                        style = if (hasManualEdit) SetNumberStyle.ActiveEdited else SetNumberStyle.ActiveSuggestion,
+                    )
+                }
             }
             if (isSingleMeasure) {
-                SingleMeasureCapsuleInput(
-                    value = input.measure,
-                    resetKey = resetKey,
-                    placeholderText = suggestion?.measure.orEmpty(),
-                    unitLabel = if (input.type == ExerciseType.DISTANCE) distanceUnit.label else "повт.",
-                    keyboardType = if (input.type == ExerciseType.DISTANCE) KeyboardType.Decimal else KeyboardType.Number,
-                    enabled = enabled,
-                    dashedSuggestion = hasUntouchedSuggestion,
-                    hasValue = input.measure.isNotBlank(),
-                    error = input.errors?.measure,
-                    onValueChange = { onInput(SetInputField.Measure, it) },
-                    modifier = Modifier.weight(1f),
-                    fieldModifier = Modifier
-                        .testTag("workout-${input.type.measureTag}-$number")
-                        .semantics { contentDescription = "${input.type.measureLabel(distanceUnit)}, подход $number" },
-                )
+                if (input.type == ExerciseType.DURATION) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DurationStepButton(
+                            label = "−5",
+                            description = "Уменьшить время на 5 секунд",
+                            enabled = enabled,
+                            tag = "workout-duration-step-minus-5-$number",
+                            onClick = { onQuickAdjust(-5.0) },
+                        )
+                        SingleMeasureCapsuleInput(
+                            value = input.measure,
+                            resetKey = resetKey,
+                            placeholderText = suggestion?.measure.orEmpty(),
+                            unitLabel = "с",
+                            keyboardType = KeyboardType.Number,
+                            enabled = enabled,
+                            dashedSuggestion = hasUntouchedSuggestion,
+                            hasValue = input.measure.isNotBlank(),
+                            error = input.errors?.measure,
+                            onValueChange = { onInput(SetInputField.Measure, it) },
+                            modifier = Modifier.weight(1f),
+                            fieldModifier = Modifier
+                                .testTag("workout-${input.type.measureTag}-$number")
+                                .semantics { contentDescription = "${input.type.measureLabel(distanceUnit)}, подход $number" },
+                        )
+                        DurationStepButton(
+                            label = "+5",
+                            description = "Увеличить время на 5 секунд",
+                            enabled = enabled,
+                            tag = "workout-duration-step-plus-5-$number",
+                            onClick = { onQuickAdjust(5.0) },
+                        )
+                    }
+                } else {
+                    SingleMeasureCapsuleInput(
+                        value = input.measure,
+                        resetKey = resetKey,
+                        placeholderText = suggestion?.measure.orEmpty(),
+                        unitLabel = when (input.type) {
+                            ExerciseType.DISTANCE -> distanceUnit.label
+                            else -> "повт."
+                        },
+                        keyboardType = if (input.type == ExerciseType.DISTANCE) KeyboardType.Decimal else KeyboardType.Number,
+                        enabled = enabled,
+                        dashedSuggestion = hasUntouchedSuggestion,
+                        hasValue = input.measure.isNotBlank(),
+                        error = input.errors?.measure,
+                        onValueChange = { onInput(SetInputField.Measure, it) },
+                        modifier = Modifier.weight(1f),
+                        fieldModifier = Modifier
+                            .testTag("workout-${input.type.measureTag}-$number")
+                            .semantics { contentDescription = "${input.type.measureLabel(distanceUnit)}, подход $number" },
+                    )
+                }
             } else {
                 SetFields(
                     input = input,
@@ -1199,7 +1152,7 @@ private fun LoggedSetRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = 56.dp)
                 .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
@@ -1212,6 +1165,7 @@ private fun LoggedSetRow(
                 val (numText, unitText) = when (val r = set.result) {
                     is SetResult.Distance -> formatDistanceValue(r.meters, distanceUnit) to distanceUnit.label
                     is SetResult.Reps -> r.repetitions.toString() to "повт."
+                    is SetResult.Duration -> formatMinSec(r.seconds) to ""
                     else -> input.measure to ""
                 }
                 val badge = loggedPlanBadgeFor(effectiveGoal, set.result, distanceUnit)

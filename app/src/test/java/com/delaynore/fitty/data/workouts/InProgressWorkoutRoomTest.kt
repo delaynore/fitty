@@ -295,6 +295,29 @@ class InProgressWorkoutRoomTest {
         assertTrue(requireNotNull(workouts.inProgressWorkout.first()).isLightened)
     }
 
+    @Test
+    fun clearingInProgressSetPreservesPositionAcrossReopeningAndAllowsRelogging() = runBlocking {
+        val id = requireNotNull(workouts.startWorkout(dayId))
+        assertTrue(workouts.logSet(id, exercise(id), LoggedSet(1, SetResult.WeightAndReps(60.0, 10))))
+        assertTrue(workouts.logSet(id, exercise(id), LoggedSet(2, SetResult.WeightAndReps(65.0, 8))))
+        assertTrue(workouts.logSet(id, exercise(id), LoggedSet(3, SetResult.WeightAndReps(70.0, 6))))
+
+        assertTrue(workouts.clearInProgressSet(id, exercise(id), position = 2))
+
+        reopen()
+        val afterClear = exercise(id)
+        assertEquals(listOf(1, 3), afterClear.sets.map { it.position })
+        assertEquals(emptySet<Int>(), afterClear.removedPositions)
+
+        val replacement = LoggedSet(2, SetResult.WeightAndReps(62.5, 9))
+        assertTrue(workouts.logSet(id, afterClear, replacement))
+
+        reopen()
+        val afterRelog = exercise(id)
+        assertEquals(listOf(1, 2, 3), afterRelog.sets.map { it.position })
+        assertEquals(SetResult.WeightAndReps(62.5, 9), afterRelog.sets.first { it.position == 2 }.result)
+    }
+
     private suspend fun exercise(id: Long): WorkoutExercise =
         requireNotNull(workouts.observeWorkout(id).first()).exercises.single()
 

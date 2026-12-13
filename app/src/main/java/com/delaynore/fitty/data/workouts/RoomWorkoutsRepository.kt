@@ -288,6 +288,21 @@ internal class RoomWorkoutsRepository(
         } }
     }
 
+    override suspend fun clearInProgressSet(
+        sessionId: Long,
+        expectedExercise: WorkoutExercise,
+        position: Int,
+    ): Boolean = runStorageOperation { database.withTransaction {
+        if (position <= 0) return@withTransaction false
+        val exerciseId = expectedExercise.id
+        val exercise = inProgressExercise(sessionId, exerciseId) ?: return@withTransaction false
+        if (exercise.catalogExerciseId != expectedExercise.catalogExerciseId || exercise.type != expectedExercise.type) {
+            return@withTransaction false
+        }
+        val set = workouts.loggedSetAtPosition(exerciseId, position) ?: return@withTransaction false
+        workouts.deleteInProgressSet(set.id) == 1
+    } }
+
     override suspend fun removeSetPosition(
         sessionId: Long,
         expectedExercise: WorkoutExercise,

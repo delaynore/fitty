@@ -19,6 +19,7 @@ internal data class WorkoutPreferences(
     val timerVibrationEnabled: Boolean = true,
     val readinessCheckInEnabled: Boolean = true,
     val loadPromptsEnabled: Boolean = true,
+    val durationManualMode: Boolean = false,
 ) {
     fun normalized(): WorkoutPreferences = copy(
         restDefaultSeconds = normalizeRestSeconds(restDefaultSeconds),

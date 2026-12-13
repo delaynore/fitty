@@ -79,6 +79,7 @@ import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.domain.LightenedSessionTarget
+import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.calculateLightenedSessionTarget
@@ -303,6 +304,76 @@ private fun HoldToFinishContent(
                 maxLines = 1,
                 softWrap = false,
             )
+        }
+    }
+}
+
+@Composable
+internal fun ProgressionPromptDetailSheet(
+    prompt: ProgressionPrompt,
+    onDismiss: () -> Unit,
+) {
+    val visuals = progressionPromptVisuals(prompt.direction)
+
+    FittyModalSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .testTag("workout-progression-prompt-sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Surface(
+                    color = visuals.iconContainerColor,
+                    contentColor = visuals.accentColor,
+                    shape = CircleShape,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        FittyGlyph(
+                            icon = visuals.icon,
+                            size = 16.dp,
+                        )
+                    }
+                }
+                Text(
+                    text = prompt.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = visuals.titleColor,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("workout-progression-prompt-sheet-title"),
+                )
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = prompt.reason,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(14.dp)
+                        .testTag("workout-progression-prompt-sheet-reason"),
+                )
+            }
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("workout-progression-prompt-sheet-close"),
+            ) {
+                Text("Понятно")
+            }
         }
     }
 }

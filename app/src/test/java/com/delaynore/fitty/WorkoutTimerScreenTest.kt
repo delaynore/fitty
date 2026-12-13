@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -381,7 +382,9 @@ class WorkoutTimerScreenTest {
     }
 
     private fun tapTag(tag: String) {
-        compose.onNodeWithTag(tag).performClick()
+        val node = compose.onNodeWithTag(tag)
+        runCatching { node.performScrollTo() }
+        node.performClick()
     }
 
     private fun startRestTimerAtKnownTime() {

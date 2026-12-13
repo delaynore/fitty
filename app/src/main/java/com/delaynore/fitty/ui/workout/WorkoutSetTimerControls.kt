@@ -7,7 +7,15 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -169,6 +177,91 @@ internal fun RunningExerciseTimerBanner(
     }
 }
 
+internal enum class DurationEntryMode { Auto, Manual }
+
+@Composable
+internal fun DurationModeToggle(
+    mode: DurationEntryMode,
+    manualEnabled: Boolean,
+    enabled: Boolean = true,
+    onSelect: (DurationEntryMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val innerPadding = 3.dp
+    val options = listOf(
+        Triple(DurationEntryMode.Auto, "Авто", "workout-duration-mode-auto"),
+        Triple(DurationEntryMode.Manual, "Вручную", "workout-duration-mode-manual"),
+    )
+    Surface(
+        modifier = modifier
+            .width(204.dp)
+            .height(38.dp)
+            .testTag("workout-duration-mode-toggle"),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = CircleShape,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            val segmentWidth = maxWidth / 2
+            val pillOffset by animateDpAsState(
+                targetValue = if (mode == DurationEntryMode.Manual) segmentWidth else 0.dp,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                label = "duration-mode-pill",
+            )
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(pillOffset.roundToPx(), 0) }
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+            Row(modifier = Modifier.fillMaxSize()) {
+                options.forEach { (optionMode, label, tag) ->
+                    val selected = mode == optionMode
+                    val optionEnabled = enabled && (optionMode == DurationEntryMode.Auto || manualEnabled)
+                    val textColor by animateColorAsState(
+                        targetValue = when {
+                            selected -> MaterialTheme.colorScheme.onPrimary
+                            optionEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> FittyTheme.colors.textDisabled
+                        },
+                        animationSpec = tween(durationMillis = 180),
+                        label = "duration-mode-text-$tag",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .selectable(
+                                selected = selected,
+                                enabled = optionEnabled,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(optionMode) },
+                            )
+                            .testTag(tag),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = textColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun DurationExerciseWorkspace(
     exercise: WorkoutExercise,
@@ -176,15 +269,12 @@ internal fun DurationExerciseWorkspace(
     timer: SetTimer?,
     sessionTargetSeconds: Int?,
     activePosition: Int?,
-    manualInput: SetInput,
     saving: Boolean,
     nowMillis: () -> Long,
     onStepSessionTarget: (Int) -> Unit,
     onStartTimer: (Int) -> Unit,
     onStopTimer: (String) -> Unit,
     onOpenSetEditor: (Int, LoggedSet) -> Unit,
-    onManualInputChange: (SetInputField, String) -> Unit,
-    onLogManualSet: (Int) -> Unit,
     onAddExtraSet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -192,7 +282,6 @@ internal fun DurationExerciseWorkspace(
     val isRunningForThis = activeTimer != null
     val tickNow = rememberTimerTick(activeTimer, nowMillis)
     val readout = activeTimer?.readout(tickNow)
-    var showManualEntry by remember(exercise.id) { mutableStateOf(false) }
 
     val compactScreen = LocalConfiguration.current.screenWidthDp < 380
     val dialSize = if (compactScreen) 238.dp else 268.dp
@@ -205,7 +294,17 @@ internal fun DurationExerciseWorkspace(
         label = "duration-stop-bg",
     )
 
-    val currentSetNumber = exercise.sets.size + 1
+    fun displayNumber(position: Int): Int = position - exercise.removedPositions.count { it < position }
+    val stagePosition = activeTimer?.position ?: activePosition
+    val currentSetNumber = stagePosition?.let(::displayNumber) ?: (exercise.sets.size + 1)
+    val chipPositions = remember(exercise.sets, activePosition, activeTimer?.position) {
+        buildList {
+            exercise.sets.forEach { add(it.position) }
+            activePosition?.let { if (it !in this) add(it) }
+            activeTimer?.position?.let { if (it !in this) add(it) }
+        }.sorted()
+    }
+    val loggedByPosition = remember(exercise.sets) { exercise.sets.associateBy(LoggedSet::position) }
     val plannedSeconds = (plannedGoal as? ExerciseGoal.Duration)?.seconds?.takeIf { it > 0 }
     val goalSeconds = activeTimer?.goalAtMillis?.let { goalAt ->
         ((goalAt - activeTimer.startedAtMillis) / 1_000L).toInt().coerceAtLeast(0)
@@ -227,48 +326,51 @@ internal fun DurationExerciseWorkspace(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            exercise.sets.forEachIndexed { idx, set ->
-                val number = idx + 1
-                val seconds = (set.result as? SetResult.Duration)?.seconds ?: 0
-                Surface(
-                    onClick = { onOpenSetEditor(number, set) },
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .height(40.dp)
-                        .testTag("workout-logged-duration-$number")
-                        .semantics { contentDescription = "Изменить подход $number" },
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center,
+            chipPositions.forEach { pos ->
+                val number = displayNumber(pos)
+                val loggedSet = loggedByPosition[pos]
+                if (loggedSet != null) {
+                    val seconds = (loggedSet.result as? SetResult.Duration)?.seconds ?: 0
+                    Surface(
+                        onClick = { onOpenSetEditor(number, loggedSet) },
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .height(40.dp)
+                            .testTag("workout-logged-duration-$number")
+                            .semantics { contentDescription = "Изменить подход $number" },
                     ) {
-                        Text(
-                            text = "$number · ${formatMinSec(seconds)} ✓",
-                            style = FittyTheme.typography.metric.copy(fontSize = 17.sp, lineHeight = 20.sp),
-                            maxLines = 1,
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "$number · ${formatMinSec(seconds)} ✓",
+                                style = FittyTheme.typography.metric.copy(fontSize = 17.sp, lineHeight = 20.sp),
+                                maxLines = 1,
+                            )
+                        }
                     }
-                }
-            }
-            if (activePosition != null) {
-                Surface(
-                    color = MaterialTheme.colorScheme.background,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    shape = CircleShape,
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.height(40.dp),
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center,
+                } else {
+                    val runningThisChip = activeTimer?.position == pos
+                    Surface(
+                        color = MaterialTheme.colorScheme.background,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        shape = CircleShape,
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.height(40.dp),
                     ) {
-                        Text(
-                            text = "$currentSetNumber · ${if (isRunningForThis) "идёт" else "…"}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "$number · ${if (runningThisChip) "идёт" else "…"}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -589,7 +691,7 @@ internal fun DurationExerciseWorkspace(
 
             Spacer(Modifier.height(6.dp))
 
-            // Extra set & manual duration entry
+            // Extra set & Auto / Manual mode toggle
             if (activePosition == null) {
                 OutlinedButton(
                     onClick = onAddExtraSet,
@@ -597,75 +699,6 @@ internal fun DurationExerciseWorkspace(
                     shape = CircleShape,
                 ) {
                     Text("+ Подход")
-                }
-            } else {
-                TextButton(
-                    onClick = { showManualEntry = !showManualEntry },
-                    enabled = !saving && !isRunningForThis,
-                    modifier = Modifier.testTag("workout-duration-manual-toggle"),
-                ) {
-                    Text(
-                        text = if (showManualEntry) "Скрыть ручной ввод" else "Ввести вручную",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            AnimatedVisibility(
-                visible = showManualEntry && activePosition != null && !isRunningForThis,
-                enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
-                exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(150)),
-            ) {
-                val number = exercise.sets.size + 1
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            SetFields(
-                                input = manualInput,
-                                onFieldChange = onManualInputChange,
-                                enabled = !saving,
-                                weightModifier = Modifier,
-                                measureModifier = Modifier
-                                    .weight(1f)
-                                    .testTag("workout-duration-$number")
-                                    .semantics { contentDescription = "Время, сек, подход $number" },
-                                showLabels = true,
-                                showInlineErrors = false,
-                            )
-                            Button(
-                                onClick = { activePosition?.let(onLogManualSet) },
-                                enabled = !saving,
-                                modifier = Modifier
-                                    .height(52.dp)
-                                    .semantics { contentDescription = "Записать подход $number" },
-                            ) {
-                                Text("✓")
-                            }
-                        }
-                        manualInput.errors?.measure?.let { manualError ->
-                            Text(
-                                text = manualError,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
                 }
             }
         }

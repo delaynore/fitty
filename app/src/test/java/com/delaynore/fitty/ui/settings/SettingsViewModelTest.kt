@@ -353,6 +353,7 @@ private class StubWorkoutsRepository : WorkoutsRepository {
     ) = false
     override suspend fun revertWorkoutExercise(sessionId: Long, exerciseId: Long) = false
     override suspend fun updateInProgressSet(sessionId: Long, exerciseId: Long, set: LoggedSet) = false
+    override suspend fun clearInProgressSet(sessionId: Long, expectedExercise: WorkoutExercise, position: Int) = false
     override suspend fun removeSetPosition(
         sessionId: Long,
         expectedExercise: WorkoutExercise,

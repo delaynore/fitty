@@ -154,6 +154,7 @@ internal data class WorkoutUiState(
     val restAutoStart: Boolean = true,
     val oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
     val loadPromptsEnabled: Boolean = true,
+    val durationManualMode: Boolean = false,
     val sessionDurationTargets: Map<Long, Int?> = emptyMap(),
     val distanceUnitsByExercise: Map<Long, DistanceUnit> = emptyMap(),
     val firstSetSuggestions: Map<Long, SetResult> = emptyMap(),
@@ -220,7 +221,6 @@ internal data class WorkoutUiState(
         val previous = exercise.sets
             .filter { it.position < position }
             .maxByOrNull { it.position }
-            ?: exercise.sets.maxByOrNull { it.position }
         if (previous != null) return previous.result.toInput(unit)
         val calibrated = calibratedSuggestions[exercise.id]?.takeIf { exercise.type == ExerciseType.WEIGHT_AND_REPS }
         if (calibrated != null) return calibrated.toInput(unit)
@@ -302,6 +302,7 @@ internal class ActiveWorkoutState(
             restAutoStart = preferencesStore.preferences.value.restAutoStart,
             oneRmFormula = preferencesStore.preferences.value.oneRmFormula,
             loadPromptsEnabled = preferencesStore.preferences.value.loadPromptsEnabled,
+            durationManualMode = preferencesStore.preferences.value.durationManualMode,
         ),
     )
     val uiState = state.asStateFlow()
@@ -330,6 +331,7 @@ internal class ActiveWorkoutState(
                         restAutoStart = prefs.restAutoStart,
                         oneRmFormula = prefs.oneRmFormula,
                         loadPromptsEnabled = prefs.loadPromptsEnabled,
+                        durationManualMode = prefs.durationManualMode,
                     )
                 }
             }
@@ -360,6 +362,7 @@ internal class ActiveWorkoutState(
             restAutoStart = prefs.restAutoStart,
             oneRmFormula = prefs.oneRmFormula,
             loadPromptsEnabled = prefs.loadPromptsEnabled,
+            durationManualMode = prefs.durationManualMode,
             sessionDurationTargets = restoredSession?.durationTargets.orEmpty(),
             setTimer = timer,
         )
@@ -922,6 +925,51 @@ internal class ActiveWorkoutState(
         }
     }
 
+    fun clearDraftInput(exercise: WorkoutExercise, position: Int) {
+        val current = state.value
+        if (current.saving) return
+        if (current.setTimer?.let { it.matches(exercise) && it.position == position } == true) return
+        val draft = current.rows(exercise.id).inputs[position]
+        if (draft == null || (draft.weight.isBlank() && draft.measure.isBlank() && draft.errors == null)) return
+        val armed = current.restGuardArmed
+        if (armed != null && armed.exerciseId == exercise.id && armed.position == position) {
+            clearRestGuard()
+        }
+        updateRows(exercise.id) { rows ->
+            rows.copy(
+                inputs = rows.inputs - position,
+                resetVersions = rows.resetVersions + (position to ((rows.resetVersions[position] ?: 0L) + 1L)),
+            )
+        }
+    }
+
+    fun clearLoggedSet(sessionId: Long, exercise: WorkoutExercise, position: Int) {
+        val current = state.value
+        if (current.sessionId != sessionId || current.saving) return
+        if (current.setTimer?.let { it.matches(exercise) && it.position == position } == true) return
+        save("Не удалось отменить ввод") {
+            if (!workouts.clearInProgressSet(sessionId, exercise, position)) return@save false
+            if (state.value.sessionId == sessionId) {
+                state.update { s ->
+                    val rows = s.rows(exercise.id)
+                    val nextEditing = s.editingSet?.takeUnless {
+                        it.exerciseId == exercise.id && it.position == position
+                    }
+                    s.copy(
+                        editingSet = nextEditing,
+                        rowsByExercise = s.rowsByExercise + (
+                            exercise.id to rows.copy(
+                                inputs = rows.inputs - position,
+                                resetVersions = rows.resetVersions + (position to ((rows.resetVersions[position] ?: 0L) + 1L)),
+                            )
+                        ),
+                    )
+                }
+            }
+            true
+        }
+    }
+
     fun setDistanceUnit(exercise: WorkoutExercise, unit: DistanceUnit) {
         if (exercise.type != ExerciseType.DISTANCE || state.value.saving) return
         val current = state.value
@@ -955,7 +1003,7 @@ internal class ActiveWorkoutState(
         val baseText = draft?.measure?.takeIf { it.isNotBlank() } ?: suggestion?.measure.orEmpty()
         val baseValue = when (exercise.type) {
             ExerciseType.DISTANCE -> baseText.trim().replace(',', '.').toDoubleOrNull()
-            ExerciseType.REPS -> baseText.trim().toDoubleOrNull()
+            ExerciseType.REPS, ExerciseType.DURATION -> baseText.trim().toDoubleOrNull()
             else -> null
         }
         val nextText = applyQuickAdjust(exercise.type, baseValue, delta, unit)
@@ -1005,7 +1053,7 @@ internal class ActiveWorkoutState(
             updateRows(exercise.id) { it.copy(inputs = it.inputs + (position to effective.validate().copy(weight = draft.weight, measure = draft.measure))) }
             return
         }
-        if (exercise.type != ExerciseType.DURATION && isRestGuardActiveFor(exercise.id)) {
+        if (isRestGuardActiveFor(exercise.id)) {
             val armed = current.restGuardArmed
             val isArmedForRow = armed != null &&
                 armed.exerciseId == exercise.id &&
@@ -1560,8 +1608,13 @@ internal class ActiveWorkoutState(
                 restAutoStart = prefs.restAutoStart,
                 oneRmFormula = prefs.oneRmFormula,
                 loadPromptsEnabled = prefs.loadPromptsEnabled,
+                durationManualMode = prefs.durationManualMode,
             )
         }
+    }
+
+    fun setDurationManualMode(manual: Boolean) {
+        preferencesStore.update { it.copy(durationManualMode = manual) }
     }
 
     fun resetScreenState() {
