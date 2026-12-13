@@ -7,7 +7,15 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -179,65 +187,78 @@ internal fun DurationModeToggle(
     onSelect: (DurationEntryMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val innerPadding = 3.dp
+    val options = listOf(
+        Triple(DurationEntryMode.Auto, "Авто", "workout-duration-mode-auto"),
+        Triple(DurationEntryMode.Manual, "Вручную", "workout-duration-mode-manual"),
+    )
     Surface(
-        modifier = modifier.testTag("workout-duration-mode-toggle"),
+        modifier = modifier
+            .width(204.dp)
+            .height(38.dp)
+            .testTag("workout-duration-mode-toggle"),
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = CircleShape,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(
-            modifier = Modifier.padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
         ) {
-            DurationModeOption(
-                label = "Авто",
-                selected = mode == DurationEntryMode.Auto,
-                enabled = enabled,
-                tag = "workout-duration-mode-auto",
-                onClick = { onSelect(DurationEntryMode.Auto) },
+            val segmentWidth = maxWidth / 2
+            val pillOffset by animateDpAsState(
+                targetValue = if (mode == DurationEntryMode.Manual) segmentWidth else 0.dp,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                label = "duration-mode-pill",
             )
-            DurationModeOption(
-                label = "Вручную",
-                selected = mode == DurationEntryMode.Manual,
-                enabled = enabled && manualEnabled,
-                tag = "workout-duration-mode-manual",
-                onClick = { onSelect(DurationEntryMode.Manual) },
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(pillOffset.roundToPx(), 0) }
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
             )
+            Row(modifier = Modifier.fillMaxSize()) {
+                options.forEach { (optionMode, label, tag) ->
+                    val selected = mode == optionMode
+                    val optionEnabled = enabled && (optionMode == DurationEntryMode.Auto || manualEnabled)
+                    val textColor by animateColorAsState(
+                        targetValue = when {
+                            selected -> MaterialTheme.colorScheme.onPrimary
+                            optionEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> FittyTheme.colors.textDisabled
+                        },
+                        animationSpec = tween(durationMillis = 180),
+                        label = "duration-mode-text-$tag",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .selectable(
+                                selected = selected,
+                                enabled = optionEnabled,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(optionMode) },
+                            )
+                            .testTag(tag),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = textColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
-    }
-}
-
-@Composable
-private fun DurationModeOption(
-    label: String,
-    selected: Boolean,
-    enabled: Boolean,
-    tag: String,
-    onClick: () -> Unit,
-) {
-    val bgColor = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-    val fgColor = when {
-        selected -> MaterialTheme.colorScheme.onPrimary
-        enabled -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> FittyTheme.colors.textDisabled
-    }
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        color = bgColor,
-        contentColor = fgColor,
-        shape = CircleShape,
-        modifier = Modifier.testTag(tag),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            ),
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-        )
     }
 }
 
@@ -254,7 +275,6 @@ internal fun DurationExerciseWorkspace(
     onStartTimer: (Int) -> Unit,
     onStopTimer: (String) -> Unit,
     onOpenSetEditor: (Int, LoggedSet) -> Unit,
-    onSelectMode: (DurationEntryMode) -> Unit,
     onAddExtraSet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -680,14 +700,7 @@ internal fun DurationExerciseWorkspace(
                 ) {
                     Text("+ Подход")
                 }
-                Spacer(Modifier.height(8.dp))
             }
-            DurationModeToggle(
-                mode = DurationEntryMode.Auto,
-                manualEnabled = !isRunningForThis,
-                enabled = !saving,
-                onSelect = onSelectMode,
-            )
         }
     }
 }

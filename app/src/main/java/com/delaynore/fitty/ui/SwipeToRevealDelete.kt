@@ -23,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -50,7 +53,7 @@ internal fun SwipeToRevealDelete(
     content: @Composable () -> Unit,
 ) {
     val revealWidth = 64.dp
-    val endRevealWidth = 128.dp
+    val endRevealWidth = 64.dp
     val density = LocalDensity.current
     val revealPx = with(density) { revealWidth.toPx() }
     val endRevealPx = with(density) { endRevealWidth.toPx() }
@@ -74,24 +77,14 @@ internal fun SwipeToRevealDelete(
         }
         if (endAction != null && offsetPx < 0f) {
             Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
-                TextButton(
+                UndoIconButton(
+                    description = endAction.contentDescription,
                     onClick = {
                         offsetPx = 0f
                         endAction.onClick()
                     },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier = Modifier
-                        .width(endRevealWidth)
-                        .semantics { contentDescription = endAction.contentDescription },
-                ) {
-                    Text(
-                        text = endAction.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                    modifier = Modifier.width(endRevealWidth),
+                )
             }
         }
         Box(
@@ -152,6 +145,31 @@ internal fun DeleteIconButton(description: String, onClick: () -> Unit, modifier
                 size = Size(10f * unit, 13f * unit),
                 style = Stroke(stroke),
             )
+        }
+    }
+}
+
+@Composable
+private fun UndoIconButton(description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    IconButton(onClick = onClick, modifier = modifier.semantics { contentDescription = description }) {
+        Canvas(Modifier.size(20.dp)) {
+            val u = size.width / 20f
+            val stroke = Stroke(width = 1.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val arrowHead = Path().apply {
+                moveTo(7.5f * u, 4.5f * u)
+                lineTo(3.5f * u, 8.5f * u)
+                lineTo(7.5f * u, 12.5f * u)
+            }
+            drawPath(arrowHead, color, style = stroke)
+            val arc = Path().apply {
+                moveTo(4f * u, 8.5f * u)
+                lineTo(12f * u, 8.5f * u)
+                cubicTo(15.5f * u, 8.5f * u, 16.5f * u, 11f * u, 16.5f * u, 13f * u)
+                cubicTo(16.5f * u, 15.2f * u, 14.8f * u, 16.5f * u, 12f * u, 16.5f * u)
+                lineTo(8f * u, 16.5f * u)
+            }
+            drawPath(arc, color, style = stroke)
         }
     }
 }

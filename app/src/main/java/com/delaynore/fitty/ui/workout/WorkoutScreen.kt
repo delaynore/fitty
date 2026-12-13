@@ -19,6 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -701,29 +704,58 @@ private fun EditSetSheet(
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Button(
-                onClick = onSave,
-                enabled = !saving,
+            var showMoreActions by remember { mutableStateOf(false) }
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Сохранить") }
-            if (onCancelInput != null) {
-                TextButton(
-                    onClick = onCancelInput,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onSave,
                     enabled = !saving,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("workout-edit-cancel-input"),
-                ) {
-                    Text("Отменить ввод", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            if (onDelete != null) {
-                TextButton(
-                    onClick = onDelete,
-                    enabled = !saving,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Удалить подход", color = MaterialTheme.colorScheme.error)
+                    modifier = Modifier.weight(1f),
+                ) { Text("Сохранить") }
+                if (onCancelInput != null || onDelete != null) {
+                    Box {
+                        FilledTonalIconButton(
+                            onClick = { showMoreActions = true },
+                            enabled = !saving,
+                            modifier = Modifier
+                                .testTag("workout-edit-more-actions")
+                                .semantics { contentDescription = "Ещё действия" },
+                        ) {
+                            Text(
+                                text = "⋮",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMoreActions,
+                            onDismissRequest = { showMoreActions = false },
+                        ) {
+                            if (onCancelInput != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Отменить ввод") },
+                                    onClick = {
+                                        showMoreActions = false
+                                        onCancelInput()
+                                    },
+                                    modifier = Modifier.testTag("workout-edit-cancel-input"),
+                                )
+                            }
+                            if (onDelete != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Удалить подход", color = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        showMoreActions = false
+                                        onDelete()
+                                    },
+                                    modifier = Modifier.testTag("workout-edit-delete-set"),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

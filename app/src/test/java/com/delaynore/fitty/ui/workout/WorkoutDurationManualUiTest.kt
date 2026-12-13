@@ -239,8 +239,10 @@ class WorkoutDurationManualUiTest {
             compose.onNodeWithText("1:10").assertIsDisplayed()
             compose.onNodeWithText("1:20").assertIsDisplayed()
 
-            // Cancel input on set #2 via editor
+            // Cancel input on set #2 via editor overflow menu
             compose.onNodeWithContentDescription("Изменить подход 2").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("workout-edit-more-actions").assertIsDisplayed().performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("workout-edit-cancel-input").assertIsDisplayed().performClick()
             compose.waitForIdle()
@@ -403,10 +405,12 @@ class WorkoutDurationManualUiTest {
             }
             compose.waitForIdle()
 
-            // Manual mode: tap on logged set #2 opens editor with both actions
+            // Manual mode: tap on logged set #2 opens editor with both actions inside overflow menu
             compose.onNodeWithTag("workout-duration-mode-manual").performClick()
             compose.waitForIdle()
             compose.onNodeWithContentDescription("Изменить подход 2").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("workout-edit-more-actions").assertIsDisplayed().performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("workout-edit-cancel-input").assertIsDisplayed()
             compose.onNodeWithText("Удалить подход").assertIsDisplayed()

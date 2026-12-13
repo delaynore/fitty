@@ -69,7 +69,7 @@ internal fun applyQuickAdjust(
 ): String {
     val start = baseDisplayValue ?: 0.0
     return when (type) {
-        ExerciseType.REPS -> {
+        ExerciseType.REPS, ExerciseType.DURATION -> {
             val next = (start + delta).toInt().coerceAtLeast(1)
             next.toString()
         }

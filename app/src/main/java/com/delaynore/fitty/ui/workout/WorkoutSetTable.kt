@@ -219,6 +219,25 @@ internal fun WorkoutSetList(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
         )
     }
+    if (exercise.type == ExerciseType.DURATION) {
+        val isRunningForThis = timer?.matches(exercise) == true
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            DurationModeToggle(
+                mode = durationMode,
+                manualEnabled = !isRunningForThis,
+                enabled = !saving,
+                onSelect = { nextMode ->
+                    focus.clearFocus()
+                    durationMode = nextMode
+                },
+            )
+        }
+    }
     if (exercise.type == ExerciseType.DURATION && durationMode == DurationEntryMode.Auto) {
         val durationActivePosition = activePosition
             ?: if (exercise.sets.isEmpty() && lastPosition < Int.MAX_VALUE) lastPosition + 1 else null
@@ -239,10 +258,6 @@ internal fun WorkoutSetList(
             onOpenSetEditor = { number, set ->
                 focus.clearFocus()
                 onOpenSetEditor(number, set)
-            },
-            onSelectMode = { nextMode ->
-                focus.clearFocus()
-                durationMode = nextMode
             },
             onAddExtraSet = { onAddSetRow(lastPosition) },
             modifier = modifier,
@@ -266,7 +281,7 @@ internal fun WorkoutSetList(
             val position = rowPosition(index, removedPositions)
             val number = index + 1
             val loggedSet = logged[position]
-            val canSwipeCancelLogged = exercise.type == ExerciseType.DURATION && loggedSet != null
+            val canSwipeCancelLogged = loggedSet != null
             SwipeToRevealDelete(
                 description = "Удалить подход $number",
                 modifier = Modifier.testTag("workout-set-row-$number"),
@@ -361,26 +376,6 @@ internal fun WorkoutSetList(
                 }
             }
         }
-        if (exercise.type == ExerciseType.DURATION) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    DurationModeToggle(
-                        mode = DurationEntryMode.Manual,
-                        manualEnabled = true,
-                        enabled = !saving,
-                        onSelect = { nextMode ->
-                            focus.clearFocus()
-                            durationMode = nextMode
-                        },
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -449,6 +444,37 @@ private fun SetHeadings(
                     modifier = Modifier.align(Alignment.CenterEnd),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DurationStepButton(
+    label: String,
+    description: String,
+    enabled: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDisabled,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, FittyTheme.colors.quickChipBorder),
+        modifier = Modifier
+            .height(48.dp)
+            .width(44.dp)
+            .testTag(tag)
+            .semantics { contentDescription = description },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = FittyTheme.typography.metric.copy(fontSize = 15.sp, lineHeight = 16.sp),
+                maxLines = 1,
+            )
         }
     }
 }
@@ -639,32 +665,91 @@ private fun DraftSetRow(
             horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
         ) {
             Box(modifier = Modifier.width(metrics.numberColWidth), contentAlignment = Alignment.Center) {
-                SetNumberBadge(
-                    number = number,
-                    style = if (hasManualEdit) SetNumberStyle.ActiveEdited else SetNumberStyle.ActiveSuggestion,
-                )
+                if (hasManualEdit && enabled) {
+                    Surface(
+                        onClick = onCancelInput,
+                        enabled = enabled,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("workout-cancel-input-$number")
+                            .semantics { contentDescription = "Отменить ввод" },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            FittyGlyph(
+                                icon = FittyIcon.Close,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                } else {
+                    SetNumberBadge(
+                        number = number,
+                        style = if (hasManualEdit) SetNumberStyle.ActiveEdited else SetNumberStyle.ActiveSuggestion,
+                    )
+                }
             }
             if (isSingleMeasure) {
-                SingleMeasureCapsuleInput(
-                    value = input.measure,
-                    resetKey = resetKey,
-                    placeholderText = suggestion?.measure.orEmpty(),
-                    unitLabel = when (input.type) {
-                        ExerciseType.DISTANCE -> distanceUnit.label
-                        ExerciseType.DURATION -> "с"
-                        else -> "повт."
-                    },
-                    keyboardType = if (input.type == ExerciseType.DISTANCE) KeyboardType.Decimal else KeyboardType.Number,
-                    enabled = enabled,
-                    dashedSuggestion = hasUntouchedSuggestion,
-                    hasValue = input.measure.isNotBlank(),
-                    error = input.errors?.measure,
-                    onValueChange = { onInput(SetInputField.Measure, it) },
-                    modifier = Modifier.weight(1f),
-                    fieldModifier = Modifier
-                        .testTag("workout-${input.type.measureTag}-$number")
-                        .semantics { contentDescription = "${input.type.measureLabel(distanceUnit)}, подход $number" },
-                )
+                if (input.type == ExerciseType.DURATION) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DurationStepButton(
+                            label = "−5",
+                            description = "Уменьшить время на 5 секунд",
+                            enabled = enabled,
+                            tag = "workout-duration-step-minus-5-$number",
+                            onClick = { onQuickAdjust(-5.0) },
+                        )
+                        SingleMeasureCapsuleInput(
+                            value = input.measure,
+                            resetKey = resetKey,
+                            placeholderText = suggestion?.measure.orEmpty(),
+                            unitLabel = "с",
+                            keyboardType = KeyboardType.Number,
+                            enabled = enabled,
+                            dashedSuggestion = hasUntouchedSuggestion,
+                            hasValue = input.measure.isNotBlank(),
+                            error = input.errors?.measure,
+                            onValueChange = { onInput(SetInputField.Measure, it) },
+                            modifier = Modifier.weight(1f),
+                            fieldModifier = Modifier
+                                .testTag("workout-${input.type.measureTag}-$number")
+                                .semantics { contentDescription = "${input.type.measureLabel(distanceUnit)}, подход $number" },
+                        )
+                        DurationStepButton(
+                            label = "+5",
+                            description = "Увеличить время на 5 секунд",
+                            enabled = enabled,
+                            tag = "workout-duration-step-plus-5-$number",
+                            onClick = { onQuickAdjust(5.0) },
+                        )
+                    }
+                } else {
+                    SingleMeasureCapsuleInput(
+                        value = input.measure,
+                        resetKey = resetKey,
+                        placeholderText = suggestion?.measure.orEmpty(),
+                        unitLabel = when (input.type) {
+                            ExerciseType.DISTANCE -> distanceUnit.label
+                            else -> "повт."
+                        },
+                        keyboardType = if (input.type == ExerciseType.DISTANCE) KeyboardType.Decimal else KeyboardType.Number,
+                        enabled = enabled,
+                        dashedSuggestion = hasUntouchedSuggestion,
+                        hasValue = input.measure.isNotBlank(),
+                        error = input.errors?.measure,
+                        onValueChange = { onInput(SetInputField.Measure, it) },
+                        modifier = Modifier.weight(1f),
+                        fieldModifier = Modifier
+                            .testTag("workout-${input.type.measureTag}-$number")
+                            .semantics { contentDescription = "${input.type.measureLabel(distanceUnit)}, подход $number" },
+                    )
+                }
             } else {
                 SetFields(
                     input = input,
@@ -789,34 +874,6 @@ private fun DraftSetRow(
                     }
                     Box(Modifier.width(metrics.actionColWidth))
                 }
-            }
-        }
-        if (hasManualEdit && enabled) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd),
-                horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.width(metrics.numberColWidth))
-                Box(modifier = Modifier.weight(1f)) {
-                    TextButton(
-                        onClick = onCancelInput,
-                        enabled = enabled,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .height(32.dp)
-                            .testTag("workout-cancel-input-$number"),
-                    ) {
-                        Text(
-                            text = "Отменить ввод",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Box(Modifier.width(metrics.actionColWidth))
             }
         }
         AnimatedVisibility(

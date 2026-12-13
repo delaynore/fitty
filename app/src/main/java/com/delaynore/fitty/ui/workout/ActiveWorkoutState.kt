@@ -999,7 +999,7 @@ internal class ActiveWorkoutState(
         val baseText = draft?.measure?.takeIf { it.isNotBlank() } ?: suggestion?.measure.orEmpty()
         val baseValue = when (exercise.type) {
             ExerciseType.DISTANCE -> baseText.trim().replace(',', '.').toDoubleOrNull()
-            ExerciseType.REPS -> baseText.trim().toDoubleOrNull()
+            ExerciseType.REPS, ExerciseType.DURATION -> baseText.trim().toDoubleOrNull()
             else -> null
         }
         val nextText = applyQuickAdjust(exercise.type, baseValue, delta, unit)

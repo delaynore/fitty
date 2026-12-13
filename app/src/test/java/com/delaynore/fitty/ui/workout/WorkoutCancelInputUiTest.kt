@@ -121,8 +121,10 @@ class WorkoutCancelInputUiTest {
             }
             compose.waitForIdle()
 
-            // Open editor for set #2 and tap "Отменить ввод"
+            // Open editor for set #2, open more actions menu, and tap "Отменить ввод"
             compose.onNodeWithContentDescription("Изменить подход 2").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("workout-edit-more-actions").assertIsDisplayed().performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("workout-edit-cancel-input").assertIsDisplayed().performClick()
             compose.waitForIdle()
@@ -131,8 +133,10 @@ class WorkoutCancelInputUiTest {
             assertEquals(listOf(1, 3), afterCancel.sets.map { it.position })
             assertTrue(afterCancel.removedPositions.isEmpty())
 
-            // Open editor for set #3 and tap "Удалить подход" -> row is removed
+            // Open editor for set #3, open more actions menu, and tap "Удалить подход" -> row is removed
             compose.onNodeWithContentDescription("Изменить подход 3").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("workout-edit-more-actions").assertIsDisplayed().performClick()
             compose.waitForIdle()
             compose.onNodeWithText("Удалить подход").performClick()
             compose.waitForIdle()
