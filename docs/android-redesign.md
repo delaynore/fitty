@@ -9,7 +9,7 @@ Read only the specs for the flows the change affects. For example, changing Back
 - [Gym workflow](redesign/gym-workflow.md) — Home `In-progress workout` Hero card, set logging, `Rest timer` and `Exercise timer`, timer signals, two-tap soft guard, `Weight calibration`, finish/cancel flows, and workout sheets.
 - [Heavy and light weeks and progression](redesign/weeks-and-progression.md) — alternating heavy/light weeks, light-week formulas, editor week controls, double progression prompts, and Workout summary.
 - [Readiness check-in and one-off session lightening](redesign/readiness-and-lightening.md) — pre-workout check-in, mid-workout lightening modes, history isolation, and `8 dp` load lamps.
-- [Workout history](redesign/workout-history.md) — chronological feed, duration formatting, workout details, set editing, and workout deletion.
+- [Workout history](redesign/workout-history.md) — monthly calendar, load markers, monthly totals, chronological list, duration formatting, workout details, set editing, and workout deletion.
 - [My Programs](redesign/my-programs.md) — program list, three-zone cards, inline day/exercise accordion, and switching or deleting programs during a workout.
 - [Program and day editor](redesign/program-and-day-editor.md) — creation, draft lifecycle, day duplication, drag-and-drop reordering, Undo snackbar, target validation, and mid-pass edits.
 - [Exercise catalog](redesign/exercise-catalog.md) — search, multi-filter sheet, exercise passport card, and unified custom exercise create/edit form.
