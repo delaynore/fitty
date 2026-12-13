@@ -12,7 +12,7 @@ Once these rules justify a Compose test, use [Compose UI testing patterns](../.a
 
 Install JDK 21 and the Android SDK as described below. The Gradle wrapper can launch from an older Java runtime and selects an installed JDK 21 for this project's daemon. If Gradle cannot find it, point `JAVA_HOME` to the JDK 21 directory. App code targets Java 17 bytecode.
 
-When working in a separate Git worktree on Windows, copy `local.properties` from the main checkout if the worktree lacks it. Before removing the worktree, check `git status --short` there and preserve any uncommitted work. Run `.\gradlew.bat :app:clean` from that worktree's root to clear long paths under `app/build`, then run `git worktree remove <path>` from the main checkout.
+When working in a separate Git worktree on Windows, create it under a short path with `git -c core.longpaths=true worktree add <short-path> ...` (deep paths under `%APPDATA%` hit Windows path limits on nested skill reference files) and copy `local.properties` from the main checkout if the worktree lacks it. Before removing the worktree, check `git status --short` there and preserve any uncommitted work. Run `.\gradlew.bat :app:clean` from that worktree's root to clear long paths under `app/build`, then run `git worktree remove <path>` from the main checkout (if Windows still fails to delete leftover long-path directories, run `cmd /c "rmdir /s /q \\?\<path>"`).
 
 From the repository root, run one JVM class while you work. This example reruns the Robolectric cursor test on API 36. A targeted run should take at most 15 seconds once Gradle is warm.
 
@@ -20,7 +20,7 @@ From the repository root, run one JVM class while you work. This example reruns 
 .\gradlew.bat :app:testDebugUnitTest --tests com.delaynore.fitty.SetFieldsCursorTest --rerun
 ```
 
-Before handoff, run the JVM suite, build the app, run Android lint, and verify `git status` has no forgotten ADR or doc edits. Running `:app:testDebugUnitTest` separately from `:app:assembleDebug :app:assembleRelease :app:lintDebug` avoids long combined runs. (On Windows, file-backed Room/Robolectric tests may fail with `SQLiteCantOpenDatabaseException`; CI runs the full JVM suite on Linux.)
+Before handoff, run the JVM suite, build the app, run Android lint, and verify `git status` has no forgotten ADR or doc edits. Running `:app:testDebugUnitTest` separately from `:app:assembleDebug :app:assembleRelease :app:lintDebug` avoids long combined runs. On Windows, `app/build.gradle.kts` automatically sets `maxParallelForks = 1` for unit tests to avoid Robolectric SQLite lock contention, while Linux CI runs in parallel. After changing vertical layout on workout screens, run `WorkoutTimerScreenTest`; in Compose UI tests, call `performScrollTo()` before clicking elements inside scrollable containers so short Robolectric viewports do not clip targets.
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest

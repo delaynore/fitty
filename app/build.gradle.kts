@@ -66,7 +66,14 @@ android {
         resValues = true
     }
 
-    testOptions.unitTests.isIncludeAndroidResources = true
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            if (System.getProperty("os.name").lowercase().contains("win")) {
+                it.maxParallelForks = 1
+            }
+        }
+    }
 
     sourceSets["androidTest"].assets.directories.add(layout.projectDirectory.dir("schemas").asFile.path)
 
