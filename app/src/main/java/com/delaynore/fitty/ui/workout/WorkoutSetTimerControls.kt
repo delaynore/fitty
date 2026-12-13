@@ -283,14 +283,8 @@ internal fun DurationExerciseWorkspace(
     val tickNow = rememberTimerTick(activeTimer, nowMillis)
     val readout = activeTimer?.readout(tickNow)
 
-    val config = LocalConfiguration.current
-    val compactScreen = config.screenWidthDp < 380
-    val shortScreen = config.screenHeightDp < 600
-    val dialSize = when {
-        shortScreen -> 176.dp
-        compactScreen -> 228.dp
-        else -> 256.dp
-    }
+    val compactScreen = LocalConfiguration.current.screenWidthDp < 380
+    val dialSize = if (compactScreen) 238.dp else 268.dp
     val primaryColor = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val isOvertime = readout?.isOvertime == true
