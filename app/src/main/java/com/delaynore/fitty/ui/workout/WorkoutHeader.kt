@@ -89,6 +89,7 @@ internal fun WorkoutHeader(
     effectiveTarget: LightenedSessionTarget = LightenedSessionTarget(exercise.recommendedSets, exercise.goal),
     showEaseHintNote: Boolean = activeLighteningMode != null,
     progressionPrompt: ProgressionPrompt? = null,
+    onOpenProgressionPrompt: () -> Unit = {},
     onDismissProgressionPrompt: () -> Unit = {},
     saving: Boolean = false,
     remainingRestMillis: Long,
@@ -301,6 +302,7 @@ internal fun WorkoutHeader(
         } else if (progressionPrompt != null) {
             ProgressionPromptStrip(
                 prompt = progressionPrompt,
+                onClick = onOpenProgressionPrompt,
                 onDismiss = onDismissProgressionPrompt,
             )
         }
@@ -310,6 +312,7 @@ internal fun WorkoutHeader(
 @Composable
 private fun ProgressionPromptStrip(
     prompt: ProgressionPrompt,
+    onClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val isIncrease = prompt.direction == ProgressionDirection.INCREASE
@@ -337,6 +340,7 @@ private fun ProgressionPromptStrip(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(directionTag)
+                .clickable(role = Role.Button, onClick = onClick)
                 .drawBehind {
                     val barWidth = 3.dp.toPx()
                     val inset = 8.dp.toPx()

@@ -1,11 +1,17 @@
 package com.delaynore.fitty.ui.workout
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Density
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
@@ -26,6 +32,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -99,6 +107,47 @@ class WorkoutProgressionUiTest {
         }
     }
 
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h640dp")
+    fun tappingProgressionStripOpensFullExplanationWithoutModifyingOrLoggingDraftSet() {
+        val workouts = runBlocking { seededRepository() }
+        val id = requireNotNull(runBlocking { workouts.startWorkout(10L) })
+        val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(loadPromptsEnabled = true))
+
+        renderWorkout(workouts, id, prefs, fontScale = 2f) {
+            compose.onNodeWithTag("workout-weight-1").performTextReplacement("62.5")
+            compose.onNodeWithTag("workout-repetitions-1").performTextReplacement("10")
+
+            compose.onNodeWithTag("workout-progression-prompt").performClick()
+
+            compose.onNodeWithTag("workout-progression-prompt-sheet").assertIsDisplayed()
+            compose.onNodeWithTag("workout-progression-prompt-sheet-title")
+                .assertTextContains("Можно попробовать вес потяжелее")
+                .assertIsDisplayed()
+            compose.onNodeWithTag("workout-progression-prompt-sheet-reason")
+                .assertTextContains("В прошлый раз все 3 подхода на 60 кг закрыты по верху 12 повт.")
+                .assertIsDisplayed()
+
+            compose.onNodeWithTag("workout-progression-prompt-sheet-close")
+                .performScrollTo()
+                .performClick()
+
+            compose.onNodeWithTag("workout-progression-prompt-sheet").assertDoesNotExist()
+            compose.onNodeWithTag("workout-weight-1").assertTextContains("62.5")
+            compose.onNodeWithTag("workout-repetitions-1").assertTextContains("10")
+            val beforeConfirm = runBlocking { workouts.observeWorkout(id).first()!! }
+            assertTrue(beforeConfirm.exercises[0].sets.isEmpty())
+
+            compose.onNodeWithTag("workout-log-set-1").performClick()
+            compose.waitForIdle()
+            val afterConfirm = runBlocking { workouts.observeWorkout(id).first()!! }
+            assertEquals(
+                listOf(1 to SetResult.WeightAndReps(62.5, 10)),
+                afterConfirm.exercises[0].sets.map { it.position to it.result },
+            )
+        }
+    }
+
     private suspend fun seededRepository(): FakeWorkoutsRepository {
         val template = WorkoutSession(
             summary = WorkoutSummary(
@@ -152,6 +201,7 @@ class WorkoutProgressionUiTest {
         workouts: FakeWorkoutsRepository,
         id: Long,
         prefs: InMemoryWorkoutPreferencesStore,
+        fontScale: Float = 1f,
         assertions: () -> Unit,
     ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -170,13 +220,18 @@ class WorkoutProgressionUiTest {
                 preferencesStore = prefs,
             )
             compose.setContent {
-                FittyTheme {
-                    WorkoutScreen(
-                        id = id,
-                        activeWorkout = activeWorkout,
-                        onBack = {},
-                        onFinished = {},
-                    )
+                val baseDensity = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
+                ) {
+                    FittyTheme {
+                        WorkoutScreen(
+                            id = id,
+                            activeWorkout = activeWorkout,
+                            onBack = {},
+                            onFinished = {},
+                        )
+                    }
                 }
             }
             compose.waitForIdle()

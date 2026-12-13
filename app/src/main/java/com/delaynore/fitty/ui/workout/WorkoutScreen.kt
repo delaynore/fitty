@@ -255,6 +255,7 @@ private fun WorkoutContent(
     var showRestSettings by remember { mutableStateOf(false) }
     var showFinishZero by remember { mutableStateOf(false) }
     var showLighten by remember { mutableStateOf(false) }
+    var showProgressionPromptDetail by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val triggerFinish: () -> Unit = {
         focus.clearFocus()
@@ -296,6 +297,7 @@ private fun WorkoutContent(
             val hideRestRing = timer?.matches(exercise) == true
             val effectiveTarget = uiState.effectiveTarget(exercise)
             val activeCalibration = uiState.calibration?.takeIf { it.exerciseId == exercise.id }
+            val activeProgressionPrompt = uiState.activeProgressionPrompt(exercise)
             WorkoutHeader(
                 exercise = exercise,
                 weekVariant = workout.summary.weekVariant,
@@ -303,8 +305,15 @@ private fun WorkoutContent(
                 isLightened = uiState.isSessionLightened,
                 effectiveTarget = effectiveTarget,
                 showEaseHintNote = !(exercise.type == ExerciseType.DURATION && hideRestRing),
-                progressionPrompt = uiState.activeProgressionPrompt(exercise),
-                onDismissProgressionPrompt = { callbacks.onDismissProgressionPrompt(exercise.id) },
+                progressionPrompt = activeProgressionPrompt,
+                onOpenProgressionPrompt = {
+                    focus.clearFocus()
+                    showProgressionPromptDetail = true
+                },
+                onDismissProgressionPrompt = {
+                    showProgressionPromptDetail = false
+                    callbacks.onDismissProgressionPrompt(exercise.id)
+                },
                 saving = uiState.saving,
                 remainingRestMillis = remainingRestMillisValue,
                 restDeadlineMillis = restDeadlineMillis,
@@ -409,6 +418,7 @@ private fun WorkoutContent(
                 saving = uiState.saving,
                 onSelect = {
                     focus.clearFocus()
+                    showProgressionPromptDetail = false
                     callbacks.onSelectExercise(it)
                 },
                 onShowExercises = {
@@ -464,6 +474,12 @@ private fun WorkoutContent(
                         showFinishZero = true
                     },
                     onHoldFinishComplete = triggerFinish,
+                )
+            }
+            if (showProgressionPromptDetail && activeProgressionPrompt != null) {
+                ProgressionPromptDetailSheet(
+                    prompt = activeProgressionPrompt,
+                    onDismiss = { showProgressionPromptDetail = false },
                 )
             }
             if (showTechnique) {
