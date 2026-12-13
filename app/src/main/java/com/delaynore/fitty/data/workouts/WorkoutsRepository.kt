@@ -103,6 +103,11 @@ internal interface WorkoutsRepository {
     suspend fun revertWorkoutExercise(sessionId: Long, exerciseId: Long): Boolean
     suspend fun logSet(sessionId: Long, expectedExercise: WorkoutExercise, set: LoggedSet): Boolean
     suspend fun updateInProgressSet(sessionId: Long, exerciseId: Long, set: LoggedSet): Boolean
+    suspend fun clearInProgressSet(
+        sessionId: Long,
+        expectedExercise: WorkoutExercise,
+        position: Int,
+    ): Boolean
     suspend fun removeSetPosition(
         sessionId: Long,
         expectedExercise: WorkoutExercise,

@@ -45,6 +45,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -165,6 +166,7 @@ internal fun WorkoutSetList(
     onClearFocusRequest: () -> Unit,
     onDeleteRow: (Int, Int, Boolean) -> Unit,
     onChangeDraft: (Int, SetInputField, String) -> Unit,
+    onCancelInput: (Int) -> Unit = {},
     onSetDistanceUnit: (DistanceUnit) -> Unit,
     onQuickAdjustMeasure: (Int, Double) -> Unit,
     onLogSet: (Int) -> Unit,
@@ -216,6 +218,7 @@ internal fun WorkoutSetList(
             ?: if (exercise.sets.isEmpty() && lastPosition < Int.MAX_VALUE) lastPosition + 1 else null
         val manualPosition = durationActivePosition
         val manualInput = manualPosition?.let { rows.inputs[it] } ?: SetInput(ExerciseType.DURATION)
+        val manualResetKey = manualPosition?.let { rows.resetVersions[it] }
         DurationExerciseWorkspace(
             exercise = exercise,
             plannedGoal = effectiveTarget.goal,
@@ -223,6 +226,7 @@ internal fun WorkoutSetList(
             sessionTargetSeconds = sessionDurationTargetSeconds,
             activePosition = durationActivePosition,
             manualInput = manualInput,
+            manualResetKey = manualResetKey,
             saving = saving,
             nowMillis = setTimerNowMillis,
             onStepSessionTarget = onStepSessionDurationTarget,
@@ -237,6 +241,10 @@ internal fun WorkoutSetList(
             },
             onManualInputChange = { field, text ->
                 if (manualPosition != null) onChangeDraft(manualPosition, field, text)
+            },
+            onCancelManualInput = { pos ->
+                focus.clearFocus()
+                onCancelInput(pos)
             },
             onLogManualSet = { pos ->
                 focus.clearFocus()
@@ -296,6 +304,10 @@ internal fun WorkoutSetList(
                                 metrics = metrics,
                                 onInput = { field, text -> onChangeDraft(position, field, text) },
                                 onQuickAdjust = { delta -> onQuickAdjustMeasure(position, delta) },
+                                onCancelInput = {
+                                    focus.clearFocus()
+                                    onCancelInput(position)
+                                },
                                 onLog = { onLogSet(position) },
                             )
                         }
@@ -743,6 +755,7 @@ private fun DraftSetRow(
     metrics: SetTableMetrics,
     onInput: (SetInputField, String) -> Unit,
     onQuickAdjust: (Double) -> Unit,
+    onCancelInput: () -> Unit = {},
     onLog: () -> Unit,
 ) {
     val isSingleMeasure = input.type == ExerciseType.DISTANCE || input.type == ExerciseType.REPS
@@ -941,6 +954,34 @@ private fun DraftSetRow(
                     }
                     Box(Modifier.width(metrics.actionColWidth))
                 }
+            }
+        }
+        if (hasManualEdit && enabled) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd),
+                horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(metrics.numberColWidth))
+                Box(modifier = Modifier.weight(1f)) {
+                    TextButton(
+                        onClick = onCancelInput,
+                        enabled = enabled,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(32.dp)
+                            .testTag("workout-cancel-input-$number"),
+                    ) {
+                        Text(
+                            text = "Отменить ввод",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Box(Modifier.width(metrics.actionColWidth))
             }
         }
         AnimatedVisibility(

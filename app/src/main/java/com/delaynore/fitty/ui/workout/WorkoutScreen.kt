@@ -82,6 +82,8 @@ private class WorkoutCallbacks(
     val onStopSetTimer: (String) -> Unit,
     val onDeleteRow: (WorkoutExercise, Int, Int, Boolean) -> Unit,
     val onChangeDraft: (WorkoutExercise, Int, SetInputField, String) -> Unit,
+    val onClearDraftInput: (WorkoutExercise, Int) -> Unit = { _, _ -> },
+    val onClearLoggedSet: (WorkoutExercise, Int) -> Unit = { _, _ -> },
     val onLogSet: (WorkoutExercise, Int) -> Unit,
     val onOpenSetEditor: (WorkoutExercise, Int, LoggedSet) -> Unit,
     val onAddSetRow: (Long, Int) -> Unit,
@@ -183,6 +185,10 @@ internal fun WorkoutScreen(
             activeWorkout.deleteRow(id, currentExercise, position, number, logged)
         },
         onChangeDraft = activeWorkout::changeDraft,
+        onClearDraftInput = activeWorkout::clearDraftInput,
+        onClearLoggedSet = { currentExercise, position ->
+            activeWorkout.clearLoggedSet(id, currentExercise, position)
+        },
         onLogSet = { currentExercise, position ->
             if (current.restAutoStart) requestNotificationPermissionIfNeeded()
             activeWorkout.logSet(id, currentExercise, position)
@@ -371,6 +377,7 @@ private fun WorkoutContent(
                             onClearFocusRequest = callbacks.onClearFocusRequest,
                             onDeleteRow = { position, number, logged -> callbacks.onDeleteRow(exercise, position, number, logged) },
                             onChangeDraft = { position, field, text -> callbacks.onChangeDraft(exercise, position, field, text) },
+                            onCancelInput = { position -> callbacks.onClearDraftInput(exercise, position) },
                             onSetDistanceUnit = { unit -> callbacks.onSetDistanceUnit(exercise, unit) },
                             onQuickAdjustMeasure = { position, delta -> callbacks.onQuickAdjustMeasure(exercise, position, delta) },
                             onLogSet = { callbacks.onLogSet(exercise, it) },
@@ -561,6 +568,9 @@ private fun WorkoutContent(
                         onInput = callbacks.onChangeSetEdit,
                         onDismiss = callbacks.onCloseSetEditor,
                         onSave = callbacks.onSaveSetEdit,
+                        onCancelInput = editExercise?.let { target ->
+                            { callbacks.onClearLoggedSet(target, edit.position) }
+                        },
                         onDelete = editExercise?.let { target ->
                             {
                                 callbacks.onCloseSetEditor()
@@ -620,6 +630,7 @@ private fun EditSetSheet(
     onInput: (SetInputField, String) -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
+    onCancelInput: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
 ) {
     FittyModalSheet(
@@ -679,6 +690,17 @@ private fun EditSetSheet(
                 enabled = !saving,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Сохранить") }
+            if (onCancelInput != null) {
+                TextButton(
+                    onClick = onCancelInput,
+                    enabled = !saving,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("workout-edit-cancel-input"),
+                ) {
+                    Text("Отменить ввод", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             if (onDelete != null) {
                 TextButton(
                     onClick = onDelete,

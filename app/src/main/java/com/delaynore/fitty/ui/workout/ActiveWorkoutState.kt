@@ -220,7 +220,6 @@ internal data class WorkoutUiState(
         val previous = exercise.sets
             .filter { it.position < position }
             .maxByOrNull { it.position }
-            ?: exercise.sets.maxByOrNull { it.position }
         if (previous != null) return previous.result.toInput(unit)
         val calibrated = calibratedSuggestions[exercise.id]?.takeIf { exercise.type == ExerciseType.WEIGHT_AND_REPS }
         if (calibrated != null) return calibrated.toInput(unit)
@@ -919,6 +918,51 @@ internal class ActiveWorkoutState(
         updateRows(exercise.id) { rows ->
             val input = rows.inputs[position]?.copy(distanceUnit = unit) ?: SetInput(exercise.type, distanceUnit = unit)
             rows.copy(inputs = rows.inputs + (position to input.change(field, text)))
+        }
+    }
+
+    fun clearDraftInput(exercise: WorkoutExercise, position: Int) {
+        val current = state.value
+        if (current.saving) return
+        if (current.setTimer?.let { it.matches(exercise) && it.position == position } == true) return
+        val draft = current.rows(exercise.id).inputs[position]
+        if (draft == null || (draft.weight.isBlank() && draft.measure.isBlank() && draft.errors == null)) return
+        val armed = current.restGuardArmed
+        if (armed != null && armed.exerciseId == exercise.id && armed.position == position) {
+            clearRestGuard()
+        }
+        updateRows(exercise.id) { rows ->
+            rows.copy(
+                inputs = rows.inputs - position,
+                resetVersions = rows.resetVersions + (position to ((rows.resetVersions[position] ?: 0L) + 1L)),
+            )
+        }
+    }
+
+    fun clearLoggedSet(sessionId: Long, exercise: WorkoutExercise, position: Int) {
+        val current = state.value
+        if (current.sessionId != sessionId || current.saving) return
+        if (current.setTimer?.let { it.matches(exercise) && it.position == position } == true) return
+        save("Не удалось отменить ввод") {
+            if (!workouts.clearInProgressSet(sessionId, exercise, position)) return@save false
+            if (state.value.sessionId == sessionId) {
+                state.update { s ->
+                    val rows = s.rows(exercise.id)
+                    val nextEditing = s.editingSet?.takeUnless {
+                        it.exerciseId == exercise.id && it.position == position
+                    }
+                    s.copy(
+                        editingSet = nextEditing,
+                        rowsByExercise = s.rowsByExercise + (
+                            exercise.id to rows.copy(
+                                inputs = rows.inputs - position,
+                                resetVersions = rows.resetVersions + (position to ((rows.resetVersions[position] ?: 0L) + 1L)),
+                            )
+                        ),
+                    )
+                }
+            }
+            true
         }
     }
 

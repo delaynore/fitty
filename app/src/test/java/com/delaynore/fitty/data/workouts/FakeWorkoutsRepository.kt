@@ -254,6 +254,25 @@ internal class FakeWorkoutsRepository(
             exercise.copy(sets = exercise.sets.map { if (it.position == set.position) set.copy(id = it.id) else it })
         }
 
+    override suspend fun clearInProgressSet(
+        sessionId: Long,
+        expectedExercise: WorkoutExercise,
+        position: Int,
+    ): Boolean {
+        if (position <= 0) return false
+        val session = sessions.value[sessionId]?.takeIf { it.summary.finishedAtMillis == null } ?: return false
+        val exercise = session.exercises.find { it.id == expectedExercise.id } ?: return false
+        if (exercise.catalogExerciseId != expectedExercise.catalogExerciseId ||
+            exercise.type != expectedExercise.type ||
+            exercise.sets.none { it.position == position }
+        ) {
+            return false
+        }
+        return editExercise(sessionId, exercise.id) {
+            it.copy(sets = it.sets.filterNot { row -> row.position == position })
+        }
+    }
+
     override suspend fun removeSetPosition(sessionId: Long, expectedExercise: WorkoutExercise, position: Int, isRecorded: Boolean): RemovedWorkoutSet? {
         val exercise = sessions.value[sessionId]?.exercises?.find { it.id == expectedExercise.id } ?: return null
         val set = exercise.sets.find { it.position == position }
