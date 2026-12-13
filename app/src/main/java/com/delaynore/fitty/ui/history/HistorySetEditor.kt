@@ -18,15 +18,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -48,14 +45,19 @@ import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.HistorySetDraft
+import com.delaynore.fitty.domain.SetInput
+import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.formatHistoryExerciseTotal
 import com.delaynore.fitty.domain.formatQuickAdjustLabel
+import com.delaynore.fitty.ui.DistanceUnitToggle
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.SET_WEIGHT_LABEL
+import com.delaynore.fitty.ui.SetFields
+import com.delaynore.fitty.ui.SingleMeasureCapsuleInput
 import com.delaynore.fitty.ui.measureLabel
 import com.delaynore.fitty.ui.measureTag
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -74,10 +76,12 @@ internal fun HistorySetEditor(
     onDeleteWorkout: () -> Unit,
 ) {
     val initial = remember(set.id) { HistorySetDraft.from(set.result) }
-    var draft by rememberSaveable(stateSaver = listSaver(
+    var draft by rememberSaveable(set.id, stateSaver = listSaver(
         save = { listOf(it.weight, it.measure, it.minutes, it.distanceUnit.name) },
         restore = { initial.copy(weight = it[0], measure = it[1], minutes = it[2], distanceUnit = DistanceUnit.valueOf(it[3])) },
     )) { mutableStateOf(initial) }
+    var weightResetVersion by remember(set.id) { mutableIntStateOf(0) }
+    var measureResetVersion by remember(set.id) { mutableIntStateOf(0) }
     val result = draft.result()
     val sets = exercise.sets.sortedBy { it.position }
     val setNumber = sets.indexOfFirst { it.id == set.id } + 1
@@ -104,10 +108,26 @@ internal fun HistorySetEditor(
                 )
             }
             ExerciseTotalPreview(projectedTotal)
-            HistorySetFields(draft, enabled = !saving, onChange = {
-                draft = it(draft)
-                if (error != null) onClearError()
-            })
+            HistorySetFields(
+                draft = draft,
+                enabled = !saving,
+                weightResetKey = set.id to weightResetVersion,
+                measureResetKey = set.id to measureResetVersion,
+                onChange = { transform ->
+                    draft = transform(draft)
+                    if (error != null) onClearError()
+                },
+                onProgrammaticWeightChange = { transform ->
+                    draft = transform(draft)
+                    weightResetVersion++
+                    if (error != null) onClearError()
+                },
+                onProgrammaticMeasureChange = { transform ->
+                    draft = transform(draft)
+                    measureResetVersion++
+                    if (error != null) onClearError()
+                },
+            )
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             HistorySetActions(
                 lastSet = lastSet,
@@ -153,53 +173,129 @@ private fun ExerciseTotalPreview(total: String) {
 private fun HistorySetFields(
     draft: HistorySetDraft,
     enabled: Boolean,
+    weightResetKey: Any,
+    measureResetKey: Any,
     onChange: ((HistorySetDraft) -> HistorySetDraft) -> Unit,
+    onProgrammaticWeightChange: ((HistorySetDraft) -> HistorySetDraft) -> Unit,
+    onProgrammaticMeasureChange: ((HistorySetDraft) -> HistorySetDraft) -> Unit,
 ) {
     val errors = draft.errors()
     val measureTag = "history-set-${draft.type.measureTag}"
     when (draft.type) {
-        ExerciseType.WEIGHT_AND_REPS, ExerciseType.REPS -> {
-            val weighted = draft.type == ExerciseType.WEIGHT_AND_REPS
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (weighted) {
-                    HistoryNumberInput(
-                        value = draft.weight, label = SET_WEIGHT_LABEL, error = errors.weight,
-                        enabled = enabled, keyboardType = KeyboardType.Decimal, tag = "history-set-weight",
-                        steps = listOf(-2.5, 2.5), modifier = Modifier.weight(1f),
-                        onChange = { text -> onChange { it.copy(weight = text) } },
-                        onStep = { delta -> onChange { it.adjustWeight(delta) } },
+        ExerciseType.WEIGHT_AND_REPS -> {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SetFields(
+                        input = SetInput(
+                            type = draft.type,
+                            weight = draft.weight,
+                            measure = draft.measure,
+                            errors = errors,
+                            distanceUnit = draft.distanceUnit,
+                        ),
+                        onFieldChange = { field, text ->
+                            onChange {
+                                when (field) {
+                                    SetInputField.Weight -> it.copy(weight = text)
+                                    SetInputField.Measure -> it.copy(measure = text)
+                                }
+                            }
+                        },
+                        enabled = enabled,
+                        weightModifier = Modifier.weight(1f).testTag("history-set-weight"),
+                        measureModifier = Modifier.weight(1f).testTag(measureTag),
+                        showLabels = true,
+                        keepDraftBuffer = true,
+                        centeredNumeric = true,
+                        showInlineErrors = true,
+                        weightResetKey = weightResetKey,
+                        measureResetKey = measureResetKey,
                     )
                 }
-                HistoryNumberInput(
-                    value = draft.measure, label = draft.type.measureLabel, error = errors.measure,
-                    enabled = enabled, keyboardType = KeyboardType.Number, tag = measureTag,
-                    steps = if (weighted) listOf(-1.0, 1.0) else listOf(-2.0, -1.0, 1.0, 2.0),
-                    modifier = Modifier.weight(1f),
-                    onChange = { text -> onChange { it.copy(measure = text) } },
-                    onStep = { delta -> onChange { it.adjustRepetitions(delta.toInt()) } },
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuickAdjustButtons(
+                        label = SET_WEIGHT_LABEL,
+                        steps = listOf(-2.5, 2.5),
+                        enabled = enabled,
+                        onStep = { delta -> onProgrammaticWeightChange { it.adjustWeight(delta) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                    QuickAdjustButtons(
+                        label = draft.type.measureLabel,
+                        steps = listOf(-1.0, 1.0),
+                        enabled = enabled,
+                        onStep = { delta -> onProgrammaticMeasureChange { it.adjustRepetitions(delta.toInt()) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        ExerciseType.REPS -> {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SingleMeasureCapsuleInput(
+                    value = draft.measure,
+                    resetKey = measureResetKey,
+                    placeholderText = "",
+                    unitLabel = "повт.",
+                    keyboardType = KeyboardType.Number,
+                    enabled = enabled,
+                    dashedSuggestion = false,
+                    hasValue = draft.measure.isNotBlank(),
+                    error = errors.measure,
+                    onValueChange = { text -> onChange { it.copy(measure = text) } },
+                    fieldModifier = Modifier.testTag(measureTag),
                 )
+                QuickAdjustButtons(
+                    label = draft.type.measureLabel,
+                    steps = listOf(-2.0, -1.0, 1.0, 2.0),
+                    enabled = enabled,
+                    onStep = { delta -> onProgrammaticMeasureChange { it.adjustRepetitions(delta.toInt()) } },
+                )
+                errors.measure?.let { InputError(it) }
             }
         }
         ExerciseType.DISTANCE -> {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                DistanceUnit.entries.forEachIndexed { index, unit ->
-                    SegmentedButton(
-                        selected = draft.distanceUnit == unit,
-                        onClick = { onChange { it.changeDistanceUnit(unit) } },
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DistanceUnitToggle(
+                        selected = draft.distanceUnit,
+                        onSelect = { unit -> onProgrammaticMeasureChange { it.changeDistanceUnit(unit) } },
                         enabled = enabled,
-                        shape = SegmentedButtonDefaults.itemShape(index, DistanceUnit.entries.size),
-                        icon = {},
-                    ) { Text(unit.label) }
+                        uppercaseLabels = false,
+                        toggleTag = "history-distance-unit-toggle",
+                        metersTag = "history-distance-unit-m",
+                        kilometersTag = "history-distance-unit-km",
+                    )
                 }
+                SingleMeasureCapsuleInput(
+                    value = draft.measure,
+                    resetKey = measureResetKey,
+                    placeholderText = "",
+                    unitLabel = draft.distanceUnit.label,
+                    keyboardType = KeyboardType.Decimal,
+                    enabled = enabled,
+                    dashedSuggestion = false,
+                    hasValue = draft.measure.isNotBlank(),
+                    error = errors.measure,
+                    onValueChange = { text -> onChange { it.copy(measure = text) } },
+                    fieldModifier = Modifier.testTag(measureTag),
+                )
+                QuickAdjustButtons(
+                    label = draft.type.measureLabel(draft.distanceUnit),
+                    steps = if (draft.distanceUnit == DistanceUnit.METERS) {
+                        listOf(-10.0, -5.0, 5.0, 10.0)
+                    } else {
+                        listOf(-0.5, -0.1, 0.1, 0.5)
+                    },
+                    enabled = enabled,
+                    onStep = { delta -> onProgrammaticMeasureChange { it.adjustDistance(delta) } },
+                )
+                errors.measure?.let { InputError(it) }
             }
-            HistoryNumberInput(
-                value = draft.measure, label = draft.type.measureLabel(draft.distanceUnit), error = errors.measure,
-                enabled = enabled, keyboardType = KeyboardType.Decimal, tag = measureTag,
-                steps = if (draft.distanceUnit == DistanceUnit.METERS) listOf(-10.0, -5.0, 5.0, 10.0)
-                else listOf(-0.5, -0.1, 0.1, 0.5),
-                onChange = { text -> onChange { it.copy(measure = text) } },
-                onStep = { delta -> onChange { it.adjustDistance(delta) } },
-            )
         }
         ExerciseType.DURATION -> {
             Row(
@@ -227,43 +323,24 @@ private fun HistorySetFields(
 }
 
 @Composable
-private fun HistoryNumberInput(
-    value: String,
+private fun QuickAdjustButtons(
     label: String,
-    error: String?,
-    enabled: Boolean,
-    keyboardType: KeyboardType,
-    tag: String,
     steps: List<Double>,
-    onChange: (String) -> Unit,
+    enabled: Boolean,
     onStep: (Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth().testTag(tag),
-            enabled = enabled,
-            isError = error != null,
-            singleLine = true,
-            label = { Text(label, maxLines = 1) },
-            textStyle = FittyTheme.typography.metric.copy(fontSize = 22.sp, textAlign = TextAlign.Center),
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            steps.forEach { step ->
-                val stepLabel = formatQuickAdjustLabel(step)
-                OutlinedButton(
-                    onClick = { onStep(step) },
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f).semantics { contentDescription = "$label, $stepLabel" },
-                    shape = MaterialTheme.shapes.small,
-                    contentPadding = PaddingValues(horizontal = 2.dp),
-                ) { Text(stepLabel, maxLines = 1, softWrap = false) }
-            }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        steps.forEach { step ->
+            val stepLabel = formatQuickAdjustLabel(step)
+            OutlinedButton(
+                onClick = { onStep(step) },
+                enabled = enabled,
+                modifier = Modifier.weight(1f).semantics { contentDescription = "$label, $stepLabel" },
+                shape = MaterialTheme.shapes.small,
+                contentPadding = PaddingValues(horizontal = 2.dp),
+            ) { Text(stepLabel, maxLines = 1, softWrap = false) }
         }
-        error?.let { InputError(it) }
     }
 }
 

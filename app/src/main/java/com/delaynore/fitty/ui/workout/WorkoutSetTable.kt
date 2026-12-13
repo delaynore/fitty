@@ -105,10 +105,12 @@ import com.delaynore.fitty.domain.formatQuickAdjustLabel
 import com.delaynore.fitty.domain.parseDistanceMeters
 import com.delaynore.fitty.domain.quickAdjustSteps
 import com.delaynore.fitty.domain.toInput
+import com.delaynore.fitty.ui.DistanceUnitToggle
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.SET_WEIGHT_LABEL
 import com.delaynore.fitty.ui.SetFields
+import com.delaynore.fitty.ui.SingleMeasureCapsuleInput
 import com.delaynore.fitty.ui.SwipeToRevealDelete
 import com.delaynore.fitty.ui.draftInputBorder
 import com.delaynore.fitty.ui.hasWeightField
@@ -412,72 +414,6 @@ private fun SetHeadings(
     }
 }
 
-@Composable
-private fun DistanceUnitToggle(
-    selected: DistanceUnit,
-    onSelect: (DistanceUnit) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val segmentWidth = 38.dp
-    val segmentHeight = 26.dp
-    val segmentGap = 2.dp
-    val pillOffset by animateDpAsState(
-        targetValue = if (selected == DistanceUnit.KILOMETERS) segmentWidth + segmentGap else 0.dp,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        label = "distance-unit-pill",
-    )
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.testTag("workout-distance-unit-toggle"),
-    ) {
-        Box(modifier = Modifier.padding(3.dp)) {
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(pillOffset.roundToPx(), 0) }
-                    .size(width = segmentWidth, height = segmentHeight)
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .background(MaterialTheme.colorScheme.primary),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(segmentGap)) {
-                DistanceUnit.entries.forEach { unit ->
-                    val isSelected = unit == selected
-                    val textColor by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        animationSpec = tween(durationMillis = 180),
-                        label = "distance-unit-text-${unit.name}",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(width = segmentWidth, height = segmentHeight)
-                            .clip(MaterialTheme.shapes.extraSmall)
-                            .clickable(role = Role.RadioButton) { onSelect(unit) }
-                            .testTag(
-                                if (unit == DistanceUnit.METERS) "workout-distance-unit-m" else "workout-distance-unit-km",
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = unit.label.uppercase(),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.4.sp,
-                            ),
-                            color = textColor,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 private enum class SetNumberStyle { Done, ActiveEdited, ActiveSuggestion, Future }
 
 @Composable
@@ -592,139 +528,6 @@ private fun FutureSetRow(
             )
         }
         Box(modifier = Modifier.width(metrics.actionColWidth))
-    }
-}
-
-@Composable
-private fun SingleMeasureCapsuleInput(
-    value: String,
-    resetKey: Any?,
-    placeholderText: String,
-    unitLabel: String,
-    keyboardType: KeyboardType,
-    enabled: Boolean,
-    dashedSuggestion: Boolean,
-    hasValue: Boolean,
-    error: String?,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    fieldModifier: Modifier = Modifier,
-) {
-    // The field owns selection and IME composition. Only resetKey resets the buffer (ADR-0002).
-    var field by remember(resetKey) { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val localFocusRequester = remember { FocusRequester() }
-    val isError = error != null
-    val useDashed = dashedSuggestion && !focused && !hasValue && !isError
-    val borderColor = when {
-        isError -> MaterialTheme.colorScheme.error
-        focused || hasValue -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.outlineVariant
-    }
-    val containerColor = when {
-        isError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.32f)
-        focused -> MaterialTheme.colorScheme.surface
-        useDashed -> FittyTheme.colors.suggestionInputBg
-        else -> MaterialTheme.colorScheme.background
-    }
-    val textColor = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDisabled
-    val unitColor = if (hasValue || focused) MaterialTheme.colorScheme.onSurfaceVariant else FittyTheme.colors.textPlaceholder
-    val capsuleShape = MaterialTheme.shapes.small
-    val valueStyle = FittyTheme.typography.metric.copy(
-        fontSize = 22.sp,
-        lineHeight = 26.sp,
-        color = textColor,
-        textAlign = TextAlign.Center,
-    )
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .clip(capsuleShape)
-            .background(containerColor)
-            .draftInputBorder(
-                dashed = useDashed,
-                color = borderColor,
-                shape = capsuleShape,
-                cornerRadius = 12.dp,
-            )
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = { localFocusRequester.requestFocus() },
-            )
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        val measureText = field.text.ifEmpty { placeholderText.ifBlank { "—" } }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-        ) {
-            Box(
-                modifier = Modifier
-                    .height(32.dp)
-                    .widthIn(min = 24.dp, max = 160.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                // Invisible sizing text so BasicTextField expands dynamically for 3+ digits without clipping.
-                Text(
-                    text = measureText,
-                    style = valueStyle,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .alpha(0f)
-                        .padding(horizontal = 4.dp),
-                )
-                BasicTextField(
-                    value = field,
-                    onValueChange = { rawNext ->
-                        val next = normalizeDraftTextFieldValue(rawNext, singleLine = true)
-                        val changed = next.text != field.text
-                        field = next
-                        if (changed) onValueChange(next.text)
-                    },
-                    enabled = enabled,
-                    singleLine = true,
-                    textStyle = valueStyle,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
-                    interactionSource = interactionSource,
-                    cursorBrush = SolidColor(if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
-                    modifier = fieldModifier
-                        .focusRequester(localFocusRequester)
-                        .matchParentSize(),
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (field.text.isEmpty()) {
-                                Text(
-                                    text = placeholderText.ifBlank { "—" },
-                                    style = valueStyle.copy(color = FittyTheme.colors.textPlaceholder),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                            innerTextField()
-                        }
-                    },
-                )
-            }
-            Text(
-                text = unitLabel,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = unitColor,
-                maxLines = 1,
-            )
-        }
     }
 }
 
