@@ -1,7 +1,11 @@
 package com.delaynore.fitty.data.local
 
 import androidx.room.withTransaction
+import com.delaynore.fitty.data.exercises.CUSTOM_EXERCISE_ID_PREFIX
+import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.exercises.MuscleGroup
+import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.TrainingWeekDayStatus
 import com.delaynore.fitty.domain.TrainingWeekPass
@@ -25,15 +29,16 @@ internal object DemoDatasetSeeder {
             val customExercises = database.customExercises()
 
             // 1. Custom exercise in catalog
+            val demoCustomId = "${CUSTOM_EXERCISE_ID_PREFIX}demo-face-pull"
             customExercises.insert(
                 CustomExerciseEntity(
-                    id = "custom-demo-face-pull",
+                    id = demoCustomId,
                     name = "Тяга резины к лицу (демо)",
                     type = ExerciseType.REPS.name,
-                    equipment = "RESISTANCE_BAND",
-                    primaryMuscle = "SHOULDERS",
-                    assistingMuscles = "UPPER_BACK",
-                    difficulty = "BEGINNER",
+                    equipment = Equipment.BAND.name,
+                    primaryMuscle = MuscleGroup.SHOULDERS.name,
+                    assistingMuscles = MuscleGroup.BACK.name,
+                    difficulty = TechniqueDifficulty.BEGINNER.name,
                     technique = "Тяни резину к уровню лба, разводя локти в стороны и сводя лопатки.",
                 ),
             )
@@ -60,7 +65,7 @@ internal object DemoDatasetSeeder {
                 TrainingExerciseEntity(day2Id, "Приседания со штангой", 4, 6, position = 0, catalogExerciseId = "barbell-squat", type = ExerciseType.WEIGHT_AND_REPS, recommendedRepetitionsMax = 8),
                 TrainingExerciseEntity(day2Id, "Румынская тяга", 3, 8, position = 1, catalogExerciseId = "romanian-deadlift", type = ExerciseType.WEIGHT_AND_REPS, recommendedRepetitionsMax = 10),
                 TrainingExerciseEntity(day3Id, "Подтягивания", 3, 8, position = 0, catalogExerciseId = "pull-up", type = ExerciseType.REPS, recommendedRepetitionsMax = 12),
-                TrainingExerciseEntity(day3Id, "Тяга резины к лицу (демо)", 3, 15, position = 1, catalogExerciseId = "custom-demo-face-pull", type = ExerciseType.REPS),
+                TrainingExerciseEntity(day3Id, "Тяга резины к лицу (демо)", 3, 15, position = 1, catalogExerciseId = demoCustomId, type = ExerciseType.REPS),
                 TrainingExerciseEntity(day3Id, "Планка на предплечьях", 3, null, position = 2, catalogExerciseId = "plank", type = ExerciseType.DURATION, recommendedDurationSeconds = 60),
                 TrainingExerciseEntity(day4Id, "Гребной тренажёр", 2, null, position = 0, type = ExerciseType.DISTANCE, recommendedDistanceMeters = 2000.0),
                 TrainingExerciseEntity(day4Id, "Боковая планка", 2, null, position = 1, type = ExerciseType.DURATION, recommendedDurationSeconds = 45),

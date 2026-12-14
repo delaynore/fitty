@@ -1,6 +1,18 @@
 package com.delaynore.fitty.ui.history
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +47,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +59,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.testTag
@@ -58,6 +72,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -81,6 +96,7 @@ import java.time.LocalDate
 import java.time.Month
 import java.time.YearMonth
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 private val WeekdaysShort = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 
@@ -182,11 +198,32 @@ internal fun HistoryCalendarZone(
     onNextMonth: () -> Unit,
     onSelectDate: (LocalDate) -> Unit,
 ) {
+    val dragOffset = remember { Animatable(0f) }
+    val dragScope = rememberCoroutineScope()
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("history-calendar-zone")
             .historyCalendarSwipe(
+                canGoPrevious = calendar.canGoPrevious,
+                canGoNext = calendar.canGoNext,
+                onDrag = { delta, canMove ->
+                    dragScope.launch {
+                        val factor = if (canMove) 0.55f else 0.18f
+                        val limit = if (canMove) 120f else 36f
+                        dragOffset.snapTo((dragOffset.value + delta * factor).coerceIn(-limit, limit))
+                    }
+                },
+                onDragEnd = { committed ->
+                    dragScope.launch {
+                        if (committed) {
+                            dragOffset.snapTo(0f)
+                        } else {
+                            dragOffset.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                        }
+                    }
+                },
                 onPreviousMonth = onPreviousMonth,
                 onNextMonth = onNextMonth,
             ),
@@ -230,37 +267,64 @@ internal fun HistoryCalendarZone(
                 }
             }
 
-            val rowGap = when {
-                isNarrowScreen && calendar.rowCount >= 6 -> 2.dp
-                isNarrowScreen || calendar.rowCount >= 6 -> 4.dp
-                else -> 6.dp
-            }
-            val cellSize = when {
-                isNarrowScreen && calendar.rowCount >= 6 -> 34.dp
-                isNarrowScreen -> 37.dp
-                calendar.rowCount >= 6 -> 38.dp
-                else -> 41.dp
-            }
-
-            Column(
+            AnimatedContent(
+                targetState = calendar,
+                contentKey = { it.displayedMonth },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("history-calendar-grid"),
-                verticalArrangement = Arrangement.spacedBy(rowGap),
-            ) {
-                calendar.cells.chunked(7).forEach { week ->
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        week.forEach { cell ->
-                            Box(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                HistoryCalendarDayCell(
-                                    cell = cell,
-                                    size = cellSize,
-                                    isNarrowScreen = isNarrowScreen,
-                                    onSelectDate = onSelectDate,
-                                )
+                    .graphicsLayer { translationX = dragOffset.value },
+                transitionSpec = {
+                    val forward = targetState.displayedMonth > initialState.displayedMonth
+                    val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                        durationMillis = 260,
+                        easing = FastOutSlowInEasing,
+                    )
+                    val enter = slideInHorizontally(slideSpec) { width ->
+                        if (forward) width / 3 else -width / 3
+                    } + fadeIn(tween(220))
+                    val exit = slideOutHorizontally(slideSpec) { width ->
+                        if (forward) -width / 3 else width / 3
+                    } + fadeOut(tween(180))
+                    (enter togetherWith exit).using(
+                        SizeTransform(clip = false) { _, _ ->
+                            tween(240, easing = FastOutSlowInEasing)
+                        },
+                    )
+                },
+                label = "history-calendar-month-slide",
+            ) { monthState ->
+                val rowGap = when {
+                    isNarrowScreen && monthState.rowCount >= 6 -> 2.dp
+                    isNarrowScreen || monthState.rowCount >= 6 -> 4.dp
+                    else -> 6.dp
+                }
+                val cellSize = when {
+                    isNarrowScreen && monthState.rowCount >= 6 -> 34.dp
+                    isNarrowScreen -> 37.dp
+                    monthState.rowCount >= 6 -> 38.dp
+                    else -> 41.dp
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("history-calendar-grid"),
+                    verticalArrangement = Arrangement.spacedBy(rowGap),
+                ) {
+                    monthState.cells.chunked(7).forEach { week ->
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            week.forEach { cell ->
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    HistoryCalendarDayCell(
+                                        cell = cell,
+                                        size = cellSize,
+                                        isNarrowScreen = isNarrowScreen,
+                                        onSelectDate = onSelectDate,
+                                    )
+                                }
                             }
                         }
                     }
@@ -301,30 +365,32 @@ private fun HistoryCalendarMonthBlock(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier
-                    .weight(1f, fill = false)
+                    .weight(1f)
                     .clip(MaterialTheme.shapes.small)
                     .testTag("history-calendar-month-picker-button")
                     .semantics { contentDescription = "Выбрать месяц и год" }
                     .clickable(onClick = onOpenPicker)
-                    .padding(top = 2.dp, bottom = 2.dp, end = 6.dp),
+                    .padding(top = 2.dp, bottom = 2.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
                     text = calendar.monthNameUppercase,
+                    modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = if (isNarrowScreen) 16.5.sp else 20.sp,
+                        fontSize = if (isNarrowScreen) 16.sp else 19.sp,
                         lineHeight = if (isNarrowScreen) 20.sp else 24.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp,
+                        letterSpacing = 0.4.sp,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = calendar.year.toString(),
@@ -357,7 +423,7 @@ private fun HistoryCalendarMonthBlock(
                         border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = if (isNarrowScreen) 9.dp else 11.dp),
+                            modifier = Modifier.padding(horizontal = if (isNarrowScreen) 8.dp else 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -377,7 +443,8 @@ private fun HistoryCalendarMonthBlock(
                     icon = FittyIcon.Back,
                     contentDescription = "Предыдущий месяц",
                     enabled = calendar.canGoPrevious,
-                    size = if (isNarrowScreen) 32.dp else 36.dp,
+                    size = if (isNarrowScreen) 36.dp else 40.dp,
+                    iconSize = if (isNarrowScreen) 17.dp else 18.dp,
                     tag = "history-calendar-prev-month",
                     onClick = onPreviousMonth,
                 )
@@ -385,7 +452,8 @@ private fun HistoryCalendarMonthBlock(
                     icon = FittyIcon.ArrowForward,
                     contentDescription = "Следующий месяц",
                     enabled = calendar.canGoNext,
-                    size = if (isNarrowScreen) 32.dp else 36.dp,
+                    size = if (isNarrowScreen) 36.dp else 40.dp,
+                    iconSize = if (isNarrowScreen) 17.dp else 18.dp,
                     tag = "history-calendar-next-month",
                     onClick = onNextMonth,
                 )
@@ -513,6 +581,7 @@ private fun CalendarArrowButton(
     enabled: Boolean,
     size: Dp,
     tag: String,
+    iconSize: Dp = 16.dp,
     onClick: () -> Unit,
 ) {
     val borderColor = if (enabled) MaterialTheme.colorScheme.outlineVariant else Color.Transparent
@@ -532,7 +601,7 @@ private fun CalendarArrowButton(
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalContentColor provides iconColor) {
-            FittyGlyph(icon, size = 16.dp)
+            FittyGlyph(icon, size = iconSize)
         }
     }
 }
@@ -610,27 +679,31 @@ private fun HistoryCalendarDayCell(
         Modifier
     }
 
+    val animatedFillColor by animateColorAsState(targetValue = fillColor, label = "calendar-cell-fill")
+    val animatedBorderColor by animateColorAsState(targetValue = borderColor, label = "calendar-cell-border")
+    val animatedTextColor by animateColorAsState(targetValue = textColor, label = "calendar-cell-text")
+
     Box(
         modifier = Modifier
             .size(size)
-            .then(outerTodayRing)
-            .testTag("history-calendar-day-$date")
-            .semantics(mergeDescendants = true) {
-                cell.contentDescription?.let { contentDescription = it }
-                if (hasWorkouts) {
-                    role = Role.Button
-                    selected = isSelected
-                }
-            }
-            .clickable(enabled = hasWorkouts) { onSelectDate(date) },
+            .then(outerTodayRing),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(fillColor)
-                .border(1.5.dp, borderColor, CircleShape),
+                .background(animatedFillColor)
+                .border(1.5.dp, animatedBorderColor, CircleShape)
+                .testTag("history-calendar-day-$date")
+                .semantics(mergeDescendants = true) {
+                    cell.contentDescription?.let { contentDescription = it }
+                    if (hasWorkouts) {
+                        role = Role.Button
+                        selected = isSelected
+                    }
+                }
+                .clickable(enabled = hasWorkouts) { onSelectDate(date) },
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -645,7 +718,7 @@ private fun HistoryCalendarDayCell(
                         fontWeight = if (hasWorkouts) FontWeight.Bold else FontWeight.SemiBold,
                         fontFeatureSettings = "tnum",
                     ),
-                    color = textColor,
+                    color = animatedTextColor,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -1052,13 +1125,21 @@ private fun toneColor(tone: HistoryCalendarTone): Color = when (tone) {
 
 @Composable
 private fun Modifier.historyCalendarSwipe(
+    canGoPrevious: Boolean,
+    canGoNext: Boolean,
+    onDrag: (delta: Float, canMove: Boolean) -> Unit,
+    onDragEnd: (committed: Boolean) -> Unit,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
 ): Modifier {
+    val currentCanPrev by rememberUpdatedState(canGoPrevious)
+    val currentCanNext by rememberUpdatedState(canGoNext)
+    val currentOnDrag by rememberUpdatedState(onDrag)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val currentOnPrevious by rememberUpdatedState(onPreviousMonth)
     val currentOnNext by rememberUpdatedState(onNextMonth)
     return pointerInput(Unit) {
-        val thresholdPx = 24.dp.toPx()
+        val thresholdPx = 28.dp.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             var totalDrag = 0f
@@ -1069,15 +1150,31 @@ private fun Modifier.historyCalendarSwipe(
                 if (!vertical) {
                     change.consume()
                     totalDrag = overSlop
+                    val canMove = if (totalDrag < 0f) currentCanNext else currentCanPrev
+                    currentOnDrag(overSlop, canMove)
                 }
             } ?: return@awaitEachGesture
 
-            val released = horizontalDrag(start.id) { change ->
-                totalDrag += change.positionChange().x
-                change.consume()
-            }
-            if (released && abs(totalDrag) >= thresholdPx) {
-                if (totalDrag < 0f) currentOnNext() else currentOnPrevious()
+            var committed = false
+            try {
+                val released = horizontalDrag(start.id) { change ->
+                    val dx = change.positionChange().x
+                    totalDrag += dx
+                    val canMove = if (totalDrag < 0f) currentCanNext else currentCanPrev
+                    currentOnDrag(dx, canMove)
+                    change.consume()
+                }
+                if (released && abs(totalDrag) >= thresholdPx) {
+                    if (totalDrag < 0f && currentCanNext) {
+                        committed = true
+                        currentOnNext()
+                    } else if (totalDrag > 0f && currentCanPrev) {
+                        committed = true
+                        currentOnPrevious()
+                    }
+                }
+            } finally {
+                currentOnDragEnd(committed)
             }
         }
     }

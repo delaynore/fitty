@@ -45,30 +45,10 @@ class MainActivity : ComponentActivity() {
                         },
                         demoModeEnabled = fitty.isDemoModeEnabled,
                         onToggleDemoMode = { enabled ->
-                            if (!switchingDemoMode) {
-                                switchingDemoMode = true
-                                lifecycleScope.launch {
-                                    try {
-                                        fitty.setDemoModeEnabled(enabled)
-                                        recreate()
-                                    } finally {
-                                        switchingDemoMode = false
-                                    }
-                                }
-                            }
+                            restartAfterDemoChange { fitty.setDemoModeEnabled(enabled) }
                         },
                         onResetDemoData = {
-                            if (!switchingDemoMode) {
-                                switchingDemoMode = true
-                                lifecycleScope.launch {
-                                    try {
-                                        fitty.resetDemoData()
-                                        recreate()
-                                    } finally {
-                                        switchingDemoMode = false
-                                    }
-                                }
-                            }
+                            restartAfterDemoChange { fitty.resetDemoData() }
                         },
                     )
                 }
@@ -86,6 +66,23 @@ class MainActivity : ComponentActivity() {
         val workoutId = intent?.getLongExtra(EXTRA_WORKOUT_ID, -1L)?.takeIf { it > 0L } ?: return
         val exerciseId = intent.getLongExtra(EXTRA_EXERCISE_ID, -1L).takeIf { it > 0L }
         deepLink.value = WorkoutDeepLink(workoutId = workoutId, exerciseId = exerciseId)
+    }
+
+    private fun restartAfterDemoChange(action: suspend () -> Unit) {
+        if (switchingDemoMode) return
+        switchingDemoMode = true
+        lifecycleScope.launch {
+            try {
+                action()
+                val restart = Intent(this@MainActivity, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                }
+                finish()
+                startActivity(restart)
+            } finally {
+                switchingDemoMode = false
+            }
+        }
     }
 
     override fun onDestroy() {

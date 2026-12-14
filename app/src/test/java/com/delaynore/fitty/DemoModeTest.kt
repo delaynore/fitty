@@ -80,6 +80,8 @@ class DemoModeTest {
         assertTrue("Demo history should contain multiple workouts across months", demoHistory.size >= 8)
         assertTrue("Demo history should contain weighted workouts", demoHistory.any { it.tonnageKg != null })
         assertTrue("Demo history should contain non-weighted workouts", demoHistory.any { it.tonnageKg == null })
+        val demoCatalog = demoContainer.catalog.allExercises.first()
+        assertTrue("Demo custom exercise should deserialize cleanly", demoCatalog.any { it.isCustom && it.name == "Тяга резины к лицу (демо)" })
 
         // Disable Demo Mode -> real user data is completely untouched
         application.setDemoModeEnabled(false)
