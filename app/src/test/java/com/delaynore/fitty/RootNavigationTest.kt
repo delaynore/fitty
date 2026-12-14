@@ -80,7 +80,7 @@ class RootNavigationTest {
         compose.onNodeWithContentDescription("Главная").assertIsSelected()
 
         compose.onNodeWithContentDescription("История").assertIsNotSelected().performClick()
-        compose.awaitText("Завершённых тренировок пока нет")
+        compose.awaitNode(hasTestTag("history-calendar-zone"))
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
         compose.onNodeWithContentDescription("История").assertIsSelected()
 
@@ -108,7 +108,7 @@ class RootNavigationTest {
         compose.awaitText("Fitty")
         val bar = compose.onNodeWithTag("bottom-nav-bar")
         bar.performTouchInput { swipeLeft() }
-        compose.awaitText("Завершённых тренировок пока нет")
+        compose.awaitNode(hasTestTag("history-calendar-zone"))
         compose.onNodeWithContentDescription("История").assertIsSelected()
 
         compose.onNodeWithContentDescription("Настройки").performTouchInput {
@@ -266,7 +266,7 @@ class RootNavigationTest {
         val bar = compose.onNodeWithTag("bottom-nav-bar")
         compose.awaitText("Создать программу")
         history.performClick()
-        compose.awaitText("Завершённых тренировок пока нет")
+        compose.awaitNode(hasTestTag("history-calendar-zone"))
         home.performClick()
         compose.awaitText("Создать программу")
         compose.mainClock.autoAdvance = false
@@ -301,22 +301,22 @@ class RootNavigationTest {
         val historyTab = compose.onNodeWithContentDescription("История")
         historyTab.performClick()
 
-        val emptyIconTag = "history-empty-icon"
-        compose.awaitNode(hasTestTag(emptyIconTag))
-        val emptyIcon = compose.onNodeWithTag(emptyIconTag).assertIsDisplayed()
-        val initialTop = emptyIcon.getUnclippedBoundsInRoot().top
+        val targetTag = "history-calendar-zone"
+        compose.awaitNode(hasTestTag(targetTag))
+        val target = compose.onNodeWithTag(targetTag)
+        val initialTop = target.getUnclippedBoundsInRoot().top
         val bar = compose.onNodeWithTag("bottom-nav-bar")
         bar.performTouchInput { swipe(center, center.copy(y = -height.toFloat())) }
-        val scrolledTop = emptyIcon.getUnclippedBoundsInRoot().top
+        val scrolledTop = target.getUnclippedBoundsInRoot().top
         assertTrue("The bar should scroll the empty History state", scrolledTop < initialTop)
 
         compose.onNodeWithContentDescription("Главная").performClick()
         historyTab.performClick()
-        compose.awaitNode(hasTestTag(emptyIconTag))
-        assertEquals(scrolledTop, emptyIcon.getUnclippedBoundsInRoot().top)
+        compose.awaitNode(hasTestTag(targetTag))
+        assertEquals(scrolledTop, target.getUnclippedBoundsInRoot().top)
 
         historyTab.performClick()
-        assertEquals(initialTop, emptyIcon.getUnclippedBoundsInRoot().top)
+        assertEquals(initialTop, target.getUnclippedBoundsInRoot().top)
     }
 
     @Test
@@ -325,31 +325,31 @@ class RootNavigationTest {
         compose.awaitText("Fitty")
         val history = compose.onNodeWithContentDescription("История")
         history.performClick()
-        compose.awaitNode(hasTestTag("history-empty-icon"))
-        val icon = compose.onNodeWithTag("history-empty-icon")
-        val initialTop = icon.getUnclippedBoundsInRoot().top
+        compose.awaitNode(hasTestTag("history-calendar-zone"))
+        val zone = compose.onNodeWithTag("history-calendar-zone")
+        val initialTop = zone.getUnclippedBoundsInRoot().top
         compose.onNodeWithTag("bottom-nav-bar").performTouchInput {
-            swipe(center, center.copy(y = -height.toFloat()))
+            swipe(center, center.copy(y = -height * 3f))
         }
-        val scrolledTop = icon.getUnclippedBoundsInRoot().top
+        val scrolledTop = zone.getUnclippedBoundsInRoot().top
         assertTrue(scrolledTop < initialTop)
 
         compose.mainClock.autoAdvance = false
         history.performClick()
         repeat(4) { compose.mainClock.advanceTimeByFrame() }
-        assertTrue(icon.getUnclippedBoundsInRoot().top > scrolledTop)
+        assertTrue(zone.getUnclippedBoundsInRoot().top > scrolledTop)
 
         val home = compose.onNodeWithContentDescription("Главная")
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.mainClock.advanceTimeUntil(192) { home.fetchSemanticsNode().config[SemanticsProperties.Selected] }
-        val topAfterLeaving = icon.getUnclippedBoundsInRoot().top
+        val topAfterLeaving = zone.getUnclippedBoundsInRoot().top
         assertTrue(topAfterLeaving < initialTop)
         compose.mainClock.advanceTimeBy(600)
         compose.mainClock.autoAdvance = true
         history.performClick()
-        compose.awaitNode(hasTestTag("history-empty-icon"))
+        compose.awaitNode(hasTestTag("history-calendar-zone"))
 
-        assertEquals(topAfterLeaving, icon.getUnclippedBoundsInRoot().top)
+        assertEquals(topAfterLeaving, zone.getUnclippedBoundsInRoot().top)
     }
 }
 

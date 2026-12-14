@@ -63,7 +63,9 @@ internal class RoomWorkoutsRepository(
         }
     }
 
-    override val history = workouts.observeHistory().map { history -> history.map { it.toSummary() } }
+    override val history = workouts.observeHistory().map { history ->
+        history.map { it.session.toSummary(tonnageKg = it.tonnageKg) }
+    }
 
     override val completedHistoryChanges = workouts.observeCompletedNormalSets()
         .catch { failure -> runStorageOperation { throw failure } }
@@ -505,7 +507,7 @@ internal class RoomWorkoutsRepository(
         },
     )
 
-    private fun WorkoutSessionEntity.toSummary() = WorkoutSummary(
+    private fun WorkoutSessionEntity.toSummary(tonnageKg: Double? = null) = WorkoutSummary(
         id = id,
         programName = programName,
         dayName = dayName,
@@ -516,5 +518,6 @@ internal class RoomWorkoutsRepository(
         isLightened = isLightened,
         activeLighteningMode = activeLighteningMode,
         startedAtMillis = startedAtMillis,
+        tonnageKg = tonnageKg,
     )
 }

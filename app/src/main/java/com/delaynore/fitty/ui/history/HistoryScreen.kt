@@ -1,6 +1,7 @@
 package com.delaynore.fitty.ui.history
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,7 +46,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,8 +71,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.HistoryCalendarMonthState
 import com.delaynore.fitty.domain.HistoryDetailsStamp
 import com.delaynore.fitty.domain.HistoryLoadRibbon
+import com.delaynore.fitty.domain.HistoryViewMode
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.calculateHistoryWorkoutTonnage
 import com.delaynore.fitty.domain.formatHistoryCalendarStamp
@@ -88,6 +95,7 @@ import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.PageHeader
+import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.buildSessionLoadLamps
 import com.delaynore.fitty.ui.screenContentPadding
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -96,78 +104,217 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 internal fun HistoryScreen(
     viewModel: HistoryViewModel,
     listState: LazyListState = rememberLazyListState(),
+    calendarListState: LazyListState = rememberLazyListState(),
     bottomContentPadding: Dp = 0.dp,
     onOpen: (Long) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    HistoryContent(uiState.history, onOpen, listState, bottomContentPadding)
+    UiEventEffect(uiState.pendingEvent, viewModel::consumeEvent) { event ->
+        when (event) {
+            is HistoryEvent.ResetScrollToTop -> {
+                calendarListState.requestScrollToItem(0)
+                listState.requestScrollToItem(0)
+            }
+        }
+    }
+    HistoryContent(
+        uiState = uiState,
+        onOpen = onOpen,
+        onSelectMode = viewModel::selectMode,
+        onSelectDate = viewModel::selectDate,
+        onSelectMonth = viewModel::selectMonth,
+        onPreviousMonth = viewModel::previousMonth,
+        onNextMonth = viewModel::nextMonth,
+        onGoToday = viewModel::goToToday,
+        listState = listState,
+        calendarListState = calendarListState,
+        bottomContentPadding = bottomContentPadding,
+    )
 }
 
 @Composable
 private fun HistoryContent(
-    history: List<WorkoutSummary>?,
+    uiState: HistoryUiState,
     onOpen: (Long) -> Unit,
+    onSelectMode: (HistoryViewMode) -> Unit,
+    onSelectDate: (java.time.LocalDate) -> Unit,
+    onSelectMonth: (java.time.YearMonth) -> Unit,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onGoToday: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
+    calendarListState: LazyListState = rememberLazyListState(),
     bottomContentPadding: Dp = 0.dp,
 ) {
     val isNarrowScreen = LocalConfiguration.current.screenWidthDp <= 360
+    val horizontalPadding = if (isNarrowScreen) 16.dp else 20.dp
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
 
-    when {
-        history == null -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(screenContentPadding()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                PageHeader("История")
-                CircularProgressIndicator()
-            }
+    val history = uiState.history
+    if (history == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(screenContentPadding()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PageHeader("История")
+            CircularProgressIndicator()
         }
-        history.isEmpty() -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(screenContentPadding()),
-            ) {
-                PageHeader("История")
-                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                    val minContentHeight = (maxHeight - bottomContentPadding).coerceAtLeast(0.dp)
+        return
+    }
+
+    Crossfade(targetState = uiState.mode, label = "history-mode") { mode ->
+        when (mode) {
+            HistoryViewMode.CALENDAR -> {
+                val calendar = uiState.calendar
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("history-calendar-list"),
+                    state = calendarListState,
+                    contentPadding = PaddingValues(bottom = 14.dp + bottomContentPadding),
+                ) {
+                    item(key = "history-header-tabs") {
+                        HistoryHeaderAndTabs(
+                            mode = uiState.mode,
+                            horizontalPadding = horizontalPadding,
+                            onSelectMode = { nextMode ->
+                                pickerOpen = false
+                                onSelectMode(nextMode)
+                            },
+                        )
+                    }
+                    if (calendar != null) {
+                        item(key = "history-calendar-zone") {
+                            HistoryCalendarZone(
+                                calendar = calendar,
+                                isNarrowScreen = isNarrowScreen,
+                                horizontalPadding = horizontalPadding,
+                                onOpenPicker = { pickerOpen = true },
+                                onGoToday = onGoToday,
+                                onPreviousMonth = onPreviousMonth,
+                                onNextMonth = onNextMonth,
+                                onSelectDate = onSelectDate,
+                            )
+                        }
+                        when {
+                            calendar.range.isEmpty -> {
+                                item(key = "history-empty-state") {
+                                    HistoryEmptyState(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 8.dp),
+                                    )
+                                }
+                            }
+                            calendar.totals.workoutCount == 0 -> {
+                                item(key = "history-empty-month") {
+                                    HistoryEmptyMonthBox(horizontalPadding = horizontalPadding)
+                                }
+                            }
+                            calendar.selectedDate != null && calendar.selectedDayWorkouts.isNotEmpty() -> {
+                                val selectedDate = calendar.selectedDate
+                                val isToday = calendar.cells.any { it.date == selectedDate && it.isToday }
+                                item(key = "history-selected-day-header") {
+                                    HistorySelectedDayHeader(
+                                        date = selectedDate,
+                                        isToday = isToday,
+                                        workoutCount = calendar.selectedDayWorkouts.size,
+                                        horizontalPadding = horizontalPadding,
+                                        isNarrowScreen = isNarrowScreen,
+                                    )
+                                }
+                                items(calendar.selectedDayWorkouts, key = { it.id }) { workout ->
+                                    HistoryFeedCardItem(
+                                        workout = workout,
+                                        isNarrowScreen = isNarrowScreen,
+                                        horizontalPadding = horizontalPadding,
+                                        onOpen = onOpen,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HistoryViewMode.LIST -> {
+                if (history.isEmpty()) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        HistoryHeaderAndTabs(
+                            mode = uiState.mode,
+                            horizontalPadding = horizontalPadding,
+                            onSelectMode = onSelectMode,
+                        )
+                        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                            val minContentHeight = (maxHeight - bottomContentPadding).coerceAtLeast(0.dp)
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("history-feed-list"),
+                                state = listState,
+                                contentPadding = PaddingValues(bottom = bottomContentPadding),
+                            ) {
+                                item(key = "history-empty-state") {
+                                    HistoryEmptyState(Modifier.fillMaxWidth().heightIn(min = minContentHeight))
+                                }
+                            }
+                        }
+                    }
+                } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("history-feed-list"),
                         state = listState,
-                        contentPadding = PaddingValues(bottom = bottomContentPadding),
+                        contentPadding = PaddingValues(bottom = 14.dp + bottomContentPadding),
                     ) {
-                        item {
-                            HistoryEmptyState(Modifier.fillMaxWidth().heightIn(min = minContentHeight))
+                        item(key = "history-header-tabs") {
+                            HistoryHeaderAndTabs(
+                                mode = uiState.mode,
+                                horizontalPadding = horizontalPadding,
+                                onSelectMode = onSelectMode,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        items(history, key = { it.id }) { workout ->
+                            HistoryFeedCardItem(
+                                workout = workout,
+                                isNarrowScreen = isNarrowScreen,
+                                horizontalPadding = horizontalPadding,
+                                onOpen = onOpen,
+                            )
                         }
                     }
                 }
             }
         }
-        else -> {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("history-feed-list"),
-                state = listState,
-                contentPadding = screenContentPadding(bottomContentPadding),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "history-header") {
-                    Box(Modifier.padding(bottom = 4.dp)) {
-                        PageHeader("История")
-                    }
-                }
-                items(history, key = { it.id }) { workout ->
-                    HistoryFeedCard(
-                        workout = workout,
-                        isNarrowScreen = isNarrowScreen,
-                        onClick = { onOpen(workout.id) },
-                    )
-                }
-            }
+    }
+
+    if (pickerOpen && uiState.mode == HistoryViewMode.CALENDAR) {
+        uiState.calendar?.let { calendar ->
+            HistoryMonthYearPickerSheet(
+                calendar = calendar,
+                onSelectMonth = onSelectMonth,
+                onDismiss = { pickerOpen = false },
+            )
         }
+    }
+}
+
+@Composable
+private fun HistoryFeedCardItem(
+    workout: WorkoutSummary,
+    isNarrowScreen: Boolean,
+    horizontalPadding: Dp,
+    onOpen: (Long) -> Unit,
+) {
+    Box(modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 4.dp)) {
+        HistoryFeedCard(
+            workout = workout,
+            isNarrowScreen = isNarrowScreen,
+            onClick = { onOpen(workout.id) },
+        )
     }
 }
 

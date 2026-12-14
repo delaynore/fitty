@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -811,6 +812,8 @@ class CatalogNavigationTest {
         compose.onNodeWithText("24 кг").assertIsDisplayed()
         compose.onNodeWithTag("summary-done-button").performClick()
         tapTab("История")
+        compose.awaitNode(hasTestTag("history-calendar-list"))
+        compose.onNodeWithTag("history-calendar-list").performScrollToNode(hasText("День А"))
         awaitText("День А")
         tap("День А")
         awaitText("24 кг × 10")

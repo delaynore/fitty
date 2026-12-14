@@ -11,6 +11,11 @@ internal enum class TimerSound(val durationMillis: Int) {
     NONE(0),
 }
 
+internal enum class HistoryViewMode {
+    CALENDAR,
+    LIST,
+}
+
 internal data class WorkoutPreferences(
     val restDefaultSeconds: Int = DEFAULT_REST_SECONDS,
     val restAutoStart: Boolean = true,
@@ -20,6 +25,7 @@ internal data class WorkoutPreferences(
     val readinessCheckInEnabled: Boolean = true,
     val loadPromptsEnabled: Boolean = true,
     val durationManualMode: Boolean = false,
+    val historyViewMode: HistoryViewMode = HistoryViewMode.CALENDAR,
 ) {
     fun normalized(): WorkoutPreferences = copy(
         restDefaultSeconds = normalizeRestSeconds(restDefaultSeconds),

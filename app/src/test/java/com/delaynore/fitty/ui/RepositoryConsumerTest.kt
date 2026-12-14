@@ -464,10 +464,10 @@ class RepositoryConsumerTest {
         workouts.finishWorkout(firstId)
         val secondId = requireNotNull(workouts.startWorkout(4))
         workouts.finishWorkout(secondId)
-        withViewModel({ HistoryViewModel(workouts) }) { history ->
+        withViewModel({ HistoryViewModel(workouts, InMemoryWorkoutPreferencesStore()) }) { history ->
             backgroundScope.launch { history.uiState.collect() }
             runCurrent()
-            assertEquals(listOf(firstId, secondId), history.uiState.value.history?.map { it.id })
+            assertEquals(listOf(secondId, firstId), history.uiState.value.history?.map { it.id })
         }
         var historyObserved = false
         val detailsRepository = object : WorkoutsRepository by workouts {

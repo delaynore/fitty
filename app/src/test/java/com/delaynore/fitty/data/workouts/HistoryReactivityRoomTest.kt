@@ -211,6 +211,59 @@ class HistoryReactivityRoomTest {
         assertFalse(nextRow.id in workouts.exercisesWithNormalHistory(nextId))
     }
 
+    @Test
+    fun historySummaryTonnageUpdatesOnSetEditDeleteAndUndo() = runBlocking {
+        programs.saveProgram(
+            TrainingProgram(
+                id = 0,
+                name = "Смешанная",
+                days = listOf(
+                    TrainingDay(
+                        id = 0,
+                        name = "С весом",
+                        exercises = listOf(
+                            TrainingExercise(0, "Жим штанги", 2, ExerciseGoal.Repetitions(10), type = ExerciseType.WEIGHT_AND_REPS),
+                        ),
+                    ),
+                    TrainingDay(
+                        id = 0,
+                        name = "Без веса",
+                        exercises = listOf(
+                            TrainingExercise(0, "Подтягивания", 2, ExerciseGoal.Repetitions(10), type = ExerciseType.REPS),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val days = programs.allPrograms.first().single().toProgram().days
+
+        val weightedId = requireNotNull(workouts.startWorkout(days[0].id))
+        val weightedEx = requireNotNull(workouts.observeWorkout(weightedId).first()).exercises.single()
+        assertTrue(workouts.logSet(weightedId, weightedEx, LoggedSet(1, SetResult.WeightAndReps(50.0, 10))))
+        assertTrue(workouts.logSet(weightedId, weightedEx, LoggedSet(2, SetResult.WeightAndReps(60.0, 5))))
+        assertTrue(workouts.finishWorkout(weightedId))
+
+        val repsOnlyId = requireNotNull(workouts.startWorkout(days[1].id))
+        val repsEx = requireNotNull(workouts.observeWorkout(repsOnlyId).first()).exercises.single()
+        assertTrue(workouts.logSet(repsOnlyId, repsEx, LoggedSet(1, SetResult.Reps(12))))
+        assertTrue(workouts.finishWorkout(repsOnlyId))
+
+        val initialHistory = workouts.history.first()
+        assertEquals(800.0, requireNotNull(initialHistory.first { it.id == weightedId }.tonnageKg), 1e-6)
+        assertNull(initialHistory.first { it.id == repsOnlyId }.tonnageKg)
+
+        // Edit set 2 to 70x5 -> 500 + 350 = 850
+        val sets = requireNotNull(workouts.observeWorkout(weightedId).first()).exercises.single().sets
+        assertTrue(workouts.updateCompletedSet(weightedId, sets[1].id, SetResult.WeightAndReps(70.0, 5)))
+        assertEquals(850.0, requireNotNull(workouts.history.first().first { it.id == weightedId }.tonnageKg), 1e-6)
+
+        // Delete set 2 -> 500, then undo -> 850
+        val undo = requireNotNull(workouts.deleteCompletedSetWithUndo(weightedId, sets[1].id))
+        assertEquals(500.0, requireNotNull(workouts.history.first().first { it.id == weightedId }.tonnageKg), 1e-6)
+        assertTrue(workouts.restoreCompletedSet(undo))
+        assertEquals(850.0, requireNotNull(workouts.history.first().first { it.id == weightedId }.tonnageKg), 1e-6)
+    }
+
     private suspend fun saveTwoExerciseDay(): TrainingDay {
         programs.saveProgram(
             TrainingProgram(

@@ -43,6 +43,7 @@ internal val SemanticOnErrorContainer = Color(0xFFFFB4AB)
 internal val SemanticErrorBorder = Color(0xFF6E3631)
 
 internal val SemanticLoadHeavy = Color(0xFFF59E42)
+internal val SemanticLoadRegular = Color(0xFF5FD068)
 internal val SemanticLoadLight = Color(0xFF5CC8FA)
 internal val SemanticOnLoadLight = Color(0xFF07202D)
 internal val SemanticLoadLightContainer = Color(0xFF132531)

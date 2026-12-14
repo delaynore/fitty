@@ -1,6 +1,7 @@
 package com.delaynore.fitty
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -11,6 +12,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.data.programs.TrainingDay
@@ -30,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w390dp-h844dp")
 class WorkoutHistoryNavigationTest {
     @get:Rule
     val compose = createEmptyComposeRule()
@@ -104,6 +108,8 @@ class WorkoutHistoryNavigationTest {
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.onNodeWithContentDescription("История").performClick()
+            compose.awaitNode(hasTestTag("history-mode-list"))
+            compose.onNodeWithTag("history-mode-list").performClick()
             compose.awaitText("День 14")
 
             compose.onNodeWithTag("history-feed-list")
@@ -146,6 +152,46 @@ class WorkoutHistoryNavigationTest {
                 compose.onAllNodes(hasText("Начать тренировку") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Продолжить тренировку").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun calendarSwipeStaysInCalendarAndCardSwipeSwitchesTabs() {
+        val id = createCompletedWorkouts(count = 1).single()
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithContentDescription("История").performClick()
+            compose.awaitNode(hasTestTag("history-calendar-zone"))
+            compose.awaitNode(hasTestTag("history-card-$id"))
+
+            // Swiping left and right on the calendar at its single-month boundary stays on History
+            val calendarZone = compose.onNodeWithTag("history-calendar-zone")
+            calendarZone.performTouchInput { swipeLeft() }
+            compose.onNodeWithContentDescription("История").assertIsSelected()
+            calendarZone.performTouchInput { swipeRight() }
+            compose.onNodeWithContentDescription("История").assertIsSelected()
+
+            // Swiping left outside the calendar (on the workout card) still switches to Settings
+            compose.onNodeWithTag("history-card-$id").performTouchInput { swipeLeft() }
+            compose.onNodeWithContentDescription("Настройки").assertIsSelected()
+        }
+    }
+
+    @Test
+    fun modePreferencePersistsAcrossRelaunch() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithContentDescription("История").performClick()
+            compose.awaitNode(hasTestTag("history-mode-calendar"))
+            compose.onNodeWithTag("history-mode-calendar").assertIsSelected()
+            compose.onNodeWithTag("history-mode-list").performClick()
+            compose.onNodeWithTag("history-mode-list").assertIsSelected()
+        }
+        application.closeDatabase()
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithContentDescription("История").performClick()
+            compose.awaitNode(hasTestTag("history-mode-list"))
+            compose.onNodeWithTag("history-mode-list").assertIsSelected()
         }
     }
 

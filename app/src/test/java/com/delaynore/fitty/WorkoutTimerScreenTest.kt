@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
@@ -93,6 +94,8 @@ class WorkoutTimerScreenTest {
                 compose.awaitText("0:47")
                 compose.onNodeWithTag("summary-done-button").performClick()
                 tap("История", description = true)
+                awaitTag("history-calendar-list")
+                compose.onNodeWithTag("history-calendar-list").performScrollToNode(hasText("A"))
                 compose.awaitText("A")
                 tap("A")
                 awaitHistorySet("0:47").performClick()
@@ -126,6 +129,8 @@ class WorkoutTimerScreenTest {
             compose.awaitText("0:01")
             compose.onNodeWithTag("summary-done-button").performClick()
             tap("История", description = true)
+            awaitTag("history-calendar-list")
+            compose.onNodeWithTag("history-calendar-list").performScrollToNode(hasText("A"))
             compose.awaitText("A")
             tap("A")
             awaitHistorySet("0:01").performClick()

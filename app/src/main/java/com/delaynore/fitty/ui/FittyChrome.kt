@@ -90,10 +90,12 @@ internal enum class FittyIcon {
     History,
     Settings,
     Back,
+    ArrowForward,
     Check,
     Stopwatch,
     Stop,
     ChevronRight,
+    ChevronDown,
     Readiness,
     LoadPrompt,
     Catalog,
@@ -167,6 +169,13 @@ internal fun FittyGlyph(
                 path.moveTo(6 * scale, 12 * scale)
                 path.lineTo(21 * scale, 12 * scale)
             }
+            FittyIcon.ArrowForward -> {
+                path.moveTo(11 * scale, 5 * scale)
+                path.lineTo(18 * scale, 12 * scale)
+                path.lineTo(11 * scale, 19 * scale)
+                path.moveTo(3 * scale, 12 * scale)
+                path.lineTo(18 * scale, 12 * scale)
+            }
             FittyIcon.Check -> {
                 path.moveTo(5 * scale, 12 * scale)
                 path.lineTo(10 * scale, 17 * scale)
@@ -224,6 +233,11 @@ internal fun FittyGlyph(
                 path.moveTo(9 * scale, 6 * scale)
                 path.lineTo(15 * scale, 12 * scale)
                 path.lineTo(9 * scale, 18 * scale)
+            }
+            FittyIcon.ChevronDown -> {
+                path.moveTo(6 * scale, 9 * scale)
+                path.lineTo(12 * scale, 15 * scale)
+                path.lineTo(18 * scale, 9 * scale)
             }
             FittyIcon.Readiness -> {
                 path.moveTo(3 * scale, 12 * scale)

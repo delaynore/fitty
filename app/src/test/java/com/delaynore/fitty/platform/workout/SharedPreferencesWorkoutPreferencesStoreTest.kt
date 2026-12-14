@@ -2,6 +2,7 @@ package com.delaynore.fitty.platform.workout
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.delaynore.fitty.domain.HistoryViewMode
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.TimerSound
 import com.delaynore.fitty.domain.WorkoutPreferences
@@ -27,6 +28,7 @@ class SharedPreferencesWorkoutPreferencesStoreTest {
                 timerVibrationEnabled = true,
                 readinessCheckInEnabled = true,
                 loadPromptsEnabled = true,
+                historyViewMode = HistoryViewMode.CALENDAR,
             ),
             store.preferences.value,
         )
@@ -42,6 +44,7 @@ class SharedPreferencesWorkoutPreferencesStoreTest {
             timerVibrationEnabled = false,
             readinessCheckInEnabled = false,
             loadPromptsEnabled = false,
+            historyViewMode = HistoryViewMode.LIST,
         )
         SharedPreferencesWorkoutPreferencesStore(context, "first-prefs.db").update { updated }
 
@@ -70,6 +73,7 @@ class SharedPreferencesWorkoutPreferencesStoreTest {
             .putString("workout.restAutoStart", "not a bool")
             .putString("workout.oneRmFormula", "UNKNOWN")
             .putString("workout.timerSound", "UNKNOWN")
+            .putString("history.viewMode", "UNKNOWN")
             .apply()
 
         assertEquals(WorkoutPreferences(), SharedPreferencesWorkoutPreferencesStore(context, "broken-prefs.db").preferences.value)

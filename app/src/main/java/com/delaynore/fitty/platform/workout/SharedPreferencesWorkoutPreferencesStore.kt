@@ -27,6 +27,7 @@ internal class SharedPreferencesWorkoutPreferencesStore(
             .putBoolean(KEY_READINESS_CHECK_IN_ENABLED, next.readinessCheckInEnabled)
             .putBoolean(KEY_LOAD_PROMPTS_ENABLED, next.loadPromptsEnabled)
             .putBoolean(KEY_DURATION_MANUAL_MODE, next.durationManualMode)
+            .putString(KEY_HISTORY_VIEW_MODE, next.historyViewMode.name)
             .apply()
         state.value = next
     }
@@ -42,6 +43,7 @@ internal class SharedPreferencesWorkoutPreferencesStore(
             readinessCheckInEnabled = readBoolean(KEY_READINESS_CHECK_IN_ENABLED, defaults.readinessCheckInEnabled),
             loadPromptsEnabled = readBoolean(KEY_LOAD_PROMPTS_ENABLED, defaults.loadPromptsEnabled),
             durationManualMode = readBoolean(KEY_DURATION_MANUAL_MODE, defaults.durationManualMode),
+            historyViewMode = readEnum(KEY_HISTORY_VIEW_MODE, defaults.historyViewMode),
         ).normalized()
     }
 
@@ -66,6 +68,7 @@ internal class SharedPreferencesWorkoutPreferencesStore(
         private const val KEY_READINESS_CHECK_IN_ENABLED = "workout.readinessCheckInEnabled"
         private const val KEY_LOAD_PROMPTS_ENABLED = "workout.loadPromptsEnabled"
         private const val KEY_DURATION_MANUAL_MODE = "workout.durationManualMode"
+        private const val KEY_HISTORY_VIEW_MODE = "history.viewMode"
 
         private fun fileName(databaseName: String) = "$databaseName.preferences"
 
