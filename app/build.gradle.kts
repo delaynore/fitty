@@ -125,4 +125,12 @@ dependencies {
 tasks.withType<Test>().configureEach {
     javaLauncher = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
     systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+        // Keep Robolectric SQLite temp paths well below Windows MAX_PATH.
+        val shortTmpDir = rootProject.layout.buildDirectory.dir("t").get().asFile
+        doFirst { shortTmpDir.mkdirs() }
+        systemProperty("java.io.tmpdir", shortTmpDir.absolutePath)
+        environment("TEMP", shortTmpDir.absolutePath)
+        environment("TMP", shortTmpDir.absolutePath)
+    }
 }

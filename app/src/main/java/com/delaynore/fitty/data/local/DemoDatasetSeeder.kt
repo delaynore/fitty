@@ -2,10 +2,12 @@ package com.delaynore.fitty.data.local
 
 import androidx.room.withTransaction
 import com.delaynore.fitty.data.exercises.CUSTOM_EXERCISE_ID_PREFIX
+import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
+import com.delaynore.fitty.data.exercises.toEntity
 import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.TrainingWeekDayStatus
 import com.delaynore.fitty.domain.TrainingWeekPass
@@ -31,16 +33,16 @@ internal object DemoDatasetSeeder {
             // 1. Custom exercise in catalog
             val demoCustomId = "${CUSTOM_EXERCISE_ID_PREFIX}demo-face-pull"
             customExercises.insert(
-                CustomExerciseEntity(
+                CatalogExercise(
                     id = demoCustomId,
                     name = "Тяга резины к лицу (демо)",
-                    type = ExerciseType.REPS.name,
-                    equipment = Equipment.BAND.name,
-                    primaryMuscle = MuscleGroup.SHOULDERS.name,
-                    assistingMuscles = MuscleGroup.BACK.name,
-                    difficulty = TechniqueDifficulty.BEGINNER.name,
+                    type = ExerciseType.REPS,
+                    equipment = setOf(Equipment.BAND),
+                    primaryMuscle = MuscleGroup.SHOULDERS,
+                    assistingMuscles = setOf(MuscleGroup.BACK),
+                    difficulty = TechniqueDifficulty.BEGINNER,
                     technique = "Тяни резину к уровню лба, разводя локти в стороны и сводя лопатки.",
-                ),
+                ).toEntity(),
             )
 
             // 2. Active alternating-week program (4 days covering all 4 exercise types)

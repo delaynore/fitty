@@ -119,7 +119,7 @@ private fun CustomExerciseEntity.toExercise() = CatalogExercise(
 private inline fun <reified E : Enum<E>> String.toEnumSet(): Set<E> =
     if (isEmpty()) emptySet() else split(',').map { enumValueOf<E>(it) }.toSet()
 
-private fun CatalogExercise.toEntity() = CustomExerciseEntity(
+internal fun CatalogExercise.toEntity() = CustomExerciseEntity(
     id = id,
     name = name,
     type = type.name,
