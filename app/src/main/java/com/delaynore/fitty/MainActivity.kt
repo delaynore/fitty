@@ -10,16 +10,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.delaynore.fitty.navigation.FittyNavigation
 import com.delaynore.fitty.navigation.WorkoutDeepLink
 import com.delaynore.fitty.platform.workout.EXTRA_EXERCISE_ID
 import com.delaynore.fitty.platform.workout.EXTRA_WORKOUT_ID
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var container: AppContainer
     private val deepLink = MutableStateFlow<WorkoutDeepLink?>(null)
+    private var switchingDemoMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +43,13 @@ class MainActivity : ComponentActivity() {
                         onConsumeDeepLink = { consumed ->
                             if (deepLink.value == consumed) deepLink.value = null
                         },
+                        demoModeEnabled = fitty.isDemoModeEnabled,
+                        onToggleDemoMode = { enabled ->
+                            restartAfterDemoChange { fitty.setDemoModeEnabled(enabled) }
+                        },
+                        onResetDemoData = {
+                            restartAfterDemoChange { fitty.resetDemoData() }
+                        },
                     )
                 }
             }
@@ -56,6 +66,23 @@ class MainActivity : ComponentActivity() {
         val workoutId = intent?.getLongExtra(EXTRA_WORKOUT_ID, -1L)?.takeIf { it > 0L } ?: return
         val exerciseId = intent.getLongExtra(EXTRA_EXERCISE_ID, -1L).takeIf { it > 0L }
         deepLink.value = WorkoutDeepLink(workoutId = workoutId, exerciseId = exerciseId)
+    }
+
+    private fun restartAfterDemoChange(action: suspend () -> Unit) {
+        if (switchingDemoMode) return
+        switchingDemoMode = true
+        lifecycleScope.launch {
+            try {
+                action()
+                val restart = Intent(this@MainActivity, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                }
+                finish()
+                startActivity(restart)
+            } finally {
+                switchingDemoMode = false
+            }
+        }
     }
 
     override fun onDestroy() {

@@ -50,6 +50,7 @@ import androidx.navigation.toRoute
 import com.delaynore.fitty.AppContainer
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.domain.DayReplacePreview
+import com.delaynore.fitty.domain.HistoryViewMode
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.ui.BottomBarContentPadding
 import com.delaynore.fitty.ui.BottomTabIcon
@@ -133,6 +134,9 @@ internal fun FittyNavigation(
     container: AppContainer,
     deepLink: WorkoutDeepLink? = null,
     onConsumeDeepLink: (WorkoutDeepLink) -> Unit = {},
+    demoModeEnabled: Boolean = false,
+    onToggleDemoMode: (Boolean) -> Unit = {},
+    onResetDemoData: () -> Unit = {},
 ) {
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
@@ -142,14 +146,21 @@ internal fun FittyNavigation(
     val back: () -> Unit = { nav.popBackStack() }
     val homeScroll = rememberScrollState()
     val historyListState = rememberLazyListState()
+    val historyCalendarListState = rememberLazyListState()
     val settingsScroll = rememberScrollState()
-    val bottomTabs = remember(homeScroll, historyListState, settingsScroll) {
+    val workoutPreferences by container.workoutPreferences.preferences.collectAsStateWithLifecycle()
+    val activeHistoryScrollState = if (workoutPreferences.historyViewMode == HistoryViewMode.CALENDAR) {
+        historyCalendarListState
+    } else {
+        historyListState
+    }
+    val bottomTabs = remember(homeScroll, activeHistoryScrollState, settingsScroll) {
         listOf(
             BottomTab(BottomTabItem("Главная", BottomTabIcon.Home), homeScroll) {
                 homeScroll.animateScrollTo(0)
             },
-            BottomTab(BottomTabItem("История", BottomTabIcon.History), historyListState) {
-                historyListState.animateScrollToItem(0)
+            BottomTab(BottomTabItem("История", BottomTabIcon.History), activeHistoryScrollState) {
+                activeHistoryScrollState.animateScrollToItem(0)
             },
             BottomTab(BottomTabItem("Настройки", BottomTabIcon.Settings), settingsScroll) {
                 settingsScroll.animateScrollTo(0)
@@ -242,10 +253,13 @@ internal fun FittyNavigation(
                                 )
                             }
                             RootTab.History -> {
-                                val history = viewModel { HistoryViewModel(container.workouts) }
+                                val history = viewModel {
+                                    HistoryViewModel(container.workouts, container.workoutPreferences)
+                                }
                                 HistoryScreen(
                                     viewModel = history,
                                     listState = historyListState,
+                                    calendarListState = historyCalendarListState,
                                     bottomContentPadding = BottomBarContentPadding,
                                 ) {
                                     if (selectedTab == tab) nav.navigate(WorkoutDetailsRoute(it))
@@ -266,6 +280,9 @@ internal fun FittyNavigation(
                                     },
                                     scrollState = settingsScroll,
                                     bottomContentPadding = BottomBarContentPadding,
+                                    demoModeEnabled = demoModeEnabled,
+                                    onToggleDemoMode = onToggleDemoMode,
+                                    onResetDemoData = onResetDemoData,
                                 )
                             }
                         }

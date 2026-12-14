@@ -126,6 +126,11 @@ internal data class StoredInProgressWorkout(
 
 internal data class StoredCompletedSet(@Embedded val set: LoggedSetEntity, val type: ExerciseType)
 
+internal data class StoredHistorySummary(
+    @Embedded val session: WorkoutSessionEntity,
+    val tonnageKg: Double?,
+)
+
 @Dao
 internal interface WorkoutDao {
     @Query("""
@@ -145,8 +150,24 @@ internal interface WorkoutDao {
     @Query("SELECT id FROM workout_sessions WHERE finishedAtMillis IS NULL LIMIT 1")
     suspend fun inProgressWorkoutId(): Long?
 
-    @Query("SELECT * FROM workout_sessions WHERE finishedAtMillis IS NOT NULL ORDER BY finishedAtMillis DESC, id DESC")
-    fun observeHistory(): Flow<List<WorkoutSessionEntity>>
+    @Query(
+        """
+        SELECT workout_sessions.*,
+            (
+                SELECT SUM(logged_sets.weightKg * logged_sets.repetitions)
+                FROM logged_sets
+                JOIN workout_exercises ON workout_exercises.id = logged_sets.exerciseId
+                WHERE workout_exercises.sessionId = workout_sessions.id
+                  AND workout_exercises.type = 'WEIGHT_AND_REPS'
+                  AND logged_sets.weightKg IS NOT NULL
+                  AND logged_sets.repetitions IS NOT NULL
+            ) AS tonnageKg
+        FROM workout_sessions
+        WHERE finishedAtMillis IS NOT NULL
+        ORDER BY finishedAtMillis DESC, id DESC
+        """,
+    )
+    fun observeHistory(): Flow<List<StoredHistorySummary>>
 
     @Query(
         """

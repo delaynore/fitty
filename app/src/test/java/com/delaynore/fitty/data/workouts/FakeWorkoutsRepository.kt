@@ -6,6 +6,7 @@ import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.calculateHistoryWorkoutTonnage
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
 import com.delaynore.fitty.domain.resolveEffectiveLightTarget
 import com.delaynore.fitty.domain.resolveExercisesWithNormalHistory
@@ -46,7 +47,16 @@ internal class FakeWorkoutsRepository(
             )
         }
     }
-    override val history = sessions.map { saved -> saved.values.map { it.summary }.filter { it.finishedAtMillis != null } }
+    override val history = sessions.map { saved ->
+        saved.values
+            .filter { it.summary.finishedAtMillis != null }
+            .sortedWith(compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }.thenByDescending { it.summary.id })
+            .map { session ->
+                session.summary.copy(
+                    tonnageKg = session.summary.tonnageKg ?: calculateHistoryWorkoutTonnage(session.exercises),
+                )
+            }
+    }
     override val completedHistoryChanges = sessions
         .map { saved ->
             saved.values

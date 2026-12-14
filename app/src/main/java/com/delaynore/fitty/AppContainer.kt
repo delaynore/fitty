@@ -25,7 +25,7 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
     val workouts = RoomWorkoutsRepository(application.database)
     val catalog = RoomExerciseCatalogRepository(application.database)
     val workoutPreferences: WorkoutPreferencesStore =
-        SharedPreferencesWorkoutPreferencesStore(application, application.databaseName)
+        SharedPreferencesWorkoutPreferencesStore(application, application.activeDatabaseName)
     val timerSignalPlayer: TimerSignalPlayer = application.createTimerSignalPlayer(scope)
     val updateInstaller = application.updateInstaller
 
@@ -49,7 +49,7 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
         timerClock = application::workoutTimerElapsedRealtime,
         setTimerSignals = application.setTimerSignals,
         scope = scope,
-        timerStore = SharedPreferencesWorkoutTimerStore(application, application.databaseName),
+        timerStore = SharedPreferencesWorkoutTimerStore(application, application.activeDatabaseName),
         preferencesStore = workoutPreferences,
     )
 

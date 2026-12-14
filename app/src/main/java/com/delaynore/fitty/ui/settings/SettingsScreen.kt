@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +33,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,6 +64,7 @@ import com.delaynore.fitty.domain.TimerSound
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.OneRmFormulaSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.RestTimerSettingsSheet
@@ -76,6 +81,9 @@ internal fun SettingsScreen(
     onBrowseExercises: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
+    demoModeEnabled: Boolean = false,
+    onToggleDemoMode: (Boolean) -> Unit = {},
+    onResetDemoData: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     SettingsContent(
@@ -99,6 +107,9 @@ internal fun SettingsScreen(
         onDismissWarning = viewModel::dismissWarning,
         onCancelDownload = viewModel::cancelDownload,
         onContinueInstallation = viewModel::continueInstallation,
+        demoModeEnabled = demoModeEnabled,
+        onToggleDemoMode = onToggleDemoMode,
+        onResetDemoData = onResetDemoData,
     )
 }
 
@@ -124,6 +135,9 @@ internal fun SettingsContent(
     onContinueInstallation: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
+    demoModeEnabled: Boolean = false,
+    onToggleDemoMode: (Boolean) -> Unit = {},
+    onResetDemoData: () -> Unit = {},
 ) {
     val installedApp = state.installedApp
     val check = state.updateCheck
@@ -131,9 +145,68 @@ internal fun SettingsContent(
     var showRestTimerSheet by rememberSaveable { mutableStateOf(false) }
     var showOneRmFormulaSheet by rememberSaveable { mutableStateOf(false) }
     var showTimerSignalSheet by rememberSaveable { mutableStateOf(false) }
+    var showDeveloperSheet by rememberSaveable { mutableStateOf(false) }
+    var headerTapCount by remember { mutableIntStateOf(0) }
+    val headerInteraction = remember { MutableInteractionSource() }
 
     ScreenColumn(scrollState = scrollState, bottomContentPadding = bottomContentPadding) {
-        PageHeader("Настройки")
+        Box(
+            modifier = Modifier
+                .testTag("settings-header")
+                .clickable(
+                    interactionSource = headerInteraction,
+                    indication = null,
+                ) {
+                    val next = headerTapCount + 1
+                    if (next >= DEVELOPER_MENU_TAPS) {
+                        headerTapCount = 0
+                        showDeveloperSheet = true
+                    } else {
+                        headerTapCount = next
+                    }
+                },
+        ) {
+            PageHeader("Настройки")
+        }
+
+        if (demoModeEnabled) {
+            Surface(
+                onClick = { showDeveloperSheet = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings-demo-banner"),
+                color = FittyTheme.colors.amberContainer,
+                border = BorderStroke(1.dp, FittyTheme.colors.amberBorder),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Демо-режим активен",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = FittyTheme.colors.amber,
+                        )
+                        Text(
+                            text = "Показаны тестовые данные. Личные записи не затрагиваются.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = FittyTheme.colors.onAmberContainer,
+                        )
+                    }
+                    CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.amber) {
+                        FittyGlyph(FittyIcon.ChevronRight, size = 18.dp)
+                    }
+                }
+            }
+        }
 
         SettingsSection("Тренировка") {
             Row(
@@ -269,6 +342,97 @@ internal fun SettingsContent(
             onDismiss = onDismissWarning,
         ) {
             Text("Записанные подходы сохранятся в базе, но установка перезапустит Fitty и остановит активные таймеры.")
+        }
+    }
+    if (showDeveloperSheet) {
+        DeveloperMenuSheet(
+            demoModeEnabled = demoModeEnabled,
+            onToggleDemoMode = { enabled ->
+                showDeveloperSheet = false
+                onToggleDemoMode(enabled)
+            },
+            onResetDemoData = {
+                showDeveloperSheet = false
+                onResetDemoData()
+            },
+            onDismiss = { showDeveloperSheet = false },
+        )
+    }
+}
+
+private const val DEVELOPER_MENU_TAPS = 10
+
+@Composable
+private fun DeveloperMenuSheet(
+    demoModeEnabled: Boolean,
+    onToggleDemoMode: (Boolean) -> Unit,
+    onResetDemoData: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    FittyModalSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("developer-menu-sheet"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = "Меню разработчика",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("developer-demo-mode-row")
+                        .toggleable(
+                            value = demoModeEnabled,
+                            role = Role.Switch,
+                            onValueChange = onToggleDemoMode,
+                        )
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Демо-режим",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Изолированная база с примерами программ, календаря и граничных случаев. Личные данные не затрагиваются.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = demoModeEnabled,
+                        onCheckedChange = null,
+                    )
+                }
+            }
+            if (demoModeEnabled) {
+                OutlinedButton(
+                    onClick = onResetDemoData,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("developer-reset-demo-button"),
+                ) {
+                    Text("Сбросить демо-данные")
+                }
+            }
         }
     }
 }

@@ -85,9 +85,9 @@ class LightenedSessionFakeTest {
         assertTrue(requireNotNull(workouts.inProgressWorkout.first()).isLightened)
         assertTrue(workouts.finishWorkout(lightenedId))
 
-        // Pass closed after Day A + Day B -> rolled over to LIGHT; both sessions present in history.
+        // Pass closed after Day A + Day B -> rolled over to LIGHT; both sessions present in history (newest first).
         assertEquals(TrainingWeekVariant.LIGHT, programs.observeTrainingWeekPass(program.id).first().variant)
-        assertEquals(listOf(false, true), workouts.history.first().map { it.isLightened })
+        assertEquals(listOf(true, false), workouts.history.first().map { it.isLightened })
 
         // 3. First LIGHT run of Day A: no LIGHT suggestions, but normal HEAVY history for bench counts for calibration; row has none.
         val lightDayA = requireNotNull(workouts.startWorkout(dayA.id))

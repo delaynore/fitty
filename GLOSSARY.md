@@ -54,6 +54,9 @@ _Avoid_: Light week, deload week
 A record of what the lifter completed in one set, using the measures for that exercise type.
 _Avoid_: Planned set, trial set
 
+**Tonnage**:
+The sum of weight in kilograms times repetitions across all logged sets of weight-and-repetitions exercises in a workout session or a given period.
+
 **Set suggestion**:
 Values Fitty proposes for an upcoming set from an earlier logged set of the same exercise or from a weight calibration. The lifter can confirm or adjust them when recording the completed set.
 
@@ -75,7 +78,7 @@ A timer the lifter starts to measure how long they perform a set.
 A countdown between sets that starts manually or automatically after a set is logged.
 
 **Workout history**:
-The record of completed workout sessions and the sets logged in each. Exercises appear under the names they had at the time of the workout.
+The record of completed workout sessions and their logged sets, with exercise names preserved as they were during each session. Each session belongs to the date it ended in the lifter's current time zone.
 
 **Fitty update**:
 A newer Fitty release that can replace the installed app while preserving the lifter's training programs and workout records.
