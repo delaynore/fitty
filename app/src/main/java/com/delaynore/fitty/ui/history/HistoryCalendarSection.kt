@@ -406,7 +406,7 @@ private fun MonthlyTotalsSubtitle(totals: HistoryCalendarMonthlyTotals) {
     )
     val unitStyle = MaterialTheme.typography.bodySmall.copy(
         fontSize = 12.sp,
-        lineHeight = 16.sp,
+        lineHeight = 18.sp,
     )
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val dimColor = FittyTheme.colors.textDim
@@ -419,10 +419,12 @@ private fun MonthlyTotalsSubtitle(totals: HistoryCalendarMonthlyTotals) {
             .semantics { contentDescription = "Сводка за месяц" },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         FittyMetricText(
             value = totals.workoutCount.toString(),
             unit = "трен.",
+            modifier = Modifier.testTag("history-monthly-count"),
             valueStyle = valueStyle.copy(color = mutedColor),
             unitStyle = unitStyle.copy(color = dimColor),
         )
@@ -431,15 +433,11 @@ private fun MonthlyTotalsSubtitle(totals: HistoryCalendarMonthlyTotals) {
             style = unitStyle,
             color = MaterialTheme.colorScheme.outlineVariant,
         )
-        Text(
-            text = totals.formattedDuration,
-            style = unitStyle.copy(
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
-            ),
-            color = mutedColor,
-            maxLines = 1,
-            softWrap = false,
+        MonthlyMetricText(
+            formatted = totals.formattedDuration,
+            modifier = Modifier.testTag("history-monthly-duration"),
+            valueStyle = valueStyle.copy(color = mutedColor),
+            unitStyle = unitStyle.copy(color = mutedColor, fontWeight = FontWeight.SemiBold),
         )
         totals.formattedTonnage?.let { tonnage ->
             Text(
@@ -447,18 +445,65 @@ private fun MonthlyTotalsSubtitle(totals: HistoryCalendarMonthlyTotals) {
                 style = unitStyle,
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
-            Text(
-                text = tonnage,
-                style = unitStyle.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = limeColor,
-                maxLines = 1,
-                softWrap = false,
+            MonthlyMetricText(
+                formatted = tonnage,
+                modifier = Modifier.testTag("history-monthly-tonnage"),
+                valueStyle = valueStyle.copy(color = limeColor),
+                unitStyle = unitStyle.copy(color = limeColor, fontWeight = FontWeight.Bold),
             )
         }
     }
+}
+
+@Composable
+private fun MonthlyMetricText(
+    formatted: String,
+    valueStyle: androidx.compose.ui.text.TextStyle,
+    unitStyle: androidx.compose.ui.text.TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    val pairs = remember(formatted) { splitMetricPairs(formatted) }
+    if (pairs != null) {
+        FittyMetricText(
+            metrics = pairs,
+            modifier = modifier,
+            valueStyle = valueStyle,
+            unitStyle = unitStyle,
+        )
+    } else {
+        Text(
+            text = formatted,
+            modifier = modifier,
+            style = unitStyle.copy(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+private fun splitMetricPairs(formatted: String): List<Pair<String, String>>? {
+    if (formatted.startsWith("< ")) {
+        val rest = formatted.removePrefix("< ")
+        val space = rest.lastIndexOf(' ')
+        if (space <= 0) return null
+        return listOf("< ${rest.substring(0, space)}" to rest.substring(space + 1))
+    }
+    val tokens = formatted.split(' ').filter { it.isNotEmpty() }
+    if (tokens.size < 2) return null
+    val pairs = mutableListOf<Pair<String, String>>()
+    val currentNumber = StringBuilder()
+    for (token in tokens) {
+        val isNumeric = token.all { it.isDigit() || it == ',' || it == '.' }
+        if (isNumeric) {
+            if (currentNumber.isNotEmpty()) currentNumber.append(' ')
+            currentNumber.append(token)
+        } else {
+            if (currentNumber.isEmpty()) return null
+            pairs.add(currentNumber.toString() to token)
+            currentNumber.clear()
+        }
+    }
+    return if (currentNumber.isEmpty() && pairs.isNotEmpty()) pairs else null
 }
 
 @Composable

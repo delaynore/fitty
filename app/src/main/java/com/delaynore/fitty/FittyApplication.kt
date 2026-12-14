@@ -4,10 +4,12 @@ import android.app.Application
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.room.Room
+import com.delaynore.fitty.data.local.DemoDatasetSeeder
 import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.updates.GitHubUpdateService
 import com.delaynore.fitty.data.updates.UpdateService
 import com.delaynore.fitty.domain.TimerSignalPlayer
+import com.delaynore.fitty.platform.DemoModeStore
 import com.delaynore.fitty.platform.updates.AndroidUpdateInstaller
 import com.delaynore.fitty.platform.updates.SharedPreferencesUpdateAttemptStore
 import com.delaynore.fitty.platform.updates.UpdateInstaller
@@ -19,9 +21,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 open class FittyApplication : Application() {
     internal open val databaseName = DATABASE_NAME
+
+    private val demoModeStore by lazy { DemoModeStore(this, databaseName) }
+    internal val isDemoModeEnabled: Boolean
+        get() = demoModeStore.isEnabled
+    internal val activeDatabaseName: String
+        get() = if (isDemoModeEnabled) demoDatabaseName else databaseName
+    private val demoDatabaseName: String
+        get() = "$databaseName.demo"
 
     private val signalScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var fallbackTimerSignalPlayer: TimerSignalPlayer? = null
@@ -36,7 +47,34 @@ open class FittyApplication : Application() {
         get() = room ?: buildDatabase().also { room = it }
 
     internal open fun buildDatabase(): FittyDatabase =
-        Room.databaseBuilder(this, FittyDatabase::class.java, databaseName).build()
+        Room.databaseBuilder(this, FittyDatabase::class.java, activeDatabaseName).build()
+
+    internal suspend fun setDemoModeEnabled(enabled: Boolean) {
+        if (isDemoModeEnabled == enabled) return
+        closeDatabase()
+        clearDemoStorage()
+        demoModeStore.isEnabled = enabled
+        if (enabled) {
+            withContext(Dispatchers.IO) {
+                DemoDatasetSeeder.seed(database)
+            }
+        }
+    }
+
+    internal suspend fun resetDemoData() {
+        if (!isDemoModeEnabled) return
+        closeDatabase()
+        clearDemoStorage()
+        withContext(Dispatchers.IO) {
+            DemoDatasetSeeder.seed(database)
+        }
+    }
+
+    private fun clearDemoStorage() {
+        SharedPreferencesWorkoutPreferencesStore.clear(this, demoDatabaseName)
+        SharedPreferencesWorkoutTimerStore.clear(this, demoDatabaseName)
+        deleteDatabase(demoDatabaseName)
+    }
 
     internal open fun workoutTimerElapsedRealtime(): Long = SystemClock.elapsedRealtime()
 
@@ -63,7 +101,7 @@ open class FittyApplication : Application() {
         if (currentContainer != null) {
             currentContainer.timerSignalPlayer.playTimerSignal(currentContainer.workoutPreferences.preferences.value)
         } else {
-            val prefs = SharedPreferencesWorkoutPreferencesStore(this, databaseName).preferences.value
+            val prefs = SharedPreferencesWorkoutPreferencesStore(this, activeDatabaseName).preferences.value
             val player = fallbackTimerSignalPlayer ?: createTimerSignalPlayer(signalScope).also {
                 fallbackTimerSignalPlayer = it
             }
@@ -92,6 +130,8 @@ open class FittyApplication : Application() {
 
     internal fun deleteDatabase() {
         closeDatabase()
+        clearDemoStorage()
+        DemoModeStore.clear(this, databaseName)
         SharedPreferencesUpdateAttemptStore.clear(this, databaseName)
         SharedPreferencesWorkoutPreferencesStore.clear(this, databaseName)
         SharedPreferencesWorkoutTimerStore.clear(this, databaseName)

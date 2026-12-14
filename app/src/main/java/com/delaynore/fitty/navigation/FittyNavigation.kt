@@ -134,6 +134,9 @@ internal fun FittyNavigation(
     container: AppContainer,
     deepLink: WorkoutDeepLink? = null,
     onConsumeDeepLink: (WorkoutDeepLink) -> Unit = {},
+    demoModeEnabled: Boolean = false,
+    onToggleDemoMode: (Boolean) -> Unit = {},
+    onResetDemoData: () -> Unit = {},
 ) {
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
@@ -277,6 +280,9 @@ internal fun FittyNavigation(
                                     },
                                     scrollState = settingsScroll,
                                     bottomContentPadding = BottomBarContentPadding,
+                                    demoModeEnabled = demoModeEnabled,
+                                    onToggleDemoMode = onToggleDemoMode,
+                                    onResetDemoData = onResetDemoData,
                                 )
                             }
                         }

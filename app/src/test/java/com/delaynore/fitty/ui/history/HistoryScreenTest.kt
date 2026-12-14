@@ -126,6 +126,14 @@ class HistoryScreenTest {
         // Starts on December 2026 with latest workout date (Dec 14) selected
         compose.onNodeWithText("ДЕКАБРЬ").assertIsDisplayed()
         compose.onNodeWithText("2 т").assertIsDisplayed()
+        // Monthly totals items sit vertically aligned on one line
+        val countBounds = compose.onNodeWithTag("history-monthly-count").getUnclippedBoundsInRoot()
+        val durationBounds = compose.onNodeWithTag("history-monthly-duration").getUnclippedBoundsInRoot()
+        val tonnageBounds = compose.onNodeWithTag("history-monthly-tonnage").getUnclippedBoundsInRoot()
+        assertEquals(countBounds.top, durationBounds.top)
+        assertEquals(countBounds.bottom, durationBounds.bottom)
+        assertEquals(countBounds.top, tonnageBounds.top)
+        assertEquals(countBounds.bottom, tonnageBounds.bottom)
         compose.onNodeWithText("Сегодня, 14 декабря, пн").assertIsDisplayed()
         compose.onNodeWithTag("history-calendar-list").performScrollToNode(hasTestTag("history-card-1"))
         compose.onNodeWithText("Верх тела").assertIsDisplayed()
