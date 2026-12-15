@@ -61,7 +61,9 @@ internal class TrainingDataExporter(
     companion object {
         private val TABLES = listOf(
             "training_programs", "training_days", "training_exercises", "home_program",
-            "custom_exercises", "training_week_passes", "training_week_pass_days",
+            "custom_exercises", "custom_exercise_variants",
+            "built_in_exercise_overrides", "built_in_variant_overrides",
+            "training_week_passes", "training_week_pass_days",
             "workout_sessions", "workout_exercises", "logged_sets", "removed_set_positions",
         )
     }

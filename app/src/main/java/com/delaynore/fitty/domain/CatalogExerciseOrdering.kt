@@ -28,3 +28,11 @@ internal val catalogExerciseComparator: Comparator<CatalogExercise> =
         CatalogExercise::name,
         CatalogExercise::id,
     )
+
+internal val exerciseComparator: Comparator<Exercise> =
+    compareBy<Exercise>(
+        { normalizeExerciseName(it.name) },
+        Exercise::isCustom,
+        Exercise::name,
+        Exercise::id,
+    )

@@ -2,6 +2,9 @@ package com.delaynore.fitty.data.exercises
 
 import android.content.Context
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.programs.RoomProgramsRepository
@@ -11,7 +14,27 @@ import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.domain.AdditionalEquipment
+import com.delaynore.fitty.domain.ChestAccent
+import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.EquipmentRequirement
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseOverridableProperties
+import com.delaynore.fitty.domain.ExercisePersonalOverrides
+import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.Movement
+import com.delaynore.fitty.domain.MovementFamily
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.MuscleId
+import com.delaynore.fitty.domain.MuscleMarkup
+import com.delaynore.fitty.domain.PersonalPropertyOverride
+import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.VariantOverrides
+import com.delaynore.fitty.domain.VariantPersonalOverrides
+import com.delaynore.fitty.domain.VariantPropertyOverride
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.catalogExerciseComparator
+import com.delaynore.fitty.domain.exerciseComparator
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -460,6 +483,661 @@ class RoomExerciseCatalogRepositoryTest {
             }
         } finally {
             context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
+    fun legacyVersionTwelveDatabaseUpgradingToThirteenResetsLocalDataOnceAndPreservesSubsequentWrites() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "catalog-v12-reset-test.db"
+        context.deleteDatabase(databaseName)
+        try {
+            val helper = FrameworkSQLiteOpenHelperFactory().create(
+                SupportSQLiteOpenHelper.Configuration.builder(context)
+                    .name(databaseName)
+                    .callback(object : SupportSQLiteOpenHelper.Callback(12) {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            db.execSQL("CREATE TABLE IF NOT EXISTS `training_programs` (`name` TEXT NOT NULL, `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `alternatingWeeks` INTEGER NOT NULL DEFAULT 0, `lightWeekRule` TEXT NOT NULL DEFAULT 'EASIER_SETS')")
+                            db.execSQL("CREATE TABLE IF NOT EXISTS `custom_exercises` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `equipment` TEXT NOT NULL, `primaryMuscle` TEXT, `assistingMuscles` TEXT NOT NULL, `difficulty` TEXT, `technique` TEXT, PRIMARY KEY(`id`))")
+                            db.execSQL("INSERT INTO training_programs (id, name) VALUES (1, 'Legacy Program')")
+                            db.execSQL("INSERT INTO custom_exercises (id, name, type, equipment, assistingMuscles) VALUES ('custom:legacy', 'Старое упражнение', 'REPS', 'NONE', '')")
+                        }
+
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    })
+                    .build(),
+            )
+            helper.writableDatabase.close()
+            helper.close()
+
+            runBlocking {
+                withTimeout(10_000) {
+                    val createdId = withConfiguredDatabase(context, databaseName) { database ->
+                        assertTrue(RoomProgramsRepository(database).allPrograms.first().isEmpty())
+                        val catalog = RoomExerciseCatalogRepository(database)
+                        assertFalse(catalog.allExercises.first().any { it.id == "custom:legacy" })
+                        catalog.create("Новое упражнение", ExerciseType.REPS).id
+                    }
+
+                    withConfiguredDatabase(context, databaseName) { database ->
+                        val catalog = RoomExerciseCatalogRepository(database)
+                        assertTrue(catalog.allExercises.first().any { it.id == createdId })
+                    }
+                }
+            }
+        } finally {
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
+    fun createUpdateAndDeleteCustomExercisePreservesAllDomainFieldsAndThreeStateVariantsInMemory() {
+        runBlocking {
+            withTimeout(10_000) {
+                withInMemoryDatabase { database ->
+                    val catalog = RoomExerciseCatalogRepository(database)
+                    val initialProperties = ExerciseOverridableProperties(
+                        muscles = MuscleMarkup(
+                            primary = setOf(MuscleId.PECTORALIS_MAJOR_CLAVICULAR),
+                            assisting = setOf(MuscleId.DELTOID_ANTERIOR, MuscleId.TRICEPS),
+                            chestAccents = setOf(ChestAccent.UPPER),
+                        ),
+                        additionalMovements = setOf(
+                            MovementSelection.Specific(Movement.SHOULDER_HORIZONTAL_ADDUCTION),
+                            MovementSelection.FamilyOnly(MovementFamily.ISOLATION),
+                        ),
+                        additionalEquipment = setOf(
+                            AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED),
+                            AdditionalEquipment(EquipmentKind.LIFTING_BELT, EquipmentRequirement.OPTIONAL),
+                        ),
+                        difficulty = TechniqueDifficulty.INTERMEDIATE,
+                        technique = "  Жми под углом 30 градусов.  ",
+                    )
+
+                    val created = catalog.createCustomExercise(
+                        CreateCustomExerciseDraft(
+                            name = "  Свой наклонный жим  ",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+                            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                            primaryMovement = MovementSelection.Specific(Movement.INCLINE_PRESS),
+                            properties = initialProperties,
+                            baseIsPerSideSet = false,
+                            namedVariants = listOf(
+                                CreateCustomVariantDraft(
+                                    name = "  С паузой  ",
+                                    isPerSideSet = false,
+                                    overrides = VariantOverrides.ALL_INHERITED,
+                                ),
+                                CreateCustomVariantDraft(
+                                    name = "Одной рукой",
+                                    isPerSideSet = true,
+                                    overrides = VariantOverrides(
+                                        muscles = VariantPropertyOverride.Overridden(
+                                            MuscleMarkup(
+                                                primary = setOf(MuscleId.PECTORALIS_MAJOR),
+                                                assisting = setOf(MuscleId.CORE),
+                                                chestAccents = setOf(ChestAccent.MIDDLE),
+                                            ),
+                                        ),
+                                        additionalMovements = VariantPropertyOverride.Cleared,
+                                        additionalEquipment = VariantPropertyOverride.Overridden(
+                                            setOf(AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.OPTIONAL)),
+                                        ),
+                                        difficulty = VariantPropertyOverride.Overridden(TechniqueDifficulty.ADVANCED),
+                                        technique = VariantPropertyOverride.Cleared,
+                                    ),
+                                ),
+                            ),
+                        ),
+                    )
+
+                    assertEquals("Свой наклонный жим", created.name)
+                    assertEquals("Жми под углом 30 градусов.", created.properties.technique)
+
+                    val allObserved = catalog.exercises.first()
+                    assertEquals(allObserved.sortedWith(exerciseComparator), allObserved)
+                    val loaded = catalog.findExercise(created.id) as Exercise.Custom
+                    assertEquals(created, loaded)
+                    assertEquals(created, catalog.observeExercise(created.id).first())
+
+                    assertEquals(2, loaded.namedVariants.size)
+                    val pause = loaded.resolveVariant(loaded.namedVariants[0].id)!!
+                    assertEquals("С паузой", pause.variantName)
+                    assertEquals(initialProperties.muscles, pause.muscles)
+                    assertEquals(initialProperties.additionalMovements, pause.movementClassification.additional)
+                    assertEquals(initialProperties.additionalEquipment, pause.additionalEquipment)
+                    assertEquals(TechniqueDifficulty.INTERMEDIATE, pause.difficulty)
+                    assertEquals("Жми под углом 30 градусов.", pause.technique)
+
+                    val unilateral = loaded.resolveVariant(loaded.namedVariants[1].id)!!
+                    assertTrue(unilateral.isPerSideSet)
+                    assertEquals(setOf(ChestAccent.MIDDLE), unilateral.muscles.chestAccents)
+                    assertEquals(emptySet<MovementSelection>(), unilateral.movementClassification.additional)
+                    assertEquals(
+                        setOf(AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.OPTIONAL)),
+                        unilateral.additionalEquipment,
+                    )
+                    assertEquals(TechniqueDifficulty.ADVANCED, unilateral.difficulty)
+                    assertNull(unilateral.technique)
+
+                    // Individual variant CRUD + duplicate name rejection
+                    val duplicateResult = catalog.createCustomVariant(
+                        exerciseId = created.id,
+                        draft = CreateCustomVariantDraft(name = " с паузой "),
+                    )
+                    assertEquals(SaveCustomVariantResult.DuplicateName, duplicateResult)
+
+                    val addedVariantResult = catalog.createCustomVariant(
+                        exerciseId = created.id,
+                        draft = CreateCustomVariantDraft(
+                            name = "Без разметки",
+                            overrides = VariantOverrides(
+                                muscles = VariantPropertyOverride.Cleared,
+                                difficulty = VariantPropertyOverride.Cleared,
+                            ),
+                        ),
+                    )
+                    assertTrue(addedVariantResult is SaveCustomVariantResult.Saved)
+                    val addedVariant = (addedVariantResult as SaveCustomVariantResult.Saved).variant
+
+                    val updatedVariantResult = catalog.updateCustomVariant(
+                        exerciseId = created.id,
+                        variant = addedVariant.copy(
+                            name = "Обновлённый вариант",
+                            isPerSideSet = true,
+                        ),
+                    )
+                    assertTrue(updatedVariantResult is SaveCustomVariantResult.Saved)
+
+                    val afterVariantOps = catalog.findExercise(created.id) as Exercise.Custom
+                    assertEquals(
+                        listOf("С паузой", "Одной рукой", "Обновлённый вариант"),
+                        afterVariantOps.namedVariants.map { it.name },
+                    )
+                    assertTrue(afterVariantOps.resolveVariant(addedVariant.id)!!.isPerSideSet)
+                    assertEquals(MuscleMarkup.EMPTY, afterVariantOps.resolveVariant(addedVariant.id)!!.muscles)
+                    assertNull(afterVariantOps.resolveVariant(addedVariant.id)!!.difficulty)
+
+                    // Update custom exercise directly (changing movement to FamilyOnly and weight method)
+                    val modified = afterVariantOps.copy(
+                        name = "Наклонный жим в Смите",
+                        primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.SMITH_MACHINE),
+                        weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+                        primaryMovement = MovementSelection.FamilyOnly(MovementFamily.PRESS),
+                        baseVariant = afterVariantOps.baseVariant.copy(isPerSideSet = true),
+                    )
+                    val updateResult = catalog.updateCustomExercise(modified)
+                    assertTrue(updateResult is UpdateExerciseResult.Updated)
+                    val reloadedAfterUpdate = catalog.findExercise(created.id) as Exercise.Custom
+                    assertEquals("Наклонный жим в Смите", reloadedAfterUpdate.name)
+                    assertEquals(PrimaryEquipment.Specific(EquipmentKind.SMITH_MACHINE), reloadedAfterUpdate.primaryEquipment)
+                    assertEquals(WeightRecordingMethod.MACHINE_LOAD, reloadedAfterUpdate.weightRecordingMethod)
+                    assertEquals(MovementSelection.FamilyOnly(MovementFamily.PRESS), reloadedAfterUpdate.primaryMovement)
+                    assertTrue(reloadedAfterUpdate.baseVariant.isPerSideSet)
+
+                    // Delete variant then delete custom exercise
+                    val deletedVariant = catalog.deleteCustomVariant(created.id, addedVariant.id)
+                    assertTrue(deletedVariant is DeleteCustomVariantResult.Deleted)
+                    assertEquals(2, (catalog.findExercise(created.id) as Exercise.Custom).namedVariants.size)
+
+                    assertEquals(DeleteCustomExerciseResult.Deleted, catalog.deleteCustom(created.id))
+                    assertNull(catalog.findExercise(created.id))
+                    assertEquals(0, database.customExercises().variantsForExercise(created.id).size)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun updateCustomExerciseEnforcesTypeLockAndRenamesProgramsWithoutAlteringWorkouts() {
+        runBlocking {
+            withTimeout(10_000) {
+                withInMemoryDatabase { database ->
+                    val catalog = RoomExerciseCatalogRepository(database)
+                    val programs = RoomProgramsRepository(database)
+                    val workouts = RoomWorkoutsRepository(database)
+
+                    val created = catalog.createCustomExercise(
+                        CreateCustomExerciseDraft(
+                            name = "Тяга одной гантелью",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+                            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                            baseIsPerSideSet = true,
+                        ),
+                    )
+
+                    val legacy = catalog.allExercises.first().single { it.id == created.id }
+                    programs.saveProgram(
+                        TrainingProgram(
+                            id = 0,
+                            name = "Спина",
+                            days = listOf(TrainingDay(0, "День 1", listOf(trainingExercise(legacy)))),
+                        ),
+                    )
+                    val savedProgram = requireNotNull(programs.homeProgram.first())
+                    val sessionId = requireNotNull(workouts.startWorkout(savedProgram.days.single().id))
+
+                    // Type locked when used in program/workout
+                    assertEquals(
+                        UpdateExerciseResult.TypeLocked,
+                        catalog.updateCustomExercise(
+                            created.copy(
+                                type = ExerciseType.REPS,
+                                weightRecordingMethod = null,
+                            ),
+                        ),
+                    )
+
+                    // Renaming updates program day, preserves active workout snapshot
+                    val renamed = catalog.updateCustomExercise(created.copy(name = "Тяга гантели к поясу (новая)"))
+                    assertTrue(renamed is UpdateExerciseResult.Updated)
+                    assertEquals(
+                        "Тяга гантели к поясу (новая)",
+                        programs.observeProgram(savedProgram.id).first()!!.days.single().exercises.single().name,
+                    )
+                    assertEquals(
+                        "Тяга одной гантелью",
+                        workouts.observeWorkout(sessionId).first()!!.exercises.single().name,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun saveAndResetPersonalOverridesOnBuiltInExercisesAndVariantsReturnsEffectiveStateInMemory() {
+        runBlocking {
+            withTimeout(10_000) {
+                withInMemoryDatabase { database ->
+                    val closeGripId = "barbell-bench-press:close-grip"
+                    val builtInTemplate = Exercise.BuiltIn(
+                        id = "barbell-bench-press",
+                        name = "Жим штанги лёжа",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+                        weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                        primaryMovement = MovementSelection.Specific(Movement.HORIZONTAL_PRESS),
+                        defaultProperties = ExerciseOverridableProperties(
+                            muscles = MuscleMarkup(
+                                primary = setOf(MuscleId.PECTORALIS_MAJOR),
+                                assisting = setOf(MuscleId.TRICEPS, MuscleId.DELTOID_ANTERIOR),
+                                chestAccents = setOf(ChestAccent.MIDDLE),
+                            ),
+                            additionalMovements = setOf(MovementSelection.Specific(Movement.SHOULDER_HORIZONTAL_ADDUCTION)),
+                            additionalEquipment = setOf(
+                                AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED),
+                                AdditionalEquipment(EquipmentKind.RACK, EquipmentRequirement.REQUIRED),
+                            ),
+                            difficulty = TechniqueDifficulty.INTERMEDIATE,
+                            technique = "Базовая техника жима.",
+                        ),
+                        namedVariants = listOf(
+                            ExerciseVariant.Named.BuiltIn(
+                                id = closeGripId,
+                                name = "Узкий хват",
+                                defaultOverrides = VariantOverrides(
+                                    muscles = VariantPropertyOverride.Overridden(
+                                        MuscleMarkup(
+                                            primary = setOf(MuscleId.TRICEPS),
+                                            assisting = setOf(MuscleId.PECTORALIS_MAJOR),
+                                        ),
+                                    ),
+                                    technique = VariantPropertyOverride.Overridden("Хват на ширине плеч."),
+                                ),
+                            ),
+                        ),
+                    )
+                    val catalog = RoomExerciseCatalogRepository(
+                        database = database,
+                        builtInTemplates = listOf(builtInTemplate),
+                    )
+
+                    // Save exercise-level personal overrides
+                    val exerciseOverrides = ExercisePersonalOverrides(
+                        muscles = PersonalPropertyOverride.Overridden(
+                            MuscleMarkup(
+                                primary = setOf(MuscleId.PECTORALIS_MAJOR_CLAVICULAR),
+                                assisting = setOf(MuscleId.TRICEPS),
+                                chestAccents = setOf(ChestAccent.UPPER),
+                            ),
+                        ),
+                        additionalMovements = PersonalPropertyOverride.Cleared,
+                        additionalEquipment = PersonalPropertyOverride.Overridden(
+                            setOf(
+                                AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED),
+                                AdditionalEquipment(EquipmentKind.LIFTING_BELT, EquipmentRequirement.OPTIONAL),
+                            ),
+                        ),
+                        difficulty = PersonalPropertyOverride.Cleared,
+                        technique = PersonalPropertyOverride.Overridden("  Моя личная техника жима  "),
+                    )
+                    val savedExResult = catalog.saveBuiltInExerciseOverrides(builtInTemplate.id, exerciseOverrides)
+                    assertTrue(savedExResult is BuiltInOverrideResult.Updated)
+                    val updatedEx = (savedExResult as BuiltInOverrideResult.Updated).exercise
+
+                    val effectiveBase = updatedEx.resolveBaseVariant()
+                    assertEquals(setOf(ChestAccent.UPPER), effectiveBase.muscles.chestAccents)
+                    assertEquals(emptySet<MovementSelection>(), effectiveBase.movementClassification.additional)
+                    assertEquals(
+                        setOf(
+                            AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED),
+                            AdditionalEquipment(EquipmentKind.LIFTING_BELT, EquipmentRequirement.OPTIONAL),
+                        ),
+                        effectiveBase.additionalEquipment,
+                    )
+                    assertNull(effectiveBase.difficulty)
+                    assertEquals("Моя личная техника жима", effectiveBase.technique)
+                    assertEquals(
+                        "Моя личная техника жима",
+                        catalog.allExercises.first().single { it.id == builtInTemplate.id }.technique,
+                    )
+
+                    // Also attach a custom named variant to the built-in exercise
+                    val customVariantResult = catalog.createCustomVariant(
+                        builtInTemplate.id,
+                        CreateCustomVariantDraft(
+                            name = "С паузой на груди",
+                            overrides = VariantOverrides(
+                                difficulty = VariantPropertyOverride.Overridden(TechniqueDifficulty.ADVANCED),
+                            ),
+                        ),
+                    )
+                    assertTrue(customVariantResult is SaveCustomVariantResult.Saved)
+
+                    // Save variant-level personal overrides on the built-in named variant
+                    val savedVarResult = catalog.saveBuiltInVariantOverrides(
+                        exerciseId = builtInTemplate.id,
+                        variantId = closeGripId,
+                        overrides = VariantPersonalOverrides(
+                            muscles = VariantPropertyOverride.Inherited,
+                            additionalEquipment = VariantPropertyOverride.Overridden(
+                                setOf(AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED)),
+                            ),
+                            technique = VariantPropertyOverride.Cleared,
+                        ),
+                    )
+                    assertTrue(savedVarResult is BuiltInOverrideResult.Updated)
+                    val updatedWithVariant = (savedVarResult as BuiltInOverrideResult.Updated).exercise
+                    val closeGripEffective = updatedWithVariant.resolveVariant(closeGripId)!!
+                    // Inherits exercise-level personal muscles (UPPER chest accent) instead of built-in variant's TRICEPS
+                    assertEquals(setOf(ChestAccent.UPPER), closeGripEffective.muscles.chestAccents)
+                    assertEquals(
+                        setOf(AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED)),
+                        closeGripEffective.additionalEquipment,
+                    )
+                    assertNull(closeGripEffective.technique)
+
+                    // Reload from Room to verify persistence
+                    val reloaded = catalog.findExercise(builtInTemplate.id) as Exercise.BuiltIn
+                    assertEquals(updatedWithVariant, reloaded)
+                    assertEquals(updatedWithVariant, catalog.observeExercise(builtInTemplate.id).first())
+
+                    // Reset only built-in variant personal overrides -> restores built-in variant defaults while keeping exercise overrides
+                    val afterVariantReset = (catalog.resetBuiltInVariantOverrides(builtInTemplate.id, closeGripId) as BuiltInOverrideResult.Updated).exercise
+                    val resetCloseGrip = afterVariantReset.resolveVariant(closeGripId)!!
+                    assertEquals(setOf(MuscleId.TRICEPS), resetCloseGrip.muscles.primary)
+                    assertEquals("Хват на ширине плеч.", resetCloseGrip.technique)
+                    assertEquals("Моя личная техника жима", afterVariantReset.resolveBaseVariant().technique)
+                    assertEquals(0, database.customExercises().builtInVariantOverridesForExercise(builtInTemplate.id).size)
+
+                    // Reset only exercise-level overrides
+                    val afterExReset = (catalog.resetBuiltInExerciseOverrides(builtInTemplate.id) as BuiltInOverrideResult.Updated).exercise
+                    assertEquals("Базовая техника жима.", afterExReset.resolveBaseVariant().technique)
+                    assertEquals(TechniqueDifficulty.INTERMEDIATE, afterExReset.resolveBaseVariant().difficulty)
+                    assertNull(database.customExercises().findBuiltInExerciseOverride(builtInTemplate.id))
+
+                    // Re-apply both, then resetAllBuiltInOverrides -> clears both while preserving custom named variant
+                    catalog.saveBuiltInExerciseOverrides(builtInTemplate.id, exerciseOverrides)
+                    catalog.saveBuiltInVariantOverrides(
+                        builtInTemplate.id,
+                        closeGripId,
+                        VariantPersonalOverrides(technique = VariantPropertyOverride.Cleared),
+                    )
+                    val afterResetAll = (catalog.resetAllBuiltInOverrides(builtInTemplate.id) as BuiltInOverrideResult.Updated).exercise
+                    assertEquals(ExercisePersonalOverrides.NONE, afterResetAll.personalOverrides)
+                    assertEquals("Хват на ширине плеч.", afterResetAll.resolveVariant(closeGripId)!!.technique)
+                    assertEquals(2, afterResetAll.namedVariants.size)
+                    assertNull(database.customExercises().findBuiltInExerciseOverride(builtInTemplate.id))
+                    assertEquals(0, database.customExercises().builtInVariantOverridesForExercise(builtInTemplate.id).size)
+
+                    // Missing IDs return NotFound
+                    assertEquals(
+                        BuiltInOverrideResult.NotFound,
+                        catalog.saveBuiltInExerciseOverrides("unknown", exerciseOverrides),
+                    )
+                    assertEquals(
+                        BuiltInOverrideResult.NotFound,
+                        catalog.saveBuiltInVariantOverrides(builtInTemplate.id, "unknown-var", VariantPersonalOverrides.NONE),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun fillingUnspecifiedPrimaryEquipmentExcludesItFromExerciseAndAllVariantsInOneTransaction() {
+        runBlocking {
+            withTimeout(10_000) {
+                withInMemoryDatabase { database ->
+                    val catalog = RoomExerciseCatalogRepository(database)
+                    val weighted = catalog.createCustomExercise(
+                        CreateCustomExerciseDraft(
+                            name = "Свободный жим",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            primaryEquipment = PrimaryEquipment.Unspecified,
+                            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                            properties = ExerciseOverridableProperties(
+                                additionalEquipment = setOf(
+                                    AdditionalEquipment(EquipmentKind.BARBELL, EquipmentRequirement.REQUIRED),
+                                    AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED),
+                                ),
+                            ),
+                            namedVariants = listOf(
+                                CreateCustomVariantDraft(
+                                    name = "Наследуемый",
+                                    overrides = VariantOverrides(additionalEquipment = VariantPropertyOverride.Inherited),
+                                ),
+                                CreateCustomVariantDraft(
+                                    name = "Со стойкой",
+                                    overrides = VariantOverrides(
+                                        additionalEquipment = VariantPropertyOverride.Overridden(
+                                            setOf(
+                                                AdditionalEquipment(EquipmentKind.BARBELL, EquipmentRequirement.REQUIRED),
+                                                AdditionalEquipment(EquipmentKind.RACK, EquipmentRequirement.OPTIONAL),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                                CreateCustomVariantDraft(
+                                    name = "Только штанга",
+                                    overrides = VariantOverrides(
+                                        additionalEquipment = VariantPropertyOverride.Overridden(
+                                            setOf(AdditionalEquipment(EquipmentKind.BARBELL, EquipmentRequirement.REQUIRED)),
+                                        ),
+                                    ),
+                                ),
+                                CreateCustomVariantDraft(
+                                    name = "Очищенный",
+                                    overrides = VariantOverrides(additionalEquipment = VariantPropertyOverride.Cleared),
+                                ),
+                            ),
+                        ),
+                    )
+
+                    // Invalid primary equipment for WEIGHT_AND_REPS rejects without partial mutation
+                    var rejected = false
+                    try {
+                        catalog.updateCustomPrimaryEquipment(
+                            exerciseId = weighted.id,
+                            primaryEquipment = PrimaryEquipment.EquipmentFree,
+                        )
+                    } catch (_: IllegalArgumentException) {
+                        rejected = true
+                    }
+                    assertTrue(rejected)
+                    assertEquals(PrimaryEquipment.Unspecified, (catalog.findExercise(weighted.id) as Exercise.Custom).primaryEquipment)
+
+                    val updatedResult = catalog.updateCustomPrimaryEquipment(
+                        exerciseId = weighted.id,
+                        primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+                    )
+                    assertTrue(updatedResult is UpdateExerciseResult.Updated)
+
+                    val reloaded = catalog.findExercise(weighted.id) as Exercise.Custom
+                    assertEquals(PrimaryEquipment.Specific(EquipmentKind.BARBELL), reloaded.primaryEquipment)
+                    assertEquals(
+                        setOf(AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED)),
+                        reloaded.properties.additionalEquipment,
+                    )
+
+                    val vInherit = reloaded.namedVariants[0]
+                    assertEquals(VariantPropertyOverride.Inherited, vInherit.overrides.additionalEquipment)
+                    assertEquals(
+                        setOf(AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED)),
+                        reloaded.resolveVariant(vInherit.id)!!.additionalEquipment,
+                    )
+
+                    val vMixed = reloaded.namedVariants[1]
+                    assertEquals(
+                        VariantPropertyOverride.Overridden(
+                            setOf(AdditionalEquipment(EquipmentKind.RACK, EquipmentRequirement.OPTIONAL)),
+                        ),
+                        vMixed.overrides.additionalEquipment,
+                    )
+
+                    val vOnlyBarbell = reloaded.namedVariants[2]
+                    assertEquals(VariantPropertyOverride.Cleared, vOnlyBarbell.overrides.additionalEquipment)
+                    assertEquals(emptySet<AdditionalEquipment>(), reloaded.resolveVariant(vOnlyBarbell.id)!!.additionalEquipment)
+
+                    val vCleared = reloaded.namedVariants[3]
+                    assertEquals(VariantPropertyOverride.Cleared, vCleared.overrides.additionalEquipment)
+
+                    // REPS exercise filled with EquipmentFree clears additionalEquipment on exercise and overridden variants
+                    val reps = catalog.createCustomExercise(
+                        CreateCustomExerciseDraft(
+                            name = "Свои отжимания",
+                            type = ExerciseType.REPS,
+                            primaryEquipment = PrimaryEquipment.Unspecified,
+                            properties = ExerciseOverridableProperties(
+                                additionalEquipment = setOf(
+                                    AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.OPTIONAL),
+                                ),
+                            ),
+                            namedVariants = listOf(
+                                CreateCustomVariantDraft(
+                                    name = "От скамьи",
+                                    overrides = VariantOverrides(
+                                        additionalEquipment = VariantPropertyOverride.Overridden(
+                                            setOf(AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED)),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    )
+                    val freeUpdated = catalog.updateCustomPrimaryEquipment(reps.id, PrimaryEquipment.EquipmentFree)
+                    assertTrue(freeUpdated is UpdateExerciseResult.Updated)
+                    val reloadedReps = catalog.findExercise(reps.id) as Exercise.Custom
+                    assertEquals(emptySet<AdditionalEquipment>(), reloadedReps.properties.additionalEquipment)
+                    assertEquals(
+                        VariantPropertyOverride.Cleared,
+                        reloadedReps.namedVariants.single().overrides.additionalEquipment,
+                    )
+
+                    assertEquals(
+                        UpdateExerciseResult.NotFound,
+                        catalog.updateCustomPrimaryEquipment("custom:missing", PrimaryEquipment.EquipmentFree),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun legacyUpdateCustomPreservesSpecificPrimaryEquipmentWhenStillSelected() {
+        runBlocking {
+            withTimeout(10_000) {
+                withInMemoryDatabase { database ->
+                    val catalog = RoomExerciseCatalogRepository(database)
+                    val created = catalog.createCustomExercise(
+                        CreateCustomExerciseDraft(
+                            name = "Гоблет присед свой",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+                            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                            properties = ExerciseOverridableProperties(
+                                additionalEquipment = setOf(
+                                    AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED),
+                                ),
+                            ),
+                        ),
+                    )
+
+                    val legacy = created.toLegacyCatalogExercise()
+                    val preservedResult = catalog.updateCustom(
+                        legacy.copy(
+                            name = "Гоблет присед обновлённый",
+                            equipment = setOf(Equipment.DUMBBELLS, Equipment.BENCH),
+                        ),
+                    )
+                    assertTrue(preservedResult is UpdateCustomExerciseResult.Updated)
+
+                    val reloadedPreserved = catalog.findExercise(created.id) as Exercise.Custom
+                    assertEquals("Гоблет присед обновлённый", reloadedPreserved.name)
+                    assertEquals(
+                        PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+                        reloadedPreserved.primaryEquipment,
+                    )
+                    assertEquals(WeightRecordingMethod.TOTAL_WEIGHT, reloadedPreserved.weightRecordingMethod)
+                    assertEquals(
+                        setOf(AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED)),
+                        reloadedPreserved.properties.additionalEquipment,
+                    )
+
+                    val replacedEquipmentResult = catalog.updateCustom(
+                        legacy.copy(
+                            name = "Гоблет присед обновлённый",
+                            equipment = setOf(Equipment.BARBELL, Equipment.BENCH),
+                        ),
+                    )
+                    assertTrue(replacedEquipmentResult is UpdateCustomExerciseResult.Updated)
+
+                    val reloadedDropped = catalog.findExercise(created.id) as Exercise.Custom
+                    assertEquals(PrimaryEquipment.Unspecified, reloadedDropped.primaryEquipment)
+                    assertEquals(
+                        setOf(
+                            AdditionalEquipment(EquipmentKind.BARBELL, EquipmentRequirement.REQUIRED),
+                            AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED),
+                        ),
+                        reloadedDropped.properties.additionalEquipment,
+                    )
+                }
+            }
+        }
+    }
+
+    private inline fun <T> withInMemoryDatabase(test: (FittyDatabase) -> T): T {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, FittyDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            return test(database)
+        } finally {
+            database.close()
+        }
+    }
+
+    private inline fun <T> withConfiguredDatabase(context: Context, name: String, test: (FittyDatabase) -> T): T {
+        val database = FittyDatabase.configureBuilder(
+            Room.databaseBuilder(context, FittyDatabase::class.java, name),
+        ).build()
+        try {
+            return test(database)
+        } finally {
+            database.close()
         }
     }
 
