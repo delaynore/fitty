@@ -106,6 +106,7 @@ For a test build, run **Actions → Publish Test Prerelease** on the branch you 
 
 To publish a stable release from `master`, run **Actions → Publish Stable Release** and enter its `version_name`. The workflow uses the `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, and optional `RELEASE_KEY_ALIAS` repository secrets.
 
+The stable workflow collects new `changelog/*.yaml` files since the last published stable tag, including changes already shipped in Fitty Test. It embeds `assets/stable.json` in the APK and attaches the same history as `stable-history.json` to the release. The current entry has `publishedAt: null` because the APK is built before publication; the next release fills it from GitHub. Historical entries start with `release-history/stable.yaml`. Keep the history asset and stable tag with each published release: a missing asset or a tag outside the current branch stops the workflow. The release description contains the current user-facing notes and a separate generated PR list. An empty set of notes is valid.
 Each workflow queues publications for its channel and assigns one more than the highest code in that channel's published APK filenames. Keep the highest-code release and its APK in the history. When publishing manually, wait for the channel's workflow runs to finish and use a code higher than every code already published for that channel.
 
 To publish manually, follow these steps.
