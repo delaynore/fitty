@@ -1,5 +1,15 @@
 package com.delaynore.fitty.data.exercises
 
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseOverridableProperties
+import com.delaynore.fitty.domain.ExercisePersonalOverrides
+import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.VariantOverrides
+import com.delaynore.fitty.domain.VariantPersonalOverrides
+import com.delaynore.fitty.domain.WeightRecordingMethod
+import com.delaynore.fitty.domain.recommendedWeightRecordingMethod
 import kotlinx.coroutines.flow.Flow
 
 internal data class ExerciseProgramUsage(
@@ -33,8 +43,51 @@ internal sealed interface UpdateCustomExerciseResult {
     data object NotFound : UpdateCustomExerciseResult
 }
 
+internal data class CreateCustomVariantDraft(
+    val name: String,
+    val isPerSideSet: Boolean = false,
+    val overrides: VariantOverrides = VariantOverrides.ALL_INHERITED,
+)
+
+internal data class CreateCustomExerciseDraft(
+    val name: String,
+    val type: ExerciseType,
+    val primaryEquipment: PrimaryEquipment = PrimaryEquipment.Unspecified,
+    val weightRecordingMethod: WeightRecordingMethod? = recommendedWeightRecordingMethod(type, primaryEquipment),
+    val primaryMovement: MovementSelection? = null,
+    val properties: ExerciseOverridableProperties = ExerciseOverridableProperties.EMPTY,
+    val baseIsPerSideSet: Boolean = false,
+    val namedVariants: List<CreateCustomVariantDraft> = emptyList(),
+)
+
+internal sealed interface UpdateExerciseResult {
+    data class Updated(val exercise: Exercise.Custom) : UpdateExerciseResult
+    data object TypeLocked : UpdateExerciseResult
+    data object NotFound : UpdateExerciseResult
+}
+
+internal sealed interface SaveCustomVariantResult {
+    data class Saved(val exercise: Exercise, val variant: ExerciseVariant.Named.Custom) : SaveCustomVariantResult
+    data object ExerciseNotFound : SaveCustomVariantResult
+    data object VariantNotFound : SaveCustomVariantResult
+    data object DuplicateName : SaveCustomVariantResult
+}
+
+internal sealed interface DeleteCustomVariantResult {
+    data class Deleted(val exercise: Exercise) : DeleteCustomVariantResult
+    data object NotFound : DeleteCustomVariantResult
+}
+
+internal sealed interface BuiltInOverrideResult {
+    data class Updated(val exercise: Exercise.BuiltIn) : BuiltInOverrideResult
+    data object NotFound : BuiltInOverrideResult
+}
+
 internal interface ExerciseCatalogRepository {
     val allExercises: Flow<List<CatalogExercise>>
+    val exercises: Flow<List<Exercise>>
+    fun observeExercise(exerciseId: String): Flow<Exercise?>
+    suspend fun findExercise(exerciseId: String): Exercise?
     suspend fun create(
         name: String,
         type: ExerciseType,
@@ -44,7 +97,29 @@ internal interface ExerciseCatalogRepository {
         difficulty: TechniqueDifficulty? = null,
         technique: String? = null,
     ): CatalogExercise
+    suspend fun createCustomExercise(draft: CreateCustomExerciseDraft): Exercise.Custom
     suspend fun updateCustom(exercise: CatalogExercise): UpdateCustomExerciseResult
+    suspend fun updateCustomExercise(exercise: Exercise.Custom): UpdateExerciseResult
+    suspend fun updateCustomPrimaryEquipment(
+        exerciseId: String,
+        primaryEquipment: PrimaryEquipment,
+        weightRecordingMethod: WeightRecordingMethod? = null,
+    ): UpdateExerciseResult
+    suspend fun createCustomVariant(exerciseId: String, draft: CreateCustomVariantDraft): SaveCustomVariantResult
+    suspend fun updateCustomVariant(exerciseId: String, variant: ExerciseVariant.Named.Custom): SaveCustomVariantResult
+    suspend fun deleteCustomVariant(exerciseId: String, variantId: String): DeleteCustomVariantResult
+    suspend fun saveBuiltInExerciseOverrides(
+        exerciseId: String,
+        overrides: ExercisePersonalOverrides,
+    ): BuiltInOverrideResult
+    suspend fun resetBuiltInExerciseOverrides(exerciseId: String): BuiltInOverrideResult
+    suspend fun saveBuiltInVariantOverrides(
+        exerciseId: String,
+        variantId: String,
+        overrides: VariantPersonalOverrides,
+    ): BuiltInOverrideResult
+    suspend fun resetBuiltInVariantOverrides(exerciseId: String, variantId: String): BuiltInOverrideResult
+    suspend fun resetAllBuiltInOverrides(exerciseId: String): BuiltInOverrideResult
     suspend fun usage(exerciseId: String): ExerciseUsage
     suspend fun deleteCustom(exerciseId: String): DeleteCustomExerciseResult
 }

@@ -17,10 +17,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LoggedSetEntity::class,
         RemovedSetPositionEntity::class,
         CustomExerciseEntity::class,
+        CustomExerciseVariantEntity::class,
+        BuiltInExerciseOverrideEntity::class,
+        BuiltInVariantOverrideEntity::class,
         TrainingWeekPassEntity::class,
         TrainingWeekPassDayEntity::class,
     ],
-    version = 12,
+    version = FittyDatabase.VERSION,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -40,6 +43,16 @@ internal abstract class FittyDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
     abstract fun customExercises(): CustomExerciseDao
     abstract fun trainingWeeks(): TrainingWeekDao
+
+    companion object {
+        const val VERSION = 13
+
+        // One-time reset from pre-exercise-model versions per decision #262; versions 13+ must migrate explicitly.
+        private val PRE_MODEL_RESET_VERSIONS = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+
+        fun configureBuilder(builder: Builder<FittyDatabase>): Builder<FittyDatabase> =
+            builder.fallbackToDestructiveMigrationFrom(dropAllTables = true, *PRE_MODEL_RESET_VERSIONS)
+    }
 }
 
 internal class PreserveLegacySetTypes : AutoMigrationSpec {

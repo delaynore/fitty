@@ -2,13 +2,18 @@ package com.delaynore.fitty.data.local
 
 import androidx.room.withTransaction
 import com.delaynore.fitty.data.exercises.CUSTOM_EXERCISE_ID_PREFIX
-import com.delaynore.fitty.data.exercises.CatalogExercise
-import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.ExerciseType
-import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.exercises.toEntity
+import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseOverridableProperties
 import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.Movement
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.MuscleId
+import com.delaynore.fitty.domain.MuscleMarkup
+import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.TrainingWeekDayStatus
 import com.delaynore.fitty.domain.TrainingWeekPass
 import com.delaynore.fitty.domain.TrainingWeekVariant
@@ -33,15 +38,20 @@ internal object DemoDatasetSeeder {
             // 1. Custom exercise in catalog
             val demoCustomId = "${CUSTOM_EXERCISE_ID_PREFIX}demo-face-pull"
             customExercises.insert(
-                CatalogExercise(
+                Exercise.Custom(
                     id = demoCustomId,
                     name = "Тяга резины к лицу (демо)",
                     type = ExerciseType.REPS,
-                    equipment = setOf(Equipment.BAND),
-                    primaryMuscle = MuscleGroup.SHOULDERS,
-                    assistingMuscles = setOf(MuscleGroup.BACK),
-                    difficulty = TechniqueDifficulty.BEGINNER,
-                    technique = "Тяни резину к уровню лба, разводя локти в стороны и сводя лопатки.",
+                    primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BAND),
+                    primaryMovement = MovementSelection.Specific(Movement.HORIZONTAL_PULL),
+                    properties = ExerciseOverridableProperties(
+                        muscles = MuscleMarkup(
+                            primary = setOf(MuscleId.DELTOID_POSTERIOR, MuscleId.SHOULDERS),
+                            assisting = setOf(MuscleId.BACK),
+                        ),
+                        difficulty = TechniqueDifficulty.BEGINNER,
+                        technique = "Тяни резину к уровню лба, разводя локти в стороны и сводя лопатки.",
+                    ),
                 ).toEntity(),
             )
 

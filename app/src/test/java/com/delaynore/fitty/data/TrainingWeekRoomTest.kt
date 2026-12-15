@@ -363,8 +363,8 @@ class TrainingWeekRoomTest {
     }
 
     @Test
-    fun autoMigrationTenToElevenPreservesDataAndInitializesDefaults() = runBlocking {
-        val dbName = "jvm-migration-10-11-test.db"
+    fun openingLegacyVersionTenDatabasePerformsOneTimeResetAndInitializesTrainingWeeks() = runBlocking {
+        val dbName = "jvm-reset-10-13-test.db"
         context.deleteDatabase(dbName)
         try {
             // Build a v10 database directly from 10.json schema statements.
@@ -407,29 +407,33 @@ class TrainingWeekRoomTest {
             helper.writableDatabase.close()
             helper.close()
 
-            val migrated = Room.databaseBuilder(context, FittyDatabase::class.java, dbName)
-                .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
-                .allowMainThreadQueries()
-                .build()
+            val migrated = FittyDatabase.configureBuilder(
+                Room.databaseBuilder(context, FittyDatabase::class.java, dbName)
+                    .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+                    .allowMainThreadQueries(),
+            ).build()
             try {
                 val migratedPrograms = RoomProgramsRepository(migrated)
                 val migratedWorkouts = RoomWorkoutsRepository(migrated)
 
-                val completed = requireNotNull(migratedWorkouts.observeWorkout(200).first())
-                assertNull(completed.summary.trainingDayId)
-                assertEquals(WeekVariant.REGULAR, completed.summary.weekVariant)
-                assertTrue(completed.exercises.single().progressionEnabled)
+                // Per #262, upgrading from pre-13 schema performs a one-time reset of legacy records.
+                assertTrue(migratedPrograms.allPrograms.first().isEmpty())
+                assertTrue(migratedWorkouts.history.first().isEmpty())
+                assertNull(migratedWorkouts.inProgressWorkout.first())
 
-                val active = requireNotNull(migratedWorkouts.inProgressWorkout.first())
-                assertEquals(201L, active.id)
-                assertNull(active.trainingDayId)
-                assertEquals(WeekVariant.REGULAR, active.weekVariant)
-
-                // New pass tables work seamlessly after migration.
-                assertEquals(TrainingWeekPass.initial(), migratedPrograms.observeTrainingWeekPass(1L).first())
-                assertTrue(migratedWorkouts.cancelWorkout(201L))
-                assertTrue(migratedPrograms.selectWeekVariant(1L, TrainingWeekVariant.LIGHT))
-                assertEquals(TrainingWeekVariant.LIGHT, migratedPrograms.observeTrainingWeekPass(1L).first().variant)
+                // Fresh alternating-week tables work seamlessly after the reset.
+                migratedPrograms.saveProgram(
+                    TrainingProgram(
+                        id = 0,
+                        name = "Strength",
+                        days = listOf(TrainingDay(0, "Day A", listOf(TrainingExercise(0, "Bench", 3, ExerciseGoal.Repetitions(8, 12))))),
+                        alternatingWeeks = true,
+                    ),
+                )
+                val saved = migratedPrograms.allPrograms.first().single().toProgram()
+                assertEquals(TrainingWeekPass.initial(), migratedPrograms.observeTrainingWeekPass(saved.id).first())
+                assertTrue(migratedPrograms.selectWeekVariant(saved.id, TrainingWeekVariant.LIGHT))
+                assertEquals(TrainingWeekVariant.LIGHT, migratedPrograms.observeTrainingWeekPass(saved.id).first().variant)
             } finally {
                 migrated.close()
             }

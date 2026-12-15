@@ -47,7 +47,9 @@ open class FittyApplication : Application() {
         get() = room ?: buildDatabase().also { room = it }
 
     internal open fun buildDatabase(): FittyDatabase =
-        Room.databaseBuilder(this, FittyDatabase::class.java, activeDatabaseName).build()
+        FittyDatabase.configureBuilder(
+            Room.databaseBuilder(this, FittyDatabase::class.java, activeDatabaseName),
+        ).build()
 
     internal suspend fun setDemoModeEnabled(enabled: Boolean) {
         if (isDemoModeEnabled == enabled) return
