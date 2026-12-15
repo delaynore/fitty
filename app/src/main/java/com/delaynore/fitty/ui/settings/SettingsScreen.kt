@@ -84,6 +84,7 @@ internal fun SettingsScreen(
     demoModeEnabled: Boolean = false,
     onToggleDemoMode: (Boolean) -> Unit = {},
     onResetDemoData: () -> Unit = {},
+    onEraseLocalData: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     SettingsContent(
@@ -110,6 +111,7 @@ internal fun SettingsScreen(
         demoModeEnabled = demoModeEnabled,
         onToggleDemoMode = onToggleDemoMode,
         onResetDemoData = onResetDemoData,
+        onEraseLocalData = onEraseLocalData,
     )
 }
 
@@ -138,6 +140,7 @@ internal fun SettingsContent(
     demoModeEnabled: Boolean = false,
     onToggleDemoMode: (Boolean) -> Unit = {},
     onResetDemoData: () -> Unit = {},
+    onEraseLocalData: () -> Unit = {},
 ) {
     val installedApp = state.installedApp
     val check = state.updateCheck
@@ -146,6 +149,7 @@ internal fun SettingsContent(
     var showOneRmFormulaSheet by rememberSaveable { mutableStateOf(false) }
     var showTimerSignalSheet by rememberSaveable { mutableStateOf(false) }
     var showDeveloperSheet by rememberSaveable { mutableStateOf(false) }
+    var eraseStep by remember { mutableStateOf<EraseStep?>(null) }
     var headerTapCount by remember { mutableIntStateOf(0) }
     val headerInteraction = remember { MutableInteractionSource() }
 
@@ -301,6 +305,39 @@ internal fun SettingsContent(
                 onContinueInstallation = onContinueInstallation,
             )
         }
+        SettingsSection("Данные") {
+            OutlinedButton(onClick = { eraseStep = EraseStep.Warning }, modifier = Modifier.fillMaxWidth()) {
+                Text("Удалить все данные")
+            }
+        }
+    }
+    eraseStep?.let { step ->
+        val finalStep = step == EraseStep.Confirm
+        FittyConfirmationSheet(
+            title = if (finalStep) "Удалить данные безвозвратно?" else "Удалить все данные?",
+            confirmLabel = if (finalStep) "Удалить навсегда" else "Продолжить",
+            dismissLabel = "Отмена",
+            destructive = finalStep,
+            onConfirm = {
+                if (finalStep) {
+                    eraseStep = null
+                    onEraseLocalData()
+                } else {
+                    eraseStep = EraseStep.Confirm
+                }
+            },
+            onDismiss = { eraseStep = null },
+        ) {
+            if (finalStep) {
+                Text("Восстановить данные нельзя. Fitty закроется и при следующем запуске откроется как в первый раз.")
+            } else {
+                Text(
+                    "Таймеры остановятся. Fitty удалит личные и демоданные, включая тренировки, программы, " +
+                        "свои упражнения, настройки, принятые редакции документов и кеш. " +
+                        "Ранее экспортированные файлы сохранятся.",
+                )
+            }
+        }
     }
     if (showRestTimerSheet) {
         RestTimerSettingsSheet(
@@ -359,6 +396,8 @@ internal fun SettingsContent(
         )
     }
 }
+
+private enum class EraseStep { Warning, Confirm }
 
 private const val DEVELOPER_MENU_TAPS = 10
 

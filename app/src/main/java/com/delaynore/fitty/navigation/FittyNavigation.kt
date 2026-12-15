@@ -137,6 +137,7 @@ internal fun FittyNavigation(
     demoModeEnabled: Boolean = false,
     onToggleDemoMode: (Boolean) -> Unit = {},
     onResetDemoData: () -> Unit = {},
+    onEraseLocalData: () -> Unit = {},
 ) {
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
@@ -283,6 +284,7 @@ internal fun FittyNavigation(
                                     demoModeEnabled = demoModeEnabled,
                                     onToggleDemoMode = onToggleDemoMode,
                                     onResetDemoData = onResetDemoData,
+                                    onEraseLocalData = onEraseLocalData,
                                 )
                             }
                         }

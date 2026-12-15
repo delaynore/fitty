@@ -1,6 +1,8 @@
 package com.delaynore.fitty
 
+import android.app.ActivityManager
 import android.content.Intent
+import android.widget.Toast
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -47,12 +49,23 @@ class MainActivity : ComponentActivity() {
                         onToggleDemoMode = { enabled ->
                             restartAfterDemoChange { fitty.setDemoModeEnabled(enabled) }
                         },
+                        onEraseLocalData = ::eraseLocalData,
                         onResetDemoData = {
                             restartAfterDemoChange { fitty.resetDemoData() }
                         },
                     )
                 }
             }
+        }
+    }
+
+    private fun eraseLocalData() {
+        val manager = getSystemService(ActivityManager::class.java)
+        if (manager?.clearApplicationUserData() == true) {
+            (application as FittyApplication).setTimerSignals.cancelAll()
+            finishAndRemoveTask()
+        } else {
+            Toast.makeText(this, "Не удалось удалить данные. Попробуй ещё раз.", Toast.LENGTH_LONG).show()
         }
     }
 

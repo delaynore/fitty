@@ -152,6 +152,14 @@ internal class SetTimerSignals(
         }
     }
 
+    fun cancelAll() {
+        request.value = null
+        exerciseLive.value = null
+        restLive.value = null
+        cancelInMemoryFallbacks()
+        context.stopService(Intent(context, SetTimerSignalService::class.java))
+    }
+
     internal fun cancelInMemoryFallbacks() {
         exerciseFallbackJob?.cancel()
         restFallbackJob?.cancel()
