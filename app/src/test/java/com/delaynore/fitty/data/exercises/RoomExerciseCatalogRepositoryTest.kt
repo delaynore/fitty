@@ -1055,6 +1055,69 @@ class RoomExerciseCatalogRepositoryTest {
         }
     }
 
+    @Test
+    fun legacyUpdateCustomPreservesSpecificPrimaryEquipmentWhenStillSelected() {
+        runBlocking {
+            withTimeout(10_000) {
+                withInMemoryDatabase { database ->
+                    val catalog = RoomExerciseCatalogRepository(database)
+                    val created = catalog.createCustomExercise(
+                        CreateCustomExerciseDraft(
+                            name = "Гоблет присед свой",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+                            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                            properties = ExerciseOverridableProperties(
+                                additionalEquipment = setOf(
+                                    AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED),
+                                ),
+                            ),
+                        ),
+                    )
+
+                    val legacy = created.toLegacyCatalogExercise()
+                    val preservedResult = catalog.updateCustom(
+                        legacy.copy(
+                            name = "Гоблет присед обновлённый",
+                            equipment = setOf(Equipment.DUMBBELLS, Equipment.BENCH),
+                        ),
+                    )
+                    assertTrue(preservedResult is UpdateCustomExerciseResult.Updated)
+
+                    val reloadedPreserved = catalog.findExercise(created.id) as Exercise.Custom
+                    assertEquals("Гоблет присед обновлённый", reloadedPreserved.name)
+                    assertEquals(
+                        PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+                        reloadedPreserved.primaryEquipment,
+                    )
+                    assertEquals(WeightRecordingMethod.TOTAL_WEIGHT, reloadedPreserved.weightRecordingMethod)
+                    assertEquals(
+                        setOf(AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED)),
+                        reloadedPreserved.properties.additionalEquipment,
+                    )
+
+                    val replacedEquipmentResult = catalog.updateCustom(
+                        legacy.copy(
+                            name = "Гоблет присед обновлённый",
+                            equipment = setOf(Equipment.BARBELL, Equipment.BENCH),
+                        ),
+                    )
+                    assertTrue(replacedEquipmentResult is UpdateCustomExerciseResult.Updated)
+
+                    val reloadedDropped = catalog.findExercise(created.id) as Exercise.Custom
+                    assertEquals(PrimaryEquipment.Unspecified, reloadedDropped.primaryEquipment)
+                    assertEquals(
+                        setOf(
+                            AdditionalEquipment(EquipmentKind.BARBELL, EquipmentRequirement.REQUIRED),
+                            AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED),
+                        ),
+                        reloadedDropped.properties.additionalEquipment,
+                    )
+                }
+            }
+        }
+    }
+
     private inline fun <T> withInMemoryDatabase(test: (FittyDatabase) -> T): T {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.inMemoryDatabaseBuilder(context, FittyDatabase::class.java)

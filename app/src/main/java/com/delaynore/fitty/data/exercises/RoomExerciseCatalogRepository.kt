@@ -220,7 +220,7 @@ internal class RoomExerciseCatalogRepository(
                 isPerSideSet = draft.isPerSideSet,
                 overrides = draft.overrides.normalized(),
             )
-            val updatedExercise = withAddedCustomVariant(existingExercise, variant)
+            val updatedExercise = existingExercise.mapNamedVariants { it + variant }
             val position = custom.nextVariantPosition(exerciseId)
             custom.insertVariant(variant.toEntity(exerciseId = exerciseId, position = position))
             SaveCustomVariantResult.Saved(updatedExercise, variant)
@@ -244,7 +244,9 @@ internal class RoomExerciseCatalogRepository(
             if (hasVariantNameConflict(existingExercise, normalizedVariant.name, excludeVariantId = normalizedVariant.id)) {
                 return@withTransaction SaveCustomVariantResult.DuplicateName
             }
-            val updatedExercise = withReplacedCustomVariant(existingExercise, normalizedVariant)
+            val updatedExercise = existingExercise.mapNamedVariants { variants ->
+                variants.map { if (it.id == normalizedVariant.id) normalizedVariant else it }
+            }
             custom.updateVariant(normalizedVariant.toEntity(exerciseId = exerciseId, position = storedRow.position))
             SaveCustomVariantResult.Saved(updatedExercise, normalizedVariant)
         }
@@ -423,24 +425,13 @@ internal class RoomExerciseCatalogRepository(
         }
     }
 
-    private fun withAddedCustomVariant(
-        exercise: Exercise,
-        variant: ExerciseVariant.Named.Custom,
-    ): Exercise = when (exercise) {
-        is Exercise.Custom -> exercise.copy(namedVariants = exercise.namedVariants + variant)
-        is Exercise.BuiltIn -> exercise.copy(namedVariants = exercise.namedVariants + variant)
-    }
-
-    private fun withReplacedCustomVariant(
-        exercise: Exercise,
-        updated: ExerciseVariant.Named.Custom,
-    ): Exercise = when (exercise) {
-        is Exercise.Custom -> exercise.copy(
-            namedVariants = exercise.namedVariants.map { if (it.id == updated.id) updated else it },
+    private fun Exercise.mapNamedVariants(
+        transform: (List<ExerciseVariant.Named>) -> List<ExerciseVariant.Named>,
+    ): Exercise = when (this) {
+        is Exercise.Custom -> copy(
+            namedVariants = transform(namedVariants).map { it as ExerciseVariant.Named.Custom },
         )
-        is Exercise.BuiltIn -> exercise.copy(
-            namedVariants = exercise.namedVariants.map { if (it.id == updated.id) updated else it },
-        )
+        is Exercise.BuiltIn -> copy(namedVariants = transform(namedVariants))
     }
 
     private fun newVariantId(exerciseId: String): String = "$exerciseId:variant:${UUID.randomUUID()}"
@@ -450,16 +441,18 @@ private fun ExerciseOverridableProperties.normalized(): ExerciseOverridablePrope
     technique = technique?.trim()?.takeIf(String::isNotEmpty),
 )
 
+private fun VariantPropertyOverride<String>.normalizedTechnique(): VariantPropertyOverride<String> = when (this) {
+    VariantPropertyOverride.Inherited,
+    VariantPropertyOverride.Cleared,
+    -> this
+    is VariantPropertyOverride.Overridden -> {
+        val trimmed = value.trim()
+        if (trimmed.isEmpty()) VariantPropertyOverride.Cleared else VariantPropertyOverride.Overridden(trimmed)
+    }
+}
+
 private fun VariantOverrides.normalized(): VariantOverrides = copy(
-    technique = when (val current = technique) {
-        VariantPropertyOverride.Inherited,
-        VariantPropertyOverride.Cleared,
-        -> current
-        is VariantPropertyOverride.Overridden -> {
-            val trimmed = current.value.trim()
-            if (trimmed.isEmpty()) VariantPropertyOverride.Cleared else VariantPropertyOverride.Overridden(trimmed)
-        }
-    },
+    technique = technique.normalizedTechnique(),
 )
 
 private fun ExercisePersonalOverrides.normalized(): ExercisePersonalOverrides = copy(
@@ -475,16 +468,7 @@ private fun ExercisePersonalOverrides.normalized(): ExercisePersonalOverrides = 
 )
 
 private fun VariantPersonalOverrides.normalized(): VariantPersonalOverrides = copy(
-    technique = when (val current = technique) {
-        null,
-        VariantPropertyOverride.Inherited,
-        VariantPropertyOverride.Cleared,
-        -> current
-        is VariantPropertyOverride.Overridden -> {
-            val trimmed = current.value.trim()
-            if (trimmed.isEmpty()) VariantPropertyOverride.Cleared else VariantPropertyOverride.Overridden(trimmed)
-        }
-    },
+    technique = technique?.normalizedTechnique(),
 )
 
 private fun Exercise.Custom.normalized(): Exercise.Custom = copy(

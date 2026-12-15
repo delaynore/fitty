@@ -80,27 +80,12 @@ internal data class ExercisePersonalOverrides(
     val technique: PersonalPropertyOverride<String> = PersonalPropertyOverride.None,
 ) {
     init {
-        if (muscles is PersonalPropertyOverride.Overridden) {
-            require(!muscles.value.isEmpty) {
-                "Overridden muscles cannot be empty; use Cleared instead"
-            }
-        }
-        if (additionalMovements is PersonalPropertyOverride.Overridden) {
-            require(additionalMovements.value.isNotEmpty()) {
-                "Overridden additional movements cannot be empty; use Cleared instead"
-            }
-        }
-        if (additionalEquipment is PersonalPropertyOverride.Overridden) {
-            require(additionalEquipment.value.isNotEmpty()) {
-                "Overridden additional equipment cannot be empty; use Cleared instead"
-            }
-            requireNoDuplicateAdditionalEquipment(additionalEquipment.value)
-        }
-        if (technique is PersonalPropertyOverride.Overridden) {
-            require(technique.value.isNotBlank()) {
-                "Overridden technique cannot be blank; use Cleared instead"
-            }
-        }
+        validateOverriddenValues(
+            muscles = (muscles as? PersonalPropertyOverride.Overridden)?.value,
+            additionalMovements = (additionalMovements as? PersonalPropertyOverride.Overridden)?.value,
+            additionalEquipment = (additionalEquipment as? PersonalPropertyOverride.Overridden)?.value,
+            technique = (technique as? PersonalPropertyOverride.Overridden)?.value,
+        )
     }
 
     val isEmpty: Boolean
@@ -267,7 +252,6 @@ internal data class EffectiveExerciseVariant(
         MuscleSetRecord(
             exerciseType = type,
             markup = muscles,
-            exerciseId = exerciseId,
         )
 
     fun toMovementSetSample(): MovementSetSample =
@@ -615,24 +599,38 @@ private fun validateVariantOverrideValues(
     additionalEquipment: VariantPropertyOverride<Set<AdditionalEquipment>>?,
     technique: VariantPropertyOverride<String>?,
 ) {
-    if (muscles is VariantPropertyOverride.Overridden) {
-        require(!muscles.value.isEmpty) {
+    validateOverriddenValues(
+        muscles = (muscles as? VariantPropertyOverride.Overridden)?.value,
+        additionalMovements = (additionalMovements as? VariantPropertyOverride.Overridden)?.value,
+        additionalEquipment = (additionalEquipment as? VariantPropertyOverride.Overridden)?.value,
+        technique = (technique as? VariantPropertyOverride.Overridden)?.value,
+    )
+}
+
+private fun validateOverriddenValues(
+    muscles: MuscleMarkup?,
+    additionalMovements: Set<MovementSelection>?,
+    additionalEquipment: Set<AdditionalEquipment>?,
+    technique: String?,
+) {
+    if (muscles != null) {
+        require(!muscles.isEmpty) {
             "Overridden muscles cannot be empty; use Cleared instead"
         }
     }
-    if (additionalMovements is VariantPropertyOverride.Overridden) {
-        require(additionalMovements.value.isNotEmpty()) {
+    if (additionalMovements != null) {
+        require(additionalMovements.isNotEmpty()) {
             "Overridden additional movements cannot be empty; use Cleared instead"
         }
     }
-    if (additionalEquipment is VariantPropertyOverride.Overridden) {
-        require(additionalEquipment.value.isNotEmpty()) {
+    if (additionalEquipment != null) {
+        require(additionalEquipment.isNotEmpty()) {
             "Overridden additional equipment cannot be empty; use Cleared instead"
         }
-        requireNoDuplicateAdditionalEquipment(additionalEquipment.value)
+        requireNoDuplicateAdditionalEquipment(additionalEquipment)
     }
-    if (technique is VariantPropertyOverride.Overridden) {
-        require(technique.value.isNotBlank()) {
+    if (technique != null) {
+        require(technique.isNotBlank()) {
             "Overridden technique cannot be blank; use Cleared instead"
         }
     }

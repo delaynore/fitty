@@ -31,7 +31,6 @@ internal data class MuscleMarkup(
 internal data class MuscleSetRecord(
     val exerciseType: ExerciseType,
     val markup: MuscleMarkup,
-    val exerciseId: String? = null,
 )
 
 internal data class MuscleParticipationCounts(
@@ -100,63 +99,45 @@ internal fun calculateMuscleParticipation(
             continue
         }
 
-        val primaryAnatomical = linkedSetOf<MuscleId>()
-        val primaryStrictAncestors = linkedSetOf<MuscleId>()
+        val primary = expandAnatomicalMuscles(markup.primary)
+        val assisting = expandAnatomicalMuscles(markup.assisting)
+
         for (id in markup.primary) {
-            val node = MuscleCatalog.node(id)
-            if (node.isAnatomical) {
-                primaryAnatomical.add(id)
-                for (ancestor in MuscleCatalog.ancestorsOf(id)) {
-                    primaryAnatomical.add(ancestor.id)
-                    primaryStrictAncestors.add(ancestor.id)
-                }
-            }
-            if (node.isFunctionalGroup) {
+            if (MuscleCatalog.node(id).isFunctionalGroup) {
                 functionalCounts.getOrPut(id) { MutableCounts() }.primarySets++
             }
         }
-
-        val assistingAnatomical = linkedSetOf<MuscleId>()
-        val assistingStrictAncestors = linkedSetOf<MuscleId>()
         for (id in markup.assisting) {
-            val node = MuscleCatalog.node(id)
-            if (node.isAnatomical) {
-                assistingAnatomical.add(id)
-                for (ancestor in MuscleCatalog.ancestorsOf(id)) {
-                    assistingAnatomical.add(ancestor.id)
-                    assistingStrictAncestors.add(ancestor.id)
-                }
-            }
-            if (node.isFunctionalGroup && id !in markup.primary) {
+            if (MuscleCatalog.node(id).isFunctionalGroup && id !in markup.primary) {
                 functionalCounts.getOrPut(id) { MutableCounts() }.assistingSets++
             }
         }
 
-        for (id in primaryAnatomical) {
+        for (id in primary.anatomical) {
             val counts = anatomicalCounts.getOrPut(id) { MutableCounts() }
             counts.primarySets++
-            if (MuscleCatalog.childrenOf(id).isNotEmpty() && id !in primaryStrictAncestors) {
+            if (isUnspecifiedComposite(id, primary.strictAncestors)) {
                 counts.unspecifiedPrimarySets++
             }
         }
 
-        for (id in assistingAnatomical) {
-            if (id in primaryAnatomical) continue
+        for (id in assisting.anatomical) {
+            if (id in primary.anatomical) continue
             val counts = anatomicalCounts.getOrPut(id) { MutableCounts() }
             counts.assistingSets++
-            if (MuscleCatalog.childrenOf(id).isNotEmpty() && id !in assistingStrictAncestors) {
+            if (isUnspecifiedComposite(id, assisting.strictAncestors)) {
                 counts.unspecifiedAssistingSets++
             }
         }
 
         if (markup.chestAccents.isNotEmpty()) {
             when {
-                MuscleId.CHEST in primaryAnatomical -> {
+                MuscleId.CHEST in primary.anatomical -> {
                     for (accent in markup.chestAccents) {
                         accentCounts.getOrPut(accent) { MutableCounts() }.primarySets++
                     }
                 }
-                MuscleId.CHEST in assistingAnatomical -> {
+                MuscleId.CHEST in assisting.anatomical -> {
                     for (accent in markup.chestAccents) {
                         accentCounts.getOrPut(accent) { MutableCounts() }.assistingSets++
                     }
@@ -174,3 +155,26 @@ internal fun calculateMuscleParticipation(
         chestAccents = accentCounts.mapValues { it.value.toImmutable() },
     )
 }
+
+private data class AnatomicalExpansion(
+    val anatomical: Set<MuscleId>,
+    val strictAncestors: Set<MuscleId>,
+)
+
+private fun expandAnatomicalMuscles(ids: Set<MuscleId>): AnatomicalExpansion {
+    val anatomical = linkedSetOf<MuscleId>()
+    val strictAncestors = linkedSetOf<MuscleId>()
+    for (id in ids) {
+        if (MuscleCatalog.node(id).isAnatomical) {
+            anatomical.add(id)
+            for (ancestor in MuscleCatalog.ancestorsOf(id)) {
+                anatomical.add(ancestor.id)
+                strictAncestors.add(ancestor.id)
+            }
+        }
+    }
+    return AnatomicalExpansion(anatomical, strictAncestors)
+}
+
+private fun isUnspecifiedComposite(id: MuscleId, strictAncestors: Set<MuscleId>): Boolean =
+    MuscleCatalog.childrenOf(id).isNotEmpty() && id !in strictAncestors

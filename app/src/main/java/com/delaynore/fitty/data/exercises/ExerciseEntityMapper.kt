@@ -28,6 +28,9 @@ import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.VariantOverrides
 import com.delaynore.fitty.domain.VariantPersonalOverrides
 import com.delaynore.fitty.domain.VariantPropertyOverride
+import com.delaynore.fitty.domain.excludePrimaryFromAdditional
+import com.delaynore.fitty.domain.isPrimaryEquipmentAllowed
+import com.delaynore.fitty.domain.isWeightRecordingMethodValid
 import com.delaynore.fitty.domain.normalizeEquipmentSelection
 import com.delaynore.fitty.domain.recommendedWeightRecordingMethod
 
@@ -123,14 +126,9 @@ internal fun CustomExerciseVariantEntity.toDomain(): ExerciseVariant.Named.Custo
 
 internal fun ExercisePersonalOverrides.toEntity(exerciseId: String): BuiltInExerciseOverrideEntity {
     val musclesParts = when (muscles) {
-        PersonalPropertyOverride.None -> EncodedPersonalMuscles(PersonalOverrideState.NONE, null, null, null)
-        PersonalPropertyOverride.Cleared -> EncodedPersonalMuscles(PersonalOverrideState.CLEARED, null, null, null)
-        is PersonalPropertyOverride.Overridden -> EncodedPersonalMuscles(
-            state = PersonalOverrideState.OVERRIDDEN,
-            primary = muscles.value.primary.encodeEnumSet(),
-            assisting = muscles.value.assisting.encodeEnumSet(),
-            chestAccents = muscles.value.chestAccents.encodeEnumSet(),
-        )
+        PersonalPropertyOverride.None -> EncodedMuscles(PersonalOverrideState.NONE)
+        PersonalPropertyOverride.Cleared -> EncodedMuscles(PersonalOverrideState.CLEARED)
+        is PersonalPropertyOverride.Overridden -> muscles.value.encodeWithState(PersonalOverrideState.OVERRIDDEN)
     }
     val movementsParts = additionalMovements.encodePersonal { it.encodeMovementSet() }
     val equipmentParts = additionalEquipment.encodePersonal { it.encodeEquipmentSet() }
@@ -179,19 +177,10 @@ internal fun VariantPersonalOverrides.toEntity(
     variantId: String,
 ): BuiltInVariantOverrideEntity {
     val musclesParts = when (muscles) {
-        null -> EncodedVariantPersonalMuscles(VariantPersonalOverrideState.NONE, null, null, null)
-        VariantPropertyOverride.Inherited -> EncodedVariantPersonalMuscles(
-            VariantPersonalOverrideState.INHERITED, null, null, null,
-        )
-        VariantPropertyOverride.Cleared -> EncodedVariantPersonalMuscles(
-            VariantPersonalOverrideState.CLEARED, null, null, null,
-        )
-        is VariantPropertyOverride.Overridden -> EncodedVariantPersonalMuscles(
-            state = VariantPersonalOverrideState.OVERRIDDEN,
-            primary = muscles.value.primary.encodeEnumSet(),
-            assisting = muscles.value.assisting.encodeEnumSet(),
-            chestAccents = muscles.value.chestAccents.encodeEnumSet(),
-        )
+        null -> EncodedMuscles(VariantPersonalOverrideState.NONE)
+        VariantPropertyOverride.Inherited -> EncodedMuscles(VariantPersonalOverrideState.INHERITED)
+        VariantPropertyOverride.Cleared -> EncodedMuscles(VariantPersonalOverrideState.CLEARED)
+        is VariantPropertyOverride.Overridden -> muscles.value.encodeWithState(VariantPersonalOverrideState.OVERRIDDEN)
     }
     val movementsParts = additionalMovements.encodeVariantPersonal { it.encodeMovementSet() }
     val equipmentParts = additionalEquipment.encodeVariantPersonal { it.encodeEquipmentSet() }
@@ -245,19 +234,33 @@ internal fun CatalogExercise.toDomainCustomExercise(
     val trimmedName = name.trim()
     require(trimmedName.isNotEmpty())
     val normalizedEquipment = normalizeEquipmentSelection(equipment)
+    val mappedEquipmentKinds = if (normalizedEquipment == setOf(Equipment.NONE)) {
+        emptySet()
+    } else {
+        normalizedEquipment.mapNotNullTo(LinkedHashSet(), Equipment::toEquipmentKind)
+    }
+    val preservedPrimary = (existing?.primaryEquipment as? PrimaryEquipment.Specific)
+        ?.takeIf { it.equipment in mappedEquipmentKinds && isPrimaryEquipmentAllowed(type, it) }
     val primaryEquipment = when {
+        preservedPrimary != null -> preservedPrimary
         normalizedEquipment == setOf(Equipment.NONE) && type != ExerciseType.WEIGHT_AND_REPS ->
             PrimaryEquipment.EquipmentFree
         else -> PrimaryEquipment.Unspecified
     }
-    val additionalEquipment = if (normalizedEquipment == setOf(Equipment.NONE)) {
-        emptySet()
+    val additionalEquipment = excludePrimaryFromAdditional(
+        primary = primaryEquipment,
+        additional = mappedEquipmentKinds.mapTo(LinkedHashSet()) { kind ->
+            AdditionalEquipment(kind, EquipmentRequirement.REQUIRED)
+        },
+    )
+    val weightRecordingMethod = if (
+        existing != null &&
+        existing.primaryEquipment == primaryEquipment &&
+        isWeightRecordingMethodValid(type, existing.weightRecordingMethod)
+    ) {
+        existing.weightRecordingMethod
     } else {
-        normalizedEquipment.mapNotNullTo(LinkedHashSet()) { item ->
-            item.toEquipmentKind()?.let { kind ->
-                AdditionalEquipment(kind, EquipmentRequirement.REQUIRED)
-            }
-        }
+        recommendedWeightRecordingMethod(type, primaryEquipment)
     }
     val primaryMuscleId = primaryMuscle?.let(MuscleCatalog::fromLegacy)
     val cleanedAssisting = primaryMuscle?.let { assistingMuscles - it } ?: assistingMuscles
@@ -271,7 +274,7 @@ internal fun CatalogExercise.toDomainCustomExercise(
         name = trimmedName,
         type = type,
         primaryEquipment = primaryEquipment,
-        weightRecordingMethod = recommendedWeightRecordingMethod(type, primaryEquipment),
+        weightRecordingMethod = weightRecordingMethod,
         primaryMovement = existing?.primaryMovement,
         properties = ExerciseOverridableProperties(
             muscles = MuscleMarkup(
@@ -392,36 +395,24 @@ private fun decodeMuscleMarkup(
     chestAccents = chestAccents.decodeEnumSet(),
 )
 
-private data class EncodedVariantMuscles(
-    val state: OverrideState,
-    val primary: String?,
-    val assisting: String?,
-    val chestAccents: String?,
+private data class EncodedMuscles<S>(
+    val state: S,
+    val primary: String? = null,
+    val assisting: String? = null,
+    val chestAccents: String? = null,
 )
 
-private data class EncodedPersonalMuscles(
-    val state: PersonalOverrideState,
-    val primary: String?,
-    val assisting: String?,
-    val chestAccents: String?,
+private fun <S> MuscleMarkup.encodeWithState(state: S): EncodedMuscles<S> = EncodedMuscles(
+    state = state,
+    primary = primary.encodeEnumSet(),
+    assisting = assisting.encodeEnumSet(),
+    chestAccents = chestAccents.encodeEnumSet(),
 )
 
-private data class EncodedVariantPersonalMuscles(
-    val state: VariantPersonalOverrideState,
-    val primary: String?,
-    val assisting: String?,
-    val chestAccents: String?,
-)
-
-private fun VariantPropertyOverride<MuscleMarkup>.encodeMuscles(): EncodedVariantMuscles = when (this) {
-    VariantPropertyOverride.Inherited -> EncodedVariantMuscles(OverrideState.INHERITED, null, null, null)
-    VariantPropertyOverride.Cleared -> EncodedVariantMuscles(OverrideState.CLEARED, null, null, null)
-    is VariantPropertyOverride.Overridden -> EncodedVariantMuscles(
-        state = OverrideState.OVERRIDDEN,
-        primary = value.primary.encodeEnumSet(),
-        assisting = value.assisting.encodeEnumSet(),
-        chestAccents = value.chestAccents.encodeEnumSet(),
-    )
+private fun VariantPropertyOverride<MuscleMarkup>.encodeMuscles(): EncodedMuscles<OverrideState> = when (this) {
+    VariantPropertyOverride.Inherited -> EncodedMuscles(OverrideState.INHERITED)
+    VariantPropertyOverride.Cleared -> EncodedMuscles(OverrideState.CLEARED)
+    is VariantPropertyOverride.Overridden -> value.encodeWithState(OverrideState.OVERRIDDEN)
 }
 
 private fun decodeVariantMuscles(
