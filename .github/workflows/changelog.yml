@@ -15,5 +15,5 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - run: npm install --prefix .github/scripts/notes --no-save --ignore-scripts --no-audit --no-fund yaml@2.9.0
-      - run: node --test .github/scripts/notes/check.test.mjs
+      - run: node --test .github/scripts/notes/check.test.mjs .github/scripts/notes/build-history.test.mjs
       - run: node .github/scripts/notes/check.mjs

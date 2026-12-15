@@ -75,6 +75,12 @@ android {
         }
     }
 
+    if (providers.gradleProperty("fittyReleaseHistory").orNull == "true") {
+        val historyDir = layout.buildDirectory.dir("generated/release-history").get().asFile
+        require(historyDir.resolve("stable.json").isFile) { "Generate stable release history before building the APK" }
+        sourceSets["release"].assets.directories.add(historyDir.path)
+    }
+
     sourceSets["androidTest"].assets.directories.add(layout.projectDirectory.dir("schemas").asFile.path)
 
     compileOptions {
