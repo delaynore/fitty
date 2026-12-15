@@ -1,0 +1,280 @@
+{
+  "simple": {
+    "BODY_BASE": "Основа",
+    "ABS": "Пресс",
+    "BACK": "Спина",
+    "BICEPS": "Бицепсы",
+    "CALVES": "Икры",
+    "CHEST": "Грудь",
+    "FOREARMS": "Предплечья",
+    "GLUTES": "Ягодицы",
+    "HAMSTRINGS": "Задняя поверхность бедра",
+    "HIP_FLEXORS": "Сгибатели бедра",
+    "LOWER_BACK": "Поясница",
+    "QUADRICEPS": "Квадрицепсы",
+    "SHOULDERS": "Плечи",
+    "TRICEPS": "Трицепсы",
+    "UPPER_TRAPS": "Верх трапеции"
+  },
+  "detailed": [
+    {
+      "id": "BODY_BASE",
+      "nameRu": "Нейтральная поверхность",
+      "simpleNode": "BODY_BASE",
+      "clickable": false,
+      "regionOnly": false
+    },
+    {
+      "id": "DELT_ANTERIOR",
+      "nameRu": "Передняя дельта",
+      "simpleNode": "SHOULDERS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "DELT_LATERAL",
+      "nameRu": "Средняя дельта",
+      "simpleNode": "SHOULDERS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "DELT_POSTERIOR",
+      "nameRu": "Задняя дельта",
+      "simpleNode": "SHOULDERS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "TRICEPS_LONG",
+      "nameRu": "Длинная головка трицепса",
+      "simpleNode": "TRICEPS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "TRICEPS_LATERAL",
+      "nameRu": "Латеральная головка трицепса",
+      "simpleNode": "TRICEPS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "BRACHIALIS",
+      "nameRu": "Плечевая мышца",
+      "simpleNode": "BICEPS",
+      "clickable": true,
+      "regionOnly": true
+    },
+    {
+      "id": "BICEPS_BRACHII",
+      "nameRu": "Бицепс плеча",
+      "simpleNode": "BICEPS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "FOREARM_FLEXORS",
+      "nameRu": "Сгибатели предплечья",
+      "simpleNode": "FOREARMS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "FOREARM_EXTENSORS",
+      "nameRu": "Разгибатели предплечья",
+      "simpleNode": "FOREARMS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "UPPER_TRAPS",
+      "nameRu": "Верх трапеции",
+      "simpleNode": "UPPER_TRAPS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "MIDDLE_TRAPS",
+      "nameRu": "Середина трапеции",
+      "simpleNode": "BACK",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "LOWER_TRAPS",
+      "nameRu": "Низ трапеции",
+      "simpleNode": "BACK",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "LUMBAR_ERECTORS",
+      "nameRu": "Разгибатели спины в пояснице",
+      "simpleNode": "LOWER_BACK",
+      "clickable": true,
+      "regionOnly": true
+    },
+    {
+      "id": "SCAPULAR_REGION",
+      "nameRu": "Лопаточная область",
+      "simpleNode": "BACK",
+      "clickable": true,
+      "regionOnly": true
+    },
+    {
+      "id": "LATS",
+      "nameRu": "Широчайшие мышцы",
+      "simpleNode": "BACK",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "CHEST_UPPER",
+      "nameRu": "Верх груди",
+      "simpleNode": "CHEST",
+      "clickable": true,
+      "regionOnly": true
+    },
+    {
+      "id": "CHEST_MIDDLE",
+      "nameRu": "Середина груди",
+      "simpleNode": "CHEST",
+      "clickable": true,
+      "regionOnly": true
+    },
+    {
+      "id": "CHEST_LOWER",
+      "nameRu": "Низ груди",
+      "simpleNode": "CHEST",
+      "clickable": true,
+      "regionOnly": true
+    },
+    {
+      "id": "SERRATUS_ANTERIOR",
+      "nameRu": "Передняя зубчатая мышца",
+      "simpleNode": "CHEST",
+      "clickable": true,
+      "regionOnly": true
+    },
+    {
+      "id": "OBLIQUES",
+      "nameRu": "Косые мышцы живота",
+      "simpleNode": "ABS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "ABS_UPPER",
+      "nameRu": "Верх прямой мышцы живота",
+      "simpleNode": "ABS",
+      "clickable": true,
+      "regionOnly": true
+    },
+    {
+      "id": "ABS_LOWER",
+      "nameRu": "Низ прямой мышцы живота",
+      "simpleNode": "ABS",
+      "clickable": true,
+      "regionOnly": true
+    },
+    {
+      "id": "GLUTEUS_MEDIUS",
+      "nameRu": "Средняя ягодичная мышца",
+      "simpleNode": "GLUTES",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "GLUTEUS_MAXIMUS",
+      "nameRu": "Большая ягодичная мышца",
+      "simpleNode": "GLUTES",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "HIP_FLEXORS",
+      "nameRu": "Передняя область тазобедренного сустава",
+      "simpleNode": "HIP_FLEXORS",
+      "clickable": true,
+      "regionOnly": true
+    },
+    {
+      "id": "TENSOR_FASCIAE_LATAE",
+      "nameRu": "Напрягатель широкой фасции",
+      "simpleNode": "HIP_FLEXORS",
+      "clickable": true,
+      "regionOnly": true
+    },
+    {
+      "id": "ADDUCTORS",
+      "nameRu": "Приводящие мышцы бедра",
+      "simpleNode": "BODY_BASE",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "BICEPS_FEMORIS",
+      "nameRu": "Двуглавая мышца бедра",
+      "simpleNode": "HAMSTRINGS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "MEDIAL_HAMSTRINGS",
+      "nameRu": "Внутренняя группа задней поверхности бедра",
+      "simpleNode": "HAMSTRINGS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "VASTUS_LATERALIS",
+      "nameRu": "Латеральная широкая мышца",
+      "simpleNode": "QUADRICEPS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "VASTUS_MEDIALIS",
+      "nameRu": "Медиальная широкая мышца",
+      "simpleNode": "QUADRICEPS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "RECTUS_FEMORIS",
+      "nameRu": "Прямая мышца бедра",
+      "simpleNode": "QUADRICEPS",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "TIBIALIS_ANTERIOR",
+      "nameRu": "Передняя большеберцовая мышца",
+      "simpleNode": "BODY_BASE",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "SOLEUS",
+      "nameRu": "Камбаловидная мышца",
+      "simpleNode": "CALVES",
+      "clickable": true,
+      "regionOnly": true
+    },
+    {
+      "id": "GASTROCNEMIUS_MEDIAL",
+      "nameRu": "Внутренняя головка икроножной",
+      "simpleNode": "CALVES",
+      "clickable": true,
+      "regionOnly": false
+    },
+    {
+      "id": "GASTROCNEMIUS_LATERAL",
+      "nameRu": "Наружная головка икроножной",
+      "simpleNode": "CALVES",
+      "clickable": true,
+      "regionOnly": false
+    }
+  ]
+}

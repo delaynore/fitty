@@ -1,0 +1,1546 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fitty — Прототип карты мышц за неделю (#91)</title>
+<!--
+  PROTOTYPE (throwaway): Three structurally different variants of the weekly muscle map,
+  switchable via ?variant=A|B|C and the floating bottom bar.
+  Question (#91): How to show weekly load distribution on the muscle map — color, scale,
+  selected period, exercise contribution, and distinguishing no data (0) from low load.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="fitty-body-14-muscles.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #ECEEE8;
+    color: #1D221B;
+    font: 14px/1.45 Inter, system-ui, -apple-system, sans-serif;
+    padding: 16px 16px 88px;
+  }
+
+  /* ==================== HOST SHELL ==================== */
+  .shell { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .topbar-host {
+    background: #FFFFFF;
+    border: 1px solid #D5DBD1;
+    border-radius: 16px;
+    padding: 12px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    box-shadow: 0 2px 10px rgba(24, 30, 22, 0.04);
+  }
+  .host-title-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .host-badge {
+    display: inline-flex; align-items: center;
+    background: #1B2318; color: #C5FA55;
+    padding: 4px 9px; border-radius: 7px;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;
+  }
+  .host-title { margin: 0; font-size: 15px; font-weight: 700; color: #1A2018; }
+  .host-sub { font-size: 12px; color: #5C6759; }
+  .host-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .seg-small {
+    display: inline-flex; background: #EEF1EA; border: 1px solid #D4DAD0;
+    padding: 2px; border-radius: 9px; gap: 2px;
+  }
+  .seg-small button {
+    border: 0; background: transparent; color: #546051;
+    font: 600 12px Inter, system-ui, sans-serif;
+    padding: 4px 10px; border-radius: 7px; cursor: pointer;
+  }
+  .seg-small button.active { background: #FFFFFF; color: #1A2018; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+
+  .stage {
+    display: grid; grid-template-columns: 392px minmax(300px, 1fr); gap: 20px; align-items: start;
+  }
+  @media (max-width: 880px) {
+    .stage { grid-template-columns: 1fr; justify-items: center; }
+    .inspector { width: 100%; max-width: 520px; }
+  }
+
+  /* ==================== INSPECTOR ==================== */
+  .inspector { display: flex; flex-direction: column; gap: 12px; }
+  .panel {
+    background: #FFFFFF; border: 1px solid #D5DBD1; border-radius: 16px;
+    padding: 14px 16px; box-shadow: 0 2px 8px rgba(24, 30, 22, 0.04);
+  }
+  .panel h2 {
+    margin: 0 0 10px; font-size: 11.5px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.6px; color: #525D4F;
+  }
+  .btn-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cbtn {
+    border: 1px solid #CCD3C8; background: #F7F9F5; color: #242C22;
+    border-radius: 9px; padding: 6px 10px;
+    font: 600 12px Inter, system-ui, sans-serif; cursor: pointer;
+  }
+  .cbtn:hover { background: #ECF0E8; }
+  .cbtn.active { background: #1C2419; color: #F0F3EA; border-color: #1C2419; }
+  .state-list { margin: 0; padding-left: 18px; font-size: 12.5px; color: #364034; line-height: 1.5; }
+  .state-list li { margin-bottom: 5px; }
+  .state-kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 10px; font-size: 12px; }
+  .state-k { color: #606B5D; font-weight: 600; }
+  .state-v { color: #1B2318; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; }
+
+  /* ==================== PHONE FRAME ==================== */
+  .phone-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .phone {
+    width: 390px; min-height: 780px; max-height: 820px;
+    border-radius: 36px; overflow: hidden;
+    border: 6px solid #1C201C;
+    box-shadow: 0 20px 50px rgba(15, 20, 14, 0.22);
+    display: flex; flex-direction: column; position: relative;
+    background: var(--bg); color: var(--fg);
+  }
+  .phone.dark {
+    --bg: #0B0E0B;
+    --surface: #141914;
+    --surface-2: #1B221B;
+    --surface-3: #222B22;
+    --border: #263026;
+    --fg: #F1F5EC;
+    --muted: #8E9B8B;
+    --muted-2: #5F6B5D;
+    --lime: #C5FA55;
+    --lime-fg: #10160B;
+    --heat-1: #7EC8A4;
+    --heat-1-stroke: #66B28D;
+    --heat-2: #E8A87C;
+    --heat-2-stroke: #D69265;
+    --heat-3: #D97878;
+    --heat-3-stroke: #C46262;
+    --lime-1: rgba(197, 250, 85, 0.24);
+    --lime-2: rgba(197, 250, 85, 0.56);
+    --lime-3: #C5FA55;
+    --assist: #7FA6D6;
+    --assist-bg: rgba(110, 168, 254, 0.22);
+    --assist-stroke: #8AB9FF;
+    --zero-fill: #171D17;
+    --zero-stroke: #344034;
+    --body-outline: #2B352B;
+    --sheet-bg: #161C16;
+  }
+  .phone.light {
+    --bg: #F3F5F0;
+    --surface: #FFFFFF;
+    --surface-2: #ECEFE8;
+    --surface-3: #E2E7DC;
+    --border: #D5DDD0;
+    --fg: #161C15;
+    --muted: #5C6859;
+    --muted-2: #879384;
+    --lime: #5A8C00;
+    --lime-fg: #FFFFFF;
+    --heat-1: #22C55E;
+    --heat-1-stroke: #16A34A;
+    --heat-2: #F97316;
+    --heat-2-stroke: #EA580C;
+    --heat-3: #EF4444;
+    --heat-3-stroke: #DC2626;
+    --lime-1: rgba(90, 140, 0, 0.20);
+    --lime-2: rgba(90, 140, 0, 0.52);
+    --lime-3: #5A8C00;
+    --assist: #2B6CB0;
+    --assist-bg: rgba(43, 108, 176, 0.18);
+    --assist-stroke: #2B6CB0;
+    --zero-fill: #ECEFE8;
+    --zero-stroke: #C4CEC0;
+    --body-outline: #C8D1C4;
+    --sheet-bg: #FFFFFF;
+  }
+
+  .status-bar {
+    height: 30px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: var(--muted); flex-shrink: 0;
+  }
+  .screen-scroll {
+    flex: 1; overflow-y: auto; padding: 6px 16px 24px;
+    scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  }
+
+  /* Fitty Display Typography */
+  .d {
+    font-family: 'Barlow Condensed', Inter, sans-serif;
+    font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px;
+  }
+  .screen-header {
+    display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;
+  }
+  .screen-title { font-size: 24px; line-height: 1.05; margin: 0; }
+  .period-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--surface); border-radius: 12px; padding: 0 6px; margin-bottom: 10px;
+    height: 44px; flex-shrink: 0;
+  }
+  .period-btn {
+    width: 32px; height: 32px; border-radius: 8px; border: 0;
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .period-btn:hover:not(:disabled) { color: var(--fg); background: var(--surface-2); }
+  .period-btn:disabled { opacity: 0.25; cursor: default; }
+  .period-label { text-align: center; min-width: 0; flex: 1; padding: 0 6px; }
+  .period-dates { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .period-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .card {
+    background: var(--surface); border-radius: 16px; padding: 14px; margin-bottom: 12px;
+  }
+  .card-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;
+    color: var(--muted); margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between;
+  }
+
+  /* ==================== MUSCLE SVG ==================== */
+  .muscle-svg { width: 100%; height: auto; display: block; user-select: none; }
+  .muscle-zone {
+    cursor: pointer; transition: opacity 0.15s, stroke-width 0.15s, filter 0.15s;
+  }
+  .muscle-zone:hover { opacity: 0.88; }
+  .muscle-zone.selected { stroke: var(--fg) !important; stroke-width: 2.2px !important; }
+  .body-sil { fill: none; stroke: var(--body-outline); stroke-width: 1.4; }
+
+  /* Legend */
+  .legend-row {
+    display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
+    font-size: 11px; color: var(--muted); margin-top: 10px;
+  }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+  .swatch {
+    width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex-shrink: 0;
+  }
+  .swatch.zero {
+    background: repeating-linear-gradient(-45deg, var(--zero-fill), var(--zero-fill) 3px, var(--zero-stroke) 3px, var(--zero-stroke) 4px);
+    border: 1px dashed var(--zero-stroke);
+  }
+  .swatch.assist {
+    background: var(--assist-bg); border: 1.5px dashed var(--assist-stroke);
+  }
+
+  /* Footnotes */
+  .footnote-card {
+    background: var(--surface); border-radius: 14px; padding: 10px 12px; margin-bottom: 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px;
+  }
+  .footnote-muted { font-size: 11.5px; color: var(--muted); line-height: 1.4; padding: 0 4px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+    background: var(--surface-2); color: var(--muted);
+  }
+  .pill.lime { background: var(--lime-1); color: var(--lime); }
+  .pill.assist { background: var(--assist-bg); color: var(--assist); }
+
+  /* Variant A: Bottom Sheet */
+  .sheet-backdrop {
+    position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55);
+    display: flex; align-items: flex-end; z-index: 20;
+  }
+  .sheet {
+    width: 100%; background: var(--sheet-bg); border-radius: 22px 22px 0 0;
+    padding: 12px 16px 22px; max-height: 70%; overflow-y: auto;
+    border-top: 1px solid var(--border);
+  }
+  .sheet-handle {
+    width: 36px; height: 4px; border-radius: 99px; background: var(--border);
+    margin: 0 auto 12px;
+  }
+  .sheet-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px;
+  }
+  .sheet-close {
+    border: 0; background: var(--surface-2); color: var(--fg);
+    width: 28px; height: 28px; border-radius: 50%; cursor: pointer; font-weight: 700;
+  }
+  .ex-item {
+    background: var(--surface-2); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px;
+  }
+  .ex-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .ex-name { font-size: 13px; font-weight: 600; }
+  .ex-sets { font-size: 13px; font-weight: 700; color: var(--lime); white-space: nowrap; }
+  .ex-meta { font-size: 11px; color: var(--muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 6px; }
+
+  /* Variant B: Toggle + Ranked List */
+  .seg-phone {
+    display: inline-flex; background: var(--surface-2); padding: 3px; border-radius: 10px; gap: 2px;
+  }
+  .seg-phone button {
+    border: 0; background: transparent; color: var(--muted);
+    font: 600 11.5px Inter, sans-serif; padding: 5px 10px; border-radius: 8px; cursor: pointer;
+  }
+  .seg-phone button.active { background: var(--lime); color: var(--lime-fg); }
+
+  .rank-row {
+    background: var(--surface); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px;
+    cursor: pointer; border: 1px solid transparent;
+  }
+  .rank-row.selected { border-color: var(--lime); }
+  .rank-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .rank-name { font-size: 13px; font-weight: 600; }
+  .rank-nums { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .dual-bar {
+    height: 7px; border-radius: 99px; background: var(--surface-2); overflow: hidden; display: flex; gap: 2px;
+  }
+  .bar-p { background: var(--lime); height: 100%; border-radius: 99px; }
+  .bar-a { background: var(--assist); height: 100%; border-radius: 99px; opacity: 0.85; }
+  .accordion-body { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+
+  /* Redesigned Fitty Muscle Breakdown List (Variant AB) */
+  .m-section-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin: 4px 2px 8px;
+  }
+  .m-section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }
+  .m-filter-pills { display: inline-flex; background: var(--surface); padding: 2px; border-radius: 9px; gap: 2px; }
+  .m-filter-pills button {
+    border: 0; background: transparent; color: var(--muted);
+    font: 600 11px Inter, sans-serif; padding: 4px 8px; border-radius: 7px; cursor: pointer;
+  }
+  .m-filter-pills button.active { background: var(--surface-3); color: var(--fg); }
+
+  .m-list-card {
+    background: var(--surface); border-radius: 16px; overflow: hidden; margin-bottom: 10px;
+  }
+  .m-row {
+    padding: 11px 12px; cursor: pointer;
+    border-bottom: 1px solid var(--border);
+    transition: background 0.12s;
+  }
+  .m-row:last-child { border-bottom: 0; }
+  .m-row:hover { background: var(--surface-2); }
+  .m-row.selected { background: var(--surface-2); }
+  .m-row-main { display: flex; align-items: center; gap: 10px; }
+  .m-accent { width: 4px; height: 32px; border-radius: 99px; flex-shrink: 0; }
+  .m-info { flex: 1; min-width: 0; }
+  .m-name-line { display: flex; align-items: center; gap: 6px; }
+  .m-name { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-sub { font-size: 11px; color: var(--muted); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+  .m-metrics { display: flex; align-items: baseline; gap: 6px; flex-shrink: 0; }
+  .m-big-num {
+    font-family: 'Barlow Condensed', Inter, sans-serif;
+    font-size: 22px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
+  }
+  .m-unit { font-size: 10.5px; color: var(--muted); font-weight: 600; }
+  .m-assist-tag {
+    font-size: 10.5px; font-weight: 600; padding: 2px 6px; border-radius: 6px;
+    background: var(--assist-bg); color: var(--assist); white-space: nowrap;
+  }
+  .m-chev { font-size: 10px; color: var(--muted-2); margin-left: 2px; transition: transform 0.15s; }
+  .m-row.selected .m-chev { transform: rotate(180deg); color: var(--fg); }
+
+  .m-ex-list {
+    margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--border);
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .m-ex-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+  .m-ex-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .m-ex-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .m-ex-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-ex-day {
+    font-size: 10px; font-weight: 700; color: var(--muted);
+    background: var(--surface-3); padding: 1px 5px; border-radius: 5px; flex-shrink: 0;
+  }
+  .m-ex-right { font-size: 11.5px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  /* Variant C: Region Tiles */
+  .region-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile {
+    background: var(--surface-2); border-radius: 12px; padding: 9px 10px; cursor: pointer;
+    border: 1.5px solid transparent; display: flex; flex-direction: column; gap: 5px;
+  }
+  .tile.zero {
+    background: transparent; border: 1.5px dashed var(--zero-stroke); opacity: 0.72;
+  }
+  .tile.selected { border-color: var(--lime); opacity: 1; }
+  .tile-name { font-size: 12px; font-weight: 600; line-height: 1.25; }
+  .tile-nums { font-size: 11px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .dots { display: inline-flex; gap: 3px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--surface-3); }
+  .dot.on { background: var(--lime); }
+  .dot.assist { background: var(--assist); }
+
+  .empty-box {
+    text-align: center; padding: 26px 14px; background: var(--surface); border-radius: 16px;
+  }
+  .empty-title { font-size: 16px; font-weight: 700; margin: 8px 0 6px; }
+  .empty-sub { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+
+  /* Three.js 3D viewport */
+  .viewport-3d {
+    position: relative; width: 100%; height: 460px; border-radius: 14px;
+    overflow: hidden; background: radial-gradient(circle at 50% 35%, var(--surface-2) 0%, var(--bg) 100%);
+    cursor: grab; touch-action: none;
+  }
+  .viewport-3d.fullscreen {
+    position: absolute; inset: 30px 0 0 0; height: auto; border-radius: 0; z-index: 15;
+  }
+  .viewport-3d:active { cursor: grabbing; }
+  .viewport-3d canvas { width: 100% !important; height: 100% !important; display: block; }
+  .vp-overlay-top {
+    position: absolute; top: 8px; left: 8px; right: 8px;
+    display: flex; justify-content: space-between; align-items: center; pointer-events: none;
+  }
+  .vp-overlay-top > * { pointer-events: auto; }
+  .vp-zoom-bar {
+    position: absolute; right: 8px; bottom: 34px;
+    display: flex; flex-direction: column; gap: 4px; z-index: 2;
+  }
+  .vp-zoom-bar button, .vp-icon-btn {
+    width: 28px; height: 28px; border-radius: 8px; border: 0;
+    background: rgba(20, 25, 20, 0.55); color: rgba(241, 245, 236, 0.85); font-weight: 600; font-size: 13px;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(6px);
+  }
+  .vp-zoom-bar button:hover, .vp-icon-btn:hover { background: rgba(34, 43, 34, 0.85); color: #fff; }
+  .vp-seg {
+    display: inline-flex; background: rgba(20, 25, 20, 0.55); padding: 2px; border-radius: 8px; gap: 2px;
+    backdrop-filter: blur(6px);
+  }
+  .vp-seg button {
+    border: 0; background: transparent; color: rgba(241, 245, 236, 0.72);
+    font: 500 11px Inter, sans-serif; padding: 4px 8px; border-radius: 6px; cursor: pointer;
+  }
+  .vp-seg button:hover { color: #fff; background: rgba(255,255,255,0.08); }
+  .vp-hint {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    background: rgba(11, 14, 11, 0.72); color: #D8E2D4;
+    padding: 3px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+    pointer-events: none; white-space: nowrap;
+  }
+
+  /* ==================== FLOATING PROTOTYPE SWITCHER ==================== */
+  .proto-switcher {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: #141A13; color: #F1F5EC;
+    border: 1px solid #303D2D; border-radius: 999px;
+    padding: 6px 10px; display: flex; align-items: center; gap: 10px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); z-index: 999;
+    font-size: 12.5px; font-weight: 600;
+  }
+  .proto-switcher button {
+    width: 28px; height: 28px; border-radius: 50%; border: 0;
+    background: #232D21; color: #C5FA55; cursor: pointer; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .proto-switcher button:hover { background: #2F3D2C; }
+  .proto-switcher .v-label { min-width: 210px; text-align: center; }
+  .proto-switcher .v-key { color: #C5FA55; margin-right: 4px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar-host">
+    <div class="host-title-group">
+      <span class="host-badge">PROTOTYPE · #91</span>
+      <div>
+        <h1 class="host-title">Карта мышц: недельная нагрузка</h1>
+        <div class="host-sub">3 структурно разных варианта · переключатель внизу или стрелки ← →</div>
+      </div>
+    </div>
+    <div class="host-controls">
+      <div class="seg-small" id="paletteToggle">
+        <button data-palette="muted" class="active">Тихий светофор</button>
+        <button data-palette="amber">Тёплый янтарь</button>
+        <button data-palette="ocean">Океан</button>
+        <button data-palette="olive">Олива Fitty</button>
+      </div>
+      <div class="seg-small" id="themeToggle">
+        <button data-theme="dark" class="active">Тёмная</button>
+        <button data-theme="light">Светлая</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="phone-wrap">
+      <div class="phone dark" id="phone">
+        <div class="status-bar">
+          <span>14:47</span>
+          <span>Fitty · Аналитика</span>
+          <span>5G 94%</span>
+        </div>
+        <div class="screen-scroll" id="screen"></div>
+        <div id="sheetRoot"></div>
+      </div>
+    </div>
+
+    <div class="inspector">
+      <div class="panel">
+        <h2>Сценарий данных (проверка крайних случаев)</h2>
+        <div class="btn-wrap" id="scenarioBtns"></div>
+      </div>
+
+      <div class="panel">
+        <h2>Что проверяем в этом варианте</h2>
+        <ul class="state-list" id="variantNotes"></ul>
+      </div>
+
+      <div class="panel">
+        <h2>Текущее состояние прототипа</h2>
+        <div class="state-kv" id="stateDump"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Floating Prototype Switcher (prototype/UI.md) -->
+<div class="proto-switcher" role="region" aria-label="Переключатель вариантов прототипа">
+  <button id="prevVariant" title="Предыдущий вариант (←)">←</button>
+  <div class="v-label" id="variantLabel"></div>
+  <button id="nextVariant" title="Следующий вариант (→)">→</button>
+</div>
+
+<script>
+// ==================== 14 MUSCLE GROUPS (from CatalogExercise.kt) ====================
+const MUSCLES = {
+  CHEST:       { id: 'CHEST',       label: 'Грудь',                    side: 'front', region: 'upper' },
+  SHOULDERS:   { id: 'SHOULDERS',   label: 'Плечи',                    side: 'both',  region: 'upper' },
+  BICEPS:      { id: 'BICEPS',      label: 'Бицепс',                   side: 'front', region: 'upper' },
+  TRICEPS:     { id: 'TRICEPS',     label: 'Трицепс',                  side: 'back',  region: 'upper' },
+  FOREARMS:    { id: 'FOREARMS',    label: 'Предплечья',               side: 'both',  region: 'upper' },
+  UPPER_TRAPS: { id: 'UPPER_TRAPS', label: 'Верх трапеций',            side: 'back',  region: 'upper' },
+  BACK:        { id: 'BACK',        label: 'Спина',                    side: 'back',  region: 'upper' },
+  ABS:         { id: 'ABS',         label: 'Мышцы живота',             side: 'front', region: 'core'  },
+  LOWER_BACK:  { id: 'LOWER_BACK',  label: 'Поясница',                 side: 'back',  region: 'core'  },
+  HIP_FLEXORS: { id: 'HIP_FLEXORS', label: 'Сгибатели бедра',          side: 'front', region: 'lower' },
+  QUADRICEPS:  { id: 'QUADRICEPS',  label: 'Квадрицепсы',              side: 'front', region: 'lower' },
+  GLUTES:      { id: 'GLUTES',      label: 'Ягодицы',                  side: 'back',  region: 'lower' },
+  HAMSTRINGS:  { id: 'HAMSTRINGS',  label: 'Задняя поверхность бедра', side: 'back',  region: 'lower' },
+  CALVES:      { id: 'CALVES',      label: 'Икры',                     side: 'back',  region: 'lower' },
+};
+
+// ==================== SCENARIOS ====================
+const SCENARIOS = [
+  {
+    id: 'normal',
+    name: 'Обычная неделя (3 тр.)',
+    periodLabel: '8 – 14 дек',
+    periodSub: 'Прошлая неделя · 3 тренировки · 42 подхода',
+    workoutsCount: 3,
+    distanceNote: 'Бег 6,4 км (1 тренировка) — учтён в итогах недели, вне карты мышц',
+    ungrouped: [
+      { name: 'Своё: прогулка фермера', sets: 3, day: 'Пт', meta: 'Без указанных мышц · 24 кг × 40 м' }
+    ],
+    entries: [
+      { ex: 'Жим штанги лёжа', day: 'Пн', sets: 5, primary: ['CHEST'], assisting: ['SHOULDERS', 'TRICEPS'], meta: '80 кг · 5×8' },
+      { ex: 'Жим гантелей на наклонной', day: 'Пн', sets: 4, primary: ['CHEST'], assisting: ['SHOULDERS', 'TRICEPS'], meta: '30 кг · 4×10' },
+      { ex: 'Тяга верхнего блока', day: 'Ср', sets: 4, primary: ['BACK'], assisting: ['BICEPS', 'FOREARMS'], meta: '65 кг · 4×10' },
+      { ex: 'Тяга гантели в наклоне', day: 'Ср', sets: 4, primary: ['BACK'], assisting: ['BICEPS', 'FOREARMS'], meta: '1/сторону · 28 кг · 4×10' },
+      { ex: 'Приседания со штангой', day: 'Пт', sets: 5, primary: ['QUADRICEPS'], assisting: ['GLUTES', 'LOWER_BACK'], meta: '100 кг · 5×6' },
+      { ex: 'Румынская тяга', day: 'Пт', sets: 4, primary: ['HAMSTRINGS', 'GLUTES'], assisting: ['LOWER_BACK', 'FOREARMS'], meta: '85 кг · 4×8' },
+      { ex: 'Планка', day: 'Пн', sets: 3, primary: ['ABS'], assisting: [], meta: 'Duration · 3×60 с' },
+      { ex: 'Подъём на носки стоя', day: 'Пт', sets: 2, primary: ['CALVES'], assisting: [], meta: 'Низкая нагрузка · 2×15' },
+      { ex: 'Сгибание запястий', day: 'Ср', sets: 1, primary: ['FOREARMS'], assisting: [], meta: 'Низкая нагрузка · 1×15' },
+    ]
+  },
+  {
+    id: 'partial',
+    name: 'Неполная неделя (Пн–Ср, 1 тр.)',
+    periodLabel: '15 – 21 дек',
+    periodSub: 'Текущая неделя (по сегодня) · 1 тренировка · 14 подходов',
+    workoutsCount: 1,
+    distanceNote: null,
+    ungrouped: [],
+    entries: [
+      { ex: 'Жим штанги лёжа', day: 'Пн', sets: 4, primary: ['CHEST'], assisting: ['SHOULDERS', 'TRICEPS'], meta: '82,5 кг · 4×6' },
+      { ex: 'Отжимания от пола', day: 'Пн', sets: 2, primary: ['CHEST'], assisting: ['TRICEPS', 'ABS'], meta: 'Repetitions · 2×20' },
+      { ex: 'Скручивания', day: 'Пн', sets: 2, primary: ['ABS'], assisting: [], meta: 'Repetitions · 2×18' },
+    ]
+  },
+  {
+    id: 'edge',
+    name: 'Вспом. + Без группы + Удалённое',
+    periodLabel: '1 – 7 дек',
+    periodSub: '2 тренировки · 19 подходов',
+    workoutsCount: 2,
+    distanceNote: 'Велотренажёр 12 км — вне карты мышц',
+    ungrouped: [
+      { name: 'Своя разминка с резиной', sets: 4, day: 'Вт', meta: 'Без указанных мышц · удалено из каталога' },
+      { name: 'Прыжки на скакалке', sets: 2, day: 'Чт', meta: 'Без указанных мышц · Duration' }
+    ],
+    entries: [
+      { ex: 'Тяга штанги в наклоне (архив)', day: 'Вт', sets: 4, primary: ['BACK'], assisting: ['BICEPS', 'LOWER_BACK', 'FOREARMS', 'UPPER_TRAPS'], meta: 'Удалено из каталога · снимок сохранён' },
+      { ex: 'Своё: статический вис', day: 'Чт', sets: 3, primary: [], assisting: ['FOREARMS', 'BACK'], meta: 'Только вспомогательные мышцы' },
+    ]
+  },
+  {
+    id: 'empty',
+    name: 'Пустая неделя (0 тр.)',
+    periodLabel: '24 – 30 ноя',
+    periodSub: 'Нет завершённых тренировок за этот период',
+    workoutsCount: 0,
+    distanceNote: null,
+    ungrouped: [],
+    entries: []
+  }
+];
+
+// ==================== AGGREGATION (per #90 rules) ====================
+function computeStats(scenario) {
+  const stats = {};
+  Object.keys(MUSCLES).forEach(k => {
+    stats[k] = { primary: 0, assisting: 0, exercises: [] };
+  });
+  scenario.entries.forEach(e => {
+    const pSet = new Set(e.primary);
+    e.primary.forEach(m => {
+      stats[m].primary += e.sets;
+      stats[m].exercises.push({ name: e.ex, day: e.day, sets: e.sets, role: 'primary', meta: e.meta });
+    });
+    e.assisting.forEach(m => {
+      if (pSet.has(m)) return; // no double counting in same muscle
+      stats[m].assisting += e.sets;
+      stats[m].exercises.push({ name: e.ex, day: e.day, sets: e.sets, role: 'assisting', meta: e.meta });
+    });
+  });
+  let maxPrimary = 0, maxTotal = 0;
+  Object.values(stats).forEach(s => {
+    if (s.primary > maxPrimary) maxPrimary = s.primary;
+    if (s.primary + s.assisting > maxTotal) maxTotal = s.primary + s.assisting;
+  });
+  return { stats, maxPrimary, maxTotal };
+}
+
+// ==================== STATE ====================
+const VARIANTS = [
+  {
+    key: 'AB',
+    name: '3D-модель (Three.js) + рейтинг',
+    notes: [
+      'Интерактивная 3D-модель на Three.js (ориентир под SceneView / Google Filament на Android): можно вращать на 360° и тапать прямо по 3D-мышцам.',
+      'Быстрые кнопки «Спереди» и «Сзади» плавно разворачивают модель.',
+      'Цветовая шкала: Зелёный (1–3 прямых) → Оранжевый (4–7) → Красный (8+); 0 подходов — нейтральная глина, только вспомогательные — синий.',
+      'Ниже — сортированный рейтинг групп с полосами и инлайн-аккордеоном упражнений.'
+    ]
+  },
+  {
+    key: 'A',
+    name: 'Двойной силуэт + Sheet',
+    notes: [
+      'Оба силуэта (Спереди и Сзади) видны сразу рядом — нет лишнего переключения сторон.',
+      'Дискретная шкала по прямым подходам (0 / 1–3 / 4–7 / 8+).',
+      'Тап по мышце открывает нижний лист (bottom sheet) с вкладом упражнений.'
+    ]
+  },
+  {
+    key: 'B',
+    name: 'Фокус-силуэт + рейтинг',
+    notes: [
+      'Один крупный силуэт с переключателем «Спереди / Сзади» + переключатель окраски «Прямые / Все».',
+      'Относительная тепловая шкала от 1 до максимума недели.',
+      'Под силуэтом — сортированный список с двухсегментной полосой и инлайн-аккордеоном.'
+    ]
+  },
+  {
+    key: 'C',
+    name: 'Матрица зон + мини-карта',
+    notes: [
+      'Силуэт сверху служит компактным обзором, а основной фокус — плитки по зонам тела (Верх / Кор / Низ).',
+      'Плитки с 0 подходов выглядят как пустые пунктирные слоты («Нет подходов»).',
+      'Тап по плитке закрепляет сверху карточку вклада упражнений.'
+    ]
+  }
+];
+
+const params = new URLSearchParams(location.search);
+const urlVar = (params.get('variant') || '').toUpperCase();
+let state = {
+  variant: ['AB', 'A', 'B', 'C'].includes(urlVar) ? urlVar : 'AB',
+  scenarioIdx: 0,
+  theme: 'dark',
+  palette: 'muted', // 'muted' | 'amber' | 'ocean' | 'olive'
+  selectedMuscle: null,
+  abFilter: 'all', // 'all' | 'primary' | 'assisting'
+  bSide: 'front',
+  bMode: 'primary', // 'primary' | 'all'
+  bShowZero: false,
+};
+
+function setVariant(v) {
+  state.variant = v;
+  state.selectedMuscle = null;
+  const u = new URL(location.href);
+  u.searchParams.set('variant', v);
+  history.replaceState(null, '', u.toString());
+  render();
+}
+
+// ==================== SILHOUETTE SVG RENDERER ====================
+const PALETTES = {
+  muted: { 1: '#5E8C76', 2: '#B5845E', 3: '#A85858', assist: '#5D7A9C' },
+  amber: { 1: '#6B604C', 2: '#A68253', 3: '#D4A55E', assist: '#5B728A' },
+  ocean: { 1: '#4E6E78', 2: '#5E9AA8', 3: '#8BC4D0', assist: '#6C6F8C' },
+  olive: { 1: '#4F6348', 2: '#769458', 3: '#A4C46A', assist: '#5D7A9C' },
+};
+
+function getLevelColors(level) {
+  const pal = PALETTES[state.palette] || PALETTES.muted;
+  return { fill: pal[level], stroke: pal[level] };
+}
+
+function getZoneStyle(mId, stats, maxVal, mode) {
+  const s = stats[mId];
+  const p = s.primary, a = s.assisting, total = p + a;
+  if (total === 0) {
+    return { fill: 'url(#zeroHatch)', stroke: 'var(--zero-stroke)', dash: '3 2' };
+  }
+  if (mode === 'discrete') {
+    if (p === 0 && a > 0) {
+      return { fill: 'var(--assist-bg)', stroke: 'var(--assist-stroke)', dash: '3 2' };
+    }
+    if (p <= 3) return { ...getLevelColors(1), dash: '' };
+    if (p <= 7) return { ...getLevelColors(2), dash: '' };
+    return { ...getLevelColors(3), dash: '' };
+  }
+  // relative heat (Variant B & C)
+  const val = mode === 'all' ? total : p;
+  if (val === 0 && a > 0) {
+    return { fill: 'var(--assist-bg)', stroke: 'var(--assist-stroke)', dash: '3 2' };
+  }
+  const ratio = maxVal > 0 ? val / maxVal : 0;
+  if (ratio <= 0.34) return { ...getLevelColors(1), dash: '' };
+  if (ratio <= 0.70) return { ...getLevelColors(2), dash: '' };
+  return { ...getLevelColors(3), dash: '' };
+}
+
+function renderSilhouette(side, stats, maxVal, mode, compact = false) {
+  const uid = `${side}_${compact ? 'c' : 'f'}`;
+  const z = (id, pathOrShape, detailLines = '') => {
+    const st = getZoneStyle(id, stats, maxVal, mode);
+    const sel = state.selectedMuscle === id ? 'selected' : '';
+    const s = stats[id];
+    const active = s.primary + s.assisting > 0;
+    const title = `${MUSCLES[id].label}: ${s.primary} осн., ${s.assisting} вспом.`;
+    const fillVal = st.fill === 'url(#zeroHatch)' ? `url(#zeroHatch_${uid})` : st.fill;
+    return `
+      <g class="muscle-zone ${sel}" data-muscle="${id}" fill="${fillVal}" stroke="${st.stroke}" stroke-width="0.75" stroke-linejoin="round" ${st.dash ? `stroke-dasharray="${st.dash}"` : ''}>
+        <title>${title}</title>
+        ${pathOrShape}
+        <g fill="url(#volLight_${uid})" stroke="none" pointer-events="none" opacity="${active ? '0.52' : '0.22'}">${pathOrShape}</g>
+      </g>`;
+  };
+
+  const defs = `
+    <defs>
+      <pattern id="zeroHatch_${uid}" width="4.5" height="4.5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="4.5" height="4.5" fill="var(--zero-fill)"/>
+        <line x1="0" y1="0" x2="0" y2="4.5" stroke="var(--zero-stroke)" stroke-width="0.9"/>
+      </pattern>
+      <linearGradient id="bodyBase_${uid}" x1="15%" y1="0%" x2="85%" y2="0%">
+        <stop offset="0%" stop-color="var(--surface-3)"/>
+        <stop offset="30%" stop-color="var(--surface-2)"/>
+        <stop offset="50%" stop-color="var(--surface-3)"/>
+        <stop offset="70%" stop-color="var(--surface-2)"/>
+        <stop offset="100%" stop-color="var(--surface-3)"/>
+      </linearGradient>
+      <radialGradient id="volLight_${uid}" cx="32%" cy="22%" r="72%">
+        <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.62"/>
+        <stop offset="48%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.62"/>
+      </radialGradient>
+      <filter id="bodyShadow_${uid}" x="-10%" y="-4%" width="120%" height="110%">
+        <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#000000" flood-opacity="0.38"/>
+      </filter>
+    </defs>`;
+
+  // Classic lean textbook anatomical silhouette (200 x 440 viewBox, ~8-head ratio)
+  const baseBody = `
+    <g filter="url(#bodyShadow_${uid})">
+      <path d="M100 12
+        C109 12 115 20 114 33 C113 43 109 50 106 54
+        L107 66 C113 68 123 71 133 76 C141 80 146 89 148 102
+        L154 148 L161 196 C163 205 166 214 164 222 C162 228 158 227 156 220
+        L153 208 L145 160 L138 118 L134 110
+        L131 144 C129 162 126 174 127 190
+        C131 214 131 248 125 292 L121 322
+        C124 344 123 372 118 400 L122 417 C123 423 118 426 112 425 L106 420 L106 402
+        C104 376 103 348 105 322 L103 284 L101 224 L100 218 L99 224 L97 284 L95 322
+        C97 348 96 376 94 402 L94 420 L88 425 C82 426 77 423 78 417 L82 400
+        C77 372 76 344 79 322 L75 292 C69 248 69 214 73 190
+        C74 174 71 162 69 144 L66 110 L62 118 L55 160 L47 208
+        L44 220 C42 227 38 228 36 222 C34 214 37 205 39 196
+        L46 148 L52 102 C54 89 59 80 67 76 C77 71 87 68 93 66
+        L94 54 C91 50 87 43 86 33 C85 20 91 12 100 12 Z"
+        fill="url(#bodyBase_${uid})" stroke="var(--body-outline)" stroke-width="1.15" stroke-linejoin="round"/>
+      ${side === 'front' ? `
+        <path d="M78 78 Q100 84 122 78 M100 82 L100 202 M79 318 Q86 313 93 318 M107 318 Q114 313 121 318"
+              fill="none" stroke="var(--body-outline)" stroke-width="0.75" opacity="0.45"/>
+      ` : `
+        <path d="M100 66 L100 194 M79 322 Q86 325 93 322 M107 322 Q114 325 121 322"
+              fill="none" stroke="var(--body-outline)" stroke-width="0.75" opacity="0.45"/>
+      `}
+    </g>`;
+
+  let zones = '';
+  if (side === 'front') {
+    zones = `
+      <!-- SHOULDERS -->
+      ${z('SHOULDERS', `
+        <path d="M71 78 C60 82 54 91 53 105 C56 112 62 114 68 109 C71 100 72 89 71 78 Z"/>
+        <path d="M129 78 C140 82 146 91 147 105 C144 112 138 114 132 109 C129 100 128 89 129 78 Z"/>
+      `)}
+      <!-- CHEST -->
+      ${z('CHEST', `
+        <path d="M73 81 C83 79 93 81 99 86 L99 118 C89 121 76 118 70 110 C68 100 70 89 73 81 Z"/>
+        <path d="M127 81 C117 79 107 81 101 86 L101 118 C111 121 124 118 130 110 C132 100 130 89 127 81 Z"/>
+      `)}
+      <!-- BICEPS -->
+      ${z('BICEPS', `
+        <path d="M54 110 C59 113 64 112 66 117 C65 132 61 146 56 155 C51 153 49 145 50 133 C51 123 52 115 54 110 Z"/>
+        <path d="M146 110 C141 113 136 112 134 117 C135 132 139 146 144 155 C149 153 151 145 150 133 C149 123 148 115 146 110 Z"/>
+      `)}
+      <!-- FOREARMS -->
+      ${z('FOREARMS', `
+        <path d="M49 156 C53 156 57 159 57 165 L50 202 C47 204 43 203 41 198 L44 170 Z"/>
+        <path d="M151 156 C147 156 143 159 143 165 L150 202 C153 204 157 203 159 198 L156 170 Z"/>
+      `)}
+      <!-- ABS -->
+      ${z('ABS', `
+        <path d="M87 122 L98 122 L98 138 L88 138 Z M102 122 L113 122 L112 138 L102 138 Z
+                 M88 141 L98 141 L98 158 L89 158 Z M102 141 L112 141 L111 158 L102 158 Z
+                 M89 161 L98 161 L98 178 L90 178 Z M102 161 L111 161 L110 178 L102 178 Z
+                 M91 181 L98 181 L98 202 L93 195 Z M102 181 L109 181 L107 195 L102 202 Z
+                 M73 126 C79 125 83 127 86 132 L87 176 C81 174 76 168 74 158 Z
+                 M127 126 C121 125 117 127 114 132 L113 176 C119 174 124 168 126 158 Z"/>
+      `)}
+      <!-- HIP FLEXORS -->
+      ${z('HIP_FLEXORS', `
+        <path d="M74 180 C81 185 88 192 94 203 L89 214 C81 209 75 201 72 190 Z"/>
+        <path d="M126 180 C119 185 112 192 106 203 L111 214 C119 209 125 201 128 190 Z"/>
+      `)}
+      <!-- QUADRICEPS -->
+      ${z('QUADRICEPS', `
+        <path d="M72 202 C80 210 89 218 96 224 C97 256 95 288 91 312 C85 315 79 312 75 299 C70 268 69 232 72 202 Z"/>
+        <path d="M128 202 C120 210 111 218 104 224 C103 256 105 288 109 312 C115 315 121 312 125 299 C130 268 131 232 128 202 Z"/>
+      `)}
+    `;
+  } else {
+    zones = `
+      <!-- UPPER TRAPS -->
+      ${z('UPPER_TRAPS', `
+        <path d="M93 62 L107 62 L123 76 C116 84 108 92 100 98 C92 92 84 84 77 76 Z"/>
+      `)}
+      <!-- SHOULDERS -->
+      ${z('SHOULDERS', `
+        <path d="M73 78 C61 82 54 91 54 105 C57 112 63 114 69 109 C72 100 74 89 73 78 Z"/>
+        <path d="M127 78 C139 82 146 91 146 105 C143 112 137 114 131 109 C128 100 126 89 127 78 Z"/>
+      `)}
+      <!-- BACK -->
+      ${z('BACK', `
+        <path d="M75 87 C84 92 92 98 99 103 L99 156 C88 154 77 146 72 132 C70 117 71 100 75 87 Z"/>
+        <path d="M125 87 C116 92 108 98 101 103 L101 156 C112 154 123 146 128 132 C130 117 129 100 125 87 Z"/>
+      `)}
+      <!-- TRICEPS -->
+      ${z('TRICEPS', `
+        <path d="M54 110 C59 113 65 112 67 118 C66 133 61 147 56 155 C50 153 48 144 49 132 C50 122 52 115 54 110 Z"/>
+        <path d="M146 110 C141 113 135 112 133 118 C134 133 139 147 144 155 C150 153 152 144 151 132 C150 122 148 115 146 110 Z"/>
+      `)}
+      <!-- FOREARMS -->
+      ${z('FOREARMS', `
+        <path d="M49 156 C53 156 57 159 57 165 L50 202 C47 204 43 203 41 198 L44 170 Z"/>
+        <path d="M151 156 C147 156 143 159 143 165 L150 202 C153 204 157 203 159 198 L156 170 Z"/>
+      `)}
+      <!-- LOWER BACK -->
+      ${z('LOWER_BACK', `
+        <path d="M80 156 C87 159 94 160 99 160 L99 188 C91 187 83 185 77 180 Z"/>
+        <path d="M120 156 C113 159 106 160 101 160 L101 188 C109 187 117 185 123 180 Z"/>
+      `)}
+      <!-- GLUTES -->
+      ${z('GLUTES', `
+        <path d="M74 188 C82 186 92 188 99 195 L99 232 C88 235 76 232 71 220 C69 209 71 196 74 188 Z"/>
+        <path d="M126 188 C118 186 108 188 101 195 L101 232 C112 235 124 232 129 220 C131 209 129 196 126 188 Z"/>
+      `)}
+      <!-- HAMSTRINGS -->
+      ${z('HAMSTRINGS', `
+        <path d="M72 229 C80 236 89 237 97 235 C97 264 95 292 91 314 C84 316 78 313 75 300 C71 276 70 250 72 229 Z"/>
+        <path d="M128 229 C120 236 111 237 103 235 C103 264 105 292 109 314 C116 316 122 313 125 300 C129 276 130 250 128 229 Z"/>
+      `)}
+      <!-- CALVES -->
+      ${z('CALVES', `
+        <path d="M80 330 C85 325 91 326 94 333 C96 350 95 372 91 392 C88 394 84 394 82 389 C77 370 77 348 80 330 Z"/>
+        <path d="M120 330 C115 325 109 326 106 333 C104 350 105 372 109 392 C112 394 116 394 118 389 C123 370 123 348 120 330 Z"/>
+      `)}
+    `;
+  }
+
+  const maxH = compact ? '185px' : '310px';
+  return `<svg class="muscle-svg" style="max-height:${maxH}" viewBox="0 0 200 440">${defs}${baseBody}${zones}</svg>`;
+}
+
+// ==================== SHARED HEADER / PERIOD / FOOTNOTES ====================
+function renderPeriodBar(sc) {
+  return `
+    <div class="period-bar">
+      <button class="period-btn" id="prevWeek" ${state.scenarioIdx >= SCENARIOS.length - 1 ? 'disabled' : ''}>‹</button>
+      <div class="period-label">
+        <div class="period-dates">${sc.periodLabel}</div>
+        <div class="period-sub">${sc.periodSub}</div>
+      </div>
+      <button class="period-btn" id="nextWeek" ${state.scenarioIdx <= 0 ? 'disabled' : ''}>›</button>
+    </div>`;
+}
+
+function renderFootnotes(sc) {
+  let html = '';
+  if (sc.ungrouped.length > 0) {
+    const sum = sc.ungrouped.reduce((a, b) => a + b.sets, 0);
+    html += `
+      <div class="footnote-card">
+        <div>
+          <div style="font-weight:600">Без группы мышц</div>
+          <div style="font-size:11px;color:var(--muted)">${sc.ungrouped.map(u => `${u.name} (${u.sets})`).join(' · ')}</div>
+        </div>
+        <span class="pill">${sum} подх.</span>
+      </div>`;
+  }
+  if (sc.distanceNote) {
+    html += `<div class="footnote-muted">ℹ ${sc.distanceNote}</div>`;
+  }
+  return html;
+}
+
+function renderEmpty(sc) {
+  return `
+    <div class="empty-box">
+      <div style="font-size:28px;opacity:0.6">○</div>
+      <div class="empty-title">Нет тренировок за ${sc.periodLabel}</div>
+      <div class="empty-sub">Когда вы завершите хотя бы одну тренировку с записанными подходами, карта покажет распределение по группам мышц.</div>
+    </div>`;
+}
+
+// ==================== VARIANT AB: 3D MODEL + REDESIGNED MUSCLE BREAKDOWN ====================
+function renderVariantAB(sc, agg) {
+  if (sc.workoutsCount === 0) return renderPeriodBar(sc) + renderEmpty(sc);
+  const pal = PALETTES[state.palette] || PALETTES.muted;
+  const active = [];
+  Object.values(MUSCLES).forEach(m => {
+    const s = agg.stats[m.id];
+    if (s.primary + s.assisting > 0) active.push({ m, s });
+  });
+  active.sort((x, y) => (y.s.primary - x.s.primary) || (y.s.assisting - x.s.assisting));
+
+  const filtered = active.filter(({ s }) => {
+    if (state.abFilter === 'primary') return s.primary > 0;
+    if (state.abFilter === 'assisting') return s.assisting > 0;
+    return true;
+  });
+
+  const rowsHtml = filtered.map(({ m, s }) => {
+    const sel = state.selectedMuscle === m.id;
+    const accentColor = s.primary === 0 ? pal.assist : (s.primary <= 3 ? pal[1] : s.primary <= 7 ? pal[2] : pal[3]);
+    const days = [...new Set(s.exercises.map(e => e.day))].join(', ');
+    const exCount = s.exercises.length;
+    const exWord = exCount === 1 ? '1 упр.' : `${exCount} упр.`;
+
+    const exHtml = sel ? `
+      <div class="m-ex-list">
+        ${s.exercises.map(e => `
+          <div class="m-ex-row">
+            <div class="m-ex-left">
+              <span class="m-ex-dot" style="background:${e.role === 'primary' ? accentColor : pal.assist}"></span>
+              <span class="m-ex-day">${e.day}</span>
+              <span class="m-ex-title">${e.name}</span>
+            </div>
+            <span class="m-ex-right" style="color:${e.role === 'primary' ? accentColor : pal.assist}">
+              ${e.sets} ${e.role === 'primary' ? 'осн.' : 'всп.'}
+            </span>
+          </div>`).join('')}
+      </div>` : '';
+
+    return `
+      <div class="m-row ${sel ? 'selected' : ''}" data-muscle="${m.id}">
+        <div class="m-row-main">
+          <span class="m-accent" style="background:${accentColor}"></span>
+          <div class="m-info">
+            <div class="m-name-line">
+              <span class="m-name">${m.label}</span>
+            </div>
+            <div class="m-sub">
+              <span>${exWord}</span>
+              <span>·</span>
+              <span>${days}</span>
+            </div>
+          </div>
+          <div class="m-metrics">
+            ${s.primary > 0 ? `<span class="m-big-num" style="color:${accentColor}">${s.primary}</span><span class="m-unit">осн.</span>` : ''}
+            ${s.assisting > 0 ? `<span class="m-assist-tag" style="color:${pal.assist}">+${s.assisting} всп.</span>` : ''}
+            <span class="m-chev">▾</span>
+          </div>
+        </div>
+        ${exHtml}
+      </div>`;
+  }).join('');
+
+  return `
+    ${renderPeriodBar(sc)}
+    <div class="card" style="padding:8px 10px 12px">
+      <div class="viewport-3d ${threeState.fullscreen ? 'fullscreen' : ''}" id="threeHost">
+        <div class="vp-overlay-top">
+          <div class="vp-seg">
+            <button id="snapFront">Спереди</button>
+            <button id="snapBack">Сзади</button>
+          </div>
+          <button class="vp-icon-btn" id="toggleFs" title="${threeState.fullscreen ? 'Свернуть' : 'На весь экран'}">
+            ${threeState.fullscreen ? '✕' : '⤢'}
+          </button>
+        </div>
+        <div class="vp-zoom-bar">
+          <button id="zoomIn" title="Приблизить">＋</button>
+          <button id="zoomOut" title="Отдалить">－</button>
+          <button id="zoomReset" title="Сбросить вид">⟲</button>
+        </div>
+        <div class="vp-hint" id="vpHint">Вращение · Зум · Тап на мышцу</div>
+      </div>
+      <div class="legend-row">
+        <span class="legend-item"><span class="swatch zero"></span>0</span>
+        <span class="legend-item"><span class="swatch" style="background:${getLevelColors(1).fill}"></span>1–3</span>
+        <span class="legend-item"><span class="swatch" style="background:${getLevelColors(2).fill}"></span>4–7</span>
+        <span class="legend-item"><span class="swatch" style="background:${getLevelColors(3).fill}"></span>8+</span>
+        <span class="legend-item"><span class="swatch assist" style="border-color:${pal.assist}"></span>Только вспом.</span>
+      </div>
+    </div>
+    <div class="m-section-head">
+      <span class="m-section-title">Мышцы · ${active.length} из 14</span>
+      <div class="m-filter-pills">
+        <button data-abfilter="all" class="${state.abFilter === 'all' ? 'active' : ''}">Все</button>
+        <button data-abfilter="primary" class="${state.abFilter === 'primary' ? 'active' : ''}">Прямые</button>
+        <button data-abfilter="assisting" class="${state.abFilter === 'assisting' ? 'active' : ''}">Вспом.</button>
+      </div>
+    </div>
+    <div class="m-list-card">
+      ${rowsHtml || `<div style="padding:14px;font-size:12px;color:var(--muted);text-align:center">Нет групп по выбранному фильтру</div>`}
+    </div>
+    ${renderFootnotes(sc)}
+  `;
+}
+
+// ==================== VARIANT A: SIDE-BY-SIDE + DISCRETE + SHEET ====================
+function renderVariantA(sc, agg) {
+  if (sc.workoutsCount === 0) return renderPeriodBar(sc) + renderEmpty(sc);
+  return `
+    ${renderPeriodBar(sc)}
+    <div class="card">
+      <div class="card-title">
+        <span>Прямые подходы за неделю</span>
+        <span>Тап на мышцу</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center">
+        <div>
+          ${renderSilhouette('front', agg.stats, agg.maxPrimary, 'discrete')}
+          <div style="font-size:11px;color:var(--muted);margin-top:4px">Спереди</div>
+        </div>
+        <div>
+          ${renderSilhouette('back', agg.stats, agg.maxPrimary, 'discrete')}
+          <div style="font-size:11px;color:var(--muted);margin-top:4px">Сзади</div>
+        </div>
+      </div>
+      <div class="legend-row">
+        <span class="legend-item"><span class="swatch zero"></span>0 (нет работы)</span>
+        <span class="legend-item"><span class="swatch" style="background:${getLevelColors(1).fill};border:1px solid ${getLevelColors(1).stroke}"></span>1–3</span>
+        <span class="legend-item"><span class="swatch" style="background:${getLevelColors(2).fill}"></span>4–7</span>
+        <span class="legend-item"><span class="swatch" style="background:${getLevelColors(3).fill}"></span>8+</span>
+        <span class="legend-item"><span class="swatch assist"></span>Только вспом.</span>
+      </div>
+    </div>
+    ${renderFootnotes(sc)}
+  `;
+}
+
+function renderSheetA(agg) {
+  if (state.variant !== 'A' || !state.selectedMuscle) return '';
+  const m = MUSCLES[state.selectedMuscle];
+  const s = agg.stats[m.id];
+  const exHtml = s.exercises.length === 0
+    ? `<div style="font-size:12.5px;color:var(--muted);padding:10px 0">За выбранную неделю на эту группу не было ни прямых, ни вспомогательных подходов.</div>`
+    : s.exercises.map(e => `
+        <div class="ex-item">
+          <div class="ex-top">
+            <span class="ex-name">${e.name}</span>
+            <span class="ex-sets">${e.sets} подх.</span>
+          </div>
+          <div class="ex-meta">
+            <span class="pill ${e.role === 'primary' ? 'lime' : 'assist'}">${e.role === 'primary' ? 'Основная' : 'Вспомогательная'}</span>
+            <span>${e.day}</span>
+            <span>${e.meta}</span>
+          </div>
+        </div>`).join('');
+
+  return `
+    <div class="sheet-backdrop" id="sheetBackdrop">
+      <div class="sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <div>
+            <div class="d" style="font-size:20px">${m.label}</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px">
+              Прямых: <strong style="color:var(--fg)">${s.primary}</strong> · Вспомогательных: <strong style="color:var(--fg)">${s.assisting}</strong>
+            </div>
+          </div>
+          <button class="sheet-close" id="closeSheet">✕</button>
+        </div>
+        ${exHtml}
+      </div>
+    </div>`;
+}
+
+// ==================== VARIANT B: FOCUS SILHOUETTE + RANKED LIST ====================
+function renderVariantB(sc, agg) {
+  if (sc.workoutsCount === 0) return renderPeriodBar(sc) + renderEmpty(sc);
+  const maxVal = state.bMode === 'all' ? agg.maxTotal : agg.maxPrimary;
+  const active = [], zero = [];
+  Object.values(MUSCLES).forEach(m => {
+    const s = agg.stats[m.id];
+    if (s.primary + s.assisting > 0) active.push({ m, s });
+    else zero.push({ m, s });
+  });
+  active.sort((x, y) => (y.s.primary - x.s.primary) || (y.s.assisting - x.s.assisting));
+
+  const maxBar = Math.max(1, ...active.map(x => x.s.primary + x.s.assisting));
+
+  const rowsHtml = active.map(({ m, s }) => {
+    const sel = state.selectedMuscle === m.id;
+    const pPct = (s.primary / maxBar) * 100;
+    const aPct = (s.assisting / maxBar) * 100;
+    const exHtml = sel ? `
+      <div class="accordion-body">
+        ${s.exercises.map(e => `
+          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;gap:8px">
+            <span>${e.name} <span style="color:var(--muted)">(${e.day})</span></span>
+            <span style="white-space:nowrap;font-weight:600;color:${e.role === 'primary' ? 'var(--lime)' : 'var(--assist)'}">${e.sets} ${e.role === 'primary' ? 'осн.' : 'всп.'}</span>
+          </div>`).join('')}
+      </div>` : '';
+    return `
+      <div class="rank-row ${sel ? 'selected' : ''}" data-muscle="${m.id}">
+        <div class="rank-top">
+          <span class="rank-name">${m.label}</span>
+          <span class="rank-nums">${s.primary} осн.${s.assisting ? ` + ${s.assisting} всп.` : ''}</span>
+        </div>
+        <div class="dual-bar">
+          ${s.primary ? `<div class="bar-p" style="width:${pPct}%"></div>` : ''}
+          ${s.assisting ? `<div class="bar-a" style="width:${aPct}%"></div>` : ''}
+        </div>
+        ${exHtml}
+      </div>`;
+  }).join('');
+
+  return `
+    ${renderPeriodBar(sc)}
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:10px;flex-wrap:wrap">
+        <div class="seg-phone">
+          <button data-bside="front" class="${state.bSide === 'front' ? 'active' : ''}">Спереди</button>
+          <button data-bside="back" class="${state.bSide === 'back' ? 'active' : ''}">Сзади</button>
+        </div>
+        <div class="seg-phone">
+          <button data-bmode="primary" class="${state.bMode === 'primary' ? 'active' : ''}">Прямые</button>
+          <button data-bmode="all" class="${state.bMode === 'all' ? 'active' : ''}">Все</button>
+        </div>
+      </div>
+      ${renderSilhouette(state.bSide, agg.stats, maxVal, state.bMode)}
+      <div class="legend-row" style="justify-content:space-between">
+        <span class="legend-item"><span class="swatch zero"></span>0 подх.</span>
+        <span class="legend-item">Шкала недели: 1 … ${maxVal || 1} подх.</span>
+      </div>
+    </div>
+    <div class="card-title" style="padding:0 4px">
+      <span>Задействовано групп: ${active.length} из 14</span>
+      <span>Тап для упражнений</span>
+    </div>
+    ${rowsHtml}
+    ${zero.length ? `
+      <div class="footnote-card" id="toggleZero" style="cursor:pointer">
+        <span style="color:var(--muted)">Не работали на этой неделе (${zero.length})</span>
+        <span style="color:var(--muted)">${state.bShowZero ? '▲' : '▼'}</span>
+      </div>
+      ${state.bShowZero ? `<div class="card" style="padding:10px 12px;font-size:12px;color:var(--muted)">${zero.map(z => z.m.label).join(' · ')}</div>` : ''}
+    ` : ''}
+    ${renderFootnotes(sc)}
+  `;
+}
+
+// ==================== VARIANT C: REGION MATRIX + MINI SILHOUETTE ====================
+function renderVariantC(sc, agg) {
+  if (sc.workoutsCount === 0) return renderPeriodBar(sc) + renderEmpty(sc);
+
+  let pinnedHtml = '';
+  if (state.selectedMuscle) {
+    const m = MUSCLES[state.selectedMuscle];
+    const s = agg.stats[m.id];
+    pinnedHtml = `
+      <div class="card" style="border:1px solid var(--lime)">
+        <div class="card-title">
+          <span style="color:var(--fg)">${m.label} · ${s.primary} осн. / ${s.assisting} всп.</span>
+          <span id="clearC" style="cursor:pointer;color:var(--lime)">Скрыть</span>
+        </div>
+        ${s.exercises.length === 0
+          ? `<div style="font-size:12px;color:var(--muted)">В выбранную неделю подходов не было.</div>`
+          : s.exercises.map(e => `
+              <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;gap:8px">
+                <span><strong>${e.day}</strong> · ${e.name}</span>
+                <span style="color:${e.role === 'primary' ? 'var(--lime)' : 'var(--assist)'};font-weight:600">${e.sets} ${e.role === 'primary' ? 'осн.' : 'всп.'}</span>
+              </div>`).join('')}
+      </div>`;
+  }
+
+  const regions = [
+    { key: 'upper', title: 'Верх тела' },
+    { key: 'core',  title: 'Кор' },
+    { key: 'lower', title: 'Низ тела' },
+  ];
+
+  const regionsHtml = regions.map(r => {
+    const list = Object.values(MUSCLES).filter(m => m.region === r.key);
+    return `
+      <div class="card">
+        <div class="card-title"><span>${r.title}</span></div>
+        <div class="region-grid">
+          ${list.map(m => {
+            const s = agg.stats[m.id];
+            const isZero = s.primary + s.assisting === 0;
+            const sel = state.selectedMuscle === m.id ? 'selected' : '';
+            const pDots = Math.min(4, Math.ceil(s.primary / 2));
+            const aDots = s.primary === 0 && s.assisting > 0 ? Math.min(3, Math.ceil(s.assisting / 2)) : 0;
+            const dots = isZero ? '' : `<span class="dots">${Array.from({ length: 4 }, (_, i) => {
+              if (i < pDots) return '<span class="dot on"></span>';
+              if (i < aDots) return '<span class="dot assist"></span>';
+              return '<span class="dot"></span>';
+            }).join('')}</span>`;
+            return `
+              <div class="tile ${isZero ? 'zero' : ''} ${sel}" data-muscle="${m.id}">
+                <div class="tile-name">${m.label}</div>
+                <div class="tile-nums">
+                  ${isZero ? '<span>Нет подходов</span>' : `${dots}<span>${s.primary}${s.assisting ? `+${s.assisting}` : ''}</span>`}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+  }).join('');
+
+  return `
+    ${renderPeriodBar(sc)}
+    <div class="card" style="padding:10px 14px">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center">
+        ${renderSilhouette('front', agg.stats, agg.maxPrimary, 'discrete', true)}
+        ${renderSilhouette('back', agg.stats, agg.maxPrimary, 'discrete', true)}
+      </div>
+    </div>
+    ${pinnedHtml}
+    ${regionsHtml}
+    ${renderFootnotes(sc)}
+  `;
+}
+
+// ==================== RENDER ALL ====================
+function render() {
+  const sc = SCENARIOS[state.scenarioIdx];
+  const agg = computeStats(sc);
+  const phone = document.getElementById('phone');
+  phone.className = `phone ${state.theme}`;
+
+  const screen = document.getElementById('screen');
+  if (state.variant === 'AB') screen.innerHTML = renderVariantAB(sc, agg);
+  if (state.variant === 'A') screen.innerHTML = renderVariantA(sc, agg);
+  if (state.variant === 'B') screen.innerHTML = renderVariantB(sc, agg);
+  if (state.variant === 'C') screen.innerHTML = renderVariantC(sc, agg);
+
+  if (state.variant === 'AB' && sc.workoutsCount > 0) {
+    mountThreeScene(agg);
+  }
+
+  document.getElementById('sheetRoot').innerHTML = renderSheetA(agg);
+
+  // Wire screen events
+  const prevW = document.getElementById('prevWeek');
+  const nextW = document.getElementById('nextWeek');
+  if (prevW) prevW.onclick = () => { if (state.scenarioIdx < SCENARIOS.length - 1) { state.scenarioIdx++; state.selectedMuscle = null; render(); } };
+  if (nextW) nextW.onclick = () => { if (state.scenarioIdx > 0) { state.scenarioIdx--; state.selectedMuscle = null; render(); } };
+
+  screen.querySelectorAll('[data-muscle]').forEach(el => {
+    el.onclick = () => {
+      const m = el.getAttribute('data-muscle');
+      state.selectedMuscle = state.selectedMuscle === m ? null : m;
+      if (state.selectedMuscle && state.variant === 'AB') {
+        const side = MUSCLES[state.selectedMuscle].side;
+        if (side === 'front') threeState.targetRotY = 0;
+        if (side === 'back') threeState.targetRotY = Math.PI;
+      }
+      render();
+    };
+  });
+  screen.querySelectorAll('[data-abfilter]').forEach(b => {
+    b.onclick = () => { state.abFilter = b.getAttribute('data-abfilter'); render(); };
+  });
+  screen.querySelectorAll('[data-bside]').forEach(b => {
+    b.onclick = () => { state.bSide = b.getAttribute('data-bside'); render(); };
+  });
+  screen.querySelectorAll('[data-bmode]').forEach(b => {
+    b.onclick = () => { state.bMode = b.getAttribute('data-bmode'); render(); };
+  });
+  const tz = document.getElementById('toggleZero');
+  if (tz) tz.onclick = () => { state.bShowZero = !state.bShowZero; render(); };
+  const clearC = document.getElementById('clearC');
+  if (clearC) clearC.onclick = () => { state.selectedMuscle = null; render(); };
+
+  const closeSheet = document.getElementById('closeSheet');
+  const backdrop = document.getElementById('sheetBackdrop');
+  if (closeSheet) closeSheet.onclick = () => { state.selectedMuscle = null; render(); };
+  if (backdrop) backdrop.onclick = (e) => { if (e.target === backdrop) { state.selectedMuscle = null; render(); } };
+
+  // Host Inspector
+  const sWrap = document.getElementById('scenarioBtns');
+  sWrap.innerHTML = SCENARIOS.map((s, idx) =>
+    `<button class="cbtn ${idx === state.scenarioIdx ? 'active' : ''}" data-sidx="${idx}">${s.name}</button>`
+  ).join('');
+  sWrap.querySelectorAll('button').forEach(b => {
+    b.onclick = () => { state.scenarioIdx = Number(b.getAttribute('data-sidx')); state.selectedMuscle = null; render(); };
+  });
+
+  const vObj = VARIANTS.find(x => x.key === state.variant);
+  document.getElementById('variantNotes').innerHTML = vObj.notes.map(n => `<li>${n}</li>`).join('');
+  document.getElementById('variantLabel').innerHTML = `<span class="v-key">${vObj.key}</span> (${vObj.name})`;
+
+  const selM = state.selectedMuscle ? `${MUSCLES[state.selectedMuscle].label} (${agg.stats[state.selectedMuscle].primary} осн. / ${agg.stats[state.selectedMuscle].assisting} всп.)` : 'не выбрана';
+  document.getElementById('stateDump').innerHTML = `
+    <div class="state-k">Вариант</div><div class="state-v">${vObj.key} — ${vObj.name}</div>
+    <div class="state-k">Сценарий</div><div class="state-v">${sc.id} (${sc.periodLabel})</div>
+    <div class="state-k">Выбранная мышца</div><div class="state-v">${selM}</div>
+    <div class="state-k">Макс. прямых</div><div class="state-v">${agg.maxPrimary} подх.</div>
+    <div class="state-k">Тема</div><div class="state-v">${state.theme}</div>
+  `;
+}
+
+// ==================== THREE.JS 3D ANATOMICAL MANNEQUIN (GLB) ====================
+let threeState = { rotY: 0.28, targetRotY: 0.28, camZ: 3.15, targetCamZ: 3.15, camY: 0.02, targetCamY: 0.02, fullscreen: false, animId: null, renderer: null, cachedScene: null };
+
+function get3DColorHex(mId, stats) {
+  const s = stats[mId];
+  const p = s.primary, a = s.assisting;
+  if (p + a === 0) return state.theme === 'dark' ? 0x353c35 : 0xcbd2c7;
+  const pal = PALETTES[state.palette] || PALETTES.muted;
+  const toHex = (str) => parseInt(str.slice(1), 16);
+  if (p === 0 && a > 0) return toHex(pal.assist);
+  if (p <= 3) return toHex(pal[1]);
+  if (p <= 7) return toHex(pal[2]);
+  return toHex(pal[3]);
+}
+
+function applyMuscleColorsToGltf(root, agg) {
+  const clickables = [];
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const name = obj.name;
+    if (MUSCLES[name]) {
+      const isSel = state.selectedMuscle === name;
+      const hex = get3DColorHex(name, agg.stats);
+      obj.material = new THREE.MeshStandardMaterial({
+        color: hex,
+        roughness: 0.68,
+        metalness: 0.03,
+        emissive: isSel ? 0xffffff : 0x000000,
+        emissiveIntensity: isSel ? 0.22 : 0.0,
+      });
+      obj.userData.muscleId = name;
+      clickables.push(obj);
+    } else {
+      obj.material = new THREE.MeshStandardMaterial({
+        color: state.theme === 'dark' ? 0x2a312a : 0xd0d7cc,
+        roughness: 0.68,
+        metalness: 0.05,
+      });
+    }
+  });
+  return clickables;
+}
+
+function parseFittyGlbToGroup(b64) {
+  const binStr = atob(b64);
+  const u8 = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) u8[i] = binStr.charCodeAt(i);
+  const dv = new DataView(u8.buffer);
+  const jlen = dv.getUint32(12, true);
+  const gltf = JSON.parse(new TextDecoder('utf-8').decode(u8.subarray(20, 20 + jlen)));
+  const binStart = 20 + jlen + 8;
+
+  const getSlice = (accIdx) => {
+    const acc = gltf.accessors[accIdx];
+    const bv = gltf.bufferViews[acc.bufferView];
+    const off = binStart + (bv.byteOffset || 0) + (acc.byteOffset || 0);
+    if (acc.componentType === 5126) return new Float32Array(u8.buffer, off, acc.count * (acc.type === 'VEC3' ? 3 : 1));
+    if (acc.componentType === 5123) return new Uint16Array(u8.buffer, off, acc.count);
+    return new Uint32Array(u8.buffer, off, acc.count);
+  };
+
+  const root = new THREE.Group();
+  gltf.meshes.forEach((m) => {
+    const p = m.primitives[0];
+    const posArr = getSlice(p.attributes.POSITION);
+    const normArr = p.attributes.NORMAL != null ? getSlice(p.attributes.NORMAL) : null;
+    const idxArr = p.indices != null ? getSlice(p.indices) : null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+    if (normArr) geo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+    else geo.computeVertexNormals();
+    if (idxArr) geo.setIndex(new THREE.BufferAttribute(idxArr, 1));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x888888 }));
+    mesh.name = m.name;
+    root.add(mesh);
+  });
+  return root;
+}
+
+function mountThreeScene(agg) {
+  const host = document.getElementById('threeHost');
+  const hint = document.getElementById('vpHint');
+  if (!host) return;
+  if (typeof THREE === 'undefined') {
+    if (hint) hint.textContent = 'Ошибка: Three.js не загрузился (нужен интернет)';
+    return;
+  }
+  if (!window.FITTY_BODY_GLB_B64) {
+    if (hint) hint.textContent = 'Ошибка: не найден fitty-body-14-muscles.js';
+    return;
+  }
+  if (threeState.animId) cancelAnimationFrame(threeState.animId);
+  if (threeState.renderer) threeState.renderer.dispose();
+
+  const w = host.clientWidth || 334;
+  const h = host.clientHeight || 460;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(32, w / h, 0.1, 100);
+  camera.position.set(0, threeState.camY, threeState.camZ);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setSize(w, h);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  host.insertBefore(renderer.domElement, host.firstChild);
+  threeState.renderer = renderer;
+
+  // Studio 3-point lighting
+  scene.add(new THREE.AmbientLight(0xffffff, 0.58));
+  const key = new THREE.DirectionalLight(0xfffdf5, 1.1);
+  key.position.set(2.5, 4, 3.5);
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0xc5fa55, 0.35);
+  rim.position.set(-3, 2, -3);
+  scene.add(rim);
+  const fill = new THREE.DirectionalLight(0x9ec5fe, 0.38);
+  fill.position.set(-2.5, -1, 2);
+  scene.add(fill);
+
+  const bodyGroup = new THREE.Group();
+  scene.add(bodyGroup);
+  if (!threeState.cachedScene) {
+    threeState.cachedScene = parseFittyGlbToGroup(window.FITTY_BODY_GLB_B64);
+  }
+  const clone = threeState.cachedScene.clone(true);
+  const clickables = applyMuscleColorsToGltf(clone, agg);
+  bodyGroup.add(clone);
+
+  bodyGroup.rotation.y = threeState.rotY;
+
+  // Pointer drag (rotate + vertical pan when zoomed) + wheel zoom + raycast click
+  let dragging = false, moved = false, startX = 0, startY = 0;
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+
+  renderer.domElement.onpointerdown = (e) => {
+    dragging = true; moved = false; startX = e.clientX; startY = e.clientY;
+    renderer.domElement.setPointerCapture(e.pointerId);
+  };
+  renderer.domElement.onpointermove = (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+    startX = e.clientX; startY = e.clientY;
+    threeState.targetRotY += dx * 0.012;
+    threeState.targetCamY = Math.max(-0.75, Math.min(0.75, threeState.targetCamY + dy * 0.0025));
+  };
+  renderer.domElement.onwheel = (e) => {
+    e.preventDefault();
+    threeState.targetCamZ = Math.max(1.35, Math.min(4.6, threeState.targetCamZ + e.deltaY * 0.0025));
+  };
+  renderer.domElement.onpointerup = (e) => {
+    dragging = false;
+    if (!moved && clickables.length > 0) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(clickables, false);
+      if (hits.length > 0) {
+        const mId = hits[0].object.userData.muscleId;
+        state.selectedMuscle = state.selectedMuscle === mId ? null : mId;
+        if (threeState.fullscreen) threeState.fullscreen = false;
+        render();
+      }
+    }
+  };
+
+  const snapFront = document.getElementById('snapFront');
+  const snapBack = document.getElementById('snapBack');
+  const zoomIn = document.getElementById('zoomIn');
+  const zoomOut = document.getElementById('zoomOut');
+  const zoomReset = document.getElementById('zoomReset');
+  const toggleFs = document.getElementById('toggleFs');
+  if (snapFront) snapFront.onclick = () => { threeState.targetRotY = 0; };
+  if (snapBack) snapBack.onclick = () => { threeState.targetRotY = Math.PI; };
+  if (zoomIn) zoomIn.onclick = () => { threeState.targetCamZ = Math.max(1.35, threeState.targetCamZ - 0.55); };
+  if (zoomOut) zoomOut.onclick = () => { threeState.targetCamZ = Math.min(4.6, threeState.targetCamZ + 0.55); };
+  if (zoomReset) zoomReset.onclick = () => { threeState.targetRotY = 0.28; threeState.targetCamZ = 3.15; threeState.targetCamY = 0.02; };
+  if (toggleFs) toggleFs.onclick = () => { threeState.fullscreen = !threeState.fullscreen; render(); };
+
+  function animate() {
+    threeState.animId = requestAnimationFrame(animate);
+    threeState.rotY += (threeState.targetRotY - threeState.rotY) * 0.14;
+    threeState.camZ += (threeState.targetCamZ - threeState.camZ) * 0.14;
+    threeState.camY += (threeState.targetCamY - threeState.camY) * 0.14;
+    bodyGroup.rotation.y = threeState.rotY;
+    camera.position.z = threeState.camZ;
+    camera.position.y = threeState.camY;
+    renderer.render(scene, camera);
+  }
+  animate();
+}
+
+// Host controls
+document.getElementById('paletteToggle').querySelectorAll('button').forEach(b => {
+  b.onclick = () => {
+    state.palette = b.getAttribute('data-palette');
+    document.querySelectorAll('#paletteToggle button').forEach(x => x.classList.toggle('active', x === b));
+    render();
+  };
+});
+document.getElementById('themeToggle').querySelectorAll('button').forEach(b => {
+  b.onclick = () => {
+    state.theme = b.getAttribute('data-theme');
+    document.querySelectorAll('#themeToggle button').forEach(x => x.classList.toggle('active', x === b));
+    render();
+  };
+});
+
+function cycleVariant(dir) {
+  const idx = VARIANTS.findIndex(v => v.key === state.variant);
+  const next = (idx + dir + VARIANTS.length) % VARIANTS.length;
+  setVariant(VARIANTS[next].key);
+}
+document.getElementById('prevVariant').onclick = () => cycleVariant(-1);
+document.getElementById('nextVariant').onclick = () => cycleVariant(1);
+document.addEventListener('keydown', (e) => {
+  if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+  if (e.key === 'ArrowLeft') cycleVariant(-1);
+  if (e.key === 'ArrowRight') cycleVariant(1);
+});
+
+render();
+</script>
+</body>
+</html>
