@@ -1,5 +1,13 @@
 package com.delaynore.fitty.ui.settings
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.delaynore.fitty.data.export.ExportResult
+import com.delaynore.fitty.data.export.TrainingDataExporter
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
@@ -78,6 +86,7 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 @Composable
 internal fun SettingsScreen(
     viewModel: SettingsViewModel,
+    exporter: TrainingDataExporter,
     onBrowseExercises: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
@@ -87,6 +96,20 @@ internal fun SettingsScreen(
     onEraseLocalData: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        scope.launch {
+            val message = when (exporter.export(uri)) {
+                ExportResult.Cancelled -> return@launch
+                ExportResult.Saved -> "Данные экспортированы"
+                ExportResult.Failed -> "Не удалось сохранить данные"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
     SettingsContent(
         state = state,
         scrollState = scrollState,
@@ -102,6 +125,13 @@ internal fun SettingsScreen(
         onToggleReadinessCheckIn = viewModel::setReadinessCheckInEnabled,
         onToggleLoadPrompts = viewModel::setLoadPromptsEnabled,
         onBrowseExercises = onBrowseExercises,
+        onExport = {
+            try {
+                exportLauncher.launch("fitty-export.json")
+            } catch (_: android.content.ActivityNotFoundException) {
+                Toast.makeText(context, "Не удалось открыть диалог сохранения", Toast.LENGTH_LONG).show()
+            }
+        },
         onCheck = viewModel::checkForUpdate,
         onUpdate = viewModel::startUpdate,
         onConfirmDownload = viewModel::confirmDownload,
@@ -118,6 +148,7 @@ internal fun SettingsScreen(
 @Composable
 internal fun SettingsContent(
     state: SettingsUiState,
+    onExport: () -> Unit,
     onSelectRestSeconds: (Int) -> Unit,
     onStepRestSeconds: (Int) -> Unit,
     onToggleRestAutoStart: (Boolean) -> Unit,
@@ -305,7 +336,11 @@ internal fun SettingsContent(
                 onContinueInstallation = onContinueInstallation,
             )
         }
+
         SettingsSection("Данные") {
+            OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) {
+                Text("Экспортировать данные в JSON")
+            }
             OutlinedButton(onClick = { eraseStep = EraseStep.Warning }, modifier = Modifier.fillMaxWidth()) {
                 Text("Удалить все данные")
             }

@@ -60,6 +60,7 @@ class UpdateCardHeightTest {
         compose.setContent {
             FittyTheme {
                 SettingsContent(
+                    onExport = {},
                     state = SettingsUiState(
                         installedApp = InstalledApp(versionName = "1.1", versionCode = 11),
                         updateCheck = current.first,

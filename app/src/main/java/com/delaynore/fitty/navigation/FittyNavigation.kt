@@ -276,6 +276,7 @@ internal fun FittyNavigation(
                                 }
                                 SettingsScreen(
                                     viewModel = settings,
+                                    exporter = container.exporter,
                                     onBrowseExercises = {
                                         if (selectedTab == tab) nav.navigate(BrowseCatalogRoute)
                                     },

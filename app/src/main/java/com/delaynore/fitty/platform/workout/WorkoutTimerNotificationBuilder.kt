@@ -43,20 +43,35 @@ internal fun buildWorkoutTimerNotification(
     rest: LiveRestNotification?,
     nowMillis: Long,
     systemElapsedNow: Long = SystemClock.elapsedRealtime(),
+    locked: Boolean = false,
 ): Notification {
-    val builder = NotificationCompat.Builder(context, WORKOUT_TIMER_NOTIFICATION_CHANNEL_ID)
+    val publicBuilder = NotificationCompat.Builder(context, WORKOUT_TIMER_NOTIFICATION_CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_notification_fitty)
         .setColor(ContextCompat.getColor(context, R.color.fitty_primary))
         .setCategory(NotificationCompat.CATEGORY_PROGRESS)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setOngoing(true)
         .setSilent(true)
+
+    val builder = NotificationCompat.Builder(context, WORKOUT_TIMER_NOTIFICATION_CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_notification_fitty)
+        .setColor(ContextCompat.getColor(context, R.color.fitty_primary))
+        .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setOngoing(true)
+        .setSilent(true)
         .setOnlyAlertOnce(true)
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
     when {
-        exercise != null -> applyExerciseNotification(context, builder, exercise, nowMillis, systemElapsedNow)
-        rest != null -> applyRestNotification(context, builder, rest, nowMillis, systemElapsedNow)
+        exercise != null -> {
+            applyExerciseNotification(context, builder, exercise, nowMillis, systemElapsedNow, redacted = locked)
+            applyExerciseNotification(context, publicBuilder, exercise, nowMillis, systemElapsedNow, redacted = true)
+        }
+        rest != null -> {
+            applyRestNotification(context, builder, rest, nowMillis, systemElapsedNow, redacted = locked)
+            applyRestNotification(context, publicBuilder, rest, nowMillis, systemElapsedNow, redacted = true)
+        }
         else -> {
             val open = PendingIntent.getActivity(
                 context,
@@ -64,12 +79,13 @@ internal fun buildWorkoutTimerNotification(
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE,
             )
+            publicBuilder.setContentTitle("Таймер тренировки").setContentIntent(open)
             builder
                 .setContentTitle("Идёт замер подхода")
                 .setContentIntent(open)
         }
     }
-    return builder.build()
+    return builder.setPublicVersion(publicBuilder.build()).build()
 }
 
 private fun applyExerciseNotification(
@@ -78,6 +94,7 @@ private fun applyExerciseNotification(
     exercise: LiveExerciseNotification,
     nowMillis: Long,
     systemElapsedNow: Long,
+    redacted: Boolean = false,
 ) {
     val timer = SetTimer(
         token = exercise.token,
@@ -108,7 +125,8 @@ private fun applyExerciseNotification(
         stopIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-    val subtitle = formatTimerNotificationTitle(exercise.exerciseName, exercise.setNumber, exercise.totalSets)
+    val subtitle = if (redacted) "Таймер упражнения" else
+        formatTimerNotificationTitle(exercise.exerciseName, exercise.setNumber, exercise.totalSets)
     val bindViews: (Int, Boolean) -> RemoteViews = { layoutId, includeProgress ->
         RemoteViews(context.packageName, layoutId).apply {
             setTextViewText(R.id.notif_kind_label, "ТАЙМЕР")
@@ -160,6 +178,7 @@ private fun applyRestNotification(
     rest: LiveRestNotification,
     nowMillis: Long,
     systemElapsedNow: Long,
+    redacted: Boolean = false,
 ) {
     val remainingMillis = (rest.deadlineMillis - nowMillis).coerceAtLeast(0L)
     val remainingSec = ((remainingMillis + 999L) / 1_000L).toInt()
@@ -184,7 +203,7 @@ private fun applyRestNotification(
         Intent(context, SetTimerSignalService::class.java).setAction(ACTION_REST_RESET),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-    val restSubtitle = rest.exerciseName?.let { name ->
+    val restSubtitle = if (redacted) "Таймер отдыха" else rest.exerciseName?.let { name ->
         if (rest.setNumber != null) {
             formatTimerNotificationTitle(name, rest.setNumber, rest.totalSets)
         } else {

@@ -14,6 +14,7 @@
   - **Middle slot (`64 dp` fixed):** status/progress stage that swaps content in place for idle (`Проверка обновлений вручную`), checking (indeterminate progress bar), up-to-date (`#303E1B` `Сборка актуальна`), available (`Доступно обновление`), downloading (filename, percentage, and linear progress bar), Android install-permission prompt, installer handoff (`APK загружен · передано установщику`), and network/APK error (`#361C1A` / `#FFB4AB`).
   - **Bottom slot (`44 dp` fixed):** single full-width action button matching the current state (`Проверить обновления` / disabled `Проверяем…` / lime `Обновить до …` / `Отменить загрузку` / `Разрешить установку` / tonal installer action / `Повторить проверку`). Keep the `In-progress workout` `#1C231C` confirmation sheet before starting a download (unsaved editor drafts cannot coexist with Settings after removing the editor Settings shortcut).
 
+- In **Data** (`Данные`), offer JSON export through the Android document picker. Export a versioned snapshot of programs, custom exercises, completed and in-progress workouts and their sets. Cancelling leaves data unchanged; report success or a write error.
 - In **Data** (`Данные`), offer **Delete all data** (`Удалить все данные`). Require two confirmations, both cancellable, and explain that exported files remain. Android clears all app data, including personal and demo records, preferences, cache, and accepted revisions. Timers stop and Fitty closes. The next launch starts fresh.
 
 ## Verify deletion on a disposable Android profile

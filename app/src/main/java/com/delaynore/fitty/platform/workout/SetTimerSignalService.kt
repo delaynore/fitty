@@ -1,10 +1,13 @@
 package com.delaynore.fitty.platform.workout
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioManager
@@ -244,6 +247,35 @@ internal class SetTimerSignalService : Service() {
     private val fitty get() = application as FittyApplication
     private var latestStartId = 0
     private var observing = false
+    private var unlockCheck: Job? = null
+    private val lockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!hasAnyActiveTimer()) return
+            unlockCheck?.cancel()
+            val locked = intent.action == Intent.ACTION_SCREEN_OFF || isScreenLocked()
+            updateNotificationSafe(locked)
+            if (locked && intent.action != Intent.ACTION_SCREEN_OFF) {
+                unlockCheck = scope.launch {
+                    while (isScreenLocked()) delay(500)
+                    if (hasAnyActiveTimer()) updateNotificationSafe()
+                }
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        ContextCompat.registerReceiver(
+            this,
+            lockReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -324,6 +356,7 @@ internal class SetTimerSignalService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(lockReceiver)
         scope.cancel()
         super.onDestroy()
     }
@@ -459,22 +492,27 @@ internal class SetTimerSignalService : Service() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
     }
 
-    private fun updateNotificationSafe() {
+    private fun updateNotificationSafe(locked: Boolean = isScreenLocked()) {
         try {
             ensureWorkoutTimerNotificationChannel(this)
-            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification())
+            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification(locked))
         } catch (failure: RuntimeException) {
             Log.w("SetTimerSignal", "Unable to update timer notification", failure)
         }
     }
 
-    internal fun buildNotification(): Notification {
+    private fun isScreenLocked() =
+        !getSystemService(PowerManager::class.java).isInteractive ||
+            getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    internal fun buildNotification(locked: Boolean = isScreenLocked()): Notification {
         val signals = fitty.setTimerSignals
         return buildWorkoutTimerNotification(
             context = this,
             exercise = signals.exerciseNotification.value,
             rest = signals.restNotification.value,
             nowMillis = fitty.workoutTimerElapsedRealtime(),
+            locked = locked,
         )
     }
 }

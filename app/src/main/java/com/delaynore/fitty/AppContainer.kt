@@ -21,6 +21,7 @@ import kotlinx.coroutines.cancel
 
 internal class AppContainer(application: FittyApplication, restoredState: Bundle?) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val exporter = com.delaynore.fitty.data.export.TrainingDataExporter(application.database, application.contentResolver)
     val programs = RoomProgramsRepository(application.database)
     val workouts = RoomWorkoutsRepository(application.database)
     val catalog = RoomExerciseCatalogRepository(application.database)
