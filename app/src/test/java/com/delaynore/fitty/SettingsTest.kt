@@ -21,6 +21,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.height
 import androidx.core.content.pm.PackageInfoCompat
@@ -77,7 +79,36 @@ class SettingsTest {
     }
 
     @Test
-    fun settingsShowsThreeV2SectionsAndPersistsWorkoutTogglesAcrossAppRestart() {
+    fun eraseRequiresBothConfirmationsAndCanBeCancelledAtEitherStep() {
+        val manager = requireNotNull(application.getSystemService(android.app.ActivityManager::class.java))
+        val shadow = org.robolectric.Shadows.shadowOf(manager)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithContentDescription("Настройки").performClick()
+            compose.awaitText("Удалить все данные")
+            compose.onNodeWithTag("update-card").performScrollTo().performTouchInput { swipeUp() }
+            fun openWarning() {
+                compose.onNodeWithText("Удалить все данные").performScrollTo().performClick()
+                compose.awaitText("Продолжить")
+                compose.waitForIdle()
+                compose.onNodeWithText("Ранее экспортированные файлы сохранятся.", substring = true).assertIsDisplayed()
+            }
+            openWarning()
+            compose.onNodeWithText("Отмена").performClick()
+            assertFalse(shadow.isApplicationUserDataCleared())
+            openWarning()
+            compose.onNodeWithText("Продолжить").performClick()
+            compose.onNodeWithText("Удалить навсегда").assertIsDisplayed()
+            compose.onNodeWithText("Отмена").performClick()
+            assertFalse(shadow.isApplicationUserDataCleared())
+            openWarning()
+            compose.onNodeWithText("Продолжить").performClick()
+            compose.onNodeWithText("Удалить навсегда").performClick()
+            assertEquals(true, shadow.isApplicationUserDataCleared())
+        }
+    }
+
+    @Test
+    fun settingsShowsSectionsAndPersistsWorkoutTogglesAcrossAppRestart() {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithContentDescription("Настройки").performClick()
             compose.onNodeWithText("Тренировка").assertIsDisplayed()
