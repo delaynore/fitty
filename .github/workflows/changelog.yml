@@ -1,0 +1,19 @@
+name: Changelog
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  notes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: npm install --prefix .github/scripts/notes --no-save --ignore-scripts --no-audit --no-fund yaml@2.9.0
+      - run: node --test .github/scripts/notes/check.test.mjs
+      - run: node .github/scripts/notes/check.mjs
