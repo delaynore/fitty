@@ -1,0 +1,1976 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fitty — Прототип навигации аналитики (#254)</title>
+<!--
+  PROTOTYPE (throwaway, #254):
+  Three structurally different variants for entering Analytics and navigating from weekly summary to details,
+  switchable via ?variant=A|B|C and the floating bottom switcher bar:
+    - Variant A: Entry from History (3 root tabs; History adds a 3rd underline tab "АНАЛИТИКА"; scrollable weekly feed + drill-down screens).
+    - Variant B: Entry from Home (3 root tabs; compact "Итоги недели" teaser card below Home's top stack -> child Analytics hub with top section pills).
+    - Variant C: Dedicated 4th root tab (4 root tabs: Главная | История | Аналитика | Настройки; modular bento + Неделя/Динамика toggle on root tab).
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #ECEEE8;
+    color: #1D221B;
+    font: 14px/1.45 Inter, system-ui, -apple-system, sans-serif;
+    padding: 16px 16px 84px;
+  }
+
+  /* ==================== HOST SHELL ==================== */
+  .shell { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .topbar-host {
+    background: #FFFFFF;
+    border: 1px solid #D5DBD1;
+    border-radius: 16px;
+    padding: 12px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    box-shadow: 0 2px 10px rgba(24, 30, 22, 0.04);
+  }
+  .host-title-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .host-badge {
+    display: inline-flex; align-items: center;
+    background: #1B2318; color: #C5FA55;
+    padding: 4px 9px; border-radius: 7px;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;
+  }
+  .host-title { margin: 0; font-size: 15.5px; font-weight: 700; color: #1A2018; }
+  .host-sub { font-size: 12.5px; color: #5C6759; }
+
+  .stage {
+    display: grid; grid-template-columns: auto minmax(320px, 1fr); gap: 20px; align-items: start;
+  }
+  @media (max-width: 900px) {
+    .stage { grid-template-columns: 1fr; justify-items: center; }
+    .inspector { width: 100%; max-width: 460px; }
+  }
+
+  .phone-col { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .phone-frame {
+    width: 390px; height: 820px;
+    background: #0B0E0B;
+    border-radius: 38px;
+    border: 8px solid #1E241E;
+    box-shadow: 0 22px 50px rgba(15, 22, 14, 0.28);
+    overflow: hidden;
+    position: relative;
+    display: flex; flex-direction: column;
+    color: #F0F3EA;
+    user-select: none;
+  }
+  .phone-frame.compact-width { width: 360px; height: 780px; }
+
+  .status-bar {
+    height: 30px; flex: 0 0 auto;
+    padding: 0 22px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 600; color: #D7DDD2;
+    background: #0B0E0B;
+  }
+  .screen-host {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overflow-x: hidden;
+    position: relative;
+    scrollbar-width: none;
+  }
+  .screen-host::-webkit-scrollbar { display: none; }
+  .screen-pad { padding: 10px 16px 96px; }
+  .screen-pad.no-bottom-bar { padding-bottom: 28px; }
+
+  /* ==================== FITTY VISUAL TOKENS ==================== */
+  .d { font-family: "Barlow Condensed", Inter, sans-serif; font-weight: 700; letter-spacing: 0.3px; }
+  .tabular { font-variant-numeric: tabular-nums; }
+  .muted { color: #9BA597; }
+  .lime { color: #C5FA55; }
+  .amber { color: #F5B942; }
+  .sky { color: #67B7FF; }
+  .lav { color: #C4A1FF; }
+  .err { color: #FFB4AB; }
+
+  .screen-title {
+    margin: 4px 0 12px;
+    font-size: 24px; font-weight: 700; letter-spacing: -0.3px; color: #F0F3EA;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+
+  .card {
+    background: #141914;
+    border-radius: 18px;
+    padding: 14px 16px;
+    margin-bottom: 10px;
+  }
+  .card.elevated { background: #1C231C; }
+  .card.clickable { cursor: pointer; transition: background 0.12s ease; }
+  .card.clickable:hover { background: #1A211A; }
+  .card.hero-grad {
+    background: linear-gradient(145deg, #1A2616 0%, #141914 68%);
+    border: 1px solid rgba(197, 250, 85, 0.18);
+  }
+  .card.active-workout-hero {
+    background: linear-gradient(135deg, #213018 0%, #141B14 75%);
+    border: 1px solid rgba(197, 250, 85, 0.38);
+    position: relative;
+  }
+
+  .pill-btn {
+    border: 0; border-radius: 999px;
+    padding: 8px 14px; font: 600 12.5px Inter, sans-serif;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .pill-btn.lime-bg { background: #C5FA55; color: #0E140B; }
+  .pill-btn.dark-bg { background: #1F271F; color: #E8ECE4; }
+  .pill-btn.outline { background: transparent; border: 1px solid #2D382C; color: #DCE3D7; }
+  .pill-btn.sm { padding: 5px 10px; font-size: 11.5px; }
+
+  .chip-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .chip-row::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: 0 0 auto;
+    border: 1px solid #263026; background: #141914; color: #B9C3B5;
+    border-radius: 999px; padding: 6px 11px;
+    font: 600 12px Inter, sans-serif; cursor: pointer;
+  }
+  .chip.active { background: #C5FA55; color: #0F150C; border-color: #C5FA55; }
+
+  /* Underline tabs (History) */
+  .underline-tabs {
+    display: flex; border-bottom: 1px solid #222B22; margin: 0 -16px 12px; padding: 0 16px; gap: 18px;
+  }
+  .underline-tab {
+    background: transparent; border: 0; padding: 8px 2px 10px;
+    font: 700 11.5px Inter, sans-serif; letter-spacing: 0.7px; text-transform: uppercase;
+    color: #849080; cursor: pointer; position: relative;
+  }
+  .underline-tab.active { color: #F0F3EA; }
+  .underline-tab.active::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: -1px;
+    height: 2.5px; background: #C5FA55; border-radius: 2px;
+  }
+
+  /* Child top bar */
+  .child-topbar {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(11, 14, 11, 0.94);
+    backdrop-filter: blur(10px);
+    padding: 8px 12px;
+    display: flex; align-items: center; gap: 10px;
+    border-bottom: 1px solid #192119;
+  }
+  .back-btn {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 0; background: #182018; color: #F0F3EA;
+    font-size: 16px; cursor: pointer; display: grid; place-items: center;
+    flex: 0 0 auto;
+  }
+  .back-btn:hover { background: #222D22; }
+  .child-title { font-size: 16px; font-weight: 700; color: #F0F3EA; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Floating bottom nav bar */
+  .bottom-nav-wrap {
+    position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 20;
+    pointer-events: none;
+  }
+  .bottom-nav {
+    pointer-events: auto;
+    height: 62px;
+    background: rgba(20, 25, 20, 0.9);
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 24px;
+    padding: 5px;
+    display: grid;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  }
+  .bottom-nav.tabs-3 { grid-template-columns: repeat(3, 1fr); }
+  .bottom-nav.tabs-4 { grid-template-columns: repeat(4, 1fr); }
+  .nav-item {
+    border: 0; background: transparent; color: #9BA597;
+    border-radius: 19px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    font: 600 10.5px Inter, sans-serif;
+    padding: 4px 2px;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .nav-item.active { background: #C5FA55; color: #0F150C; }
+  .nav-ico { font-size: 16px; line-height: 1; }
+  .nav-lbl { font-size: 10px; line-height: 1.1; white-space: nowrap; }
+
+  /* Week selector bar */
+  .week-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    background: #141914; border-radius: 14px; padding: 7px 10px; margin-bottom: 10px;
+  }
+  .week-arrow {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid #263026; background: transparent; color: #E8ECE4;
+    cursor: pointer; display: grid; place-items: center; font-size: 14px;
+  }
+  .week-arrow:disabled { opacity: 0.32; cursor: default; }
+  .week-center { text-align: center; flex: 1; }
+  .week-label { font-size: 13px; font-weight: 700; color: #F0F3EA; }
+  .week-sub { font-size: 11px; color: #9BA597; }
+
+  /* KPI strips & grids */
+  .kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .kpi-box {
+    background: #1B221B; border-radius: 12px; padding: 9px 10px;
+  }
+  .kpi-val { font-size: 20px; line-height: 1.1; color: #F0F3EA; }
+  .kpi-lbl { font-size: 10.5px; color: #9BA597; margin-top: 2px; }
+  .kpi-delta { font-size: 10.5px; font-weight: 600; margin-top: 3px; }
+
+  .bento-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+  .bento-card {
+    background: #141914; border-radius: 16px; padding: 12px;
+    cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+  }
+  .bento-card:hover { background: #1A211A; }
+
+  /* Muscle map mini & full */
+  .muscle-grid-preview { display: grid; grid-template-columns: 92px 1fr; gap: 12px; align-items: center; }
+  .body-svg-box {
+    background: #101510; border-radius: 14px; padding: 8px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .traffic-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+  .tl-0 { background: #3B443B; }       /* 0 */
+  .tl-1 { background: #8FD460; }       /* 1-3 */
+  .tl-2 { background: #C5FA55; }       /* 4-7 */
+  .tl-3 { background: #F5B942; }       /* 8+ */
+  .tl-aux { background: #67B7FF; }     /* only assisting */
+
+  .muscle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 0; border-bottom: 1px solid #1E261E; cursor: pointer;
+  }
+  .muscle-row:last-child { border-bottom: 0; }
+  .muscle-ex-list {
+    background: #101510; border-radius: 12px; padding: 8px 10px; margin: 4px 0 8px;
+  }
+  .ex-link-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 6px; border-radius: 8px; cursor: pointer;
+    font-size: 12.5px;
+  }
+  .ex-link-row:hover { background: #1A221A; }
+
+  /* Balance bars */
+  .stacked-bar {
+    height: 10px; border-radius: 999px; overflow: hidden; display: flex; gap: 2px; background: #1D251D;
+  }
+  .bar-seg { height: 100%; }
+
+  /* Mini SVG chart */
+  .chart-wrap { background: #101510; border-radius: 14px; padding: 10px; margin: 8px 0; }
+
+  /* Facts */
+  .fact-card {
+    background: linear-gradient(135deg, #1C2618 0%, #151B15 75%);
+    border: 1px solid rgba(197, 250, 85, 0.22);
+    border-radius: 15px; padding: 11px 12px; margin-bottom: 8px;
+    cursor: pointer; display: flex; align-items: flex-start; gap: 10px;
+  }
+  .fact-card.blue {
+    background: linear-gradient(135deg, #16222D 0%, #141914 75%);
+    border-color: rgba(103, 183, 255, 0.24);
+  }
+  .fact-card.amber {
+    background: linear-gradient(135deg, #2A2214 0%, #141914 75%);
+    border-color: rgba(245, 185, 66, 0.28);
+  }
+  .fact-ico {
+    width: 34px; height: 34px; border-radius: 11px; flex: 0 0 auto;
+    display: grid; place-items: center; font-size: 16px;
+    background: rgba(197, 250, 85, 0.14); color: #C5FA55;
+  }
+  .fact-card.blue .fact-ico { background: rgba(103, 183, 255, 0.14); color: #67B7FF; }
+  .fact-card.amber .fact-ico { background: rgba(245, 185, 66, 0.16); color: #F5B942; }
+  .fact-title { font-size: 13px; font-weight: 700; color: #F0F3EA; line-height: 1.25; }
+  .fact-sub { font-size: 11.5px; color: #A6B0A2; margin-top: 3px; }
+  .fact-pill {
+    display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.4px; padding: 2px 6px; border-radius: 6px; margin-bottom: 4px;
+    background: rgba(197, 250, 85, 0.16); color: #C5FA55;
+  }
+  .fact-card.blue .fact-pill { background: rgba(103, 183, 255, 0.16); color: #67B7FF; }
+  .fact-card.amber .fact-pill { background: rgba(245, 185, 66, 0.18); color: #F5B942; }
+
+  /* Gamified streak / milestone / body sparkline rows */
+  .streak-box {
+    background: linear-gradient(160deg, #252014 0%, #171D17 80%);
+    border: 1px solid rgba(245, 185, 66, 0.25);
+    border-radius: 14px; padding: 10px 8px; text-align: center;
+  }
+  .streak-box.top {
+    background: linear-gradient(160deg, #202E14 0%, #171D17 80%);
+    border-color: rgba(197, 250, 85, 0.32);
+  }
+  .pr-badge {
+    font-size: 10px; font-weight: 800; letter-spacing: 0.5px;
+    padding: 3px 7px; border-radius: 7px; background: #C5FA55; color: #0B0E0B;
+  }
+  .milestone-bar {
+    height: 7px; border-radius: 999px; background: #1E271E; overflow: hidden; margin-top: 6px;
+  }
+  .milestone-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #8FD460, #C5FA55); }
+  .metric-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 14px; background: #141914; margin-bottom: 8px;
+    cursor: pointer; border: 1px solid #1E271E;
+  }
+  .metric-row:hover { background: #1A221A; border-color: #2A362A; }
+  .trend-tag {
+    font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    background: #1E271E; color: #DCE3D7; white-space: nowrap;
+  }
+
+  /* History calendar mini */
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; text-align: center; margin: 8px 0; }
+  .cal-dow { font-size: 10px; color: #7C8778; font-weight: 600; }
+  .cal-cell {
+    aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
+    font-size: 12px; font-weight: 600; color: #566053; position: relative;
+  }
+  .cal-cell.trained { background: rgba(197, 250, 85, 0.16); border: 1px solid rgba(197, 250, 85, 0.45); color: #F0F3EA; }
+  .cal-cell.heavy { background: rgba(245, 185, 66, 0.16); border: 1px solid rgba(245, 185, 66, 0.5); color: #F0F3EA; }
+  .cal-cell.selected { background: #C5FA55; color: #0B0E0B; border-color: #C5FA55; }
+
+  /* Empty state */
+  .empty-box {
+    text-align: center; padding: 36px 20px;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+  }
+  .empty-ico {
+    width: 54px; height: 54px; border-radius: 16px; background: #141914;
+    display: grid; place-items: center; font-size: 24px; color: #8A9686;
+  }
+
+  /* Notice banner */
+  .info-strip {
+    background: #182118; border: 1px solid #2A3829; border-radius: 12px;
+    padding: 8px 11px; font-size: 11.5px; color: #C7D1C3; margin-bottom: 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+
+  /* ==================== INSPECTOR PANEL ==================== */
+  .inspector { display: flex; flex-direction: column; gap: 12px; }
+  .panel {
+    background: #FFFFFF; border: 1px solid #D5DBD1; border-radius: 16px;
+    padding: 14px 16px; box-shadow: 0 2px 8px rgba(24, 30, 22, 0.04);
+  }
+  .panel h2 {
+    margin: 0 0 10px; font-size: 11.5px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.6px; color: #525D4F;
+  }
+  .ctrl-row { margin-bottom: 10px; }
+  .ctrl-row:last-child { margin-bottom: 0; }
+  .ctrl-lbl { display: block; font-size: 11.5px; font-weight: 600; color: #4E584B; margin-bottom: 5px; }
+  .btn-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cbtn {
+    border: 1px solid #CCD3C8; background: #F7F9F5; color: #242C22;
+    border-radius: 9px; padding: 6px 10px;
+    font: 600 12px Inter, sans-serif; cursor: pointer;
+  }
+  .cbtn:hover { background: #ECF0E8; }
+  .cbtn.active { background: #1C2419; color: #F0F3EA; border-color: #1C2419; }
+
+  .state-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .state-tbl td { padding: 5px 0; border-bottom: 1px solid #ECEFE9; vertical-align: top; }
+  .state-tbl tr:last-child td { border-bottom: 0; }
+  .state-tbl td:first-child { color: #5C6759; width: 42%; font-weight: 600; }
+  .state-tbl code {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 11px; background: #EFF3EC; padding: 1px 5px; border-radius: 5px; color: #1D261A;
+  }
+
+  .notes-list { margin: 0; padding-left: 17px; font-size: 12.5px; color: #364034; line-height: 1.5; }
+  .notes-list li { margin-bottom: 5px; }
+
+  /* ==================== FLOATING BOTTOM VARIANT SWITCHER ==================== */
+  .proto-switcher {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 999;
+    background: #141B14; color: #F0F3EA;
+    border: 1px solid rgba(197, 250, 85, 0.35);
+    border-radius: 999px;
+    padding: 6px 8px;
+    display: flex; align-items: center; gap: 8px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+  }
+  .sw-arrow {
+    width: 32px; height: 32px; border-radius: 50%;
+    border: 0; background: #232E22; color: #C5FA55;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+    display: grid; place-items: center;
+  }
+  .sw-arrow:hover { background: #2F3E2E; }
+  .sw-label {
+    font-size: 12.5px; font-weight: 700; padding: 0 6px; white-space: nowrap;
+  }
+  .sw-hint { font-size: 11px; color: #9BA597; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar-host">
+    <div class="host-title-group">
+      <span class="host-badge">Prototype #254</span>
+      <div>
+        <h1 class="host-title">Вход в аналитику и переходы от сводки к деталям</h1>
+        <div class="host-sub">Три структурно разных варианта навигации и первого экрана аналитики · стрелки <code>←</code> / <code>→</code> переключают варианты</div>
+      </div>
+    </div>
+    <div class="btn-wrap">
+      <button class="cbtn" id="btn-back-sim" title="Симулировать системную кнопку Назад в Android">Android Back ◁</button>
+      <button class="cbtn" id="btn-width-toggle">Экран: 390 dp</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="phone-col">
+      <div class="phone-frame" id="phone">
+        <div class="status-bar">
+          <span class="tabular">20:42</span>
+          <span id="status-variant-tag" style="color:#C5FA55;font-size:10.5px;"></span>
+          <span>5G · 86%</span>
+        </div>
+        <div class="screen-host" id="screen-host"></div>
+        <div class="bottom-nav-wrap" id="bottom-nav-wrap"></div>
+      </div>
+    </div>
+
+    <div class="inspector">
+      <div class="panel">
+        <h2>Сценарии для проверки (#254)</h2>
+        <div class="ctrl-row">
+          <span class="ctrl-lbl">Состояние истории</span>
+          <div class="btn-wrap" id="ctrl-history"></div>
+        </div>
+        <div class="ctrl-row">
+          <span class="ctrl-lbl">Активная тренировка</span>
+          <div class="btn-wrap" id="ctrl-active"></div>
+        </div>
+        <div class="ctrl-row">
+          <span class="ctrl-lbl">Быстрые проверки переходов</span>
+          <div class="btn-wrap" id="ctrl-quick"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Текущее состояние навигации</h2>
+        <table class="state-tbl" id="state-table"></table>
+      </div>
+
+      <div class="panel">
+        <h2>Что сравниваем в этом варианте</h2>
+        <div id="variant-notes"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Floating bottom variant switcher (UI.md) -->
+<div class="proto-switcher" role="region" aria-label="Переключатель вариантов прототипа">
+  <button class="sw-arrow" id="sw-prev" title="Предыдущий вариант (←)">←</button>
+  <div class="sw-label" id="sw-label"></div>
+  <button class="sw-arrow" id="sw-next" title="Следующий вариант (→)">→</button>
+</div>
+
+<script>
+// ==================== DATA MODEL (IN-MEMORY) ====================
+const VARIANTS = [
+  {
+    key: 'A',
+    name: 'Вход из «Истории»',
+    short: 'A · Вход из «Истории»',
+    notes: [
+      'Нижняя панель остаётся на 3 вкладках (Главная | История | Настройки).',
+      'Внутри «Истории» добавляется 3-я подвкладка: КАЛЕНДАРЬ | СПИСОК | АНАЛИТИКА.',
+      'Первый экран аналитики — вертикальная недельная лента с превью карты мышц, баланса, фактов и карточками переходов к деталям.',
+      'Проверка: сколько тапов нужно до аналитики и не перегружена ли шапка «Истории» тремя режимами?'
+    ]
+  },
+  {
+    key: 'B',
+    name: 'Вход с «Главной»',
+    short: 'B · Вход с «Главной»',
+    notes: [
+      'Нижняя панель остаётся на 3 вкладках; «История» сохраняет чистые КАЛЕНДАРЬ | СПИСОК.',
+      'На «Главной» под плотным верхом (Hero активной тренировки, Программа + Training week, Самочувствие) появляется компактный тизер «Итоги недели».',
+      'Открытие аналитики ведёт на дочерний экран-хаб (нижняя панель скрыта) с верхними пилюлями разделов: Обзор | Мышцы | Баланс | Динамика | Рекорды | Замеры.',
+      'Проверка: виден ли тизер при активной тренировке на Главной и удобно ли переключаться пилюлями внутри дочернего хаба?'
+    ]
+  },
+  {
+    key: 'C',
+    name: 'Отдельный 4-й раздел',
+    short: 'C · 4-й таб «Аналитика»',
+    notes: [
+      'Нижняя панель расширяется до 4 вкладок: Главная | История | Аналитика | Настройки.',
+      'Главная и История не перегружаются. Аналитика — полноценный корневой раздел в 1 тап.',
+      'Первый экран — модульная панель с переключателем «Неделя | Динамика», крупной картой мышц и бенто-плитками (Баланс, Рекорды, Факты, Замеры).',
+      'Проверка: комфортна ли 4-кнопочная нижняя панель на 360 dp и понятно ли разделение «Неделя / Динамика» на корне?'
+    ]
+  }
+];
+
+const WEEKS = [
+  {
+    id: 'w-2026-48',
+    label: '23–29 ноя',
+    isCurrent: false,
+    compareHint: 'vs 16–22 ноя',
+    workouts: 0,
+    sets: 0,
+    extTonnage: 0,
+    estTonnage: 0,
+    durationMin: 0,
+    uniqueExercises: 0,
+    daysTrained: [],
+    muscles: [],
+    facts: [],
+    balance: { upper: 0, lower: 0, core: 0, push: 0, pull: 0 }
+  },
+  {
+    id: 'w-2026-49',
+    label: '30 ноя – 6 дек',
+    isCurrent: false,
+    compareHint: 'vs 23–29 ноя',
+    workouts: 3,
+    sets: 46,
+    extTonnage: 13850,
+    estTonnage: 16400,
+    durationMin: 168,
+    uniqueExercises: 11,
+    daysTrained: [0, 2, 4],
+    muscles: [
+      { id: 'chest', name: 'Грудь', direct: 9, aux: 2, level: 3, exercises: [
+        { id: 'bench', name: 'Жим штанги лёжа', sets: 5, best: '82,5 кг × 8', total: '3 220 кг', delta: '+2,5 кг' },
+        { id: 'incline-db', name: 'Жим гантелей на наклонной', sets: 4, best: '28 кг × 10', total: '2 180 кг', delta: 'без изм.' }
+      ]},
+      { id: 'back', name: 'Спина', direct: 8, aux: 1, level: 3, exercises: [
+        { id: 'pullup', name: 'Подтягивания с весом', sets: 4, best: '+10 кг × 8', total: '320 кг внеш. / 2 880 кг расч.', delta: '+1 повт.' },
+        { id: 'row', name: 'Тяга штанги в наклоне', sets: 4, best: '70 кг × 10', total: '2 800 кг', delta: '+5%' }
+      ]},
+      { id: 'quads', name: 'Квадрицепсы', direct: 6, aux: 0, level: 2, exercises: [
+        { id: 'squat', name: 'Приседания со штангой', sets: 6, best: '100 кг × 6', total: '3 600 кг', delta: '+2,5 кг' }
+      ]},
+      { id: 'shoulders', name: 'Плечи', direct: 4, aux: 5, level: 2, exercises: [
+        { id: 'ohp', name: 'Жим стоя', sets: 4, best: '47,5 кг × 8', total: '1 520 кг', delta: 'без изм.' }
+      ]},
+      { id: 'triceps', name: 'Трицепс', direct: 0, aux: 9, level: 'aux', exercises: [] },
+      { id: 'abs', name: 'Пресс', direct: 3, aux: 2, level: 1, exercises: [
+        { id: 'plank', name: 'Планка', sets: 3, best: '1:30', total: '4:15', delta: '+15 с' }
+      ]},
+      { id: 'calves', name: 'Икры', direct: 0, aux: 0, level: 0, exercises: [] }
+    ],
+    facts: [
+      { tone: 'lime', title: 'Новый рекорд недели по тоннажу', sub: '13,9 т внеш. — на 1,1 т выше прошлого максимума (12,8 т).', calc: 'Сумма внешнего тоннажа за 30 ноя – 6 дек по всем завершённым тренировкам (3 тренировки, 46 подходов).' },
+      { tone: 'amber', title: 'Серия 2+ дня: 6 недель подряд', sub: 'С 26 октября каждую неделю минимум 2 тренировочных дня.', calc: 'Проверены календарные недели Пн–Вс: 44–49, в каждой ≥ 2 разных дня с завершёнными тренировками.' },
+      { tone: 'blue', title: 'Икры без прямой нагрузки 3 недели', sub: 'Последний прямой подход — 14 ноября.', calc: 'Поиск последнего Logged set с Primary muscle group = Икры.' }
+    ],
+    balance: { upper: 62, lower: 26, core: 12, push: 52, pull: 48 }
+  },
+  {
+    id: 'w-2026-50',
+    label: '7–13 дек',
+    isCurrent: false,
+    compareHint: 'vs 30 ноя – 6 дек',
+    workouts: 3,
+    sets: 52,
+    extTonnage: 15120,
+    estTonnage: 17960,
+    durationMin: 184,
+    uniqueExercises: 12,
+    daysTrained: [0, 2, 5],
+    muscles: [
+      { id: 'chest', name: 'Грудь', direct: 10, aux: 2, level: 3, exercises: [
+        { id: 'bench', name: 'Жим штанги лёжа', sets: 5, best: '85 кг × 8', total: '3 400 кг', delta: '+2,5 кг · PR' },
+        { id: 'incline-db', name: 'Жим гантелей на наклонной', sets: 5, best: '30 кг × 9', total: '2 640 кг', delta: '+2 кг' }
+      ]},
+      { id: 'back', name: 'Спина', direct: 9, aux: 2, level: 3, exercises: [
+        { id: 'pullup', name: 'Подтягивания с весом', sets: 5, best: '+12,5 кг × 8', total: '500 кг внеш. / 3 700 кг расч.', delta: '+2,5 кг' },
+        { id: 'row', name: 'Тяга штанги в наклоне', sets: 4, best: '72,5 кг × 10', total: '2 900 кг', delta: '+2,5 кг' }
+      ]},
+      { id: 'quads', name: 'Квадрицепсы', direct: 7, aux: 0, level: 2, exercises: [
+        { id: 'squat', name: 'Приседания со штангой', sets: 7, best: '102,5 кг × 6', total: '4 100 кг', delta: '+2,5 кг' }
+      ]},
+      { id: 'shoulders', name: 'Плечи', direct: 5, aux: 6, level: 2, exercises: [
+        { id: 'ohp', name: 'Жим стоя', sets: 5, best: '50 кг × 6', total: '1 500 кг', delta: '+2,5 кг' }
+      ]},
+      { id: 'triceps', name: 'Трицепс', direct: 0, aux: 10, level: 'aux', exercises: [] },
+      { id: 'abs', name: 'Пресс', direct: 3, aux: 3, level: 1, exercises: [
+        { id: 'plank', name: 'Планка', sets: 3, best: '1:40', total: '4:45', delta: '+10 с' }
+      ]},
+      { id: 'calves', name: 'Икры', direct: 2, aux: 0, level: 1, exercises: [
+        { id: 'calf-raise', name: 'Подъём на носки стоя', sets: 2, best: '40 кг × 15', total: '1 200 кг', delta: 'вернулись' }
+      ]}
+    ],
+    facts: [
+      { tone: 'lime', title: 'Жим лёжа: новый e1RM 108 кг', sub: '85 кг × 8 побил прежний максимум 104 кг от 19 ноября.', calc: 'Формула Epley: 85 × (1 + 8/30) = 107,67 → 108 кг.' },
+      { tone: 'amber', title: 'Неделя-рекорд по подходам: 52', sub: 'На 6 подходов больше, чем на прошлой неделе (46).', calc: 'Учтены все завершённые тренировки за 7–13 дек.' },
+      { tone: 'blue', title: 'Баланс жим / тяга выровнялся', sub: '51% жимов к 49% тяг — самый ровный показатель за 8 недель.', calc: 'Прямые подходы по основному движению (жим: 18, тяга: 17).' }
+    ],
+    balance: { upper: 60, lower: 29, core: 11, push: 51, pull: 49 }
+  },
+  {
+    id: 'w-2026-51',
+    label: '14–20 дек (текущая)',
+    isCurrent: true,
+    compareHint: 'Пн–Вт vs Пн–Вт прошлой нед.',
+    workouts: 1,
+    sets: 18,
+    extTonnage: 5420,
+    estTonnage: 6540,
+    durationMin: 61,
+    uniqueExercises: 5,
+    daysTrained: [0],
+    muscles: [
+      { id: 'chest', name: 'Грудь', direct: 5, aux: 1, level: 2, exercises: [
+        { id: 'bench', name: 'Жим штанги лёжа', sets: 5, best: '85 кг × 9', total: '3 570 кг', delta: '+1 повт. · PR' }
+      ]},
+      { id: 'shoulders', name: 'Плечи', direct: 4, aux: 5, level: 2, exercises: [
+        { id: 'ohp', name: 'Жим стоя', sets: 4, best: '50 кг × 7', total: '1 400 кг', delta: '+1 повт.' }
+      ]},
+      { id: 'triceps', name: 'Трицепс', direct: 0, aux: 9, level: 'aux', exercises: [] },
+      { id: 'back', name: 'Спина', direct: 0, aux: 0, level: 0, exercises: [] },
+      { id: 'quads', name: 'Квадрицепсы', direct: 0, aux: 0, level: 0, exercises: [] },
+      { id: 'abs', name: 'Пресс', direct: 3, aux: 0, level: 1, exercises: [
+        { id: 'plank', name: 'Планка', sets: 3, best: '1:45', total: '5:00', delta: '+5 с' }
+      ]}
+    ],
+    facts: [
+      { tone: 'lime', title: 'Жим лёжа: +1 повтор на 85 кг', sub: '85 кг × 9 — новый рекорд повторений с этим весом.', calc: 'Сравнение с лучшим прошлым результатом на 85 кг (8 повт. от 7 дек).' },
+      { tone: 'blue', title: 'Темп недели совпадает с прошлой', sub: 'За Пн–Вт: 1 тренировка и 5,4 т (на прошлой неделе за Пн–Вт было 5,1 т).', calc: 'Для текущей недели сравниваются только прошедшие дни (Пн–Вт).' }
+    ],
+    balance: { upper: 83, lower: 0, core: 17, push: 89, pull: 11 }
+  }
+];
+
+const EXERCISE_DETAILS = {
+  bench: {
+    name: 'Жим штанги лёжа',
+    variant: 'Штанга · Общий вес',
+    prWeight: '85 кг × 9 (14 дек)',
+    prE1rm: '111 кг (Epley)',
+    prSession: '3 570 кг',
+    vsPrev: '+1 повт. в лучшем подходе · +170 кг в итоге (Тяжёлая неделя, День А)',
+    repMaxes: [
+      { reps: '5 повт.', val: '90 кг', date: '2 ноя' },
+      { reps: '8 повт.', val: '85 кг', date: '7 дек' },
+      { reps: '9 повт.', val: '85 кг', date: '14 дек · PR' },
+      { reps: '10 повт.', val: '80 кг', date: '24 окт' }
+    ],
+    trend: [98, 100, 102, 104, 104, 108, 111]
+  },
+  squat: {
+    name: 'Приседания со штангой',
+    variant: 'Штанга · Общий вес',
+    prWeight: '102,5 кг × 6 (10 дек)',
+    prE1rm: '123 кг (Epley)',
+    prSession: '4 100 кг',
+    vsPrev: '+2,5 кг в лучшем подходе · +500 кг в итоге',
+    repMaxes: [
+      { reps: '5 повт.', val: '105 кг', date: '18 ноя' },
+      { reps: '6 повт.', val: '102,5 кг', date: '10 дек · PR' },
+      { reps: '8 повт.', val: '95 кг', date: '28 окт' }
+    ],
+    trend: [112, 115, 117, 118, 120, 123]
+  }
+};
+
+// ==================== APP STATE ====================
+const state = {
+  variant: 'A',          // 'A' | 'B' | 'C'
+  compactWidth: false,
+  historyMode: 'normal', // 'normal' | 'empty'
+  activeWorkout: false,
+
+  rootTab: 'home',       // 'home' | 'history' | 'analytics' (C only) | 'settings'
+  historySubTab: 'calendar', // 'calendar' | 'list' | 'analytics' (A only)
+  analyticsHubPill: 'overview', // B only: 'overview'|'muscles'|'balance'|'trends'|'records'|'body'
+  cRootMode: 'week',     // C only: 'week' | 'trends'
+
+  selectedWeekIdx: 3,    // index in WEEKS (3 = current week 14-20 dec)
+  trendPeriod: 12,       // 4 | 12 | 26 | 52
+  trendScope: 'workouts',// 'workouts' | 'muscles' | 'exercises'
+  bodyMetric: 'weight',  // 'weight' | 'waist' | 'biceps' | 'chest'
+  bodyDetailOpen: false, // false = list of metrics with sparklines; true = single metric chart
+  bodyAvg7: false,
+  bodySide: 'both',      // 'both' | 'left' | 'right'
+
+  muscleSide: 'front',   // 'front' | 'back'
+  expandedMuscle: null,
+  expandedFactIdx: null,
+
+  // Navigation stack of child screens on top of rootTab
+  // Each item: { type: 'analytics_hub'|'muscle_map'|'balance'|'trends'|'records'|'facts'|'body'|'exercise'|'active_workout', params: {} }
+  stack: []
+};
+
+function readInitialVariant() {
+  const p = new URLSearchParams(window.location.search).get('variant');
+  if (p && ['A', 'B', 'C'].includes(p.toUpperCase())) {
+    state.variant = p.toUpperCase();
+  }
+}
+
+function setVariant(v) {
+  state.variant = v;
+  state.stack = [];
+  if (v !== 'C' && state.rootTab === 'analytics') state.rootTab = 'home';
+  if (v !== 'A' && state.historySubTab === 'analytics') state.historySubTab = 'calendar';
+  const url = new URL(window.location.href);
+  url.searchParams.set('variant', v);
+  window.history.replaceState({}, '', url);
+  render();
+}
+
+function pushScreen(type, params = {}) {
+  state.stack.push({ type, params });
+  document.getElementById('screen-host').scrollTop = 0;
+  render();
+}
+
+function popScreen() {
+  if (state.bodyDetailOpen && state.stack.length > 0 && state.stack[state.stack.length - 1].type === 'body') {
+    state.bodyDetailOpen = false;
+    render();
+    return;
+  }
+  if (state.stack.length > 0) {
+    state.stack.pop();
+    render();
+    return;
+  }
+  // Root Back rule from navigation.md: non-home root tab -> Home
+  if (state.rootTab !== 'home') {
+    state.rootTab = 'home';
+    render();
+  }
+}
+
+function currentWeek() {
+  if (state.historyMode === 'empty') {
+    return { ...WEEKS[0], label: '14–20 дек (текущая)', isCurrent: true };
+  }
+  return WEEKS[state.selectedWeekIdx];
+}
+
+function fmtTonnage(kg) {
+  if (kg >= 1000) return (kg / 1000).toFixed(1).replace('.', ',') + ' т';
+  return kg + ' кг';
+}
+
+// ==================== SHARED UI FRAGMENTS ====================
+function renderActiveWorkoutMiniNotice() {
+  // Per #254 decision: do not show an active-workout banner inside Analytics
+  // (Hero card on Home is the single surface; in-progress workout is excluded from stats until finished).
+  return '';
+}
+
+function renderWeekBar() {
+  const w = currentWeek();
+  const canPrev = state.historyMode !== 'empty' && state.selectedWeekIdx > 0;
+  const canNext = state.historyMode !== 'empty' && state.selectedWeekIdx < WEEKS.length - 1;
+  return `
+    <div class="week-bar">
+      <button class="week-arrow" ${canPrev ? '' : 'disabled'} onclick="changeWeek(-1)" aria-label="Предыдущая неделя">←</button>
+      <div class="week-center">
+        <div class="week-label">${w.label}</div>
+        <div class="week-sub">${w.workouts > 0 ? w.compareHint : (state.historyMode === 'empty' ? 'История пуста' : 'Тренировок не было')}</div>
+      </div>
+      ${!w.isCurrent && state.historyMode !== 'empty' ? `<button class="pill-btn dark-bg sm" onclick="goCurrentWeek()">Текущая</button>` : ''}
+      <button class="week-arrow" ${canNext ? '' : 'disabled'} onclick="changeWeek(1)" aria-label="Следующая неделя">→</button>
+    </div>
+  `;
+}
+
+function renderBodySilhouetteSVG(muscles, side = 'front', size = 76) {
+  const map = {};
+  (muscles || []).forEach(m => { map[m.id] = m.level; });
+  const col = (id) => {
+    const lv = map[id];
+    if (lv === 3) return '#F5B942';
+    if (lv === 2) return '#C5FA55';
+    if (lv === 1) return '#8FD460';
+    if (lv === 'aux') return '#67B7FF';
+    return '#2C352C';
+  };
+  const torsoCol = side === 'front' ? col('chest') : col('back');
+  const midCol = side === 'front' ? col('abs') : col('back');
+  const armCol = side === 'front' ? col('shoulders') : col('triceps');
+  const legCol = side === 'front' ? col('quads') : col('calves');
+  return `
+    <svg width="${size}" height="${Math.round(size * 1.42)}" viewBox="0 0 80 114" fill="none">
+      <circle cx="40" cy="12" r="8" fill="#2A332A"/>
+      <rect x="24" y="23" width="32" height="22" rx="7" fill="${torsoCol}"/>
+      <rect x="28" y="47" width="24" height="17" rx="5" fill="${midCol}"/>
+      <rect x="13" y="24" width="9" height="31" rx="4.5" fill="${armCol}"/>
+      <rect x="58" y="24" width="9" height="31" rx="4.5" fill="${armCol}"/>
+      <rect x="25" y="67" width="13" height="40" rx="6" fill="${legCol}"/>
+      <rect x="42" y="67" width="13" height="40" rx="6" fill="${legCol}"/>
+    </svg>
+  `;
+}
+
+function renderEmptyAnalyticsState(isSingleEmptyWeek = false) {
+  if (isSingleEmptyWeek) {
+    return `
+      <div class="card">
+        <div class="empty-box" style="padding:24px 12px;">
+          <div class="empty-ico">○</div>
+          <div style="font-weight:700;font-size:15px;">На этой неделе тренировок не было</div>
+          <div class="muted" style="font-size:12.5px;">Карта мышц и итоги пусты. Выберите другую неделю или посмотрите общую динамику.</div>
+          <div style="display:flex;gap:8px;margin-top:6px;">
+            <button class="pill-btn dark-bg sm" onclick="goCurrentWeek()">К текущей неделе</button>
+            <button class="pill-btn outline sm" onclick="openSection('trends')">Динамика</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  return `
+    <div class="empty-box">
+      <div class="empty-ico">◔</div>
+      <div style="font-weight:700;font-size:16px;">Аналитика пока не готова</div>
+      <div class="muted" style="font-size:12.5px;max-width:270px;">Завершите первые тренировки — здесь постепенно появятся итоги недели, карта мышц, баланс, динамика и рекорды.</div>
+    </div>
+  `;
+}
+
+// ==================== ROOT SCREENS ====================
+function renderHomeScreen() {
+  const w = currentWeek();
+  let html = `<div class="screen-pad">`;
+  html += `<div class="screen-title"><span>Главная</span><span class="muted" style="font-size:12px;font-weight:600;">Вт, 15 дек</span></div>`;
+
+  if (state.activeWorkout) {
+    html += `
+      <div class="card active-workout-hero clickable" onclick="pushScreen('active_workout')">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span class="lime" style="font-size:11px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;">● Идёт тренировка</span>
+          <span class="d tabular" style="font-size:17px;">24:18</span>
+        </div>
+        <div style="font-size:16px;font-weight:700;">День Б · Спина и бицепс</div>
+        <div class="muted" style="font-size:12px;margin:2px 0 10px;">Записано 7 подходов · сейчас Подтягивания с весом</div>
+        <button class="pill-btn lime-bg" style="width:100%;justify-content:center;">Продолжить тренировку</button>
+      </div>
+    `;
+  }
+
+  // Program card + Training week footer
+  html += `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Активная программа</div>
+          <div style="font-size:16px;font-weight:700;margin-top:2px;">Сила и гипертрофия · Верх/Низ</div>
+        </div>
+        <span class="amber" style="font-size:11px;font-weight:700;">● Тяжёлая</span>
+      </div>
+      <div class="chip-row" style="margin:10px 0;">
+        <span class="chip">✓ День А</span>
+        <span class="chip active">День Б</span>
+        <span class="chip">День В</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #202820;padding-top:9px;font-size:12px;">
+        <span class="muted">Проход: 1 из 3 дней</span>
+        <span class="lime" style="font-weight:600;">Начать День Б →</span>
+      </div>
+    </div>
+  `;
+
+  // Readiness check-in
+  html += `
+    <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+      <div>
+        <div style="font-size:13px;font-weight:600;">Как самочувствие сегодня?</div>
+        <div class="muted" style="font-size:11.5px;">Можно разово облегчить тренировку</div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <span class="chip">Бодр</span>
+        <span class="chip">Устал</span>
+      </div>
+    </div>
+  `;
+
+  // VARIANT B: Teaser card on Home!
+  if (state.variant === 'B') {
+    if (state.historyMode === 'empty') {
+      html += `
+        <div class="card hero-grad clickable" onclick="openAnalyticsHub('overview')">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="lime" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;">Аналитика · Итоги недели</span>
+            <span class="muted" style="font-size:12px;">Открыть →</span>
+          </div>
+          <div style="font-size:13.5px;font-weight:600;margin-top:6px;">Пока нет завершённых тренировок</div>
+          <div class="muted" style="font-size:11.5px;margin-top:2px;">После первой тренировки здесь появятся итоги недели, карта мышц и динамика.</div>
+        </div>
+      `;
+    } else {
+      html += `
+        <div class="card hero-grad clickable" onclick="openAnalyticsHub('overview')">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span class="lime" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;">Итоги недели · ${w.label}</span>
+            <span class="lime" style="font-size:12px;font-weight:600;">Аналитика →</span>
+          </div>
+          <div class="kpi-row" style="margin-bottom:8px;">
+            <div class="kpi-box"><div class="kpi-val d tabular">${w.workouts}</div><div class="kpi-lbl">тренировки</div></div>
+            <div class="kpi-box"><div class="kpi-val d tabular">${w.sets}</div><div class="kpi-lbl">подходов</div></div>
+            <div class="kpi-box"><div class="kpi-val d tabular lime">${fmtTonnage(w.extTonnage)}</div><div class="kpi-lbl">тоннаж</div></div>
+          </div>
+          ${w.facts[0] ? `<div style="font-size:12px;color:#DCE3D7;">✦ ${w.facts[0].title}</div>` : ''}
+          <div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap;">
+            <button class="pill-btn dark-bg sm" onclick="event.stopPropagation();openAnalyticsHub('muscles')">Карта мышц</button>
+            <button class="pill-btn dark-bg sm" onclick="event.stopPropagation();openAnalyticsHub('trends')">Динамика</button>
+            <button class="pill-btn dark-bg sm" onclick="event.stopPropagation();openAnalyticsHub('records')">Рекорды</button>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  html += `</div>`;
+  return html;
+}
+
+function renderHistoryScreen() {
+  let html = `<div class="screen-pad">`;
+  html += `<div class="screen-title"><span>История</span></div>`;
+  html += `<div class="underline-tabs">`;
+  html += `<button class="underline-tab ${state.historySubTab === 'calendar' ? 'active' : ''}" onclick="setHistorySubTab('calendar')">Календарь</button>`;
+  html += `<button class="underline-tab ${state.historySubTab === 'list' ? 'active' : ''}" onclick="setHistorySubTab('list')">Список</button>`;
+  if (state.variant === 'A') {
+    html += `<button class="underline-tab ${state.historySubTab === 'analytics' ? 'active' : ''}" onclick="setHistorySubTab('analytics')">Аналитика</button>`;
+  }
+  html += `</div>`;
+
+  if (state.variant === 'A' && state.historySubTab === 'analytics') {
+    html += renderAnalyticsFeedVariantA();
+    html += `</div>`;
+    return html;
+  }
+
+  if (state.historyMode === 'empty') {
+    html += `
+      <div class="empty-box">
+        <div class="empty-ico">◷</div>
+        <div style="font-weight:700;font-size:15.5px;">Завершённых тренировок пока нет</div>
+        <div class="muted" style="font-size:12.5px;">Завершённые тренировки появятся здесь по дате окончания.</div>
+      </div>
+    </div>`;
+    return html;
+  }
+
+  if (state.historySubTab === 'calendar') {
+    html += `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <div>
+          <div class="d" style="font-size:19px;">ДЕКАБРЬ <span class="muted">2026</span></div>
+          <div class="muted" style="font-size:11.5px;">7 тренировок · 6 ч 53 мин · 34,4 т</div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="week-arrow">←</button>
+          <button class="week-arrow" disabled>→</button>
+        </div>
+      </div>
+      <div class="cal-grid">
+        ${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d => `<div class="cal-dow">${d}</div>`).join('')}
+        ${Array.from({length: 21}, (_, i) => {
+          const day = i + 1;
+          const cls = day === 14 ? 'cal-cell selected' : ([1,3,5,7,9,12].includes(day) ? (day <= 6 ? 'cal-cell trained' : 'cal-cell heavy') : 'cal-cell');
+          return `<div class="${cls}">${day}</div>`;
+        }).join('')}
+      </div>
+      <div class="muted" style="font-size:12px;font-weight:600;margin:10px 0 8px;">14 декабря, пн · 1 тренировка</div>
+    `;
+  }
+
+  // Workout card sample
+  html += `
+    <div class="card" style="display:flex;gap:12px;align-items:center;border-left:4px solid #F5B942;">
+      <div style="width:62px;text-align:center;border-right:1px solid #222B22;padding-right:10px;">
+        <div class="d lime" style="font-size:20px;line-height:1;">14 ДЕК</div>
+        <div class="muted tabular" style="font-size:11px;margin-top:4px;">19:42</div>
+        <div class="muted" style="font-size:10.5px;">1 ч 1 мин</div>
+      </div>
+      <div style="flex:1;">
+        <div style="font-weight:700;font-size:14.5px;">День А · Грудь и плечи</div>
+        <div class="muted" style="font-size:12px;">Сила и гипертрофия</div>
+        <div class="amber" style="font-size:11px;font-weight:600;margin-top:4px;">● Тяжёлая неделя</div>
+      </div>
+    </div>
+  `;
+  html += `</div>`;
+  return html;
+}
+
+// ==================== VARIANT A: WEEKLY FEED IN HISTORY ====================
+function renderAnalyticsFeedVariantA() {
+  let html = renderActiveWorkoutMiniNotice();
+  if (state.historyMode === 'empty') {
+    return html + renderEmptyAnalyticsState(false);
+  }
+  html += renderWeekBar();
+  const w = currentWeek();
+  if (w.workouts === 0) {
+    return html + renderEmptyAnalyticsState(true);
+  }
+
+  // 1. Hero Week KPIs
+  html += `
+    <div class="card hero-grad">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;">Итоги недели</span>
+        <span class="muted" style="font-size:11px;">${Math.floor(w.durationMin/60)} ч ${w.durationMin%60} мин · ${w.uniqueExercises} упр.</span>
+      </div>
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-val d tabular">${w.workouts}</div><div class="kpi-lbl">тренировки</div></div>
+        <div class="kpi-box"><div class="kpi-val d tabular">${w.sets}</div><div class="kpi-lbl">подходов</div></div>
+        <div class="kpi-box"><div class="kpi-val d tabular lime">${fmtTonnage(w.extTonnage)}</div><div class="kpi-lbl">внеш. тоннаж</div></div>
+      </div>
+      <div class="muted" style="font-size:11.5px;margin-top:8px;display:flex;justify-content:space-between;">
+        <span>Расчётный тоннаж (с массой тела)</span>
+        <strong style="color:#E5EBE0;">${fmtTonnage(w.estTonnage)}</strong>
+      </div>
+    </div>
+  `;
+
+  // 2. Interesting facts (up to 3)
+  html += `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font-weight:700;font-size:13.5px;">Интересные факты</span>
+        <button class="pill-btn dark-bg sm" onclick="openSection('facts')">Все факты →</button>
+      </div>
+      ${w.facts.slice(0, 3).map(f => `
+        <div class="fact-card ${f.tone}" onclick="openSection('facts')">
+          <div class="fact-title">${f.title}</div>
+          <div class="fact-sub">${f.sub}</div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  // 3. Muscle Map preview -> Drill-down
+  html += `
+    <div class="card clickable" onclick="openSection('muscle_map')">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font-weight:700;font-size:13.5px;">Карта мышц</span>
+        <span class="lime" style="font-size:12px;font-weight:600;">3D-карта и рейтинг →</span>
+      </div>
+      <div class="muscle-grid-preview">
+        <div class="body-svg-box">${renderBodySilhouetteSVG(w.muscles, 'front', 68)}</div>
+        <div>
+          ${w.muscles.slice(0, 4).map(m => `
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:5px;">
+              <span style="display:flex;align-items:center;gap:6px;"><span class="traffic-dot tl-${m.level}"></span>${m.name}</span>
+              <span class="tabular muted">${m.direct > 0 ? m.direct + ' пр.' : m.aux + ' всп.'}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+
+  // 4. Balance preview -> Drill-down
+  html += `
+    <div class="card clickable" onclick="openSection('balance')">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font-weight:700;font-size:13.5px;">Баланс недели</span>
+        <span class="muted" style="font-size:12px;">Подробнее →</span>
+      </div>
+      <div class="stacked-bar" style="margin-bottom:6px;">
+        <div class="bar-seg" style="width:${w.balance.upper}%;background:#C5FA55;"></div>
+        <div class="bar-seg" style="width:${w.balance.lower}%;background:#67B7FF;"></div>
+        <div class="bar-seg" style="width:${w.balance.core}%;background:#F5B942;"></div>
+      </div>
+      <div class="muted" style="font-size:11.5px;display:flex;justify-content:space-between;">
+        <span>Верх ${w.balance.upper}% · Низ ${w.balance.lower}% · Кор ${w.balance.core}%</span>
+        <span>Жим/Тяга ${w.balance.push}/${w.balance.pull}</span>
+      </div>
+    </div>
+  `;
+
+  // 5. Detail section tiles
+  html += `
+    <div class="bento-2">
+      <div class="bento-card" onclick="openSection('trends')">
+        <span class="lime" style="font-size:18px;">↗</span>
+        <div>
+          <div style="font-weight:700;font-size:13.5px;">Динамика</div>
+          <div class="muted" style="font-size:11px;">Графики 4–52 нед.</div>
+        </div>
+      </div>
+      <div class="bento-card" onclick="openSection('records')">
+        <span class="amber" style="font-size:18px;">★</span>
+        <div>
+          <div style="font-weight:700;font-size:13.5px;">Рекорды и серии</div>
+          <div class="muted" style="font-size:11px;">PR, серии, рубежи</div>
+        </div>
+      </div>
+      <div class="bento-card" onclick="openExercise('bench')">
+        <span class="sky" style="font-size:18px;">≡</span>
+        <div>
+          <div style="font-weight:700;font-size:13.5px;">Упражнения</div>
+          <div class="muted" style="font-size:11px;">Прогресс и e1RM</div>
+        </div>
+      </div>
+      <div class="bento-card" onclick="openSection('body')">
+        <span class="lav" style="font-size:18px;">◎</span>
+        <div>
+          <div style="font-weight:700;font-size:13.5px;">Замеры тела</div>
+          <div class="muted" style="font-size:11px;">79,4 кг (−0,8 кг)</div>
+        </div>
+      </div>
+    </div>
+  `;
+  return html;
+}
+
+// ==================== VARIANT C: ROOT ANALYTICS TAB ====================
+function renderAnalyticsRootVariantC() {
+  const w = currentWeek();
+  let html = `<div class="screen-pad">`;
+  html += `
+    <div class="screen-title">
+      <span>Аналитика</span>
+      <div style="display:inline-flex;background:#141914;padding:3px;border-radius:10px;gap:2px;">
+        <button class="pill-btn sm ${state.cRootMode === 'week' ? 'lime-bg' : 'dark-bg'}" style="background:${state.cRootMode === 'week' ? '#C5FA55' : 'transparent'};" onclick="setCRootMode('week')">Неделя</button>
+        <button class="pill-btn sm ${state.cRootMode === 'trends' ? 'lime-bg' : 'dark-bg'}" style="background:${state.cRootMode === 'trends' ? '#C5FA55' : 'transparent'};" onclick="setCRootMode('trends')">Динамика</button>
+      </div>
+    </div>
+  `;
+  html += renderActiveWorkoutMiniNotice();
+
+  if (state.historyMode === 'empty') {
+    html += renderEmptyAnalyticsState(false) + `</div>`;
+    return html;
+  }
+
+  if (state.cRootMode === 'trends') {
+    html += renderTrendsBody(true);
+    html += `</div>`;
+    return html;
+  }
+
+  html += renderWeekBar();
+  if (w.workouts === 0) {
+    html += renderEmptyAnalyticsState(true) + `</div>`;
+    return html;
+  }
+
+  // Compact KPI line
+  html += `
+    <div class="kpi-row" style="margin-bottom:10px;">
+      <div class="kpi-box"><div class="kpi-val d tabular">${w.workouts}</div><div class="kpi-lbl">тренировки</div></div>
+      <div class="kpi-box"><div class="kpi-val d tabular">${w.sets}</div><div class="kpi-lbl">подходов</div></div>
+      <div class="kpi-box"><div class="kpi-val d tabular lime">${fmtTonnage(w.extTonnage)}</div><div class="kpi-lbl">внеш. / ${fmtTonnage(w.estTonnage)} расч.</div></div>
+    </div>
+  `;
+
+  // Muscle map HERO right at the top
+  html += `
+    <div class="card hero-grad">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font-weight:700;font-size:14px;">Карта мышц</span>
+        <div style="display:flex;gap:5px;">
+          <button class="pill-btn dark-bg sm" onclick="toggleMuscleSide()">${state.muscleSide === 'front' ? 'Спереди ↻' : 'Сзади ↻'}</button>
+          <button class="pill-btn dark-bg sm" onclick="openSection('muscle_map')">Полностью →</button>
+        </div>
+      </div>
+      <div class="muscle-grid-preview">
+        <div class="body-svg-box">${renderBodySilhouetteSVG(w.muscles, state.muscleSide, 72)}</div>
+        <div>
+          ${w.muscles.slice(0, 4).map(m => `
+            <div class="ex-link-row" style="padding:4px 4px;" onclick="openSection('muscle_map', { focus: '${m.id}' })">
+              <span style="display:flex;align-items:center;gap:6px;"><span class="traffic-dot tl-${m.level}"></span>${m.name}</span>
+              <span class="tabular muted">${m.direct > 0 ? m.direct + ' пр.' : m.aux + ' всп.'}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Bento grid
+  html += `
+    <div class="bento-2">
+      <div class="bento-card" onclick="openSection('balance')" style="border:1px solid #202A20;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:11px;font-weight:700;text-transform:uppercase;" class="muted">Баланс</span>
+          <span style="font-size:15px;">⚖️</span>
+        </div>
+        <div class="stacked-bar">
+          <div class="bar-seg" style="width:${w.balance.upper}%;background:#C5FA55;"></div>
+          <div class="bar-seg" style="width:${w.balance.lower}%;background:#67B7FF;"></div>
+          <div class="bar-seg" style="width:${w.balance.core}%;background:#F5B942;"></div>
+        </div>
+        <div style="font-size:11.5px;">Жим <strong>${w.balance.push}%</strong> · Тяга <strong>${w.balance.pull}%</strong></div>
+      </div>
+      <div class="bento-card" onclick="openSection('records')" style="background:linear-gradient(145deg,#241E12 0%,#141914 78%);border:1px solid rgba(245,185,66,0.28);">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:11px;font-weight:700;text-transform:uppercase;color:#F5B942;">Серии и PR</span>
+          <span style="font-size:16px;">🔥</span>
+        </div>
+        <div class="d amber" style="font-size:23px;line-height:1;">7 нед. подряд</div>
+        <div style="display:flex;align-items:center;gap:6px;font-size:11px;">
+          <span class="pr-badge">2 NEW PR</span>
+          <span class="muted">· 100 трен.</span>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Facts strip (vivid cards)
+  if (w.facts.length) {
+    const f0 = w.facts[0];
+    const ico = f0.tone === 'lime' ? '🏆' : f0.tone === 'amber' ? '🔥' : '📈';
+    const tag = f0.tone === 'lime' ? 'Рекорд' : f0.tone === 'amber' ? 'Серия' : 'Тренд';
+    html += `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:4px 2px 6px;">
+        <span style="font-weight:700;font-size:13.5px;">Интересные факты (${w.facts.length})</span>
+        <button class="pill-btn dark-bg sm" onclick="openSection('facts')">Все факты →</button>
+      </div>
+      <div class="fact-card ${f0.tone}" onclick="openSection('facts')">
+        <div class="fact-ico">${ico}</div>
+        <div style="flex:1;">
+          <span class="fact-pill">${tag}</span>
+          <div class="fact-title">${f0.title}</div>
+          <div class="fact-sub">${f0.sub}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  // Body measurements preview list with sparklines
+  html += `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 2px 6px;">
+      <span style="font-weight:700;font-size:13.5px;">Замеры тела</span>
+      <button class="pill-btn dark-bg sm" onclick="openBodyList()">Все показатели →</button>
+    </div>
+    ${renderBodySparklineRow('weight', 'Масса тела', '79,4 кг', '↓ −2,0 кг', '4,6 16,9 28,12 40,16 52,19')}
+    ${renderBodySparklineRow('waist', 'Талия', '81,5 см', '↓ −1,5 см', '4,7 18,9 34,14 52,18')}
+    ${renderBodySparklineRow('biceps', 'Бицепс (Л / П)', '35,5 / 36,3 см', '↑ +0,5 см', '4,18 18,15 34,11 52,7')}
+  `;
+
+  html += `</div>`;
+  return html;
+}
+
+// ==================== VARIANT B: CHILD ANALYTICS HUB ====================
+function renderAnalyticsHubVariantB() {
+  const pills = [
+    { id: 'overview', label: 'Обзор' },
+    { id: 'muscles', label: 'Мышцы' },
+    { id: 'balance', label: 'Баланс' },
+    { id: 'trends', label: 'Динамика' },
+    { id: 'records', label: 'Рекорды' },
+    { id: 'body', label: 'Замеры' }
+  ];
+  let html = `
+    <div class="child-topbar">
+      <button class="back-btn" onclick="popScreen()" aria-label="Назад">←</button>
+      <div class="child-title">Аналитика</div>
+    </div>
+    <div class="screen-pad no-bottom-bar">
+      <div class="chip-row" style="margin-bottom:10px;">
+        ${pills.map(p => `<button class="chip ${state.analyticsHubPill === p.id ? 'active' : ''}" onclick="setHubPill('${p.id}')">${p.label}</button>`).join('')}
+      </div>
+      ${renderActiveWorkoutMiniNotice()}
+  `;
+
+  if (state.historyMode === 'empty' && state.analyticsHubPill !== 'body') {
+    html += renderEmptyAnalyticsState(false) + `</div>`;
+    return html;
+  }
+
+  const pill = state.analyticsHubPill;
+  if (pill === 'overview') {
+    html += renderWeekBar();
+    const w = currentWeek();
+    if (w.workouts === 0) {
+      html += renderEmptyAnalyticsState(true);
+    } else {
+      html += `
+        <div class="card hero-grad">
+          <div class="kpi-row">
+            <div class="kpi-box"><div class="kpi-val d tabular">${w.workouts}</div><div class="kpi-lbl">тренировки</div></div>
+            <div class="kpi-box"><div class="kpi-val d tabular">${w.sets}</div><div class="kpi-lbl">подходов</div></div>
+            <div class="kpi-box"><div class="kpi-val d tabular lime">${fmtTonnage(w.extTonnage)}</div><div class="kpi-lbl">внеш. тоннаж</div></div>
+          </div>
+          <div class="muted" style="font-size:11.5px;margin-top:8px;">Расчётный тоннаж: <strong style="color:#F0F3EA;">${fmtTonnage(w.estTonnage)}</strong> · Время: ${Math.floor(w.durationMin/60)} ч ${w.durationMin%60} мин</div>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span style="font-weight:700;font-size:13.5px;">Интересные факты</span>
+            <button class="pill-btn dark-bg sm" onclick="pushScreen('facts')">Все факты →</button>
+          </div>
+          ${w.facts.map(f => `
+            <div class="fact-card ${f.tone}" onclick="pushScreen('facts')">
+              <div class="fact-title">${f.title}</div>
+              <div class="fact-sub">${f.sub}</div>
+            </div>
+          `).join('')}
+        </div>
+        <div class="card clickable" onclick="setHubPill('muscles')" style="display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <div style="font-weight:700;font-size:13.5px;">Карта мышц недели</div>
+            <div class="muted" style="font-size:11.5px;">Нажмите или выберите пилюлю «Мышцы» сверху</div>
+          </div>
+          <span class="lime">→</span>
+        </div>
+      `;
+    }
+  } else if (pill === 'muscles') {
+    html += renderWeekBar() + renderMuscleMapBody();
+  } else if (pill === 'balance') {
+    html += renderWeekBar() + renderBalanceBody();
+  } else if (pill === 'trends') {
+    html += renderTrendsBody(false);
+  } else if (pill === 'records') {
+    html += renderRecordsBody();
+  } else if (pill === 'body') {
+    html += renderBodyMeasurementsBody();
+  }
+
+  html += `</div>`;
+  return html;
+}
+
+// ==================== DETAIL BODIES (SHARED ACROSS VARIANTS) ====================
+function renderMuscleMapBody() {
+  const w = currentWeek();
+  if (w.workouts === 0) return renderEmptyAnalyticsState(true);
+  return `
+    <div class="card" style="text-align:center;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span class="muted" style="font-size:11.5px;">3D-модель (SceneView) · Тихий светофор</span>
+        <button class="pill-btn dark-bg sm" onclick="toggleMuscleSide()">${state.muscleSide === 'front' ? 'Спереди' : 'Сзади'}</button>
+      </div>
+      <div class="body-svg-box" style="padding:16px;">${renderBodySilhouetteSVG(w.muscles, state.muscleSide, 110)}</div>
+      <div style="display:flex;justify-content:center;gap:10px;font-size:10.5px;margin-top:8px;" class="muted">
+        <span><i class="traffic-dot tl-0"></i> 0</span>
+        <span><i class="traffic-dot tl-1"></i> 1–3</span>
+        <span><i class="traffic-dot tl-2"></i> 4–7</span>
+        <span><i class="traffic-dot tl-3"></i> 8+</span>
+        <span><i class="traffic-dot tl-aux"></i> вспом.</span>
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">Рейтинг групп мышц (тап раскрывает упражнения)</div>
+      ${w.muscles.map(m => {
+        const open = state.expandedMuscle === m.id;
+        return `
+          <div class="muscle-row" onclick="toggleExpandMuscle('${m.id}')">
+            <span style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;">
+              <span class="traffic-dot tl-${m.level}"></span>${m.name}
+            </span>
+            <span class="tabular muted" style="font-size:12px;">${m.direct} прям. · ${m.aux} всп. ${open ? '▴' : '▾'}</span>
+          </div>
+          ${open ? `
+            <div class="muscle-ex-list">
+              ${m.exercises.length ? m.exercises.map(ex => `
+                <div class="ex-link-row" onclick="openExercise('${ex.id}')">
+                  <div>
+                    <div style="font-weight:600;">${ex.name}</div>
+                    <div class="muted" style="font-size:11px;">${ex.sets} подх. · лучший ${ex.best}</div>
+                  </div>
+                  <span class="lime" style="font-size:11.5px;font-weight:600;">${ex.delta} →</span>
+                </div>
+              `).join('') : `<div class="muted" style="font-size:11.5px;padding:4px;">Нет прямых упражнений на этой неделе</div>`}
+            </div>
+          ` : ''}
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderBalanceBody() {
+  const w = currentWeek();
+  if (w.workouts === 0) return renderEmptyAnalyticsState(true);
+  const dows = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+  return `
+    <div class="card">
+      <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">Доли прямых подходов по зонам</div>
+      <div class="stacked-bar" style="height:14px;margin-bottom:8px;">
+        <div class="bar-seg" style="width:${w.balance.upper}%;background:#C5FA55;"></div>
+        <div class="bar-seg" style="width:${w.balance.lower}%;background:#67B7FF;"></div>
+        <div class="bar-seg" style="width:${w.balance.core}%;background:#F5B942;"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;">
+        <span><strong class="lime">${w.balance.upper}%</strong> Верх</span>
+        <span><strong class="sky">${w.balance.lower}%</strong> Низ</span>
+        <span><strong class="amber">${w.balance.core}%</strong> Кор</span>
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">Жимы и тяги (по основному движению)</div>
+      <div class="stacked-bar" style="height:12px;margin-bottom:6px;">
+        <div class="bar-seg" style="width:${w.balance.push}%;background:#C5FA55;"></div>
+        <div class="bar-seg" style="width:${w.balance.pull}%;background:#C4A1FF;"></div>
+      </div>
+      <div class="muted" style="font-size:12px;display:flex;justify-content:space-between;">
+        <span>Жимы: ${w.balance.push}%</span>
+        <span>Тяги: ${w.balance.pull}%</span>
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">Активность по дням недели</div>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;">
+        ${dows.map((d, idx) => {
+          const hit = w.daysTrained.includes(idx);
+          return `<div style="padding:8px 0;border-radius:10px;background:${hit ? 'rgba(197,250,85,0.18)' : '#101510'};border:1px solid ${hit ? '#C5FA55' : '#1E261E'};font-size:12px;font-weight:700;color:${hit ? '#C5FA55' : '#6A7567'};">${d}</div>`;
+        }).join('')}
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">Давность прямой нагрузки</div>
+      <div class="ex-link-row" onclick="openSection('muscle_map')"><span>Икры</span><span class="amber">5 дней назад</span></div>
+      <div class="ex-link-row" onclick="openSection('muscle_map')"><span>Бицепс бедра</span><span class="amber">8 дней назад</span></div>
+      <div class="ex-link-row" onclick="openSection('muscle_map')"><span>Грудь</span><span class="lime">вчера</span></div>
+    </div>
+  `;
+}
+
+function renderTrendsBody(isRootC = false) {
+  const periods = [4, 12, 26, 52];
+  const scopes = [
+    { id: 'workouts', label: 'Тренировки' },
+    { id: 'muscles', label: 'Мышцы' },
+    { id: 'exercises', label: 'Упражнения' }
+  ];
+  const pts = state.trendPeriod === 4 ? [12.1, 13.8, 15.1, 5.4] : [10.4, 11.2, 11.8, 12.6, 12.1, 13.8, 15.1, 5.4];
+  const max = Math.max(...pts);
+  return `
+    <div class="chip-row" style="margin-bottom:8px;">
+      ${scopes.map(s => `<button class="chip ${state.trendScope === s.id ? 'active' : ''}" onclick="setTrendScope('${s.id}')">${s.label}</button>`).join('')}
+    </div>
+    <div class="chip-row" style="margin-bottom:10px;">
+      ${periods.map(p => `<button class="chip ${state.trendPeriod === p ? 'active' : ''}" onclick="setTrendPeriod(${p})">${p} нед.</button>`).join('')}
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-weight:700;font-size:13.5px;">${state.trendScope === 'workouts' ? 'Недельный внешний тоннаж' : state.trendScope === 'muscles' ? 'Прямые подходы: Грудь' : 'e1RM: Жим штанги лёжа'}</span>
+        <span class="lime" style="font-size:12px;font-weight:700;">+14% за ${state.trendPeriod} нед.</span>
+      </div>
+      <div class="chart-wrap">
+        <div style="display:flex;align-items:flex-end;gap:6px;height:110px;padding-top:12px;">
+          ${pts.map((v, i) => {
+            const h = Math.max(12, Math.round((v / max) * 90));
+            const isLast = i === pts.length - 1;
+            return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;">
+              <div style="width:100%;height:${h}px;border-radius:6px 6px 2px 2px;background:${isLast ? 'repeating-linear-gradient(45deg,#C5FA55,#C5FA55 4px,#8FB83D 4px,#8FB83D 8px)' : '#C5FA55'};opacity:${isLast ? 0.85 : 0.72};"></div>
+              <span class="muted tabular" style="font-size:9.5px;">${isLast ? 'тек.' : 'н-' + (pts.length - 1 - i)}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+      <div class="muted" style="font-size:11.5px;">Текущая неделя (штриховка) не завершена — в сравнении сопоставляется по Пн–Вт.</div>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">Перейти к упражнению</div>
+      <div class="ex-link-row" onclick="openExercise('bench')"><span>Жим штанги лёжа</span><span class="lime">e1RM 111 кг →</span></div>
+      <div class="ex-link-row" onclick="openExercise('squat')"><span>Приседания со штангой</span><span class="lime">e1RM 123 кг →</span></div>
+    </div>
+    ${isRootC ? `
+      <div class="card clickable" onclick="openSection('body')" style="display:flex;justify-content:space-between;align-items:center;">
+        <div><div style="font-weight:700;font-size:13.5px;">Графики замеров тела</div><div class="muted" style="font-size:11.5px;">Масса тела, обхваты, 7-дн. среднее</div></div>
+        <span class="lime">→</span>
+      </div>
+    ` : ''}
+  `;
+}
+
+function renderRecordsBody() {
+  return `
+    <div class="card hero-grad">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <span style="font-weight:700;font-size:14px;">🔥 Серии недель (Пн–Вс)</span>
+        <span class="lime" style="font-size:11.5px;font-weight:700;">Активны</span>
+      </div>
+      <div class="kpi-row">
+        <div class="streak-box top">
+          <div style="font-size:18px;margin-bottom:2px;">🔥</div>
+          <div class="kpi-val d lime">11 нед.</div>
+          <div class="kpi-lbl">1+ день/нед</div>
+        </div>
+        <div class="streak-box">
+          <div style="font-size:18px;margin-bottom:2px;">⚡</div>
+          <div class="kpi-val d amber">7 нед.</div>
+          <div class="kpi-lbl">2+ дня/нед</div>
+        </div>
+        <div class="streak-box">
+          <div style="font-size:18px;margin-bottom:2px;">💪</div>
+          <div class="kpi-val d">4 нед.</div>
+          <div class="kpi-lbl">3+ дня/нед</div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;font-size:14px;margin-bottom:8px;">🏆 Свежие личные рекорды</div>
+      <div class="ex-link-row" style="background:#192218;border-radius:12px;padding:10px;margin-bottom:6px;" onclick="openExercise('bench')">
+        <div>
+          <div style="display:flex;align-items:center;gap:6px;"><span class="pr-badge">NEW PR</span><strong style="font-size:13px;">Жим штанги лёжа</strong></div>
+          <div style="font-size:12.5px;margin-top:3px;">85 кг × 9 · <span class="lime">e1RM 111 кг</span></div>
+          <div class="muted" style="font-size:11px;">14 дек · рекорд повторений на 85 кг</div>
+        </div>
+        <span class="lime">→</span>
+      </div>
+      <div class="ex-link-row" style="background:#192218;border-radius:12px;padding:10px;" onclick="openExercise('squat')">
+        <div>
+          <div style="display:flex;align-items:center;gap:6px;"><span class="pr-badge" style="background:#F5B942;">PR</span><strong style="font-size:13px;">Приседания со штангой</strong></div>
+          <div style="font-size:12.5px;margin-top:3px;">102,5 кг × 6 · <span class="amber">e1RM 123 кг</span></div>
+          <div class="muted" style="font-size:11px;">10 дек · рекорд веса на 6 повторений</div>
+        </div>
+        <span class="lime">→</span>
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;font-size:14px;margin-bottom:8px;">🎖️ Рубежи и годовщины</div>
+      <div style="margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;">
+          <span><strong>100 завершённых тренировок</strong></span>
+          <span class="lime" style="font-weight:700;">✓ 3 дек</span>
+        </div>
+        <div class="milestone-bar"><div class="milestone-fill" style="width:100%;"></div></div>
+      </div>
+      <div style="margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;">
+          <span>Следующий рубеж: <strong>150 тренировок</strong></span>
+          <span class="muted tabular">104 / 150</span>
+        </div>
+        <div class="milestone-bar"><div class="milestone-fill" style="width:69%;"></div></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;padding-top:6px;border-top:1px solid #1E261E;font-size:12.5px;">
+        <span style="font-size:16px;">🎂</span>
+        <span><strong>1 год в Fitty</strong> <span class="muted">· скоро, 18 января</span></span>
+      </div>
+    </div>
+  `;
+}
+
+function renderFactsBody() {
+  const w = currentWeek();
+  if (w.workouts === 0) return renderEmptyAnalyticsState(true);
+  return `
+    <div class="muted" style="font-size:12px;margin-bottom:8px;">Нажмите на факт, чтобы раскрыть точный расчёт (#253).</div>
+    ${w.facts.map((f, idx) => {
+      const ico = f.tone === 'lime' ? '🏆' : f.tone === 'amber' ? '🔥' : '📈';
+      const tag = f.tone === 'lime' ? 'Рекорд' : f.tone === 'amber' ? 'Серия' : 'Динамика';
+      return `
+        <div class="fact-card ${f.tone}" onclick="toggleFact(${idx})">
+          <div class="fact-ico">${ico}</div>
+          <div style="flex:1;">
+            <span class="fact-pill">${tag}</span>
+            <div class="fact-title">${f.title}</div>
+            <div class="fact-sub">${f.sub}</div>
+            ${state.expandedFactIdx === idx ? `<div style="margin-top:8px;padding-top:7px;border-top:1px solid #263026;font-size:11.5px;color:#DCE3D7;">Расчёт: ${f.calc}</div>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('')}
+  `;
+}
+
+function renderBodySparklineRow(id, name, value, delta, points) {
+  return `
+    <div class="metric-row" onclick="openBodyMetricDetail('${id}')">
+      <div style="flex:1;min-width:0;">
+        <div style="font-weight:700;font-size:13px;">${name}</div>
+        <div class="muted tabular" style="font-size:11.5px;margin-top:2px;">${value}</div>
+      </div>
+      <svg width="56" height="24" viewBox="0 0 56 24" style="flex:0 0 auto;">
+        <polyline fill="none" stroke="#C5FA55" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${points}"/>
+      </svg>
+      <span class="trend-tag tabular">${delta}</span>
+    </div>
+  `;
+}
+
+function renderBodyMeasurementsBody() {
+  if (!state.bodyDetailOpen) {
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <span class="muted" style="font-size:12px;">Изменения за последние 30 дн. · тап открывает график</span>
+        <button class="pill-btn lime-bg sm" onclick="alert('Открывает форму добавления записи замеров (#295)')">+ Замер</button>
+      </div>
+      ${renderBodySparklineRow('weight', 'Масса тела', '79,4 кг · 14 дек', '↓ −2,0 кг (−2,5%)', '4,6 16,9 28,12 40,16 52,19')}
+      ${renderBodySparklineRow('waist', 'Талия', '81,5 см · 10 дек', '↓ −1,5 см (−1,8%)', '4,7 18,9 34,14 52,18')}
+      ${renderBodySparklineRow('biceps', 'Бицепс (Л / П)', '35,5 / 36,3 см', '↑ +0,5 / +0,3 см', '4,18 18,15 34,11 52,7')}
+      ${renderBodySparklineRow('chest', 'Грудь', '104,0 см · 10 дек', '↑ +1,0 см (+1,0%)', '4,17 20,14 36,12 52,8')}
+    `;
+  }
+  const titles = { weight: 'Масса тела · 79,4 кг', waist: 'Талия · 81,5 см', biceps: 'Бицепс · Л 35,5 / П 36,3 см', chest: 'Грудь · 104,0 см' };
+  const deltas = { weight: '↓ −2,0 кг (−2,5%) за 3–29 дек', waist: '↓ −1,5 см (−1,8%) за 10 ноя – 10 дек', biceps: 'Л: ↑ +0,5 см (+1,4%) · П: ↑ +0,3 см (+0,8%)', chest: '↑ +1,0 см (+1,0%) за 10 ноя – 10 дек' };
+  return `
+    <div style="margin-bottom:8px;">
+      <button class="pill-btn dark-bg sm" onclick="state.bodyDetailOpen=false;render()">← К списку замеров</button>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <div>
+          <div style="font-weight:700;font-size:14.5px;">${titles[state.bodyMetric] || titles.weight}</div>
+          <div class="muted" style="font-size:11.5px;">${deltas[state.bodyMetric] || deltas.weight}</div>
+        </div>
+        <button class="pill-btn lime-bg sm" onclick="alert('Открывает форму добавления замера с выбранным показателем (#295)')">+ Замер</button>
+      </div>
+      ${state.bodyMetric === 'weight' ? `
+        <div style="margin:6px 0;">
+          <button class="chip ${state.bodyAvg7 ? 'active' : ''}" onclick="toggleBodyAvg7()">Скользящее среднее 7 дн. ${state.bodyAvg7 ? '✓' : ''}</button>
+        </div>
+      ` : state.bodyMetric === 'biceps' ? `
+        <div class="chip-row" style="margin:6px 0;">
+          <button class="chip ${state.bodySide === 'both' ? 'active' : ''}" onclick="setBodySide('both')">Обе стороны</button>
+          <button class="chip ${state.bodySide === 'left' ? 'active' : ''}" onclick="setBodySide('left')">Левая</button>
+          <button class="chip ${state.bodySide === 'right' ? 'active' : ''}" onclick="setBodySide('right')">Правая</button>
+        </div>
+      ` : ''}
+      <div class="chart-wrap">
+        <svg width="100%" height="96" viewBox="0 0 300 96">
+          <polyline fill="none" stroke="#C5FA55" stroke-width="2.5" points="16,22 76,34 150,48 222,55 282,66"/>
+          ${state.bodyAvg7 && state.bodyMetric === 'weight' ? `<polyline fill="none" stroke="#67B7FF" stroke-width="2" stroke-dasharray="4 3" points="16,26 76,36 150,46 222,53 282,61"/>` : ''}
+          ${state.bodyMetric === 'biceps' && state.bodySide !== 'left' ? `<polyline fill="none" stroke="#C4A1FF" stroke-width="2.5" points="30,30 164,26 274,20"/>` : ''}
+          <circle cx="16" cy="22" r="4" fill="#C5FA55"/>
+          <circle cx="150" cy="48" r="4" fill="#C5FA55"/>
+          <circle cx="282" cy="66" r="4.5" fill="#C5FA55"/>
+        </svg>
+        <div class="muted" style="font-size:11px;display:flex;justify-content:space-between;">
+          <span>Нажатие по точке → «Открыть запись»</span>
+          <span>Режим: По дням</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderExerciseDetailScreen(exId) {
+  const ex = EXERCISE_DETAILS[exId] || EXERCISE_DETAILS.bench;
+  return `
+    <div class="child-topbar">
+      <button class="back-btn" onclick="popScreen()" aria-label="Назад">←</button>
+      <div class="child-title">${ex.name}</div>
+    </div>
+    <div class="screen-pad no-bottom-bar">
+      <div class="muted" style="font-size:12px;margin-bottom:10px;">${ex.variant} · выбранная неделя сохраняется при возврате</div>
+      <div class="card hero-grad">
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;" class="lime">Сравнение с предыдущей сопоставимой</div>
+        <div style="font-size:13.5px;font-weight:600;margin-top:4px;">${ex.vsPrev}</div>
+        <div class="kpi-row" style="margin-top:10px;">
+          <div class="kpi-box"><div class="kpi-val d" style="font-size:16px;">${ex.prE1rm}</div><div class="kpi-lbl">Лучший e1RM</div></div>
+          <div class="kpi-box"><div class="kpi-val d" style="font-size:16px;">${ex.prSession}</div><div class="kpi-lbl">Макс. за трен.</div></div>
+          <div class="kpi-box"><div class="kpi-val d lime" style="font-size:15px;">PR</div><div class="kpi-lbl">${ex.prWeight}</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">Таблица рекордов по повторениям</div>
+        ${ex.repMaxes.map(r => `
+          <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #1E261E;font-size:12.5px;">
+            <span class="muted">${r.reps}</span>
+            <strong>${r.val}</strong>
+            <span class="muted">${r.date}</span>
+          </div>
+        `).join('')}
+      </div>
+      <div class="card">
+        <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">Динамика e1RM</div>
+        <div class="chart-wrap">
+          <div style="display:flex;align-items:flex-end;gap:8px;height:84px;">
+            ${ex.trend.map(v => `<div style="flex:1;height:${Math.round((v / 130) * 76)}px;background:#C5FA55;border-radius:5px 5px 2px 2px;opacity:0.85;"></div>`).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderSettingsScreen() {
+  return `
+    <div class="screen-pad">
+      <div class="screen-title"><span>Настройки</span></div>
+      <div class="card clickable" onclick="openSection('body')" style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div style="font-weight:700;font-size:14px;">Профиль и замеры тела</div>
+          <div class="muted" style="font-size:12px;">Масса тела 79,4 кг · история записей</div>
+        </div>
+        <span class="lime">→</span>
+      </div>
+      <div class="card">
+        <div style="font-weight:700;font-size:14px;">База упражнений</div>
+        <div class="muted" style="font-size:12px;">Встроенные и свои упражнения</div>
+      </div>
+      <div class="card">
+        <div style="font-weight:700;font-size:14px;">Настройки тренировок</div>
+        <div class="muted" style="font-size:12px;">Таймер отдыха, сигналы, формула e1RM (Epley)</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderActiveWorkoutScreen() {
+  return `
+    <div class="child-topbar">
+      <button class="back-btn" onclick="popScreen()" aria-label="Назад">←</button>
+      <div class="child-title">День Б · Спина и бицепс</div>
+    </div>
+    <div class="screen-pad no-bottom-bar">
+      <div class="card active-workout-hero">
+        <div class="lime" style="font-size:11px;font-weight:700;text-transform:uppercase;">Активная тренировка · 24:18</div>
+        <div style="font-size:15px;font-weight:700;margin-top:4px;">Подтягивания с весом</div>
+        <div class="muted" style="font-size:12px;margin-top:3px;">Эта тренировка ещё не завершена, поэтому не попадает в аналитику. Нажмите ←, чтобы вернуться назад без потери прогресса.</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderChildScreen(top) {
+  if (top.type === 'analytics_hub') return renderAnalyticsHubVariantB();
+  if (top.type === 'exercise') return renderExerciseDetailScreen(top.params.id);
+  if (top.type === 'active_workout') return renderActiveWorkoutScreen();
+
+  const titles = {
+    muscle_map: 'Карта мышц',
+    balance: 'Баланс тренировок',
+    trends: 'Динамика',
+    records: 'Рекорды и достижения',
+    facts: 'Интересные факты',
+    body: 'Замеры тела'
+  };
+  let body = '';
+  if (top.type === 'muscle_map') body = renderWeekBar() + renderMuscleMapBody();
+  if (top.type === 'balance') body = renderWeekBar() + renderBalanceBody();
+  if (top.type === 'trends') body = renderTrendsBody(false);
+  if (top.type === 'records') body = renderRecordsBody();
+  if (top.type === 'facts') body = renderWeekBar() + renderFactsBody();
+  if (top.type === 'body') body = renderBodyMeasurementsBody();
+
+  return `
+    <div class="child-topbar">
+      <button class="back-btn" onclick="popScreen()" aria-label="Назад">←</button>
+      <div class="child-title">${titles[top.type] || 'Детали'}</div>
+    </div>
+    <div class="screen-pad no-bottom-bar">
+      ${renderActiveWorkoutMiniNotice()}
+      ${body}
+    </div>
+  `;
+}
+
+function renderBottomNav() {
+  const wrap = document.getElementById('bottom-nav-wrap');
+  // Per navigation.md: hide bottom bar on all child screens!
+  if (state.stack.length > 0) {
+    wrap.innerHTML = '';
+    return;
+  }
+  const tabs = state.variant === 'C'
+    ? [
+        { id: 'home', ico: '⌂', lbl: 'Главная' },
+        { id: 'history', ico: '◷', lbl: 'История' },
+        { id: 'analytics', ico: '◔', lbl: 'Аналитика' },
+        { id: 'settings', ico: '⚙', lbl: 'Настройки' }
+      ]
+    : [
+        { id: 'home', ico: '⌂', lbl: 'Главная' },
+        { id: 'history', ico: '◷', lbl: 'История' },
+        { id: 'settings', ico: '⚙', lbl: 'Настройки' }
+      ];
+  wrap.innerHTML = `
+    <nav class="bottom-nav tabs-${tabs.length}">
+      ${tabs.map(t => `
+        <button class="nav-item ${state.rootTab === t.id ? 'active' : ''}" onclick="setRootTab('${t.id}')">
+          <span class="nav-ico">${t.ico}</span>
+          <span class="nav-lbl">${t.lbl}</span>
+        </button>
+      `).join('')}
+    </nav>
+  `;
+}
+
+// ==================== ACTIONS ====================
+function setRootTab(t) {
+  state.rootTab = t;
+  state.stack = [];
+  document.getElementById('screen-host').scrollTop = 0;
+  render();
+}
+function setHistorySubTab(sub) {
+  state.historySubTab = sub;
+  render();
+}
+function setCRootMode(m) {
+  state.cRootMode = m;
+  render();
+}
+function openAnalyticsHub(pill = 'overview') {
+  state.analyticsHubPill = pill;
+  pushScreen('analytics_hub');
+}
+function setHubPill(pill) {
+  state.analyticsHubPill = pill;
+  render();
+}
+function openSection(type, params = {}) {
+  if (state.variant === 'B' && state.stack.length > 0 && state.stack[state.stack.length - 1].type === 'analytics_hub') {
+    const mapToPill = { muscle_map: 'muscles', balance: 'balance', trends: 'trends', records: 'records', body: 'body' };
+    if (mapToPill[type]) {
+      setHubPill(mapToPill[type]);
+      return;
+    }
+  }
+  pushScreen(type, params);
+}
+function openExercise(id) { pushScreen('exercise', { id }); }
+function changeWeek(delta) {
+  state.selectedWeekIdx = Math.max(0, Math.min(WEEKS.length - 1, state.selectedWeekIdx + delta));
+  state.expandedMuscle = null;
+  state.expandedFactIdx = null;
+  render();
+}
+function goCurrentWeek() {
+  state.selectedWeekIdx = WEEKS.length - 1;
+  render();
+}
+function toggleMuscleSide() { state.muscleSide = state.muscleSide === 'front' ? 'back' : 'front'; render(); }
+function toggleExpandMuscle(id) { state.expandedMuscle = state.expandedMuscle === id ? null : id; render(); }
+function toggleFact(idx) { state.expandedFactIdx = state.expandedFactIdx === idx ? null : idx; render(); }
+function setTrendPeriod(p) { state.trendPeriod = p; render(); }
+function setTrendScope(s) { state.trendScope = s; render(); }
+function setBodyMetric(m) { state.bodyMetric = m; render(); }
+function openBodyList() { state.bodyDetailOpen = false; openSection('body'); }
+function openBodyMetricDetail(id) { state.bodyMetric = id; state.bodyDetailOpen = true; openSection('body'); }
+function toggleBodyAvg7() { state.bodyAvg7 = !state.bodyAvg7; render(); }
+function setBodySide(s) { state.bodySide = s; render(); }
+
+// ==================== RENDER ALL ====================
+function render() {
+  const vMeta = VARIANTS.find(v => v.key === state.variant);
+  document.getElementById('status-variant-tag').textContent = `Вариант ${state.variant}`;
+  document.getElementById('sw-label').innerHTML = `${vMeta.short} <span class="sw-hint">(${VARIANTS.indexOf(vMeta)+1}/3)</span>`;
+  document.getElementById('phone').classList.toggle('compact-width', state.compactWidth);
+  document.getElementById('btn-width-toggle').textContent = state.compactWidth ? 'Экран: 360 dp' : 'Экран: 390 dp';
+
+  const host = document.getElementById('screen-host');
+  if (state.stack.length > 0) {
+    host.innerHTML = renderChildScreen(state.stack[state.stack.length - 1]);
+  } else if (state.rootTab === 'home') {
+    host.innerHTML = renderHomeScreen();
+  } else if (state.rootTab === 'history') {
+    host.innerHTML = renderHistoryScreen();
+  } else if (state.rootTab === 'analytics') {
+    host.innerHTML = renderAnalyticsRootVariantC();
+  } else {
+    host.innerHTML = renderSettingsScreen();
+  }
+  renderBottomNav();
+  renderInspector(vMeta);
+}
+
+function renderInspector(vMeta) {
+  document.getElementById('ctrl-history').innerHTML = `
+    <button class="cbtn ${state.historyMode === 'normal' ? 'active' : ''}" onclick="state.historyMode='normal';render()">Обычная (12 нед.)</button>
+    <button class="cbtn ${state.historyMode === 'empty' ? 'active' : ''}" onclick="state.historyMode='empty';render()">Пустая история (0)</button>
+    <button class="cbtn ${state.historyMode === 'normal' && state.selectedWeekIdx === 0 ? 'active' : ''}" onclick="state.historyMode='normal';state.selectedWeekIdx=0;render()">Пустая неделя (23–29 ноя)</button>
+  `;
+  document.getElementById('ctrl-active').innerHTML = `
+    <button class="cbtn ${!state.activeWorkout ? 'active' : ''}" onclick="state.activeWorkout=false;render()">Выкл</button>
+    <button class="cbtn ${state.activeWorkout ? 'active' : ''}" onclick="state.activeWorkout=true;render()">Идёт тренировка</button>
+  `;
+  document.getElementById('ctrl-quick').innerHTML = `
+    <button class="cbtn" onclick="quickJumpToAnalytics()">Открыть аналитику (как пользователь)</button>
+    <button class="cbtn" onclick="quickDeepTest()">Тест: 30 ноя – 6 дек → Мышцы → Жим лёжа</button>
+  `;
+
+  const stackDesc = [
+    `root:${state.rootTab}` + (state.rootTab === 'history' ? `(${state.historySubTab})` : '') + (state.rootTab === 'analytics' ? `(${state.cRootMode})` : ''),
+    ...state.stack.map(s => s.type + (s.type === 'analytics_hub' ? `(${state.analyticsHubPill})` : s.params.id ? `(${s.params.id})` : ''))
+  ].join(' → ');
+
+  document.getElementById('state-table').innerHTML = `
+    <tr><td>Вариант</td><td><code>${state.variant}</code> · ${vMeta.name}</td></tr>
+    <tr><td>Стек экранов</td><td><code>${stackDesc}</code></td></tr>
+    <tr><td>Нижняя панель</td><td><code>${state.stack.length === 0 ? (state.variant === 'C' ? 'Видна (4 вкладки)' : 'Видна (3 вкладки)') : 'Скрыта (дочерний экран)'}</code></td></tr>
+    <tr><td>Выбранная неделя</td><td><code>${currentWeek().label}</code></td></tr>
+    <tr><td>Период динамики</td><td><code>${state.trendPeriod} нед.</code> · <code>${state.trendScope}</code></td></tr>
+    <tr><td>Активная тренировка</td><td><code>${state.activeWorkout ? 'Идёт (не в статистике)' : 'Нет'}</code></td></tr>
+  `;
+
+  document.getElementById('variant-notes').innerHTML = `
+    <ul class="notes-list">${vMeta.notes.map(n => `<li>${n}</li>`).join('')}</ul>
+  `;
+}
+
+function quickJumpToAnalytics() {
+  state.stack = [];
+  if (state.variant === 'A') {
+    state.rootTab = 'history';
+    state.historySubTab = 'analytics';
+  } else if (state.variant === 'B') {
+    state.rootTab = 'home';
+    state.analyticsHubPill = 'overview';
+    state.stack = [{ type: 'analytics_hub', params: {} }];
+  } else {
+    state.rootTab = 'analytics';
+    state.cRootMode = 'week';
+  }
+  render();
+}
+
+function quickDeepTest() {
+  state.historyMode = 'normal';
+  state.selectedWeekIdx = 1; // 30 ноя - 6 дек
+  quickJumpToAnalytics();
+  if (state.variant === 'B') {
+    state.analyticsHubPill = 'muscles';
+    state.expandedMuscle = 'chest';
+    state.stack.push({ type: 'exercise', params: { id: 'bench' } });
+  } else {
+    state.expandedMuscle = 'chest';
+    state.stack.push({ type: 'muscle_map', params: {} });
+    state.stack.push({ type: 'exercise', params: { id: 'bench' } });
+  }
+  render();
+}
+
+// ==================== EVENTS & KEYBOARD ====================
+document.getElementById('sw-prev').addEventListener('click', () => {
+  const i = VARIANTS.findIndex(v => v.key === state.variant);
+  setVariant(VARIANTS[(i + VARIANTS.length - 1) % VARIANTS.length].key);
+});
+document.getElementById('sw-next').addEventListener('click', () => {
+  const i = VARIANTS.findIndex(v => v.key === state.variant);
+  setVariant(VARIANTS[(i + 1) % VARIANTS.length].key);
+});
+document.getElementById('btn-back-sim').addEventListener('click', popScreen);
+document.getElementById('btn-width-toggle').addEventListener('click', () => {
+  state.compactWidth = !state.compactWidth;
+  render();
+});
+
+document.addEventListener('keydown', (e) => {
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    document.getElementById('sw-prev').click();
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    document.getElementById('sw-next').click();
+  }
+});
+
+readInitialVariant();
+render();
+</script>
+</body>
+</html>
