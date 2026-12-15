@@ -1,213 +1,613 @@
 package com.delaynore.fitty.data.exercises
 
-import com.delaynore.fitty.domain.catalogExerciseComparator
-import com.delaynore.fitty.data.exercises.Equipment.BAND
-import com.delaynore.fitty.data.exercises.Equipment.BARBELL
-import com.delaynore.fitty.data.exercises.Equipment.BENCH
-import com.delaynore.fitty.data.exercises.Equipment.CABLE
-import com.delaynore.fitty.data.exercises.Equipment.DUMBBELLS
-import com.delaynore.fitty.data.exercises.Equipment.MACHINE
-import com.delaynore.fitty.data.exercises.Equipment.NONE
-import com.delaynore.fitty.data.exercises.Equipment.PLATES
-import com.delaynore.fitty.data.exercises.Equipment.PULL_UP_BAR
-import com.delaynore.fitty.data.exercises.Equipment.RACK
-import com.delaynore.fitty.data.exercises.Equipment.WEIGHT_BELT
 import com.delaynore.fitty.data.exercises.ExerciseType.DISTANCE
 import com.delaynore.fitty.data.exercises.ExerciseType.DURATION
 import com.delaynore.fitty.data.exercises.ExerciseType.REPS
 import com.delaynore.fitty.data.exercises.ExerciseType.WEIGHT_AND_REPS
-import com.delaynore.fitty.data.exercises.MuscleGroup.ABS
-import com.delaynore.fitty.data.exercises.MuscleGroup.BACK
-import com.delaynore.fitty.data.exercises.MuscleGroup.BICEPS
-import com.delaynore.fitty.data.exercises.MuscleGroup.CALVES
-import com.delaynore.fitty.data.exercises.MuscleGroup.CHEST
-import com.delaynore.fitty.data.exercises.MuscleGroup.FOREARMS
-import com.delaynore.fitty.data.exercises.MuscleGroup.GLUTES
-import com.delaynore.fitty.data.exercises.MuscleGroup.HAMSTRINGS
-import com.delaynore.fitty.data.exercises.MuscleGroup.HIP_FLEXORS
-import com.delaynore.fitty.data.exercises.MuscleGroup.LOWER_BACK
-import com.delaynore.fitty.data.exercises.MuscleGroup.QUADRICEPS
-import com.delaynore.fitty.data.exercises.MuscleGroup.SHOULDERS
-import com.delaynore.fitty.data.exercises.MuscleGroup.TRICEPS
-import com.delaynore.fitty.data.exercises.MuscleGroup.UPPER_TRAPS
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty.ADVANCED
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty.BEGINNER
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty.INTERMEDIATE
+import com.delaynore.fitty.domain.AdditionalEquipment
+import com.delaynore.fitty.domain.ChestAccent
+import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.EquipmentRequirement
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseOverridableProperties
+import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.Movement
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.MuscleId
+import com.delaynore.fitty.domain.MuscleMarkup
+import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.WeightRecordingMethod
+import com.delaynore.fitty.domain.catalogExerciseComparator
+import com.delaynore.fitty.domain.exerciseComparator
 
 internal object BuiltInExercises {
     // These IDs are stored in training days and workout snapshots. Keep them stable when editing cards.
-    val all: List<CatalogExercise> = listOf(
-        exercise(
-            "plank", "Планка на предплечьях", DURATION, setOf(NONE), ABS, setOf(GLUTES, SHOULDERS), BEGINNER,
-            "Поставь локти под плечи. Вытяни ноги, напряги живот и ягодицы. Держи корпус ровно и продолжай дышать.",
+    val exercises: List<Exercise.BuiltIn> = listOf(
+        builtInExercise(
+            id = "plank",
+            name = "Планка на предплечьях",
+            type = DURATION,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            primaryMovement = Movement.ANTI_EXTENSION,
+            additionalMovements = setOf(Movement.BODY_POSITION_HOLD),
+            primaryMuscles = setOf(MuscleId.ABS, MuscleId.CORE),
+            assistingMuscles = setOf(MuscleId.GLUTES, MuscleId.SHOULDERS),
+            difficulty = BEGINNER,
+            technique = "Поставь локти под плечи. Вытяни ноги, напряги живот и ягодицы. Держи корпус ровно и продолжай дышать.",
         ),
-        exercise(
-            "running", "Бег", DISTANCE, setOf(NONE), QUADRICEPS, setOf(GLUTES, CALVES, HAMSTRINGS), BEGINNER,
-            "Начни с лёгкого темпа. Держи плечи расслабленными и ставь стопу близко к проекции корпуса.",
+        builtInExercise(
+            id = "running",
+            name = "Бег",
+            type = DISTANCE,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            primaryMovement = Movement.RUNNING,
+            primaryMuscles = setOf(MuscleId.QUADRICEPS),
+            assistingMuscles = setOf(MuscleId.GLUTES, MuscleId.CALVES, MuscleId.HAMSTRINGS),
+            difficulty = BEGINNER,
+            technique = "Начни с лёгкого темпа. Держи плечи расслабленными и ставь стопу близко к проекции корпуса.",
         ),
-        exercise(
-            "push-up", "Отжимания", REPS, setOf(NONE), CHEST, setOf(TRICEPS, SHOULDERS, ABS), BEGINNER,
-            "Поставь ладони чуть шире плеч. Сохраняй ровную линию от головы до пяток, опусти грудь и оттолкнись от пола.",
+        builtInExercise(
+            id = "push-up",
+            name = "Отжимания",
+            type = REPS,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            primaryMovement = Movement.HORIZONTAL_PRESS,
+            additionalMovements = setOf(Movement.ANTI_EXTENSION),
+            primaryMuscles = setOf(MuscleId.PECTORALIS_MAJOR),
+            assistingMuscles = setOf(
+                MuscleId.TRICEPS,
+                MuscleId.DELTOID_ANTERIOR,
+                MuscleId.ABS,
+                MuscleId.CORE,
+            ),
+            chestAccents = setOf(ChestAccent.MIDDLE),
+            difficulty = BEGINNER,
+            technique = "Поставь ладони чуть шире плеч. Сохраняй ровную линию от головы до пяток, опусти грудь и оттолкнись от пола.",
         ),
-        exercise(
-            "incline-push-up", "Отжимания от опоры", REPS, setOf(BENCH), CHEST, setOf(TRICEPS, SHOULDERS), BEGINNER,
-            "Поставь ладони на устойчивую опору. Согни руки и подведи грудь к опоре. Выпрями руки, сохраняя корпус ровным.",
+        builtInExercise(
+            id = "incline-push-up",
+            name = "Отжимания от опоры",
+            type = REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BENCH),
+            primaryMovement = Movement.HORIZONTAL_PRESS,
+            additionalMovements = setOf(Movement.ANTI_EXTENSION),
+            primaryMuscles = setOf(MuscleId.PECTORALIS_MAJOR),
+            assistingMuscles = setOf(
+                MuscleId.TRICEPS,
+                MuscleId.DELTOID_ANTERIOR,
+                MuscleId.CORE,
+            ),
+            chestAccents = setOf(ChestAccent.LOWER),
+            difficulty = BEGINNER,
+            technique = "Поставь ладони на устойчивую опору. Согни руки и подведи грудь к опоре. Выпрями руки, сохраняя корпус ровным.",
         ),
-        exercise(
-            "barbell-bench-press", "Жим штанги лёжа", WEIGHT_AND_REPS, setOf(BARBELL, BENCH, RACK), CHEST,
-            setOf(TRICEPS, SHOULDERS), INTERMEDIATE,
-            "Поставь стопы на пол и сведи лопатки. Опусти гриф к нижней части груди и выжми его вверх. Используй страховочные упоры или попроси подстраховать.",
+        builtInExercise(
+            id = "barbell-bench-press",
+            name = "Жим штанги лёжа",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            additionalEquipment = setOf(
+                required(EquipmentKind.BENCH),
+                required(EquipmentKind.RACK),
+            ),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            primaryMovement = Movement.HORIZONTAL_PRESS,
+            primaryMuscles = setOf(MuscleId.PECTORALIS_MAJOR),
+            assistingMuscles = setOf(MuscleId.TRICEPS, MuscleId.DELTOID_ANTERIOR),
+            chestAccents = setOf(ChestAccent.MIDDLE),
+            difficulty = INTERMEDIATE,
+            technique = "Поставь стопы на пол и сведи лопатки. Опусти гриф к нижней части груди и выжми его вверх. Используй страховочные упоры или попроси подстраховать.",
         ),
-        exercise(
-            "dumbbell-bench-press", "Жим гантелей лёжа", WEIGHT_AND_REPS, setOf(DUMBBELLS, BENCH), CHEST,
-            setOf(TRICEPS, SHOULDERS), INTERMEDIATE,
-            "Поставь стопы на пол и сведи лопатки. Опусти гантели по сторонам груди и выжми их вверх, удерживая кисти над локтями.",
+        builtInExercise(
+            id = "dumbbell-bench-press",
+            name = "Жим гантелей лёжа",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+            additionalEquipment = setOf(required(EquipmentKind.BENCH)),
+            weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+            primaryMovement = Movement.HORIZONTAL_PRESS,
+            primaryMuscles = setOf(MuscleId.PECTORALIS_MAJOR),
+            assistingMuscles = setOf(MuscleId.TRICEPS, MuscleId.DELTOID_ANTERIOR),
+            chestAccents = setOf(ChestAccent.MIDDLE),
+            difficulty = INTERMEDIATE,
+            technique = "Поставь стопы на пол и сведи лопатки. Опусти гантели по сторонам груди и выжми их вверх, удерживая кисти над локтями.",
         ),
-        exercise(
-            "chest-press", "Жим от груди в тренажёре", WEIGHT_AND_REPS, setOf(MACHINE), CHEST,
-            setOf(TRICEPS, SHOULDERS), BEGINNER,
-            "Отрегулируй сиденье так, чтобы рукоятки были на уровне груди. Прижми спину к опоре, выжми рукоятки и плавно верни их.",
+        builtInExercise(
+            id = "chest-press",
+            name = "Жим от груди в тренажёре",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.MACHINE),
+            weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+            primaryMovement = Movement.HORIZONTAL_PRESS,
+            primaryMuscles = setOf(MuscleId.PECTORALIS_MAJOR),
+            assistingMuscles = setOf(MuscleId.TRICEPS, MuscleId.DELTOID_ANTERIOR),
+            chestAccents = setOf(ChestAccent.MIDDLE),
+            difficulty = BEGINNER,
+            technique = "Отрегулируй сиденье так, чтобы рукоятки были на уровне груди. Прижми спину к опоре, выжми рукоятки и плавно верни их.",
         ),
-        exercise(
-            "dumbbell-fly", "Разведение гантелей лёжа", WEIGHT_AND_REPS, setOf(DUMBBELLS, BENCH), CHEST,
-            setOf(SHOULDERS), INTERMEDIATE,
-            "Держи локти слегка согнутыми. Разводи руки по дуге до комфортного положения, затем сведи гантели над грудью.",
+        builtInExercise(
+            id = "dumbbell-fly",
+            name = "Разведение гантелей лёжа",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+            additionalEquipment = setOf(required(EquipmentKind.BENCH)),
+            weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+            primaryMovement = Movement.SHOULDER_HORIZONTAL_ADDUCTION,
+            primaryMuscles = setOf(MuscleId.PECTORALIS_MAJOR),
+            assistingMuscles = setOf(MuscleId.DELTOID_ANTERIOR),
+            chestAccents = setOf(ChestAccent.MIDDLE),
+            difficulty = INTERMEDIATE,
+            technique = "Держи локти слегка согнутыми. Разводи руки по дуге до комфортного положения, затем сведи гантели над грудью.",
         ),
-        exercise(
-            "pull-up", "Подтягивания", REPS, setOf(PULL_UP_BAR), BACK, setOf(BICEPS, FOREARMS), INTERMEDIATE,
-            "Возьмись за перекладину хватом чуть шире плеч. Веди локти вниз, пока подбородок не окажется над перекладиной. Опустись без раскачки.",
+        builtInExercise(
+            id = "pull-up",
+            name = "Подтягивания",
+            type = REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.PULL_UP_BAR),
+            additionalEquipment = setOf(optional(EquipmentKind.BAND)),
+            primaryMovement = Movement.VERTICAL_PULL,
+            primaryMuscles = setOf(MuscleId.LATISSIMUS_DORSI),
+            assistingMuscles = setOf(
+                MuscleId.BICEPS,
+                MuscleId.FOREARMS,
+                MuscleId.TERES_MAJOR,
+                MuscleId.RHOMBOIDS,
+                MuscleId.ELBOW_FLEXORS,
+            ),
+            difficulty = INTERMEDIATE,
+            technique = "Возьмись за перекладину хватом чуть шире плеч. Веди локти вниз, пока подбородок не окажется над перекладиной. Опустись без раскачки.",
         ),
-        exercise(
-            "weighted-pull-up", "Подтягивания с отягощением", WEIGHT_AND_REPS, setOf(PULL_UP_BAR, WEIGHT_BELT, PLATES),
-            BACK, setOf(BICEPS, FOREARMS), ADVANCED,
-            "Закрепи груз на поясе. Подтянись без рывка до уровня, где подбородок проходит перекладину. Опустись плавно. Записывай вес добавленного груза.",
+        builtInExercise(
+            id = "weighted-pull-up",
+            name = "Подтягивания с отягощением",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.PULL_UP_BAR),
+            additionalEquipment = setOf(
+                required(EquipmentKind.WEIGHT_BELT),
+                required(EquipmentKind.PLATES),
+            ),
+            weightRecordingMethod = WeightRecordingMethod.ADDED_WEIGHT,
+            primaryMovement = Movement.VERTICAL_PULL,
+            primaryMuscles = setOf(MuscleId.LATISSIMUS_DORSI),
+            assistingMuscles = setOf(
+                MuscleId.BICEPS,
+                MuscleId.FOREARMS,
+                MuscleId.TERES_MAJOR,
+                MuscleId.RHOMBOIDS,
+                MuscleId.ELBOW_FLEXORS,
+            ),
+            difficulty = ADVANCED,
+            technique = "Закрепи груз на поясе. Подтянись без рывка до уровня, где подбородок проходит перекладину. Опустись плавно. Записывай вес добавленного груза.",
         ),
-        exercise(
-            "lat-pulldown", "Тяга верхнего блока", WEIGHT_AND_REPS, setOf(CABLE), BACK, setOf(BICEPS, FOREARMS), BEGINNER,
-            "Зафиксируй бёдра под валиками. Веди локти вниз и подтяни рукоятку к верхней части груди. Плавно выпрями руки.",
+        builtInExercise(
+            id = "lat-pulldown",
+            name = "Тяга верхнего блока",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.CABLE),
+            additionalEquipment = setOf(optional(EquipmentKind.STRAPS)),
+            weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+            primaryMovement = Movement.VERTICAL_PULL,
+            primaryMuscles = setOf(MuscleId.LATISSIMUS_DORSI),
+            assistingMuscles = setOf(
+                MuscleId.BICEPS,
+                MuscleId.FOREARMS,
+                MuscleId.TERES_MAJOR,
+                MuscleId.ELBOW_FLEXORS,
+            ),
+            difficulty = BEGINNER,
+            technique = "Зафиксируй бёдра под валиками. Веди локти вниз и подтяни рукоятку к верхней части груди. Плавно выпрями руки.",
         ),
-        exercise(
-            "cable-row", "Тяга нижнего блока", WEIGHT_AND_REPS, setOf(CABLE), BACK, setOf(BICEPS, SHOULDERS), BEGINNER,
-            "Упрись стопами в платформу и слегка согни колени. Подтяни рукоятку к животу, ведя локти назад. Верни руки вперёд без рывка корпусом.",
+        builtInExercise(
+            id = "cable-row",
+            name = "Тяга нижнего блока",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.CABLE),
+            additionalEquipment = setOf(optional(EquipmentKind.STRAPS)),
+            weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+            primaryMovement = Movement.HORIZONTAL_PULL,
+            primaryMuscles = setOf(
+                MuscleId.LATISSIMUS_DORSI,
+                MuscleId.RHOMBOIDS,
+                MuscleId.TRAPEZIUS_MIDDLE,
+            ),
+            assistingMuscles = setOf(
+                MuscleId.BICEPS,
+                MuscleId.DELTOID_POSTERIOR,
+                MuscleId.ELBOW_FLEXORS,
+            ),
+            difficulty = BEGINNER,
+            technique = "Упрись стопами в платформу и слегка согни колени. Подтяни рукоятку к животу, ведя локти назад. Верни руки вперёд без рывка корпусом.",
         ),
-        exercise(
-            "barbell-row", "Тяга штанги в наклоне", WEIGHT_AND_REPS, setOf(BARBELL), BACK,
-            setOf(BICEPS, FOREARMS, LOWER_BACK), INTERMEDIATE,
-            "Отведи таз назад и слегка согни колени. Удерживая наклон корпуса, подтяни гриф к животу и плавно опусти его.",
+        builtInExercise(
+            id = "barbell-row",
+            name = "Тяга штанги в наклоне",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            additionalEquipment = setOf(
+                optional(EquipmentKind.STRAPS),
+                optional(EquipmentKind.LIFTING_BELT),
+            ),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            primaryMovement = Movement.HORIZONTAL_PULL,
+            additionalMovements = setOf(Movement.HIP_HINGE),
+            primaryMuscles = setOf(
+                MuscleId.LATISSIMUS_DORSI,
+                MuscleId.RHOMBOIDS,
+                MuscleId.TRAPEZIUS_MIDDLE,
+            ),
+            assistingMuscles = setOf(
+                MuscleId.BICEPS,
+                MuscleId.FOREARMS,
+                MuscleId.ERECTOR_SPINAE,
+                MuscleId.DELTOID_POSTERIOR,
+                MuscleId.ELBOW_FLEXORS,
+            ),
+            difficulty = INTERMEDIATE,
+            technique = "Отведи таз назад и слегка согни колени. Удерживая наклон корпуса, подтяни гриф к животу и плавно опусти его.",
         ),
-        exercise(
-            "dumbbell-row", "Тяга гантели в наклоне", WEIGHT_AND_REPS, setOf(DUMBBELLS, BENCH), BACK,
-            setOf(BICEPS, FOREARMS), BEGINNER,
-            "Опрись коленом и ладонью на скамью. Веди локоть рабочей руки к тазу и опускай гантель без поворота корпуса.",
+        builtInExercise(
+            id = "dumbbell-row",
+            name = "Тяга гантели в наклоне",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+            additionalEquipment = setOf(
+                required(EquipmentKind.BENCH),
+                optional(EquipmentKind.STRAPS),
+            ),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            isPerSideSet = true,
+            primaryMovement = Movement.HORIZONTAL_PULL,
+            primaryMuscles = setOf(MuscleId.LATISSIMUS_DORSI, MuscleId.RHOMBOIDS),
+            assistingMuscles = setOf(
+                MuscleId.BICEPS,
+                MuscleId.FOREARMS,
+                MuscleId.ELBOW_FLEXORS,
+            ),
+            difficulty = BEGINNER,
+            technique = "Опрись коленом и ладонью на скамью. Веди локоть рабочей руки к тазу и опускай гантель без поворота корпуса.",
         ),
-        exercise(
-            "bodyweight-squat", "Приседания без веса", REPS, setOf(NONE), QUADRICEPS, setOf(GLUTES, ABS), BEGINNER,
-            "Поставь стопы примерно на ширине плеч. Согни колени и тазобедренные суставы, направляя колени вдоль носков. Поднимись с опорой на всю стопу.",
+        builtInExercise(
+            id = "bodyweight-squat",
+            name = "Приседания без веса",
+            type = REPS,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            primaryMovement = Movement.SQUAT,
+            primaryMuscles = setOf(MuscleId.QUADRICEPS),
+            assistingMuscles = setOf(MuscleId.GLUTEUS_MAXIMUS, MuscleId.ABS, MuscleId.CORE),
+            difficulty = BEGINNER,
+            technique = "Поставь стопы примерно на ширине плеч. Согни колени и тазобедренные суставы, направляя колени вдоль носков. Поднимись с опорой на всю стопу.",
         ),
-        exercise(
-            "barbell-squat", "Приседания со штангой", WEIGHT_AND_REPS, setOf(BARBELL, RACK), QUADRICEPS,
-            setOf(GLUTES, ABS, LOWER_BACK), ADVANCED,
-            "Уложи гриф на верх спины и напряги корпус. Присядь, направляя колени вдоль носков, затем встань с опорой на всю стопу. Выставь страховочные упоры.",
+        builtInExercise(
+            id = "barbell-squat",
+            name = "Приседания со штангой",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            additionalEquipment = setOf(
+                required(EquipmentKind.RACK),
+                optional(EquipmentKind.LIFTING_BELT),
+            ),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            primaryMovement = Movement.SQUAT,
+            primaryMuscles = setOf(MuscleId.QUADRICEPS),
+            assistingMuscles = setOf(
+                MuscleId.GLUTEUS_MAXIMUS,
+                MuscleId.ABS,
+                MuscleId.ERECTOR_SPINAE,
+                MuscleId.CORE,
+                MuscleId.HIP_ADDUCTORS,
+            ),
+            difficulty = ADVANCED,
+            technique = "Уложи гриф на верх спины и напряги корпус. Присядь, направляя колени вдоль носков, затем встань с опорой на всю стопу. Выставь страховочные упоры.",
         ),
-        exercise(
-            "goblet-squat", "Приседания с гантелью у груди", WEIGHT_AND_REPS, setOf(DUMBBELLS), QUADRICEPS,
-            setOf(GLUTES, ABS), BEGINNER,
-            "Держи гантель у груди. Присядь между бёдрами, сохраняя опору на всю стопу. Вернись в стойку.",
+        builtInExercise(
+            id = "goblet-squat",
+            name = "Приседания с гантелью у груди",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            primaryMovement = Movement.SQUAT,
+            primaryMuscles = setOf(MuscleId.QUADRICEPS),
+            assistingMuscles = setOf(MuscleId.GLUTEUS_MAXIMUS, MuscleId.ABS, MuscleId.CORE),
+            difficulty = BEGINNER,
+            technique = "Держи гантель у груди. Присядь между бёдрами, сохраняя опору на всю стопу. Вернись в стойку.",
         ),
-        exercise(
-            "reverse-lunge", "Выпады назад", REPS, setOf(NONE), QUADRICEPS, setOf(GLUTES, ABS), BEGINNER,
-            "Шагни назад и согни оба колена. Колено передней ноги направляй вдоль носка. Оттолкнись передней стопой и вернись в стойку.",
+        builtInExercise(
+            id = "reverse-lunge",
+            name = "Выпады назад",
+            type = REPS,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            primaryMovement = Movement.LUNGE,
+            primaryMuscles = setOf(MuscleId.QUADRICEPS),
+            assistingMuscles = setOf(MuscleId.GLUTEUS_MAXIMUS, MuscleId.ABS, MuscleId.CORE),
+            difficulty = BEGINNER,
+            technique = "Шагни назад и согни оба колена. Колено передней ноги направляй вдоль носка. Оттолкнись передней стопой и вернись в стойку.",
         ),
-        exercise(
-            "dumbbell-split-squat", "Сплит-приседания с гантелями", WEIGHT_AND_REPS, setOf(DUMBBELLS), QUADRICEPS,
-            setOf(GLUTES, ABS), INTERMEDIATE,
-            "Поставь одну ногу впереди и держи гантели по бокам. Опусти заднее колено к полу. Поднимись, опираясь на переднюю стопу.",
+        builtInExercise(
+            id = "dumbbell-split-squat",
+            name = "Сплит-приседания с гантелями",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+            weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+            isPerSideSet = true,
+            primaryMovement = Movement.LUNGE,
+            primaryMuscles = setOf(MuscleId.QUADRICEPS),
+            assistingMuscles = setOf(MuscleId.GLUTEUS_MAXIMUS, MuscleId.ABS, MuscleId.CORE),
+            difficulty = INTERMEDIATE,
+            technique = "Поставь одну ногу впереди и держи гантели по бокам. Опусти заднее колено к полу. Поднимись, опираясь на переднюю стопу.",
         ),
-        exercise(
-            "leg-press", "Жим ногами", WEIGHT_AND_REPS, setOf(MACHINE), QUADRICEPS, setOf(GLUTES, HAMSTRINGS), BEGINNER,
-            "Поставь стопы на платформу и прижми таз к сиденью. Согни колени до положения, в котором таз остаётся на опоре. Выжми платформу без рывка.",
+        builtInExercise(
+            id = "leg-press",
+            name = "Жим ногами",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.MACHINE),
+            weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+            primaryMovement = Movement.LEG_PRESS,
+            primaryMuscles = setOf(MuscleId.QUADRICEPS),
+            assistingMuscles = setOf(MuscleId.GLUTEUS_MAXIMUS, MuscleId.HAMSTRINGS),
+            difficulty = BEGINNER,
+            technique = "Поставь стопы на платформу и прижми таз к сиденью. Согни колени до положения, в котором таз остаётся на опоре. Выжми платформу без рывка.",
         ),
-        exercise(
-            "leg-extension", "Разгибание ног в тренажёре", WEIGHT_AND_REPS, setOf(MACHINE), QUADRICEPS,
-            emptySet(), BEGINNER,
-            "Совмести колени с осью тренажёра и поставь валик над стопами. Разогни колени и плавно опусти валик.",
+        builtInExercise(
+            id = "leg-extension",
+            name = "Разгибание ног в тренажёре",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.MACHINE),
+            weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+            primaryMovement = Movement.KNEE_EXTENSION,
+            primaryMuscles = setOf(MuscleId.QUADRICEPS),
+            difficulty = BEGINNER,
+            technique = "Совмести колени с осью тренажёра и поставь валик над стопами. Разогни колени и плавно опусти валик.",
         ),
-        exercise(
-            "wall-sit", "Стульчик у стены", DURATION, setOf(NONE), QUADRICEPS, setOf(GLUTES), BEGINNER,
-            "Прижми спину к стене, вынеси стопы вперёд и опустись до удобной высоты. Удерживай положение с опорой на обе стопы.",
+        builtInExercise(
+            id = "wall-sit",
+            name = "Стульчик у стены",
+            type = DURATION,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            primaryMovement = Movement.BODY_POSITION_HOLD,
+            additionalMovements = setOf(Movement.SQUAT),
+            primaryMuscles = setOf(MuscleId.QUADRICEPS),
+            assistingMuscles = setOf(MuscleId.GLUTES),
+            difficulty = BEGINNER,
+            technique = "Прижми спину к стене, вынеси стопы вперёд и опустись до удобной высоты. Удерживай положение с опорой на обе стопы.",
         ),
-        exercise(
-            "deadlift", "Становая тяга", WEIGHT_AND_REPS, setOf(BARBELL), GLUTES,
-            setOf(HAMSTRINGS, QUADRICEPS, LOWER_BACK, FOREARMS), ADVANCED,
-            "Поставь стопы под грифом и возьмись за него. Напряги корпус, выпрями ноги и таз, ведя гриф близко к телу. Верни штангу на пол под контролем.",
+        builtInExercise(
+            id = "deadlift",
+            name = "Становая тяга",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            additionalEquipment = setOf(
+                optional(EquipmentKind.LIFTING_BELT),
+                optional(EquipmentKind.STRAPS),
+            ),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            primaryMovement = Movement.HIP_HINGE,
+            primaryMuscles = setOf(MuscleId.GLUTEUS_MAXIMUS, MuscleId.HIP_EXTENSORS),
+            assistingMuscles = setOf(
+                MuscleId.HAMSTRINGS,
+                MuscleId.QUADRICEPS,
+                MuscleId.ERECTOR_SPINAE,
+                MuscleId.FOREARMS,
+                MuscleId.CORE,
+            ),
+            difficulty = ADVANCED,
+            technique = "Поставь стопы под грифом и возьмись за него. Напряги корпус, выпрями ноги и таз, ведя гриф близко к телу. Верни штангу на пол под контролем.",
         ),
-        exercise(
-            "romanian-deadlift", "Румынская тяга со штангой", WEIGHT_AND_REPS, setOf(BARBELL), HAMSTRINGS,
-            setOf(GLUTES, LOWER_BACK, FOREARMS), INTERMEDIATE,
-            "Слегка согни колени и отводи таз назад. Опускай гриф близко к ногам, пока держишь спину ровной. Подай таз вперёд и выпрямись.",
+        builtInExercise(
+            id = "romanian-deadlift",
+            name = "Румынская тяга со штангой",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            additionalEquipment = setOf(
+                optional(EquipmentKind.STRAPS),
+                optional(EquipmentKind.LIFTING_BELT),
+            ),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            primaryMovement = Movement.HIP_HINGE,
+            primaryMuscles = setOf(MuscleId.HAMSTRINGS, MuscleId.HIP_EXTENSORS),
+            assistingMuscles = setOf(
+                MuscleId.GLUTEUS_MAXIMUS,
+                MuscleId.ERECTOR_SPINAE,
+                MuscleId.FOREARMS,
+            ),
+            difficulty = INTERMEDIATE,
+            technique = "Слегка согни колени и отводи таз назад. Опускай гриф близко к ногам, пока держишь спину ровной. Подай таз вперёд и выпрямись.",
         ),
-        exercise(
-            "glute-bridge", "Ягодичный мостик", REPS, setOf(NONE), GLUTES, setOf(HAMSTRINGS, ABS), BEGINNER,
-            "Ляг на спину и поставь стопы на пол. Подними таз за счёт ягодиц, сохраняя рёбра опущенными, затем плавно опусти таз.",
+        builtInExercise(
+            id = "glute-bridge",
+            name = "Ягодичный мостик",
+            type = REPS,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            primaryMovement = Movement.GLUTE_BRIDGE,
+            primaryMuscles = setOf(MuscleId.GLUTEUS_MAXIMUS, MuscleId.HIP_EXTENSORS),
+            assistingMuscles = setOf(MuscleId.HAMSTRINGS, MuscleId.ABS, MuscleId.CORE),
+            difficulty = BEGINNER,
+            technique = "Ляг на спину и поставь стопы на пол. Подними таз за счёт ягодиц, сохраняя рёбра опущенными, затем плавно опусти таз.",
         ),
-        exercise(
-            "barbell-hip-thrust", "Ягодичный мост со штангой", WEIGHT_AND_REPS, setOf(BARBELL, BENCH), GLUTES,
-            setOf(HAMSTRINGS, ABS), INTERMEDIATE,
-            "Опрись лопатками на устойчивую скамью и уложи гриф через накладку на таз. Упрись стопами в пол, подними таз и плавно опусти.",
+        builtInExercise(
+            id = "barbell-hip-thrust",
+            name = "Ягодичный мост со штангой",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            additionalEquipment = setOf(required(EquipmentKind.BENCH)),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            primaryMovement = Movement.GLUTE_BRIDGE,
+            primaryMuscles = setOf(MuscleId.GLUTEUS_MAXIMUS, MuscleId.HIP_EXTENSORS),
+            assistingMuscles = setOf(MuscleId.HAMSTRINGS, MuscleId.ABS, MuscleId.CORE),
+            difficulty = INTERMEDIATE,
+            technique = "Опрись лопатками на устойчивую скамью и уложи гриф через накладку на таз. Упрись стопами в пол, подними таз и плавно опусти.",
         ),
-        exercise(
-            "leg-curl", "Сгибание ног в тренажёре", WEIGHT_AND_REPS, setOf(MACHINE), HAMSTRINGS, setOf(CALVES), BEGINNER,
-            "Совмести колени с осью тренажёра, а валик расположи над пятками. Согни колени и плавно разогни их, удерживая таз на опоре.",
+        builtInExercise(
+            id = "leg-curl",
+            name = "Сгибание ног в тренажёре",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.MACHINE),
+            weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+            primaryMovement = Movement.KNEE_FLEXION,
+            primaryMuscles = setOf(MuscleId.HAMSTRINGS),
+            assistingMuscles = setOf(MuscleId.GASTROCNEMIUS),
+            difficulty = BEGINNER,
+            technique = "Совмести колени с осью тренажёра, а валик расположи над пятками. Согни колени и плавно разогни их, удерживая таз на опоре.",
         ),
-        exercise(
-            "calf-raise", "Подъём на носки", REPS, setOf(NONE), CALVES, emptySet(), BEGINNER,
-            "Поднимись на носки и задержись на мгновение. Плавно опусти пятки. Для равновесия держись за опору.",
+        builtInExercise(
+            id = "calf-raise",
+            name = "Подъём на носки",
+            type = REPS,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            primaryMovement = Movement.ANKLE_PLANTAR_FLEXION,
+            primaryMuscles = setOf(MuscleId.CALVES),
+            difficulty = BEGINNER,
+            technique = "Поднимись на носки и задержись на мгновение. Плавно опусти пятки. Для равновесия держись за опору.",
         ),
-        exercise(
-            "dumbbell-curl", "Сгибания рук с гантелями", WEIGHT_AND_REPS, setOf(DUMBBELLS), BICEPS, setOf(FOREARMS), BEGINNER,
-            "Прижми локти к бокам и поверни ладони вперёд. Согни руки без раскачки корпуса, затем медленно опусти гантели.",
+        builtInExercise(
+            id = "dumbbell-curl",
+            name = "Сгибания рук с гантелями",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+            weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+            primaryMovement = Movement.ELBOW_FLEXION,
+            primaryMuscles = setOf(MuscleId.BICEPS, MuscleId.ELBOW_FLEXORS),
+            assistingMuscles = setOf(MuscleId.FOREARMS, MuscleId.BRACHIALIS),
+            difficulty = BEGINNER,
+            technique = "Прижми локти к бокам и поверни ладони вперёд. Согни руки без раскачки корпуса, затем медленно опусти гантели.",
         ),
-        exercise(
-            "barbell-curl", "Сгибания рук со штангой", WEIGHT_AND_REPS, setOf(BARBELL), BICEPS, setOf(FOREARMS), BEGINNER,
-            "Держи гриф хватом снизу. Согни руки, оставляя локти рядом с корпусом. Плавно опусти гриф.",
+        builtInExercise(
+            id = "barbell-curl",
+            name = "Сгибания рук со штангой",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            primaryMovement = Movement.ELBOW_FLEXION,
+            primaryMuscles = setOf(MuscleId.BICEPS, MuscleId.ELBOW_FLEXORS),
+            assistingMuscles = setOf(MuscleId.FOREARMS, MuscleId.BRACHIALIS),
+            difficulty = BEGINNER,
+            technique = "Держи гриф хватом снизу. Согни руки, оставляя локти рядом с корпусом. Плавно опусти гриф.",
         ),
-        exercise(
-            "band-curl", "Сгибания рук с резинкой", REPS, setOf(BAND), BICEPS, setOf(FOREARMS), BEGINNER,
-            "Наступи на середину резинки и возьми концы. Согни руки, не двигая локти вперёд, затем медленно ослабь натяжение.",
+        builtInExercise(
+            id = "band-curl",
+            name = "Сгибания рук с резинкой",
+            type = REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BAND),
+            primaryMovement = Movement.ELBOW_FLEXION,
+            primaryMuscles = setOf(MuscleId.BICEPS, MuscleId.ELBOW_FLEXORS),
+            assistingMuscles = setOf(MuscleId.FOREARMS, MuscleId.BRACHIALIS),
+            difficulty = BEGINNER,
+            technique = "Наступи на середину резинки и возьми концы. Согни руки, не двигая локти вперёд, затем медленно ослабь натяжение.",
         ),
-        exercise(
-            "triceps-pushdown", "Разгибание рук на блоке", WEIGHT_AND_REPS, setOf(CABLE), TRICEPS, setOf(FOREARMS), BEGINNER,
-            "Прижми локти к бокам. Разогни руки, направляя рукоятку вниз, затем плавно согни их, не меняя положения локтей.",
+        builtInExercise(
+            id = "triceps-pushdown",
+            name = "Разгибание рук на блоке",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.CABLE),
+            weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+            primaryMovement = Movement.ELBOW_EXTENSION,
+            primaryMuscles = setOf(MuscleId.TRICEPS, MuscleId.ELBOW_EXTENSORS),
+            assistingMuscles = setOf(MuscleId.FOREARMS),
+            difficulty = BEGINNER,
+            technique = "Прижми локти к бокам. Разогни руки, направляя рукоятку вниз, затем плавно согни их, не меняя положения локтей.",
         ),
-        exercise(
-            "dumbbell-shoulder-press", "Жим гантелей над головой", WEIGHT_AND_REPS, setOf(DUMBBELLS), SHOULDERS,
-            setOf(TRICEPS, ABS), INTERMEDIATE,
-            "Подними гантели к плечам. Выжми их вверх, сохраняя рёбра над тазом, затем плавно опусти к плечам.",
+        builtInExercise(
+            id = "dumbbell-shoulder-press",
+            name = "Жим гантелей над головой",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+            additionalEquipment = setOf(optional(EquipmentKind.BENCH)),
+            weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+            primaryMovement = Movement.VERTICAL_PRESS,
+            primaryMuscles = setOf(MuscleId.DELTOID_ANTERIOR, MuscleId.DELTOID_LATERAL),
+            assistingMuscles = setOf(MuscleId.TRICEPS, MuscleId.ABS, MuscleId.CORE),
+            difficulty = INTERMEDIATE,
+            technique = "Подними гантели к плечам. Выжми их вверх, сохраняя рёбра над тазом, затем плавно опусти к плечам.",
         ),
-        exercise(
-            "dumbbell-lateral-raise", "Подъём гантелей в стороны", WEIGHT_AND_REPS, setOf(DUMBBELLS), SHOULDERS,
-            setOf(UPPER_TRAPS), BEGINNER,
-            "Слегка согни локти и подними руки в стороны примерно до уровня плеч. Не раскачивай корпус и плавно опусти гантели.",
+        builtInExercise(
+            id = "dumbbell-lateral-raise",
+            name = "Подъём гантелей в стороны",
+            type = WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+            weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+            primaryMovement = Movement.SHOULDER_ABDUCTION,
+            primaryMuscles = setOf(MuscleId.DELTOID_LATERAL),
+            assistingMuscles = setOf(MuscleId.TRAPEZIUS_UPPER),
+            difficulty = BEGINNER,
+            technique = "Слегка согни локти и подними руки в стороны примерно до уровня плеч. Не раскачивай корпус и плавно опусти гантели.",
         ),
-        exercise(
-            "dead-bug", "Мёртвый жук", REPS, setOf(NONE), ABS, setOf(HIP_FLEXORS), BEGINNER,
-            "Ляг на спину, руки подними, а ноги согни под прямым углом. Вытяни противоположные руку и ногу без прогиба в пояснице, верни и поменяй сторону.",
+        builtInExercise(
+            id = "dead-bug",
+            name = "Мёртвый жук",
+            type = REPS,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            primaryMovement = Movement.ANTI_EXTENSION,
+            primaryMuscles = setOf(MuscleId.ABS, MuscleId.CORE),
+            assistingMuscles = setOf(MuscleId.HIP_FLEXORS),
+            difficulty = BEGINNER,
+            technique = "Ляг на спину, руки подними, а ноги согни под прямым углом. Вытяни противоположные руку и ногу без прогиба в пояснице, верни и поменяй сторону.",
         ),
-        exercise(
-            "side-plank", "Боковая планка", DURATION, setOf(NONE), ABS, setOf(GLUTES, SHOULDERS), INTERMEDIATE,
-            "Поставь локоть под плечо и подними таз. Выстрой плечи, таз и стопы в линию. Удерживай положение и дыши ровно.",
+        builtInExercise(
+            id = "side-plank",
+            name = "Боковая планка",
+            type = DURATION,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            isPerSideSet = true,
+            primaryMovement = Movement.ANTI_LATERAL_FLEXION,
+            additionalMovements = setOf(Movement.BODY_POSITION_HOLD),
+            primaryMuscles = setOf(MuscleId.OBLIQUES, MuscleId.CORE),
+            assistingMuscles = setOf(MuscleId.GLUTEUS_MEDIUS, MuscleId.SHOULDERS),
+            difficulty = INTERMEDIATE,
+            technique = "Поставь локоть под плечо и подними таз. Выстрой плечи, таз и стопы в линию. Удерживай положение и дыши ровно.",
         ),
-    ).sortedWith(catalogExerciseComparator)
+    ).sortedWith(exerciseComparator)
 
+    private val exercisesById: Map<String, Exercise.BuiltIn> = exercises.associateBy(Exercise.BuiltIn::id)
+
+    fun findById(id: String): Exercise.BuiltIn? = exercisesById[id]
+
+    val all: List<CatalogExercise> = exercises
+        .map(Exercise::toLegacyCatalogExercise)
+        .sortedWith(catalogExerciseComparator)
 }
 
-private fun exercise(
+private fun required(equipment: EquipmentKind) = AdditionalEquipment(equipment, EquipmentRequirement.REQUIRED)
+
+private fun optional(equipment: EquipmentKind) = AdditionalEquipment(equipment, EquipmentRequirement.OPTIONAL)
+
+private fun builtInExercise(
     id: String,
     name: String,
     type: ExerciseType,
-    equipment: Set<Equipment>,
-    primary: MuscleGroup,
-    assisting: Set<MuscleGroup>,
+    primaryEquipment: PrimaryEquipment,
+    additionalEquipment: Set<AdditionalEquipment> = emptySet(),
+    weightRecordingMethod: WeightRecordingMethod? = null,
+    isPerSideSet: Boolean = false,
+    primaryMovement: Movement? = null,
+    additionalMovements: Set<Movement> = emptySet(),
+    primaryMuscles: Set<MuscleId>,
+    assistingMuscles: Set<MuscleId> = emptySet(),
+    chestAccents: Set<ChestAccent> = emptySet(),
     difficulty: TechniqueDifficulty,
     technique: String,
-) = CatalogExercise(id, name, type, equipment, primary, assisting, difficulty, technique)
+): Exercise.BuiltIn = Exercise.BuiltIn(
+    id = id,
+    name = name,
+    type = type,
+    primaryEquipment = primaryEquipment,
+    weightRecordingMethod = weightRecordingMethod,
+    primaryMovement = primaryMovement?.let(MovementSelection::Specific),
+    defaultProperties = ExerciseOverridableProperties(
+        muscles = MuscleMarkup(
+            primary = primaryMuscles,
+            assisting = assistingMuscles,
+            chestAccents = chestAccents,
+        ),
+        additionalMovements = additionalMovements.mapTo(LinkedHashSet(), MovementSelection::Specific),
+        additionalEquipment = additionalEquipment,
+        difficulty = difficulty,
+        technique = technique,
+    ),
+    baseVariant = ExerciseVariant.Base(
+        id = "$id:base",
+        isBuiltIn = true,
+        isPerSideSet = isPerSideSet,
+    ),
+)
