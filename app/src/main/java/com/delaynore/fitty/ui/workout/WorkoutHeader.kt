@@ -66,9 +66,11 @@ import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.ProgressionDirection
 import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
+import com.delaynore.fitty.domain.VariantReferenceHint
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.formatLightenedSessionTarget
 import com.delaynore.fitty.domain.formatMinSec
+import com.delaynore.fitty.domain.formatResult
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.LoadLamp
@@ -89,6 +91,7 @@ internal fun WorkoutHeader(
     effectiveTarget: LightenedSessionTarget = LightenedSessionTarget(exercise.recommendedSets, exercise.goal),
     showEaseHintNote: Boolean = activeLighteningMode != null,
     progressionPrompt: ProgressionPrompt? = null,
+    variantReferenceHint: VariantReferenceHint? = null,
     onOpenProgressionPrompt: () -> Unit = {},
     onDismissProgressionPrompt: () -> Unit = {},
     saving: Boolean = false,
@@ -306,6 +309,28 @@ internal fun WorkoutHeader(
                 onDismiss = onDismissProgressionPrompt,
             )
         }
+        if (variantReferenceHint != null) {
+            VariantReferenceHintNote(hint = variantReferenceHint)
+        }
+    }
+}
+
+@Composable
+private fun VariantReferenceHintNote(hint: VariantReferenceHint) {
+    val sourceLabel = if (hint.isFromBaseVariant) "базовый вариант" else hint.sourceName
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("workout-variant-reference-hint"),
+    ) {
+        Text(
+            text = "Ориентир ($sourceLabel): ${hint.result.formatResult()}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+        )
     }
 }
 
