@@ -208,8 +208,8 @@ class ConsentAccessTest {
             compose.onNodeWithContentDescription("История").performClick()
             compose.awaitNode(hasTestTag("history-calendar-zone"))
             compose.onNodeWithContentDescription("Настройки").performClick()
-            compose.awaitText("Экспортировать данные в JSON")
-            compose.onNodeWithText("Удалить все данные").assertExists()
+            compose.awaitNode(hasTestTag("settings-data-card"))
+            compose.onNodeWithTag("settings-about-card").assertExists()
         }
     }
 

@@ -1,18 +1,8 @@
 package com.delaynore.fitty.ui.settings
 
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
-import com.delaynore.fitty.data.export.ExportResult
-import com.delaynore.fitty.data.export.TrainingDataExporter
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,21 +17,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,30 +34,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.delaynore.fitty.BuildConfig
-import com.delaynore.fitty.R
-import com.delaynore.fitty.data.documents.LegalDocument
-import com.delaynore.fitty.data.updates.FittyUpdate
-import com.delaynore.fitty.data.updates.UpdateCheckFailure
 import com.delaynore.fitty.data.updates.UpdateCheckResult
-import com.delaynore.fitty.data.updates.UpdateDownloadFailure
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.TimerSound
-import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
-import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.OneRmFormulaSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.RestTimerSettingsSheet
@@ -83,39 +53,20 @@ import com.delaynore.fitty.ui.TimerSignalSheet
 import com.delaynore.fitty.ui.displayName
 import com.delaynore.fitty.ui.formatRestDuration
 import com.delaynore.fitty.ui.formatTimerSignalSummary
-import com.delaynore.fitty.ui.openWebLinkOrShowError
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
 internal fun SettingsScreen(
     viewModel: SettingsViewModel,
-    exporter: TrainingDataExporter,
     onBrowseExercises: () -> Unit,
-    onOpenReleaseHistory: () -> Unit,
-    onOpenUpdateNotes: () -> Unit,
-    onOpenLegalDocument: (LegalDocument) -> Unit,
-    onOpenLicenses: () -> Unit,
+    onOpenData: () -> Unit,
+    onOpenAbout: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
     demoModeEnabled: Boolean = false,
     onOpenDeveloperMenu: () -> Unit = {},
-    onEraseLocalData: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        scope.launch {
-            val message = when (exporter.export(uri)) {
-                ExportResult.Cancelled -> return@launch
-                ExportResult.Saved -> "Данные экспортированы"
-                ExportResult.Failed -> "Не удалось сохранить данные"
-            }
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-        }
-    }
     SettingsContent(
         state = state,
         scrollState = scrollState,
@@ -131,33 +82,16 @@ internal fun SettingsScreen(
         onToggleReadinessCheckIn = viewModel::setReadinessCheckInEnabled,
         onToggleLoadPrompts = viewModel::setLoadPromptsEnabled,
         onBrowseExercises = onBrowseExercises,
-        onOpenReleaseHistory = onOpenReleaseHistory,
-        onOpenUpdateNotes = onOpenUpdateNotes,
-        onOpenLegalDocument = onOpenLegalDocument,
-        onOpenLicenses = onOpenLicenses,
-        onExport = {
-            try {
-                exportLauncher.launch("fitty-export.json")
-            } catch (_: android.content.ActivityNotFoundException) {
-                Toast.makeText(context, "Не удалось открыть диалог сохранения", Toast.LENGTH_LONG).show()
-            }
-        },
-        onCheck = viewModel::checkForUpdate,
-        onUpdate = viewModel::startUpdate,
-        onConfirmDownload = viewModel::confirmDownload,
-        onDismissWarning = viewModel::dismissWarning,
-        onCancelDownload = viewModel::cancelDownload,
-        onContinueInstallation = viewModel::continueInstallation,
+        onOpenData = onOpenData,
+        onOpenAbout = onOpenAbout,
         demoModeEnabled = demoModeEnabled,
         onOpenDeveloperMenu = onOpenDeveloperMenu,
-        onEraseLocalData = onEraseLocalData,
     )
 }
 
 @Composable
 internal fun SettingsContent(
     state: SettingsUiState,
-    onExport: () -> Unit,
     onSelectRestSeconds: (Int) -> Unit,
     onStepRestSeconds: (Int) -> Unit,
     onToggleRestAutoStart: (Boolean) -> Unit,
@@ -169,29 +103,18 @@ internal fun SettingsContent(
     onToggleReadinessCheckIn: (Boolean) -> Unit,
     onToggleLoadPrompts: (Boolean) -> Unit,
     onBrowseExercises: () -> Unit,
-    onOpenReleaseHistory: () -> Unit,
-    onOpenUpdateNotes: () -> Unit,
-    onOpenLegalDocument: (LegalDocument) -> Unit,
-    onOpenLicenses: () -> Unit,
-    onCheck: () -> Unit,
-    onUpdate: () -> Unit,
-    onConfirmDownload: () -> Unit,
-    onDismissWarning: () -> Unit,
-    onCancelDownload: () -> Unit,
-    onContinueInstallation: () -> Unit,
+    onOpenData: () -> Unit,
+    onOpenAbout: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
     demoModeEnabled: Boolean = false,
     onOpenDeveloperMenu: () -> Unit = {},
-    onEraseLocalData: () -> Unit = {},
 ) {
     val installedApp = state.installedApp
-    val check = state.updateCheck
-    val install = state.updateInstall
+    val availableUpdate = ((state.updateCheck as? UpdateCheckState.Checked)?.result as? UpdateCheckResult.Available)?.update
     var showRestTimerSheet by rememberSaveable { mutableStateOf(false) }
     var showOneRmFormulaSheet by rememberSaveable { mutableStateOf(false) }
     var showTimerSignalSheet by rememberSaveable { mutableStateOf(false) }
-    var eraseStep by remember { mutableStateOf<EraseStep?>(null) }
 
     ScreenColumn(scrollState = scrollState, bottomContentPadding = bottomContentPadding) {
         PageHeader("Настройки")
@@ -317,57 +240,79 @@ internal fun SettingsContent(
             }
         }
 
-        SettingsSection("О приложении") {
-            UpdateCard(
-                installedApp = installedApp,
-                check = check,
-                install = install,
-                onCheck = onCheck,
-                onUpdate = onUpdate,
-                onCancelDownload = onCancelDownload,
-                onContinueInstallation = onContinueInstallation,
-                onOpenUpdateNotes = onOpenUpdateNotes,
-            )
-            OutlinedButton(onClick = onOpenReleaseHistory, modifier = Modifier.fillMaxWidth()) {
-                Text("История версий")
+        SettingsSection("Данные") {
+            Surface(
+                onClick = onOpenData,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings-data-card"),
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SettingsIconTile(FittyIcon.Plan)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text("Данные", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Экспорт в JSON и сброс данных",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    FittyGlyph(FittyIcon.ChevronRight)
+                }
             }
-            AboutAppLinks(onOpenLegalDocument, onOpenLicenses)
         }
 
-        SettingsSection("Данные") {
-            OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) {
-                Text("Экспортировать данные в JSON")
-            }
-            OutlinedButton(onClick = { eraseStep = EraseStep.Warning }, modifier = Modifier.fillMaxWidth()) {
-                Text("Удалить все данные")
-            }
-        }
-    }
-    eraseStep?.let { step ->
-        val finalStep = step == EraseStep.Confirm
-        FittyConfirmationSheet(
-            title = if (finalStep) "Удалить данные безвозвратно?" else "Удалить все данные?",
-            confirmLabel = if (finalStep) "Удалить навсегда" else "Продолжить",
-            dismissLabel = "Отмена",
-            destructive = finalStep,
-            onConfirm = {
-                if (finalStep) {
-                    eraseStep = null
-                    onEraseLocalData()
-                } else {
-                    eraseStep = EraseStep.Confirm
+        SettingsSection("О приложении") {
+            Surface(
+                onClick = onOpenAbout,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings-about-card"),
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    KineticBrandBadge(size = 40.dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text("О приложении", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = if (availableUpdate != null) {
+                                "Доступно обновление v${availableUpdate.versionName}"
+                            } else {
+                                "Версия ${installedApp.versionName} · сборка ${installedApp.versionCode}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (availableUpdate != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    FittyGlyph(FittyIcon.ChevronRight)
                 }
-            },
-            onDismiss = { eraseStep = null },
-        ) {
-            if (finalStep) {
-                Text("Восстановить данные нельзя. Fitty закроется и при следующем запуске откроется как в первый раз.")
-            } else {
-                Text(
-                    "Таймеры остановятся. Fitty удалит личные и демоданные, включая тренировки, программы, " +
-                        "свои упражнения, настройки, принятые редакции документов и кеш. " +
-                        "Ранее экспортированные файлы сохранятся.",
-                )
             }
         }
     }
@@ -402,56 +347,7 @@ internal fun SettingsContent(
             },
         )
     }
-    if (install == UpdateInstallState.Warning) {
-        FittyConfirmationSheet(
-            title = "Идёт тренировка",
-            confirmLabel = "Скачать обновление",
-            dismissLabel = "Обновить позже",
-            onConfirm = onConfirmDownload,
-            onDismiss = onDismissWarning,
-        ) {
-            Text("Записанные подходы сохранятся в базе, но установка перезапустит Fitty и остановит активные таймеры.")
-        }
-    }
 }
-
-@Composable
-private fun AboutAppLinks(
-    onOpenLegalDocument: (LegalDocument) -> Unit,
-    onOpenLicenses: () -> Unit,
-) {
-    val context = LocalContext.current
-    val repository = "https://github.com/delaynore/fitty"
-
-    for (document in LegalDocument.entries) {
-        OutlinedButton(onClick = { onOpenLegalDocument(document) }, modifier = Modifier.fillMaxWidth()) {
-            Text(document.label)
-        }
-    }
-    OutlinedButton(onClick = onOpenLicenses, modifier = Modifier.fillMaxWidth()) {
-        Text("Лицензии")
-    }
-    OutlinedButton(
-        onClick = { context.openWebLinkOrShowError("https://github.com/delaynore") },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text("Разработчик · delaynore")
-    }
-    OutlinedButton(
-        onClick = { context.openWebLinkOrShowError(repository) },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text("Исходный код")
-    }
-    OutlinedButton(
-        onClick = { context.openWebLinkOrShowError("$repository/issues") },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text("GitHub Issues")
-    }
-}
-
-private enum class EraseStep { Warning, Confirm }
 
 @Composable
 private fun SettingsBentoTile(
@@ -459,6 +355,7 @@ private fun SettingsBentoTile(
     icon: FittyIcon,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
     content: @Composable () -> Unit,
 ) {
     Surface(
@@ -483,7 +380,7 @@ private fun SettingsBentoTile(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
+                CompositionLocalProvider(LocalContentColor provides iconTint) {
                     FittyGlyph(icon)
                 }
             }
@@ -566,7 +463,7 @@ private fun OneRmFormulaTile(
 }
 
 @Composable
-private fun SettingsSection(
+internal fun SettingsSection(
     title: String,
     content: @Composable () -> Unit,
 ) {
@@ -657,422 +554,31 @@ private fun SettingsToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .toggleable(
+                value = checked,
+                onValueChange = onCheckedChange,
+                role = Role.Switch,
+                interactionSource = interactionSource,
+                indication = null,
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        SettingsIconTile(icon)
+        SettingsIconTile(icon = icon, muted = !checked)
         Text(
             text = title,
-            modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
         )
         Switch(
             checked = checked,
             onCheckedChange = null,
+            interactionSource = interactionSource,
         )
-    }
-}
-
-@Composable
-private fun UpdateCard(
-    installedApp: InstalledApp,
-    check: UpdateCheckState,
-    install: UpdateInstallState,
-    onCheck: () -> Unit,
-    onUpdate: () -> Unit,
-    onCancelDownload: () -> Unit,
-    onContinueInstallation: () -> Unit,
-    onOpenUpdateNotes: () -> Unit,
-) {
-    val availableUpdate = ((check as? UpdateCheckState.Checked)?.result as? UpdateCheckResult.Available)?.update
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("update-card"),
-        color = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                KineticBrandBadge()
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = if (BuildConfig.PRERELEASE_UPDATES) "Предрелиз" else "Fitty",
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "Версия ${installedApp.versionName} · сборка ${installedApp.versionCode}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (availableUpdate != null) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, FittyTheme.colors.primaryBorder),
-                    ) {
-                        Text(
-                            text = "v${availableUpdate.versionName}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                UpdateCardStatusSlot(check = check, install = install, onOpenUpdateNotes = onOpenUpdateNotes)
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-            ) {
-                UpdateCardActionSlot(
-                    check = check,
-                    install = install,
-                    availableUpdate = availableUpdate,
-                    onCheck = onCheck,
-                    onUpdate = onUpdate,
-                    onCancelDownload = onCancelDownload,
-                    onContinueInstallation = onContinueInstallation,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun KineticBrandBadge() {
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .testTag("kinetic-brand-badge"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_background),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
-@Composable
-private fun UpdateStatusBanner(
-    text: String,
-    containerColor: Color,
-    borderColor: Color,
-    contentColor: Color,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = containerColor,
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, borderColor),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = contentColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-        )
-    }
-}
-
-@Composable
-private fun UpdateCardStatusSlot(
-    check: UpdateCheckState,
-    install: UpdateInstallState,
-    onOpenUpdateNotes: () -> Unit,
-) {
-    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val errorContainer = MaterialTheme.colorScheme.errorContainer
-    val errorBorder = FittyTheme.colors.errorBorder
-    val onErrorContainer = MaterialTheme.colorScheme.onErrorContainer
-    when (install) {
-        UpdateInstallState.Idle,
-        UpdateInstallState.Warning -> when (check) {
-            UpdateCheckState.Idle -> Text(
-                text = "Проверка обновлений вручную",
-                style = MaterialTheme.typography.bodyMedium,
-                color = mutedColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            UpdateCheckState.Checking -> Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Проверяем обновления…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = mutedColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            is UpdateCheckState.Checked -> when (val result = check.result) {
-                is UpdateCheckResult.Available -> Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = "Доступно обновление",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "Версия ${result.update.versionName} · сборка ${result.update.versionCode}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = mutedColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    TextButton(onClick = onOpenUpdateNotes) {
-                        Text("Что нового")
-                    }
-                }
-                UpdateCheckResult.UpToDate -> UpdateStatusBanner(
-                    text = "Сборка актуальна",
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    borderColor = FittyTheme.colors.primaryBorder,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                UpdateCheckResult.NoStableRelease -> Text(
-                    text = "Стабильных релизов пока нет",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = mutedColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                is UpdateCheckResult.Failed -> UpdateStatusBanner(
-                    text = when (result.reason) {
-                        UpdateCheckFailure.Network -> "Не удалось подключиться. Проверь интернет и попробуй ещё раз."
-                        UpdateCheckFailure.GitHub -> "Не удалось проверить обновления на GitHub. Попробуй ещё раз."
-                        UpdateCheckFailure.MissingApk -> "В стабильном релизе нет подходящего APK для Fitty."
-                    },
-                    containerColor = errorContainer,
-                    borderColor = errorBorder,
-                    contentColor = onErrorContainer,
-                )
-            }
-        }
-        UpdateInstallState.CheckingWorkout -> Text(
-            text = "Проверяем активную тренировку…",
-            style = MaterialTheme.typography.bodyMedium,
-            color = mutedColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        is UpdateInstallState.Downloading -> Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Скачиваем обновление…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                install.percent?.let { percent ->
-                    Text(
-                        text = "$percent%",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                    )
-                }
-            }
-            val percent = install.percent
-            if (percent == null) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            } else {
-                LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
-            }
-        }
-        is UpdateInstallState.RequestingPermission,
-        is UpdateInstallState.PermissionDenied -> Text(
-            text = "Чтобы продолжить, разреши Android устанавливать обновления из Fitty.",
-            style = MaterialTheme.typography.bodySmall,
-            color = mutedColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        is UpdateInstallState.Ready,
-        UpdateInstallState.PreparingInstall,
-        is UpdateInstallState.PendingConfirmation,
-        is UpdateInstallState.Installing -> Text(
-            text = "APK загружен · передано установщику",
-            style = MaterialTheme.typography.bodyMedium,
-            color = mutedColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        is UpdateInstallState.DownloadFailed -> UpdateStatusBanner(
-            text = when (install.reason) {
-                UpdateDownloadFailure.Network -> "Не удалось скачать обновление. Проверь интернет и попробуй ещё раз."
-                UpdateDownloadFailure.Delivery -> "Не удалось получить APK целиком с GitHub. Попробуй ещё раз позже."
-                UpdateDownloadFailure.LocalWrite -> "Не удалось сохранить APK. Освободи место на устройстве и попробуй ещё раз."
-                UpdateDownloadFailure.InvalidApk -> "Скачанный APK повреждён или не соответствует релизу Fitty."
-            },
-            containerColor = errorContainer,
-            borderColor = errorBorder,
-            contentColor = onErrorContainer,
-        )
-        UpdateInstallState.WorkoutCheckFailed -> UpdateStatusBanner(
-            text = "Не удалось проверить, есть ли незавершённая тренировка.",
-            containerColor = errorContainer,
-            borderColor = errorBorder,
-            contentColor = onErrorContainer,
-        )
-        UpdateInstallState.InstallerUnavailable -> UpdateStatusBanner(
-            text = "Не удалось открыть установщик Android.",
-            containerColor = errorContainer,
-            borderColor = errorBorder,
-            contentColor = onErrorContainer,
-        )
-        UpdateInstallState.InstallCancelled -> Text(
-            text = "Установка отменена.",
-            style = MaterialTheme.typography.bodySmall,
-            color = mutedColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        UpdateInstallState.InstallFailed -> UpdateStatusBanner(
-            text = "Android не смог установить обновление.",
-            containerColor = errorContainer,
-            borderColor = errorBorder,
-            contentColor = onErrorContainer,
-        )
-    }
-}
-
-@Composable
-private fun UpdateCardActionSlot(
-    check: UpdateCheckState,
-    install: UpdateInstallState,
-    availableUpdate: FittyUpdate?,
-    onCheck: () -> Unit,
-    onUpdate: () -> Unit,
-    onCancelDownload: () -> Unit,
-    onContinueInstallation: () -> Unit,
-) {
-    when {
-        check == UpdateCheckState.Checking || install == UpdateInstallState.CheckingWorkout -> FilledTonalButton(
-            onClick = {},
-            enabled = false,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Text("Проверяем…", maxLines = 1)
-        }
-        install is UpdateInstallState.Downloading -> OutlinedButton(
-            onClick = onCancelDownload,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Text("Отменить загрузку", maxLines = 1)
-        }
-        install is UpdateInstallState.PermissionDenied -> Button(
-            onClick = onContinueInstallation,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Text("Разрешить установку", maxLines = 1)
-        }
-        install is UpdateInstallState.RequestingPermission -> FilledTonalButton(
-            onClick = {},
-            enabled = false,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Text("Разрешить установку", maxLines = 1)
-        }
-        install is UpdateInstallState.Ready ||
-            install is UpdateInstallState.PreparingInstall ||
-            install is UpdateInstallState.PendingConfirmation ||
-            install is UpdateInstallState.Installing -> FilledTonalButton(
-            onClick = {},
-            enabled = false,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Text("Передано установщику…", maxLines = 1)
-        }
-        install is UpdateInstallState.DownloadFailed && availableUpdate != null -> Button(
-            onClick = onUpdate,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Text("Повторить загрузку", maxLines = 1)
-        }
-        availableUpdate != null && install.canStartAnotherUpdate -> Button(
-            onClick = onUpdate,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Text("Обновить до v${availableUpdate.versionName}", maxLines = 1)
-        }
-        check is UpdateCheckState.Checked && check.result is UpdateCheckResult.Failed -> FilledTonalButton(
-            onClick = onCheck,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Text("Повторить проверку", maxLines = 1)
-        }
-        else -> FilledTonalButton(
-            onClick = onCheck,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Text("Проверить обновления", maxLines = 1)
-        }
     }
 }
