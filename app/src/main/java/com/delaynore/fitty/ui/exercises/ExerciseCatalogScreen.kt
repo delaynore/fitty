@@ -56,13 +56,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
+import com.delaynore.fitty.domain.CatalogFilterMatch
 import com.delaynore.fitty.domain.CatalogFilters
+import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.MuscleCatalog
+import com.delaynore.fitty.domain.MuscleId
 import com.delaynore.fitty.domain.MuscleRole
+import com.delaynore.fitty.domain.QuickSelectOutcome
 import com.delaynore.fitty.domain.capGraphemes
-import com.delaynore.fitty.domain.dayReplacementCandidatesExcluding
 import com.delaynore.fitty.domain.graphemeCount
-import com.delaynore.fitty.domain.workoutReplacementCandidatesFor
+import com.delaynore.fitty.domain.isCompatibleForWorkoutReplacement
+import com.delaynore.fitty.domain.resolveQuickSelect
 import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -104,12 +111,20 @@ internal fun ExerciseCatalogScreen(
     onSelect: ((CatalogExercise) -> Unit)? = null,
     onCreate: ((String) -> Unit)? = null,
     onRevertOriginal: (() -> Unit)? = null,
+    onOpenExerciseVariants: ((String, List<String>) -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
+    val openExerciseWithVariants: (String, List<String>) -> Unit = { exerciseId, variantIds ->
+        if (onOpenExerciseVariants != null) {
+            onOpenExerciseVariants(exerciseId, variantIds)
+        } else {
+            onOpenExercise(exerciseId)
+        }
+    }
 
     ExerciseCatalogContent(
         state = state,
@@ -135,19 +150,27 @@ internal fun ExerciseCatalogScreen(
             listState.requestScrollToItem(0)
             viewModel.resetDifficultyFilter()
         },
-        onClearMuscle = {
+        onRemoveMuscle = { muscle ->
             listState.requestScrollToItem(0)
-            viewModel.clearMuscleFilter()
+            viewModel.removeMuscleFilter(muscle)
+        },
+        onRemoveMovement = { movement ->
+            listState.requestScrollToItem(0)
+            viewModel.removeMovementFilter(movement)
         },
         onRemoveEquipment = { equipment ->
             listState.requestScrollToItem(0)
             viewModel.toggleEquipmentFilter(equipment)
         },
+        onRemoveEquipmentFree = {
+            listState.requestScrollToItem(0)
+            viewModel.toggleEquipmentFreeFilter()
+        },
         onClearAllFilters = {
             listState.requestScrollToItem(0)
             viewModel.clearAllFilters()
         },
-        onOpenExercise = { onOpenExercise(it.id) },
+        onOpenExercise = openExerciseWithVariants,
         onBack = onBack,
         onSelectExercise = onSelect,
         onCreateExercise = onCreate?.takeIf { mode !is ExerciseCatalogMode.WorkoutReplace }?.let { create ->
@@ -181,16 +204,7 @@ internal fun ExerciseCatalogScreen(
     }
 
     if (showFilters) {
-        val baseExercises = when (mode) {
-            is ExerciseCatalogMode.DayReplace ->
-                state.exercises.orEmpty().dayReplacementCandidatesExcluding(mode.excludeCatalogExerciseId)
-            is ExerciseCatalogMode.WorkoutReplace ->
-                state.exercises.orEmpty().workoutReplacementCandidatesFor(
-                    currentType = mode.currentExerciseType,
-                    currentCatalogExerciseId = mode.excludeCatalogExerciseId,
-                )
-            else -> state.exercises.orEmpty()
-        }
+        val baseExercises = filterBaseExercisesForMode(state.exercises.orEmpty(), mode)
         CatalogFiltersSheet(
             filters = state.filters,
             exercises = baseExercises,
@@ -205,6 +219,24 @@ internal fun ExerciseCatalogScreen(
     }
 }
 
+private fun filterBaseExercisesForMode(
+    exercises: List<Exercise>,
+    mode: ExerciseCatalogMode,
+): List<Exercise> = when (mode) {
+    is ExerciseCatalogMode.DayReplace ->
+        if (mode.excludeCatalogExerciseId == null) {
+            exercises
+        } else {
+            exercises.filterNot { it.id == mode.excludeCatalogExerciseId }
+        }
+    is ExerciseCatalogMode.WorkoutReplace ->
+        exercises.filter {
+            it.type.isCompatibleForWorkoutReplacement(mode.currentExerciseType) &&
+                it.id != mode.excludeCatalogExerciseId
+        }
+    else -> exercises
+}
+
 @Composable
 internal fun ExerciseCatalogContent(
     state: ExerciseCatalogUiState,
@@ -214,10 +246,12 @@ internal fun ExerciseCatalogContent(
     onOpenFilters: () -> Unit,
     onToggleCustomOnly: () -> Unit,
     onResetDifficulty: () -> Unit,
-    onClearMuscle: () -> Unit,
-    onRemoveEquipment: (Equipment) -> Unit,
+    onRemoveMuscle: (MuscleId) -> Unit,
+    onRemoveMovement: (MovementSelection) -> Unit,
+    onRemoveEquipment: (EquipmentKind) -> Unit,
+    onRemoveEquipmentFree: () -> Unit,
     onClearAllFilters: () -> Unit,
-    onOpenExercise: (CatalogExercise) -> Unit,
+    onOpenExercise: (String, List<String>) -> Unit,
     onBack: () -> Unit,
     onSelectExercise: ((CatalogExercise) -> Unit)?,
     onCreateExercise: ((String) -> Unit)?,
@@ -225,18 +259,11 @@ internal fun ExerciseCatalogContent(
     onOpenArchive: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    val baseExercises = when (mode) {
-        is ExerciseCatalogMode.DayReplace ->
-            state.exercises?.dayReplacementCandidatesExcluding(mode.excludeCatalogExerciseId)
-        is ExerciseCatalogMode.WorkoutReplace ->
-            state.exercises?.workoutReplacementCandidatesFor(
-                currentType = mode.currentExerciseType,
-                currentCatalogExerciseId = mode.excludeCatalogExerciseId,
-            )
-        else -> state.exercises
-    }
-    val results = baseExercises?.let { state.filters.applyTo(it, state.query) }
-    val hasAnyCustomExercises = baseExercises?.any { it.isCustom } == true
+    val baseExercises = state.exercises?.let { filterBaseExercisesForMode(it, mode) }
+    val results: List<CatalogFilterMatch>? = baseExercises?.let { state.filters.applyTo(it, state.query) }
+    val hasAnyCustomExercises = baseExercises?.any {
+        it.isCustom || it.namedVariants.any { variant -> variant.isCustom }
+    } == true
     val title = when (mode) {
         ExerciseCatalogMode.SettingsBrowse -> "Каталог упражнений"
         is ExerciseCatalogMode.DayPick -> "Выбор упражнения"
@@ -321,8 +348,10 @@ internal fun ExerciseCatalogContent(
                     ?.let(::compatibleTypeLockLabel),
                 onToggleCustomOnly = onToggleCustomOnly,
                 onResetDifficulty = onResetDifficulty,
-                onClearMuscle = onClearMuscle,
+                onRemoveMuscle = onRemoveMuscle,
+                onRemoveMovement = onRemoveMovement,
                 onRemoveEquipment = onRemoveEquipment,
+                onRemoveEquipmentFree = onRemoveEquipmentFree,
                 onClearAll = onClearAllFilters,
             )
 
@@ -384,18 +413,37 @@ internal fun ExerciseCatalogContent(
                         )
                     }
                 }
-                items(results.orEmpty(), key = { it.id }) { exercise ->
+                items(results.orEmpty(), key = { it.exercise.id }) { match ->
+                    val legacyExercise = match.exercise.toLegacyCatalogExercise()
                     val inContext = if (highlightedVariantIds.isNotEmpty()) {
-                        exercise.effectiveVariantId in highlightedVariantIds
+                        match.matchingVariants.any { it.variantId in highlightedVariantIds }
                     } else {
-                        exercise.id in highlightedIds
+                        match.exercise.id in highlightedIds
+                    }
+                    val restrictedVariantIds = if (state.filters.customOnly && match.exercise.isBuiltIn) {
+                        match.matchingVariants.map { it.variantId }
+                    } else {
+                        emptyList()
                     }
                     ExerciseCatalogRow(
-                        exercise = exercise,
+                        exercise = legacyExercise,
                         mode = mode,
                         inContext = inContext,
-                        onOpen = { onOpenExercise(exercise) },
-                        onQuickSelect = onSelectExercise?.let { select -> { select(exercise) } },
+                        onOpen = { onOpenExercise(match.exercise.id, restrictedVariantIds) },
+                        onQuickSelect = onSelectExercise?.let { select ->
+                            {
+                                when (val outcome = resolveQuickSelect(match.matchingVariants)) {
+                                    is QuickSelectOutcome.SelectVariant ->
+                                        select(outcome.variant.toLegacyCatalogExercise())
+                                    is QuickSelectOutcome.OpenVariantPicker ->
+                                        onOpenExercise(
+                                            match.exercise.id,
+                                            outcome.variants.map { it.variantId },
+                                        )
+                                    null -> Unit
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -554,8 +602,10 @@ private fun CatalogChipsBar(
     lockedTypeLabel: String?,
     onToggleCustomOnly: () -> Unit,
     onResetDifficulty: () -> Unit,
-    onClearMuscle: () -> Unit,
-    onRemoveEquipment: (Equipment) -> Unit,
+    onRemoveMuscle: (MuscleId) -> Unit,
+    onRemoveMovement: (MovementSelection) -> Unit,
+    onRemoveEquipment: (EquipmentKind) -> Unit,
+    onRemoveEquipmentFree: () -> Unit,
     onClearAll: () -> Unit,
 ) {
     Row(
@@ -601,19 +651,41 @@ private fun CatalogChipsBar(
             )
         }
 
-        filters.muscle?.let { muscle ->
-            val label = when (filters.role) {
-                MuscleRole.PRIMARY -> muscle.label
-                MuscleRole.ASSISTING -> "${muscle.label} (вспом.)"
+        filters.muscles.forEach { muscle ->
+            val nodeLabel = MuscleCatalog.node(muscle).label
+            val label = when (filters.muscleRole) {
+                MuscleRole.PRIMARY -> nodeLabel
+                MuscleRole.ASSISTING -> "$nodeLabel (вспом.)"
+                MuscleRole.ANY -> "$nodeLabel (любая)"
             }
             ActiveFilterChip(
                 label = label,
-                onRemove = onClearMuscle,
-                testTag = "chip-muscle-active",
+                onRemove = { onRemoveMuscle(muscle) },
+                testTag = "chip-muscle-${muscle.name}",
             )
         }
 
-        Equipment.entries
+        filters.movements.forEach { selection ->
+            val label = when (selection) {
+                is MovementSelection.FamilyOnly -> selection.family.label
+                is MovementSelection.Specific -> selection.movement.label
+            }
+            ActiveFilterChip(
+                label = label,
+                onRemove = { onRemoveMovement(selection) },
+                testTag = "chip-movement-$label",
+            )
+        }
+
+        if (filters.equipmentFreeOnly) {
+            ActiveFilterChip(
+                label = "Без инвентаря",
+                onRemove = onRemoveEquipmentFree,
+                testTag = "chip-equipment-NONE",
+            )
+        }
+
+        EquipmentKind.entries
             .filter { it in filters.availableEquipment }
             .forEach { equipment ->
                 ActiveFilterChip(
