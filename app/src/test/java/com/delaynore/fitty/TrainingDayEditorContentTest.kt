@@ -309,7 +309,9 @@ class TrainingDayEditorContentTest {
         // Typing multi-digit number in heavy range keeps cursor stable while light auto-recalculates live
         val heavyMin = compose.onNodeWithTag("heavy-range-min")
         heavyMin.performScrollTo().performTextReplacement("1")
-        heavyMin.performSemanticsAction(SemanticsActions.SetSelection) { select -> select(1, 1, false) }
+        heavyMin.performSemanticsAction(SemanticsActions.SetSelection) { select ->
+            val _ = select(1, 1, false)
+        }
         heavyMin.performTextInput("0")
         heavyMin.assertTextContains("10")
         heavyMin.assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(2)))

@@ -63,7 +63,6 @@ internal fun FittyModalSheet(
     var sheetHeightPx by remember { mutableIntStateOf(0) }
     val sheetState = remember {
         SheetState(
-            skipPartiallyExpanded = true,
             positionalThreshold = {
                 val measured = sheetHeightPx * currentFraction
                 if (measured > 0f) measured else minDismissPx
@@ -71,7 +70,7 @@ internal fun FittyModalSheet(
             velocityThreshold = { Float.MAX_VALUE },
             initialValue = SheetValue.Hidden,
             confirmValueChange = { target -> target != SheetValue.Hidden || currentDismissible },
-            skipHiddenState = false,
+            enabledValues = setOf(SheetValue.Expanded, SheetValue.Hidden),
         )
     }
     ModalBottomSheet(

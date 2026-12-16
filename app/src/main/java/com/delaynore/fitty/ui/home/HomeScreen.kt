@@ -253,7 +253,7 @@ private fun HomeContent(
                     }
                     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
-                if (showDays && program != null) {
+                if (showDays) {
                     HomeTrainingDayCard(
                         state = state,
                         days = program.days,
@@ -287,7 +287,7 @@ private fun HomeContent(
                     .testTag("home-undo-snackbar"),
             )
         }
-        if (showDays && program != null && selectedDay != null && !hasActiveWorkout) {
+        if (showDays && selectedDay != null && !hasActiveWorkout) {
             val isPreWorkoutLightened = state.selectedLighteningMode != null
             val ctaLabel = homeStartCtaLabel(
                 alternatingWeeks = program.alternatingWeeks,

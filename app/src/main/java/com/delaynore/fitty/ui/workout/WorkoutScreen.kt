@@ -133,7 +133,10 @@ internal fun WorkoutScreen(
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) {
                 askedNotificationPermission = true
-                runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                try {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } catch (_: Exception) {
+                }
             }
         }
     }

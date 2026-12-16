@@ -78,7 +78,12 @@ internal class AndroidUpdateInstaller(
                 if (failure is CancellationException) throw failure
             } finally {
                 if (submitted == null) {
-                    sessionId?.let { runCatching { packageInstaller.abandonSession(it) } }
+                    sessionId?.let { id ->
+                        try {
+                            packageInstaller.abandonSession(id)
+                        } catch (_: Exception) {
+                        }
+                    }
                     attempts.clear()
                 }
             }
@@ -86,8 +91,10 @@ internal class AndroidUpdateInstaller(
         }
 
     override suspend fun abandonSession(sessionId: Int) = withContext(Dispatchers.IO) {
-        runCatching { packageInstaller.abandonSession(sessionId) }
-        Unit
+        try {
+            packageInstaller.abandonSession(sessionId)
+        } catch (_: Exception) {
+        }
     }
 
     override fun hasSession(sessionId: Int) = packageInstaller.getSessionInfo(sessionId) != null
