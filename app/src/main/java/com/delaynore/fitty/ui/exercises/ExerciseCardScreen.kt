@@ -79,10 +79,12 @@ internal sealed interface ExerciseCardMode {
         val alreadyInDay: Boolean = false,
         val inDayVariantIds: Set<String> = emptySet(),
         val preview: DayReplacePreview? = null,
+        val excludeVariantId: String? = null,
     ) : ExerciseCardMode
     data class WorkoutReplace(
         val alreadyInWorkout: Boolean = false,
         val inWorkoutVariantIds: Set<String> = emptySet(),
+        val excludeVariantId: String? = null,
     ) : ExerciseCardMode
 }
 
@@ -130,14 +132,20 @@ internal fun ExerciseCardScreen(
         return
     }
 
-    val variants = remember(state.domainExercise, mode, allowedVariantIds) {
+    val excludedVariantId = when (mode) {
+        is ExerciseCardMode.DayReplace -> mode.excludeVariantId
+        is ExerciseCardMode.WorkoutReplace -> mode.excludeVariantId
+        else -> null
+    }
+    val variants = remember(state.domainExercise, mode, allowedVariantIds, excludedVariantId) {
         val domain = state.domainExercise
         val base = when {
             domain == null -> emptyList()
             mode is ExerciseCardMode.SettingsBrowse -> domain.resolveAllVariants()
             else -> domain.resolveActiveVariants()
         }
-        if (allowedVariantIds.isEmpty()) base else base.filter { it.variantId in allowedVariantIds }
+        val byAllowed = if (allowedVariantIds.isEmpty()) base else base.filter { it.variantId in allowedVariantIds }
+        if (excludedVariantId == null) byAllowed else byAllowed.filterNot { it.variantId == excludedVariantId }
     }
     val activeVariant = variants.find { it.variantId == selectedVariantId } ?: variants.firstOrNull()
     val displayedExercise = remember(activeVariant, exercise) {

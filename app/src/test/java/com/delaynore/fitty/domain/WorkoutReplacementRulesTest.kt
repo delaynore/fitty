@@ -71,6 +71,58 @@ class WorkoutReplacementRulesTest {
     }
 
     @Test
+    fun candidateFilterExcludesOnlyCurrentVariantAndAllowsOtherVariantOfSameExercise() {
+        val benchBase = CatalogExercise(
+            id = "bench",
+            name = "Жим лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            variantId = "bench:base",
+        )
+        val benchIncline = CatalogExercise(
+            id = "bench",
+            name = "Жим лёжа (наклонная)",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            variantId = "bench:incline",
+        )
+        val benchPerSide = CatalogExercise(
+            id = "bench",
+            name = "Жим лёжа одной рукой",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            variantId = "bench:one-arm",
+        )
+        val pushup = CatalogExercise(
+            id = "push-up",
+            name = "Отжимания",
+            type = ExerciseType.REPS,
+            variantId = "push-up:base",
+        )
+        val plank = CatalogExercise(
+            id = "plank",
+            name = "Планка",
+            type = ExerciseType.DURATION,
+            variantId = "plank:base",
+        )
+        val catalog = listOf(benchBase, benchIncline, benchPerSide, pushup, plank)
+
+        assertEquals(
+            listOf(benchIncline, benchPerSide, pushup),
+            catalog.workoutReplacementCandidatesFor(
+                currentType = ExerciseType.WEIGHT_AND_REPS,
+                currentCatalogExerciseId = "bench",
+                currentCatalogVariantId = "bench:base",
+            ),
+        )
+        assertEquals(
+            listOf(benchBase, benchPerSide, pushup),
+            catalog.workoutReplacementCandidatesFor(
+                currentType = ExerciseType.WEIGHT_AND_REPS,
+                currentCatalogExerciseId = "bench",
+                currentCatalogVariantId = "bench:incline",
+            ),
+        )
+    }
+
+    @Test
     fun transferGoalPreservesRepetitionRangeAcrossCompatibleTypesAndDropsIncompatible() {
         val rangeGoal = ExerciseGoal.Repetitions(repetitions = 8, maxRepetitions = 12)
         val durationGoal = ExerciseGoal.Duration(seconds = 60)

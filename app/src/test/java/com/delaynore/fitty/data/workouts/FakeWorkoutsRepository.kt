@@ -202,12 +202,19 @@ internal class FakeWorkoutsRepository(
     override suspend fun replaceExercise(sessionId: Long, exerciseId: Long, replacement: CatalogExercise): Boolean {
         val session = sessions.value[sessionId]?.takeIf { it.summary.finishedAtMillis == null } ?: return false
         val current = session.exercises.find { it.id == exerciseId } ?: return false
-        if (current.sets.isNotEmpty() || !replacement.isEligibleWorkoutReplacementFor(current.type, current.catalogExerciseId)) {
+        if (current.sets.isNotEmpty() ||
+            !replacement.isEligibleWorkoutReplacementFor(
+                currentType = current.type,
+                currentCatalogExerciseId = current.catalogExerciseId,
+                currentCatalogVariantId = current.catalogVariantId,
+            )
+        ) {
             return false
         }
         return editExercise(sessionId, exerciseId) { exercise ->
             val original = exercise.originalExercise ?: OriginalWorkoutExercise(
                 catalogExerciseId = exercise.catalogExerciseId,
+                catalogVariantId = exercise.catalogVariantId,
                 name = exercise.name,
                 type = exercise.type,
                 recommendedSets = exercise.recommendedSets,
@@ -216,6 +223,7 @@ internal class FakeWorkoutsRepository(
             exercise.copy(
                 name = replacement.name,
                 catalogExerciseId = replacement.id,
+                catalogVariantId = replacement.effectiveVariantId,
                 type = replacement.type,
                 goal = transferWorkoutGoal(exercise.goal, exercise.type, replacement.type),
                 removedPositions = emptySet(),
@@ -233,6 +241,7 @@ internal class FakeWorkoutsRepository(
             exercise.copy(
                 name = original.name,
                 catalogExerciseId = original.catalogExerciseId,
+                catalogVariantId = original.catalogVariantId,
                 type = original.type,
                 recommendedSets = original.recommendedSets,
                 goal = original.goal,

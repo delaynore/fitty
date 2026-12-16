@@ -210,7 +210,11 @@ internal class RoomWorkoutsRepository(
     ): Boolean = runStorageOperation { database.withTransaction {
         val exercise = inProgressExercise(sessionId, exerciseId) ?: return@withTransaction false
         if (workouts.hasLoggedSetsForExercise(exerciseId) ||
-            !replacement.isEligibleWorkoutReplacementFor(exercise.type, exercise.catalogExerciseId)
+            !replacement.isEligibleWorkoutReplacementFor(
+                currentType = exercise.type,
+                currentCatalogExerciseId = exercise.catalogExerciseId,
+                currentCatalogVariantId = exercise.catalogVariantId,
+            )
         ) return@withTransaction false
 
         val withOriginal = if (exercise.originalName == null) {
