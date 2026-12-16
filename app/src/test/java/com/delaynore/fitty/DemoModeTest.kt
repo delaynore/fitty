@@ -42,7 +42,7 @@ class DemoModeTest {
     fun tenTapsOnSettingsHeaderOpensDeveloperMenu() {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithContentDescription("Настройки").performClick()
-            compose.awaitText("Приложение и обновления")
+            compose.awaitText("О приложении")
 
             val header = compose.onNodeWithTag("settings-header")
             repeat(9) { header.performClick() }
@@ -92,6 +92,6 @@ class DemoModeTest {
     }
 }
 
-class DemoModeTestApplication : FittyApplication() {
+class DemoModeTestApplication : ConsentedTestApplication() {
     override val databaseName = "demo-mode-test.db"
 }

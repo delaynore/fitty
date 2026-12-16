@@ -40,7 +40,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           # The PR merge commit's first parent is the base commit.
-          paths=(app gradle build.gradle.kts settings.gradle.kts gradle.properties gradlew gradlew.bat .github/actions .github/workflows/android.yml .github/workflows/android-smoke.yml)
+          paths=(app gradle build.gradle.kts settings.gradle.kts gradle.properties gradlew gradlew.bat legal scripts/legal.mjs .github/actions .github/workflows/android.yml .github/workflows/android-smoke.yml)
           if git diff --quiet HEAD^1 HEAD -- "${paths[@]}"; then
             echo 'No Android code or build changes.'
             echo 'required=false' >> "$GITHUB_OUTPUT"

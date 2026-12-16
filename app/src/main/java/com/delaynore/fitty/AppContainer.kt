@@ -3,7 +3,6 @@ package com.delaynore.fitty
 import android.os.Bundle
 import android.provider.Settings
 import androidx.core.content.pm.PackageInfoCompat
-import com.delaynore.fitty.platform.updates.getPackageInfoCompat
 import com.delaynore.fitty.data.exercises.RoomExerciseCatalogRepository
 import com.delaynore.fitty.data.programs.RoomProgramsRepository
 import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
@@ -12,6 +11,8 @@ import com.delaynore.fitty.ui.settings.UpdateCoordinator
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState
 import com.delaynore.fitty.domain.TimerSignalPlayer
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
+import com.delaynore.fitty.platform.updates.PostUpdateNotesStore
+import com.delaynore.fitty.platform.updates.getPackageInfoCompat
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutPreferencesStore
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutTimerStore
 import kotlinx.coroutines.CoroutineScope
@@ -29,11 +30,13 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
         SharedPreferencesWorkoutPreferencesStore(application, application.activeDatabaseName)
     val timerSignalPlayer: TimerSignalPlayer = application.createTimerSignalPlayer(scope)
     val updateInstaller = application.updateInstaller
+    val releaseHistory by lazy { application.releaseHistoryRepository }
+    private val packageInfo by lazy { application.packageManager.getPackageInfoCompat(application.packageName) }
+    val postUpdateNotes by lazy { PostUpdateNotesStore(application, packageInfo) }
 
     val updates by lazy {
-        val info = application.packageManager.getPackageInfoCompat(application.packageName)
         UpdateCoordinator(
-            InstalledApp(info.versionName.orEmpty(), PackageInfoCompat.getLongVersionCode(info)),
+            InstalledApp(packageInfo.versionName.orEmpty(), PackageInfoCompat.getLongVersionCode(packageInfo)),
             application.updateService,
             application.updateInstaller,
             application.updateAttemptStore,

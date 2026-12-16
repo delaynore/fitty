@@ -848,7 +848,7 @@ class CatalogNavigationTest {
     private fun awaitText(text: String) = compose.awaitNode(hasText(text) and !hasSetTextAction())
 }
 
-class CatalogNavigationTestApplication : FittyApplication() {
+class CatalogNavigationTestApplication : ConsentedTestApplication() {
     override val databaseName = "catalog-navigation-test.db"
 
     override fun buildDatabase(): FittyDatabase =

@@ -34,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w390dp-h844dp")
+@Config(sdk = [36], qualifiers = "w390dp-h844dp", application = ConsentedTestApplication::class)
 class WorkoutHistoryNavigationTest {
     @get:Rule
     val compose = createEmptyComposeRule()

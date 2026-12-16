@@ -1,0 +1,16 @@
+# Дата относится к редакции документа. Для первой редакции требуется первое принятие.
+terms:
+  path: ru/terms.md
+  revision: 1
+  date: "2026-12-15"
+  requires_reacceptance: true
+privacy:
+  path: ru/privacy.md
+  revision: 1
+  date: "2026-12-15"
+  requires_reacceptance: true
+safety:
+  path: ru/safety.md
+  revision: 1
+  date: "2026-12-15"
+  requires_reacceptance: true

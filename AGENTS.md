@@ -11,6 +11,11 @@
 - For tests, builds, lint, and device checks, follow [Run checks](docs/android-development.md#run-checks). Before handing off Android changes, report which checks passed, failed, or were skipped and why.
 - For Room schema changes, add a migration, keep schema history in `app/schemas/`, extend `FittyDatabaseMigrationTest`, and [verify an APK upgrade](docs/android-development.md#install-or-update-fitty) with data from the previous build.
 
+## Legal documents
+
+- Review the Russian documents in [legal/ru](legal/ru) when changing data handling, permissions, network requests, monetization, or dependencies. Update affected documents and record their revisions, dates, and whether users must accept them again in [legal/versions.yaml](legal/versions.yaml).
+- Before publishing the documents, verify the wording against the release build and confirm the publisher's details and support contact.
+
 ## GitHub
 
 - For each user-visible change, add a unique `changelog/<short-name>.yaml` file. Write one or two short Russian sentences about the effect on the lifter. Use `added`, `changed`, `fixed`, or `removed`. Omit `issue` if there is no related issue.

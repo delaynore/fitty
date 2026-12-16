@@ -12,6 +12,8 @@ Once these rules justify a Compose test, use [Compose UI testing patterns](../.a
 
 Install JDK 21 and the Android SDK as described below. The Gradle wrapper can launch from an older Java runtime and selects an installed JDK 21 for this project's daemon. If Gradle cannot find it, point `JAVA_HOME` to the JDK 21 directory. App code targets Java 17 bytecode.
 
+Put Node.js 22 or later on `PATH` so Gradle can generate the bundled [legal documents](legal-documents.md).
+
 When working in a separate Git worktree on Windows, create it under a short path with `git -c core.longpaths=true worktree add <short-path> ...` (deep paths under `%APPDATA%` hit Windows path limits on nested skill reference files) and copy `local.properties` from the main checkout if the worktree lacks it. Before removing the worktree, check `git status --short` there and preserve any uncommitted work. Run `.\gradlew.bat :app:clean` from that worktree's root to clear long paths under `app/build`, then run `git worktree remove <path>` from the main checkout (if Windows still fails to delete leftover long-path directories, run `cmd /c "rmdir /s /q \\?\<path>"`).
 
 From the repository root, run one JVM class while you work. This example reruns the Robolectric cursor test on API 36. A targeted run should take at most 15 seconds once Gradle is warm.
@@ -37,6 +39,8 @@ Start a dedicated Android emulator with animations disabled. CI uses AOSP ATD AP
 The script prints the test log path under `build/reports/android-device/`. On an instrumentation failure, it also records the emulator's focused window and app in that log. The script selects methods marked with `@SmokeTest` when you pass `-Smoke`. Omit the switch to run the full instrumented suite while investigating a failure.
 
 The [Android checks workflow](../.github/workflows/android.yml) runs JVM tests, the debug build, the unsigned release build, Android lint, and the isolated Room migration tests on non-draft pull requests that change Android code, build files, or CI workflows. Draft pull requests skip all jobs and trigger automatically when marked ready for review; docs-only pull requests skip the Android jobs while keeping the required status checks clear. The four fast checks run in parallel and should finish within two minutes of workflow creation with warm caches. The migration job uses its own AOSP ATD emulator and does not add migration coverage to Smoke.
+
+The release build checks the packaged inventory with `gradle/tests/check-apk-licenses.ps1` and verifies that a dependency with an unknown license blocks asset packaging. When adding a third-party resource directly to the app, put its attribution and original license under `app/src/main/assets/licenses/` and list it in that directory's README. The app icon vectors and built-in exercise catalog are defined in the project sources.
 
 The [Android Smoke workflow](../.github/workflows/android-smoke.yml) gates non-draft PRs into the default branch. For changes to the Android app, build, or CI workflows, add the `android-smoke` label to run Smoke on the PR head. The gate accepts a successful emulator run for that same SHA.
 
@@ -104,6 +108,10 @@ Use `-Serial` to select a device when multiple phones are connected or to target
 
 For a test build, run **Actions → Publish Test Prerelease** on the branch you want to test. Enter a target version such as `2.1.0` to publish `2.1.0-pre.141` when the assigned code is `141`. Leave `target_version` empty to publish `pre.141`. Fitty Test offers these prereleases across all branches.
 
+The Test workflow embeds `assets/prerelease.json` in the APK and attaches the same file as `prerelease-history.json`. Each entry records its branch, commit, version, build number, and notes. History starts with the first build that publishes this asset. The next publication fills in the previous entry's publication date. Keep the history assets and release tags so later builds can carry the history forward.
+
+The release description shows the selected branch and build number. It lists changelog files added since the latest reachable published stable build and the latest reachable recorded Test build. When a branch has only one of these baselines, the workflow uses that baseline. When it has neither, it uses the changelog files in the selected commit. Switching to an independent branch keeps prior Test entries in the history with their original branch labels. Stable publication collects its own notes from the stable lineage.
+
 To publish a stable release from `master`, run **Actions → Publish Stable Release** and enter its `version_name`. The workflow uses the `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, and optional `RELEASE_KEY_ALIAS` repository secrets.
 
 The stable workflow collects new `changelog/*.yaml` files since the last published stable tag, including changes already shipped in Fitty Test. It embeds `assets/stable.json` in the APK and attaches the same history as `stable-history.json` to the release. The current entry has `publishedAt: null` because the APK is built before publication; the next release fills it from GitHub. Historical entries start with `release-history/stable.yaml`. Keep the history asset and stable tag with each published release: a missing asset or a tag outside the current branch stops the workflow. The release description contains the current user-facing notes and a separate generated PR list. An empty set of notes is valid.
@@ -129,3 +137,5 @@ With USB debugging enabled, you can also install the APK from the computer. Use 
 ```
 
 To verify an update, keep the previous version installed and save at least two training programs. Select one for Home, log a set in a completed workout, and leave another workout in progress with a logged set. Install the new APK over the existing app. With airplane mode on and Wi-Fi off, open Fitty from its icon and check the program list, the selected program on Home, the in-progress workout and its logged set, and the completed workout in History. If the Room schema changed, create the records in the previous version so the update exercises the migration.
+
+For an update that requires new [consent](redesign/consent-and-access.md), exit without accepting and reopen Fitty while still offline. Check that Fitty returns to consent and keeps feature screens unavailable. Accept the required revisions, then verify the saved data and continue the workout from Home.

@@ -38,6 +38,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.BuildConfig
 import com.delaynore.fitty.R
+import com.delaynore.fitty.data.documents.LegalDocument
 import com.delaynore.fitty.data.updates.FittyUpdate
 import com.delaynore.fitty.data.updates.UpdateCheckFailure
 import com.delaynore.fitty.data.updates.UpdateCheckResult
@@ -81,6 +83,7 @@ import com.delaynore.fitty.ui.TimerSignalSheet
 import com.delaynore.fitty.ui.displayName
 import com.delaynore.fitty.ui.formatRestDuration
 import com.delaynore.fitty.ui.formatTimerSignalSummary
+import com.delaynore.fitty.ui.openWebLinkOrShowError
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
@@ -88,6 +91,10 @@ internal fun SettingsScreen(
     viewModel: SettingsViewModel,
     exporter: TrainingDataExporter,
     onBrowseExercises: () -> Unit,
+    onOpenReleaseHistory: () -> Unit,
+    onOpenUpdateNotes: () -> Unit,
+    onOpenLegalDocument: (LegalDocument) -> Unit,
+    onOpenLicenses: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
     demoModeEnabled: Boolean = false,
@@ -125,6 +132,10 @@ internal fun SettingsScreen(
         onToggleReadinessCheckIn = viewModel::setReadinessCheckInEnabled,
         onToggleLoadPrompts = viewModel::setLoadPromptsEnabled,
         onBrowseExercises = onBrowseExercises,
+        onOpenReleaseHistory = onOpenReleaseHistory,
+        onOpenUpdateNotes = onOpenUpdateNotes,
+        onOpenLegalDocument = onOpenLegalDocument,
+        onOpenLicenses = onOpenLicenses,
         onExport = {
             try {
                 exportLauncher.launch("fitty-export.json")
@@ -160,6 +171,10 @@ internal fun SettingsContent(
     onToggleReadinessCheckIn: (Boolean) -> Unit,
     onToggleLoadPrompts: (Boolean) -> Unit,
     onBrowseExercises: () -> Unit,
+    onOpenReleaseHistory: () -> Unit,
+    onOpenUpdateNotes: () -> Unit,
+    onOpenLegalDocument: (LegalDocument) -> Unit,
+    onOpenLicenses: () -> Unit,
     onCheck: () -> Unit,
     onUpdate: () -> Unit,
     onConfirmDownload: () -> Unit,
@@ -325,7 +340,7 @@ internal fun SettingsContent(
             }
         }
 
-        SettingsSection("Приложение и обновления") {
+        SettingsSection("О приложении") {
             UpdateCard(
                 installedApp = installedApp,
                 check = check,
@@ -334,7 +349,12 @@ internal fun SettingsContent(
                 onUpdate = onUpdate,
                 onCancelDownload = onCancelDownload,
                 onContinueInstallation = onContinueInstallation,
+                onOpenUpdateNotes = onOpenUpdateNotes,
             )
+            OutlinedButton(onClick = onOpenReleaseHistory, modifier = Modifier.fillMaxWidth()) {
+                Text("История версий")
+            }
+            AboutAppLinks(onOpenLegalDocument, onOpenLicenses)
         }
 
         SettingsSection("Данные") {
@@ -429,6 +449,42 @@ internal fun SettingsContent(
             },
             onDismiss = { showDeveloperSheet = false },
         )
+    }
+}
+
+@Composable
+private fun AboutAppLinks(
+    onOpenLegalDocument: (LegalDocument) -> Unit,
+    onOpenLicenses: () -> Unit,
+) {
+    val context = LocalContext.current
+    val repository = "https://github.com/delaynore/fitty"
+
+    for (document in LegalDocument.entries) {
+        OutlinedButton(onClick = { onOpenLegalDocument(document) }, modifier = Modifier.fillMaxWidth()) {
+            Text(document.label)
+        }
+    }
+    OutlinedButton(onClick = onOpenLicenses, modifier = Modifier.fillMaxWidth()) {
+        Text("Лицензии")
+    }
+    OutlinedButton(
+        onClick = { context.openWebLinkOrShowError("https://github.com/delaynore") },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text("Разработчик · delaynore")
+    }
+    OutlinedButton(
+        onClick = { context.openWebLinkOrShowError(repository) },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text("Исходный код")
+    }
+    OutlinedButton(
+        onClick = { context.openWebLinkOrShowError("$repository/issues") },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text("GitHub Issues")
     }
 }
 
@@ -745,6 +801,7 @@ private fun UpdateCard(
     onUpdate: () -> Unit,
     onCancelDownload: () -> Unit,
     onContinueInstallation: () -> Unit,
+    onOpenUpdateNotes: () -> Unit,
 ) {
     val availableUpdate = ((check as? UpdateCheckState.Checked)?.result as? UpdateCheckResult.Available)?.update
     Surface(
@@ -810,7 +867,7 @@ private fun UpdateCard(
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 contentAlignment = Alignment.CenterStart,
             ) {
-                UpdateCardStatusSlot(check = check, install = install)
+                UpdateCardStatusSlot(check = check, install = install, onOpenUpdateNotes = onOpenUpdateNotes)
             }
 
             Box(
@@ -884,6 +941,7 @@ private fun UpdateStatusBanner(
 private fun UpdateCardStatusSlot(
     check: UpdateCheckState,
     install: UpdateInstallState,
+    onOpenUpdateNotes: () -> Unit,
 ) {
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val errorContainer = MaterialTheme.colorScheme.errorContainer
@@ -913,23 +971,31 @@ private fun UpdateCardStatusSlot(
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             is UpdateCheckState.Checked -> when (val result = check.result) {
-                is UpdateCheckResult.Available -> Column(
+                is UpdateCheckResult.Available -> Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Доступно обновление",
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "Версия ${result.update.versionName} · сборка ${result.update.versionCode}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = mutedColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Доступно обновление",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Версия ${result.update.versionName} · сборка ${result.update.versionCode}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mutedColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextButton(onClick = onOpenUpdateNotes) {
+                        Text("Что нового")
+                    }
                 }
                 UpdateCheckResult.UpToDate -> UpdateStatusBanner(
                     text = "Сборка актуальна",

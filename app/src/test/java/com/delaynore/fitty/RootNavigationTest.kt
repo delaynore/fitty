@@ -85,7 +85,7 @@ class RootNavigationTest {
         compose.onNodeWithContentDescription("История").assertIsSelected()
 
         compose.onNodeWithContentDescription("Настройки").assertIsNotSelected().performClick()
-        compose.awaitText("Приложение и обновления")
+        compose.awaitText("О приложении")
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
         compose.onNodeWithContentDescription("Настройки").assertIsSelected()
 
@@ -94,13 +94,13 @@ class RootNavigationTest {
         compose.onNodeWithTag("bottom-nav-bar").assertDoesNotExist()
 
         compose.onNodeWithContentDescription("Назад").performClick()
-        compose.awaitText("Приложение и обновления")
+        compose.awaitText("О приложении")
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed()
 
         // Back from Settings after switching from History returns directly to Home
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.awaitText("Fitty")
-        compose.onNodeWithText("Приложение и обновления").assertDoesNotExist()
+        compose.onNodeWithText("О приложении").assertDoesNotExist()
     }
 
     @Test
@@ -467,6 +467,6 @@ class TabScrollAndBackPriorityTest {
     }
 }
 
-class RootNavigationTestApplication : FittyApplication() {
+class RootNavigationTestApplication : ConsentedTestApplication() {
     override val databaseName = "root-navigation-test.db"
 }

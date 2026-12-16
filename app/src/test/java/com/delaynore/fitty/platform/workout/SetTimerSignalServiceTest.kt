@@ -8,6 +8,7 @@ import android.media.ToneGenerator
 import android.os.Looper
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.delaynore.fitty.ConsentedTestApplication
 import com.delaynore.fitty.FittyApplication
 import com.delaynore.fitty.R
 import com.delaynore.fitty.data.exercises.ExerciseGoal
@@ -467,7 +468,7 @@ class ShadowStartedToneGenerator {
     }
 }
 
-class SignalServiceTestApplication : FittyApplication() {
+class SignalServiceTestApplication : ConsentedTestApplication() {
     override val databaseName = "signal-service-test.db"
     private val clock = MutableStateFlow(0L)
     private var playCount = 0

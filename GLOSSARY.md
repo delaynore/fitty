@@ -85,3 +85,6 @@ A newer Fitty release that can replace the installed app while preserving the li
 
 **Fitty Test**:
 The separately installed edition of Fitty for trying prereleases alongside the stable app.
+
+**Current consent**:
+The lifter's confirmation of adult age, acceptance of the Terms of Use, acknowledgment of the Privacy Policy, and understanding that the recommendations described in the training safety guide are informational. The saved revisions must meet the required revision of each of the three documents.

@@ -1,0 +1,6 @@
+licensee {
+    // Licensee fails the variant build on missing or unapproved Maven license metadata.
+    allow('Apache-2.0')
+    bundleAndroidAsset.set(true)
+    androidAssetReportPath.set('licenses/libraries.json')
+}
