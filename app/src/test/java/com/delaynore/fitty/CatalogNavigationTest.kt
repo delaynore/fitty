@@ -789,6 +789,7 @@ class CatalogNavigationTest {
         awaitText("Жим гантелей лёжа")
 
         // Log 1st set on temporarily replaced exercise -> locked with read-only original name and no revert button
+        compose.onNodeWithContentDescription("Сбросить таймер отдыха").performClick()
         compose.onNodeWithTag("workout-weight-1").performTextReplacement("24")
         compose.onNodeWithTag("workout-repetitions-1").performTextReplacement("10")
         compose.onNodeWithContentDescription("Записать подход 1").performClick()
