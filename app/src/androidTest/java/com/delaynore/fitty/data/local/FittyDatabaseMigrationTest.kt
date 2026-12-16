@@ -310,7 +310,7 @@ class FittyDatabaseMigrationTest {
                     primaryMuscles, assistingMuscles, chestAccents, additionalMovements,
                     additionalEquipment, difficulty, technique, baseVariantId, baseVariantIsPerSideSet
                 ) VALUES (
-                    'custom:my-press', 'My Press', 'WEIGHT_AND_REPS', 'UNSPECIFIED', 'TOTAL', NULL,
+                    'custom:my-press', 'My Press', 'WEIGHT_AND_REPS', 'UNSPECIFIED', 'TOTAL_WEIGHT', NULL,
                     '', '', '', '', '', NULL, NULL, 'custom:my-press:base', 0
                 )
                 """.trimIndent(),
