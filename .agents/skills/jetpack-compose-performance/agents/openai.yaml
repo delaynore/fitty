@@ -1,0 +1,5 @@
+interface:
+  display_name: "Jetpack Compose Performance"
+  short_description: "Diagnose and optimize Jetpack Compose recomposition and rendering"
+policy:
+  allow_implicit_invocation: false

@@ -1,17 +1,7 @@
 ---
 name: adaptive
-description: Instructions to make or update an app's UI so that it adapts to different
-  Android devices including phones, tablets, foldables, laptops, desktop, TV, Auto,
-  and XR. It includes fixing letterboxing (removing black lines or bars when an app
-  is letterboxed in compatibility mode), handling different window sizes, pointing
-  devices (such as mouse) and text entry devices (such as keyboard) using the Compose
-  MediaQuery API, and preserving UI, navigation, scroll, and media playback state
-  across configuration changes (such as folding/unfolding a foldable, rotating a device,
-  or resizing a window). It also covers multi-pane layouts using Navigation3 Scenes,
-  adaptive UI components (such as buttons) with varying target sizes, and adaptive
-  layouts (including navigation areas - nav rails and nav bars) using the Compose
-  Grid and FlexBox APIs. It also covers desktop experiences with keyboard shortcuts,
-  tooltips and custom cursors.
+disable-model-invocation: true
+description: Adapt Android Compose UI across window sizes, foldables, tablets, desktop, and configuration changes.
 license: Complete terms in LICENSE.txt
 metadata:
   author: Google LLC

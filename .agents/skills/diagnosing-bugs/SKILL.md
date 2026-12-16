@@ -17,7 +17,7 @@ If the redacted output is not enough to diagnose the bug, say so and ask the use
 
 ## Phase 1: Build a feedback loop
 
-Name the exact symptom and the expected result. Choose the lightest check that distinguishes them using [Run checks](../../../docs/android-development.md#run-checks).
+Name the exact symptom and the expected result. Choose the lightest check that distinguishes them using [Run checks](../../../docs/agents/run-checks.md).
 
 - **Logic or state.** Run the closest focused test. If it misses the symptom, isolate the smallest input that reaches the failing path. Pin time and other variable inputs when needed. Record the command and the failing assertion.
 - **Visual behavior.** Use a repeatable manual check on the same device and build configuration. Record the starting state, actions, expected result and visible result. A clip documents one occurrence. Repeat the steps to confirm the defect.

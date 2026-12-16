@@ -1,0 +1,5 @@
+interface:
+  display_name: "Adaptive Android UI"
+  short_description: "Adapt Android Compose UI across window sizes and configuration changes"
+policy:
+  allow_implicit_invocation: false

@@ -21,6 +21,12 @@ The collection of built-in exercises and exercises the lifter creates for reuse 
 **Exercise type**:
 The kind of result the lifter records for an exercise: weight and repetitions, repetitions, duration, or distance.
 
+**Primary equipment**:
+The single equipment category that helps define an exercise, such as the barbell in a barbell bench press. An unspecified category leaves equipment needs unknown. An equipment-free exercise explicitly requires no gear.
+
+**Additional equipment**:
+Gear used alongside the primary equipment. Each item can be required or optional for a particular exercise variant, such as a required bench or an optional lifting belt.
+
 **Technical difficulty**:
 How hard the exercise technique is to learn. The three levels are beginner, intermediate, and advanced.
 
@@ -54,8 +60,27 @@ _Avoid_: Light week, deload week
 A record of what the lifter completed in one set, using the measures for that exercise type.
 _Avoid_: Planned set, trial set
 
+**Per-side set**:
+One set in which the lifter performs the exercise separately on each side. Both sides share one target and one recorded result per side, based on the weaker side when results differ.
+
+**Weight recording method**:
+What the kilograms recorded for a weight-and-repetitions exercise represent. The lifter records total weight, weight per implement in a matching pair, added weight, machine load, or assistance.
+
+**Body metric**:
+A built-in or custom quantity the lifter tracks over time, such as body weight in kilograms or waist circumference in centimeters.
+
+**Body measurement**:
+A single recorded value of a body metric. For paired body parts, left, right, and unspecified measurements have separate histories.
+
+**Body measurement entry**:
+One or more body measurements that share a date and time.
+
 **Tonnage**:
-The sum of weight in kilograms times repetitions across all logged sets of weight-and-repetitions exercises in a workout session or a given period.
+The sum of external weight in kilograms times repetitions across logged sets, counting both implements in a pair and each side's work once. Body weight and assistance do not contribute to tonnage.
+_Also called_: External tonnage
+
+**Estimated tonnage**:
+The sum of estimated load times repetitions across logged sets. For exercises that move the full body weight, estimated load equals body weight at the time of the workout plus added weight minus assistance.
 
 **Set suggestion**:
 Values Fitty proposes for an upcoming set from an earlier logged set of the same exercise or from a weight calibration. The lifter can confirm or adjust them when recording the completed set.
@@ -79,6 +104,21 @@ A countdown between sets that starts manually or automatically after a set is lo
 
 **Workout history**:
 The record of completed workout sessions and their logged sets, with exercise names preserved as they were during each session. Each session belongs to the date it ended in the lifter's current time zone.
+
+**Personal record**:
+A result that beats the lifter's best previous result for the same metric across all comparable workout history. The first result establishes the baseline.
+
+**Estimated one-repetition maximum (e1RM)**:
+An estimate of the heaviest weight the lifter could lift once for an exercise variant, based on the weight and repetitions in a logged set.
+
+**Weekly streak**:
+A run of consecutive Monday-to-Sunday weeks in which the lifter trains on at least a given number of distinct days each week. Fitty tracks separate streaks for one, two, and three days.
+
+**Training anniversary**:
+The date marking each full year since the lifter's first completed workout in workout history.
+
+**Milestone**:
+A cumulative training total the lifter reaches for the first time, such as 100 completed workout sessions.
 
 **Fitty update**:
 A newer Fitty release that can replace the installed app while preserving the lifter's training programs and workout records.
