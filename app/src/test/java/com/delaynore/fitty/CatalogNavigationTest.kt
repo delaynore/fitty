@@ -716,7 +716,7 @@ class CatalogNavigationTest {
         awaitText("Замена · на сегодня")
         compose.onNodeWithText("Вместо: Бег").assertIsDisplayed()
         compose.onNodeWithText("Только дистанция").assertIsDisplayed()
-        compose.onNodeWithText("Других упражнений этого типа пока нет").assertIsDisplayed()
+        awaitText("Других упражнений этого типа пока нет")
         compose.onNodeWithTag("catalog-sticky-create").assertDoesNotExist()
         compose.onNodeWithTag("workout-replace-empty-back").performClick()
 
