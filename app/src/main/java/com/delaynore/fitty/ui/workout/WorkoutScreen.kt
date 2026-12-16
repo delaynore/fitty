@@ -320,6 +320,7 @@ private fun WorkoutContent(
                 effectiveTarget = effectiveTarget,
                 showEaseHintNote = !(exercise.type == ExerciseType.DURATION && hideRestRing),
                 progressionPrompt = activeProgressionPrompt,
+                variantReferenceHint = uiState.variantReferenceHints[exercise.id],
                 onOpenProgressionPrompt = {
                     focus.clearFocus()
                     showProgressionPromptDetail = true

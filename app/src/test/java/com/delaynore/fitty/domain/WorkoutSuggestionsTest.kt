@@ -404,6 +404,146 @@ class WorkoutSuggestionsTest {
         )
     }
 
+    @Test
+    fun namedVariantWithoutOwnHistoryUsesBaseVariantReferenceHintAcrossAllExerciseTypesWithoutAutoFill() {
+        val current = session(
+            id = 50,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(1, "Жим штанги (узкий хват)", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, catalogVariantId = "barbell-bench:close-grip"),
+                exercise(2, "Подтягивания (обратный хват)", "pull-up", ExerciseType.REPS, catalogVariantId = "pull-up:chin-up"),
+                exercise(3, "Планка (на одной руке)", "plank", ExerciseType.DURATION, catalogVariantId = "plank:one-arm"),
+                exercise(4, "Гребля (высокий темп)", "rowing", ExerciseType.DISTANCE, catalogVariantId = "rowing:sprint"),
+            ),
+        )
+        val completedBase = session(
+            id = 49,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = 49_000L,
+            exercises = listOf(
+                exercise(11, "Жим штанги", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(80.0, 8)), catalogVariantId = "barbell-bench:base"),
+                exercise(12, "Подтягивания", "pull-up", ExerciseType.REPS, LoggedSet(1, SetResult.Reps(12)), catalogVariantId = "pull-up:base"),
+                exercise(13, "Планка", "plank", ExerciseType.DURATION, LoggedSet(1, SetResult.Duration(60)), catalogVariantId = "plank:base"),
+                exercise(14, "Гребля", "rowing", ExerciseType.DISTANCE, LoggedSet(1, SetResult.Distance(1500.0)), catalogVariantId = "rowing:base"),
+            ),
+        )
+
+        // Base variant history must NOT auto-fill suggestions or mark named variant as having own normal history.
+        assertTrue(resolveFirstSetSuggestions(current, listOf(completedBase)).isEmpty())
+        assertTrue(resolveExercisesWithNormalHistory(current, listOf(completedBase)).isEmpty())
+
+        assertEquals(
+            mapOf(
+                1L to VariantReferenceHint("Жим штанги", isFromBaseVariant = true, SetResult.WeightAndReps(80.0, 8)),
+                2L to VariantReferenceHint("Подтягивания", isFromBaseVariant = true, SetResult.Reps(12)),
+                3L to VariantReferenceHint("Планка", isFromBaseVariant = true, SetResult.Duration(60)),
+                4L to VariantReferenceHint("Гребля", isFromBaseVariant = true, SetResult.Distance(1500.0)),
+            ),
+            resolveVariantReferenceHints(current, listOf(completedBase)),
+        )
+    }
+
+    @Test
+    fun referenceHintFallsBackToMostRecentNamedVariantOfSameExerciseAndNeverUsesOtherExercises() {
+        val current = session(
+            id = 60,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(1, "Жим штанги (пауза)", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, catalogVariantId = "barbell-bench:paused"),
+                exercise(2, "Присед (фронтальный)", "barbell-squat", ExerciseType.WEIGHT_AND_REPS, catalogVariantId = "barbell-squat:front"),
+            ),
+        )
+        val olderNamed = session(
+            id = 58,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = 58_000L,
+            exercises = listOf(
+                exercise(11, "Жим штанги (узкий)", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(70.0, 8)), catalogVariantId = "barbell-bench:close"),
+            ),
+        )
+        val newerNamed = session(
+            id = 59,
+            programId = 1L,
+            trainingDayId = 200L,
+            dayName = "День Б",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = 59_000L,
+            exercises = listOf(
+                exercise(12, "Жим штанги (широкий)", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(82.5, 6)), catalogVariantId = "barbell-bench:wide"),
+                exercise(13, "Жим ногами", "leg-press", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(180.0, 10)), catalogVariantId = "leg-press:base"),
+            ),
+        )
+
+        val hints = resolveVariantReferenceHints(current, listOf(olderNamed, newerNamed))
+        assertEquals(
+            mapOf(
+                1L to VariantReferenceHint("Жим штанги (широкий)", isFromBaseVariant = false, SetResult.WeightAndReps(82.5, 6)),
+            ),
+            hints,
+        )
+    }
+
+    @Test
+    fun referenceHintDisappearsOnceCurrentVariantHasOwnHistory() {
+        val current = session(
+            id = 70,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(1, "Жим штанги (узкий)", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, catalogVariantId = "barbell-bench:close"),
+            ),
+        )
+        val baseHistory = session(
+            id = 68,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = 68_000L,
+            exercises = listOf(
+                exercise(11, "Жим штанги", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(85.0, 8)), catalogVariantId = "barbell-bench:base"),
+            ),
+        )
+        val ownHistory = session(
+            id = 69,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "День А",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = 69_000L,
+            exercises = listOf(
+                exercise(12, "Жим штанги (узкий)", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(72.5, 10)), catalogVariantId = "barbell-bench:close"),
+            ),
+        )
+
+        assertTrue(resolveVariantReferenceHints(current, listOf(ownHistory, baseHistory)).isEmpty())
+        assertEquals(
+            mapOf(1L to SetResult.WeightAndReps(72.5, 10)),
+            resolveFirstSetSuggestions(current, listOf(ownHistory, baseHistory)),
+        )
+        assertEquals(
+            setOf(1L),
+            resolveExercisesWithNormalHistory(current, listOf(ownHistory, baseHistory)),
+        )
+    }
+
     private fun session(
         id: Long,
         programId: Long?,
@@ -435,6 +575,7 @@ class WorkoutSuggestionsTest {
         type: ExerciseType,
         vararg sets: LoggedSet,
         originalExercise: OriginalWorkoutExercise? = null,
+        catalogVariantId: String? = null,
     ) = WorkoutExercise(
         id = id,
         name = name,
@@ -442,5 +583,6 @@ class WorkoutSuggestionsTest {
         catalogExerciseId = catalogExerciseId,
         type = type,
         originalExercise = originalExercise,
+        catalogVariantId = catalogVariantId,
     )
 }

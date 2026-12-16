@@ -9,11 +9,27 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.delaynore.fitty.data.exercises.ExerciseGoal
+import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
+import com.delaynore.fitty.data.programs.FakeProgramsRepository
 import com.delaynore.fitty.data.programs.ProgramSelection
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
+import com.delaynore.fitty.data.programs.TrainingProgram
+import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.workouts.InProgressWorkout
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseOverridableProperties
+import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.Movement
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.VariantOverrides
+import com.delaynore.fitty.domain.VariantPropertyOverride
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.ui.theme.FittyTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -240,5 +256,152 @@ class ProgramsScreenTest {
         rule.onNodeWithText("Удалить программу").performClick()
         rule.onNodeWithText("Программа A").assertDoesNotExist()
         rule.onNodeWithText("Программа B").assertIsDisplayed()
+    }
+
+    @Test
+    fun displaysAndUpdatesPlannedMovementCoverageForSelectedVariants() {
+        val bench = Exercise.BuiltIn(
+            id = "bench",
+            name = "Жим лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Unspecified,
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            primaryMovement = MovementSelection.Specific(Movement.HORIZONTAL_PRESS),
+            defaultProperties = ExerciseOverridableProperties(
+                additionalMovements = setOf(MovementSelection.Specific(Movement.ELBOW_EXTENSION)),
+            ),
+            namedVariants = listOf(
+                ExerciseVariant.Named.BuiltIn(
+                    id = "bench:incline",
+                    name = "На наклонной",
+                    defaultOverrides = VariantOverrides(
+                        additionalMovements = VariantPropertyOverride.Overridden(
+                            setOf(MovementSelection.Specific(Movement.TRUNK_EXTENSION)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val row = Exercise.BuiltIn(
+            id = "row",
+            name = "Тяга в наклоне",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Unspecified,
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            primaryMovement = MovementSelection.Specific(Movement.HORIZONTAL_PULL),
+        )
+        val unclassified = Exercise.Custom(
+            id = "custom:1",
+            name = "Своё упражнение",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Unspecified,
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+        )
+
+        val catalog = FakeExerciseCatalogRepository().apply {
+            builtInDomainExercises.value = listOf(bench, row)
+            customDomainExercises.value = listOf(unclassified)
+        }
+        val programs = FakeProgramsRepository()
+        runBlocking {
+            programs.saveProgram(
+                TrainingProgram(
+                    id = 0L,
+                    name = "Силовая",
+                    days = listOf(
+                        TrainingDay(
+                            id = 0L,
+                            name = "День A",
+                            exercises = listOf(
+                                TrainingExercise(
+                                    id = 0L,
+                                    name = "Жим лёжа — На наклонной",
+                                    recommendedSets = 4,
+                                    goal = null,
+                                    catalogExerciseId = "bench",
+                                    catalogVariantId = "bench:incline",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            programs.saveProgram(
+                TrainingProgram(
+                    id = 0L,
+                    name = "Без разметки",
+                    days = listOf(
+                        TrainingDay(
+                            id = 0L,
+                            name = "День B",
+                            exercises = listOf(
+                                TrainingExercise(
+                                    id = 0L,
+                                    name = "Своё упражнение",
+                                    recommendedSets = 3,
+                                    goal = null,
+                                    catalogExerciseId = "custom:1",
+                                    catalogVariantId = "custom:1:base",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val viewModel = ProgramsViewModel(programs, FakeWorkoutsRepository(), catalog)
+
+        rule.setContent {
+            FittyTheme {
+                ProgramsScreen(
+                    viewModel = viewModel,
+                    onBack = {},
+                    onCreate = {},
+                    onOpenProgram = {},
+                    onSelected = {},
+                )
+            }
+        }
+
+        rule.onNodeWithText("Силовая").assertIsDisplayed()
+        rule.onNodeWithText("Жимы").assertIsDisplayed()
+        rule.onNodeWithText("Движения корпуса · доп.").assertIsDisplayed()
+        rule.onNodeWithText("Изолированные движения · доп.").assertDoesNotExist()
+        rule.onNodeWithText("Без разметки").assertIsDisplayed()
+
+        // Replace named variant with base variant and add row -> coverage updates reactively
+        val savedProgram = runBlocking { programs.allPrograms.first().first { it.name == "Силовая" } }
+        runBlocking {
+            programs.saveProgram(
+                savedProgram.toProgram().copy(
+                    days = listOf(
+                        savedProgram.days.first().copy(
+                            exercises = listOf(
+                                TrainingExercise(
+                                    id = 0L,
+                                    name = "Жим лёжа",
+                                    recommendedSets = 4,
+                                    goal = null,
+                                    catalogExerciseId = "bench",
+                                    catalogVariantId = "bench:base",
+                                ),
+                                TrainingExercise(
+                                    id = 0L,
+                                    name = "Тяга в наклоне",
+                                    recommendedSets = 4,
+                                    goal = null,
+                                    catalogExerciseId = "row",
+                                    catalogVariantId = "row:base",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+
+        rule.onNodeWithText("Тяги").assertIsDisplayed()
+        rule.onNodeWithText("Изолированные движения · доп.").assertIsDisplayed()
+        rule.onNodeWithText("Движения корпуса · доп.").assertDoesNotExist()
     }
 }
