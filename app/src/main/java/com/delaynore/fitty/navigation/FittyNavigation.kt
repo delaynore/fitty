@@ -409,6 +409,13 @@ internal fun FittyNavigation(
                             ?.toSet()
                             .orEmpty()
                     }
+                    val inDayVariantIds = remember(day, replaceId) {
+                        day?.exercises
+                            ?.filter { replaceId == null || it.id != replaceId }
+                            ?.mapNotNull { it.catalogVariantId ?: it.catalogExerciseId?.let { id -> "$id:base" } }
+                            ?.toSet()
+                            .orEmpty()
+                    }
                     val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
                     val select: (CatalogExercise) -> Unit = { nav.pickExercise(editor, dayId, replaceId, it) }
                     val mode = if (replaceId != null) {
@@ -416,9 +423,13 @@ internal fun FittyNavigation(
                             currentExerciseName = replaceSlot?.name.orEmpty(),
                             excludeCatalogExerciseId = replaceSlot?.catalogExerciseId,
                             inDayExerciseIds = inDayExerciseIds,
+                            inDayVariantIds = inDayVariantIds,
                         )
                     } else {
-                        ExerciseCatalogMode.DayPick(inDayExerciseIds = inDayExerciseIds)
+                        ExerciseCatalogMode.DayPick(
+                            inDayExerciseIds = inDayExerciseIds,
+                            inDayVariantIds = inDayVariantIds,
+                        )
                     }
                     ExerciseCatalogScreen(
                         viewModel = catalog,
@@ -443,6 +454,13 @@ internal fun FittyNavigation(
                         day?.exercises
                             ?.any { (replaceId == null || it.id != replaceId) && it.catalogExerciseId == exerciseId } == true
                     }
+                    val inDayVariantIds = remember(day, replaceId) {
+                        day?.exercises
+                            ?.filter { replaceId == null || it.id != replaceId }
+                            ?.mapNotNull { it.catalogVariantId ?: it.catalogExerciseId?.let { id -> "$id:base" } }
+                            ?.toSet()
+                            .orEmpty()
+                    }
                     val card = viewModel { ExerciseCardViewModel(exerciseId, container.catalog) }
                     val mode = if (replaceId != null) {
                         val preview = replaceSlot?.let { slot ->
@@ -454,9 +472,16 @@ internal fun FittyNavigation(
                                 lightWeekRule = editorState.lightWeekRule,
                             )
                         }
-                        ExerciseCardMode.DayReplace(alreadyInDay = alreadyInDay, preview = preview)
+                        ExerciseCardMode.DayReplace(
+                            alreadyInDay = alreadyInDay,
+                            inDayVariantIds = inDayVariantIds,
+                            preview = preview,
+                        )
                     } else {
-                        ExerciseCardMode.DayPick(alreadyInDay = alreadyInDay)
+                        ExerciseCardMode.DayPick(
+                            alreadyInDay = alreadyInDay,
+                            inDayVariantIds = inDayVariantIds,
+                        )
                     }
                     ExerciseCardScreen(
                         viewModel = card,
@@ -544,12 +569,19 @@ internal fun FittyNavigation(
                         .mapNotNull { it.catalogExerciseId }
                         .toSet()
                 }
+                val inWorkoutVariantIds = remember(session, exerciseId) {
+                    session.exercises
+                        .filter { it.id != exerciseId }
+                        .mapNotNull { it.catalogVariantId ?: it.catalogExerciseId?.let { id -> "$id:base" } }
+                        .toSet()
+                }
                 val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
                 val mode = ExerciseCatalogMode.WorkoutReplace(
                     currentExerciseName = slot.name,
                     currentExerciseType = slot.type,
                     excludeCatalogExerciseId = slot.catalogExerciseId,
                     inWorkoutExerciseIds = inWorkoutExerciseIds,
+                    inWorkoutVariantIds = inWorkoutVariantIds,
                     originalExerciseName = slot.originalExercise?.name,
                 )
                 ExerciseCatalogScreen(
@@ -580,10 +612,20 @@ internal fun FittyNavigation(
                         it.id != exerciseId && it.catalogExerciseId == catalogExerciseId
                     } == true
                 }
+                val inWorkoutVariantIds = remember(session, exerciseId) {
+                    session?.exercises
+                        ?.filter { it.id != exerciseId }
+                        ?.mapNotNull { it.catalogVariantId ?: it.catalogExerciseId?.let { id -> "$id:base" } }
+                        ?.toSet()
+                        .orEmpty()
+                }
                 val card = viewModel { ExerciseCardViewModel(catalogExerciseId, container.catalog) }
                 ExerciseCardScreen(
                     viewModel = card,
-                    mode = ExerciseCardMode.WorkoutReplace(alreadyInWorkout = alreadyInWorkout),
+                    mode = ExerciseCardMode.WorkoutReplace(
+                        alreadyInWorkout = alreadyInWorkout,
+                        inWorkoutVariantIds = inWorkoutVariantIds,
+                    ),
                     onBack = back,
                     onSelect = { chosen ->
                         container.activeWorkout.replaceExercise(exerciseId, chosen)

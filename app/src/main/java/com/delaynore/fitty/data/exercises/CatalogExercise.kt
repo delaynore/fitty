@@ -55,6 +55,9 @@ internal data class CatalogExercise(
     val assistingMuscles: Set<MuscleGroup> = emptySet(),
     val difficulty: TechniqueDifficulty? = null,
     val technique: String? = null,
+    val variantId: String? = null,
+    val variantName: String? = null,
 ) {
     val isCustom: Boolean get() = id.startsWith(CUSTOM_EXERCISE_ID_PREFIX)
+    val effectiveVariantId: String get() = variantId ?: "$id:base"
 }

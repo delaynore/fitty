@@ -2,6 +2,7 @@ package com.delaynore.fitty.ui.exercises
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,12 +28,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +46,9 @@ import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.ExerciseProgramUsage
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.MuscleGroup
+import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.domain.DayReplacePreview
+import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.defaultProgressionEnabled
 import com.delaynore.fitty.domain.isCompatibleForDayReplacement
@@ -59,12 +64,19 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 
 internal sealed interface ExerciseCardMode {
     data object SettingsBrowse : ExerciseCardMode
-    data class DayPick(val alreadyInDay: Boolean = false) : ExerciseCardMode
+    data class DayPick(
+        val alreadyInDay: Boolean = false,
+        val inDayVariantIds: Set<String> = emptySet(),
+    ) : ExerciseCardMode
     data class DayReplace(
         val alreadyInDay: Boolean = false,
+        val inDayVariantIds: Set<String> = emptySet(),
         val preview: DayReplacePreview? = null,
     ) : ExerciseCardMode
-    data class WorkoutReplace(val alreadyInWorkout: Boolean = false) : ExerciseCardMode
+    data class WorkoutReplace(
+        val alreadyInWorkout: Boolean = false,
+        val inWorkoutVariantIds: Set<String> = emptySet(),
+    ) : ExerciseCardMode
 }
 
 @Composable
@@ -103,13 +115,27 @@ internal fun ExerciseCardScreen(
         return
     }
 
+    val variants = remember(state.domainExercise) {
+        state.domainExercise?.resolveAllVariants().orEmpty()
+    }
+    var selectedVariantId by rememberSaveable(exercise.id) {
+        mutableStateOf(state.domainExercise?.baseVariant?.id ?: exercise.effectiveVariantId)
+    }
+    val activeVariant = variants.find { it.variantId == selectedVariantId } ?: variants.firstOrNull()
+    val displayedExercise = remember(activeVariant, exercise) {
+        activeVariant?.toLegacyCatalogExercise() ?: exercise
+    }
+
     ExerciseCardContent(
-        exercise = exercise,
+        exercise = displayedExercise,
         mode = mode,
+        variants = variants,
+        selectedVariantId = activeVariant?.variantId ?: selectedVariantId,
+        onSelectVariant = { selectedVariantId = it },
         deleteSheet = state.deleteSheet,
         usageError = state.usageError,
         onBack = exitOnce,
-        onSelect = onSelect?.let { select -> { select(exercise) } },
+        onSelect = onSelect?.let { select -> { select(displayedExercise) } },
         onEdit = onEdit?.takeIf { mode is ExerciseCardMode.SettingsBrowse && exercise.isCustom }?.let { edit ->
             { edit(exercise) }
         },
@@ -123,6 +149,9 @@ internal fun ExerciseCardScreen(
 internal fun ExerciseCardContent(
     exercise: CatalogExercise,
     mode: ExerciseCardMode,
+    variants: List<EffectiveExerciseVariant> = emptyList(),
+    selectedVariantId: String = exercise.effectiveVariantId,
+    onSelectVariant: (String) -> Unit = {},
     deleteSheet: ExerciseDeleteSheet? = null,
     usageError: Boolean = false,
     onBack: () -> Unit,
@@ -133,11 +162,26 @@ internal fun ExerciseCardContent(
     onDismissDeleteSheet: () -> Unit = {},
 ) {
     val showCustomActions = mode is ExerciseCardMode.SettingsBrowse && exercise.isCustom
+    val inContextVariantIds = when (mode) {
+        ExerciseCardMode.SettingsBrowse -> emptySet()
+        is ExerciseCardMode.DayPick -> mode.inDayVariantIds
+        is ExerciseCardMode.DayReplace -> mode.inDayVariantIds
+        is ExerciseCardMode.WorkoutReplace -> mode.inWorkoutVariantIds
+    }
+    val selectedInContext = when (mode) {
+        ExerciseCardMode.SettingsBrowse -> false
+        is ExerciseCardMode.DayPick ->
+            if (inContextVariantIds.isNotEmpty()) selectedVariantId in inContextVariantIds else mode.alreadyInDay
+        is ExerciseCardMode.DayReplace ->
+            if (inContextVariantIds.isNotEmpty()) selectedVariantId in inContextVariantIds else mode.alreadyInDay
+        is ExerciseCardMode.WorkoutReplace ->
+            if (inContextVariantIds.isNotEmpty()) selectedVariantId in inContextVariantIds else mode.alreadyInWorkout
+    }
     val contextBadgeLabel = when (mode) {
         ExerciseCardMode.SettingsBrowse -> null
-        is ExerciseCardMode.DayPick -> if (mode.alreadyInDay) "Уже в дне" else null
-        is ExerciseCardMode.DayReplace -> if (mode.alreadyInDay) "Уже в дне" else null
-        is ExerciseCardMode.WorkoutReplace -> if (mode.alreadyInWorkout) "Уже в тренировке" else null
+        is ExerciseCardMode.DayPick -> if (selectedInContext) "Уже в дне" else null
+        is ExerciseCardMode.DayReplace -> if (selectedInContext) "Уже в дне" else null
+        is ExerciseCardMode.WorkoutReplace -> if (selectedInContext) "Уже в тренировке" else null
     }
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -246,6 +290,16 @@ internal fun ExerciseCardContent(
                 )
             }
 
+            if (variants.size > 1) {
+                ExerciseVariantsSection(
+                    variants = variants,
+                    selectedVariantId = selectedVariantId,
+                    mode = mode,
+                    inContextVariantIds = inContextVariantIds,
+                    onSelectVariant = onSelectVariant,
+                )
+            }
+
             ExercisePassportCard(exercise = exercise)
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -282,7 +336,7 @@ internal fun ExerciseCardContent(
         if (onSelect != null && mode !is ExerciseCardMode.SettingsBrowse) {
             val ctaLabel = when (mode) {
                 is ExerciseCardMode.DayPick ->
-                    if (mode.alreadyInDay) "+ Добавить ещё раз в день" else "+ Добавить в день"
+                    if (selectedInContext) "+ Добавить ещё раз в день" else "+ Добавить в день"
                 is ExerciseCardMode.DayReplace -> "⇄ Выбрать для замены"
                 is ExerciseCardMode.WorkoutReplace -> "⇄ Заменить упражнение"
                 ExerciseCardMode.SettingsBrowse -> ""
@@ -345,6 +399,91 @@ internal fun ExerciseCardContent(
             onDismiss = onDismissDeleteSheet,
         )
         null -> Unit
+    }
+}
+
+@Composable
+private fun ExerciseVariantsSection(
+    variants: List<EffectiveExerciseVariant>,
+    selectedVariantId: String,
+    mode: ExerciseCardMode,
+    inContextVariantIds: Set<String>,
+    onSelectVariant: (String) -> Unit,
+) {
+    val contextLabel = when (mode) {
+        ExerciseCardMode.SettingsBrowse -> null
+        is ExerciseCardMode.DayPick,
+        is ExerciseCardMode.DayReplace,
+        -> "В дне"
+        is ExerciseCardMode.WorkoutReplace -> "В тренировке"
+    }
+    val fallbackBaseInContext = when (mode) {
+        ExerciseCardMode.SettingsBrowse -> false
+        is ExerciseCardMode.DayPick -> mode.alreadyInDay && inContextVariantIds.isEmpty()
+        is ExerciseCardMode.DayReplace -> mode.alreadyInDay && inContextVariantIds.isEmpty()
+        is ExerciseCardMode.WorkoutReplace -> mode.alreadyInWorkout && inContextVariantIds.isEmpty()
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Варианты",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            variants.forEach { variant ->
+                val selected = variant.variantId == selectedVariantId
+                val inContext = variant.variantId in inContextVariantIds ||
+                    (variant.isBaseVariant && fallbackBaseInContext)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.RadioButton) { onSelectVariant(variant.variantId) }
+                        .testTag("exercise-card-variant-${variant.variantId}"),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (selected) {
+                            FittyTheme.colors.primaryBorder
+                        } else {
+                            FittyTheme.colors.surfaceHairline
+                        },
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = variant.variantName ?: "Базовый",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (inContext && contextLabel != null) {
+                            CardQuietBadge(
+                                text = contextLabel,
+                                containerColor = FittyTheme.colors.badgeDone,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

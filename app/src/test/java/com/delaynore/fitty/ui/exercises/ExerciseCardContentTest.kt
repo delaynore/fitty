@@ -1,5 +1,8 @@
 package com.delaynore.fitty.ui.exercises
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -13,7 +16,14 @@ import com.delaynore.fitty.data.exercises.ExerciseProgramUsage
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
+import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
+import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.ui.theme.FittyTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -174,5 +184,60 @@ class ExerciseCardContentTest {
         compose.onNodeWithText("День 1").assertIsDisplayed()
         compose.onNodeWithText("Понятно").performClick()
         assertTrue(dismissed)
+    }
+
+    @Test
+    fun variantSelectionTracksPerVariantInDayBadgeAndSelectsNamedVariant() {
+        val domainExercise = Exercise.BuiltIn(
+            id = "barbell-bench-press",
+            name = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            baseVariant = ExerciseVariant.Base(id = "barbell-bench-press:base", isBuiltIn = true),
+            namedVariants = listOf(
+                ExerciseVariant.Named.Custom(
+                    id = "barbell-bench-press:close-grip",
+                    name = "Узким хватом",
+                ),
+            ),
+        )
+        val variants = domainExercise.resolveAllVariants()
+        var selectedVariantId by mutableStateOf("barbell-bench-press:base")
+        var selectedResult: CatalogExercise? = null
+
+        compose.setContent {
+            val active = variants.first { it.variantId == selectedVariantId }
+            val displayed = active.toLegacyCatalogExercise()
+            FittyTheme {
+                ExerciseCardContent(
+                    exercise = displayed,
+                    mode = ExerciseCardMode.DayPick(
+                        alreadyInDay = true,
+                        inDayVariantIds = setOf("barbell-bench-press:base"),
+                    ),
+                    variants = variants,
+                    selectedVariantId = selectedVariantId,
+                    onSelectVariant = { selectedVariantId = it },
+                    onBack = {},
+                    onSelect = { selectedResult = displayed },
+                )
+            }
+        }
+
+        // Base variant is already in day
+        compose.onNodeWithText("Уже в дне").assertIsDisplayed()
+        compose.onNodeWithText("+ Добавить ещё раз в день").assertIsDisplayed()
+
+        // Switch to named variant: not in day, available for fresh add
+        compose.onNodeWithTag("exercise-card-variant-barbell-bench-press:close-grip").performClick()
+        compose.onNodeWithText("Уже в дне").assertDoesNotExist()
+        compose.onNodeWithText("+ Добавить в день").assertIsDisplayed()
+
+        // Click CTA and verify named variant is returned with display name
+        compose.onNodeWithTag("exercise-card-cta").performClick()
+        assertEquals("barbell-bench-press", selectedResult?.id)
+        assertEquals("barbell-bench-press:close-grip", selectedResult?.variantId)
+        assertEquals("Жим штанги лёжа — Узким хватом", selectedResult?.name)
     }
 }

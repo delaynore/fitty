@@ -241,6 +241,8 @@ internal data class EffectiveExerciseVariant(
     val difficulty: TechniqueDifficulty?,
     val technique: String?,
 ) {
+    val displayName: String
+        get() = if (variantName != null) "$exerciseName — $variantName" else exerciseName
     fun isEquipmentAvailable(availableEquipment: Set<EquipmentKind>): Boolean =
         isEquipmentAvailable(
             primary = primaryEquipment,

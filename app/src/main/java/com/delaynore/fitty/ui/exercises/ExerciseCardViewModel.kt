@@ -6,6 +6,8 @@ import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.DeleteCustomExerciseResult
 import com.delaynore.fitty.data.exercises.ExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.ExerciseProgramUsage
+import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
+import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.StorageException
 import com.delaynore.fitty.ui.consumePendingEvent
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +30,7 @@ internal sealed interface ExerciseCardEvent {
 internal data class ExerciseCardUiState(
     val loaded: Boolean = false,
     val exercise: CatalogExercise? = null,
+    val domainExercise: Exercise? = null,
     val checkingUsage: Boolean = false,
     val deleteSheet: ExerciseDeleteSheet? = null,
     val usageError: Boolean = false,
@@ -41,12 +44,17 @@ internal class ExerciseCardViewModel(
     private val localState = MutableStateFlow(LocalState())
 
     val uiState: StateFlow<ExerciseCardUiState> = combine(
+        catalog.exercises,
         catalog.allExercises,
         localState,
-    ) { exercises, local ->
+    ) { domainExercises, legacyExercises, local ->
+        val domainExercise = domainExercises.find { it.id == exerciseId }
+        val legacyExercise = domainExercise?.toLegacyCatalogExercise()
+            ?: legacyExercises.find { it.id == exerciseId }
         ExerciseCardUiState(
             loaded = true,
-            exercise = exercises.find { it.id == exerciseId },
+            exercise = legacyExercise,
+            domainExercise = domainExercise,
             checkingUsage = local.checkingUsage,
             deleteSheet = local.deleteSheet,
             usageError = local.usageError,

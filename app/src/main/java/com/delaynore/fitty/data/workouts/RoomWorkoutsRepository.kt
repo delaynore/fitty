@@ -180,6 +180,7 @@ internal class RoomWorkoutsRepository(
                     name = exercise.name,
                     recommendedSets = sets,
                     catalogExerciseId = exercise.catalogExerciseId,
+                    catalogVariantId = exercise.catalogVariantId,
                     type = exercise.type,
                     progressionEnabled = exercise.progressionEnabled,
                 ).withGoal(goal)
@@ -207,6 +208,7 @@ internal class RoomWorkoutsRepository(
         val withOriginal = if (exercise.originalName == null) {
             exercise.copy(
                 originalCatalogExerciseId = exercise.catalogExerciseId,
+                originalCatalogVariantId = exercise.catalogVariantId,
                 originalName = exercise.name,
                 originalType = exercise.type,
                 originalRecommendedSets = exercise.recommendedSets,
@@ -222,6 +224,7 @@ internal class RoomWorkoutsRepository(
         val updated = withOriginal.copy(
             name = replacement.name,
             catalogExerciseId = replacement.id,
+            catalogVariantId = replacement.variantId ?: "${replacement.id}:base",
             type = replacement.type,
         ).withGoal(goal)
         if (workouts.updateExercise(updated) != 1) return@withTransaction false
@@ -238,6 +241,7 @@ internal class RoomWorkoutsRepository(
 
             val restored = exercise.copy(
                 catalogExerciseId = exercise.originalCatalogExerciseId,
+                catalogVariantId = exercise.originalCatalogVariantId,
                 name = originalName,
                 type = originalType,
                 recommendedSets = exercise.originalRecommendedSets,
@@ -246,6 +250,7 @@ internal class RoomWorkoutsRepository(
                 recommendedDurationSeconds = exercise.originalRecommendedDurationSeconds,
                 recommendedDistanceMeters = exercise.originalRecommendedDistanceMeters,
                 originalCatalogExerciseId = null,
+                originalCatalogVariantId = null,
                 originalName = null,
                 originalType = null,
                 originalRecommendedSets = null,
@@ -468,6 +473,7 @@ internal class RoomWorkoutsRepository(
             val savedType = originalType ?: return null
             return OriginalWorkoutExercise(
                 catalogExerciseId = originalCatalogExerciseId,
+                catalogVariantId = originalCatalogVariantId,
                 name = savedName,
                 type = savedType,
                 recommendedSets = originalRecommendedSets,
@@ -499,6 +505,7 @@ internal class RoomWorkoutsRepository(
                 goal = exercise.exercise.goal,
                 removedPositions = exercise.removedPositions.toSet(),
                 catalogExerciseId = exercise.exercise.catalogExerciseId,
+                catalogVariantId = exercise.exercise.catalogVariantId,
                 type = exercise.exercise.type,
                 hasEverLoggedSet = exercise.exercise.hasEverLoggedSet,
                 originalExercise = exercise.exercise.originalExercise,

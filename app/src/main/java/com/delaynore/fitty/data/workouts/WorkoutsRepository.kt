@@ -35,6 +35,7 @@ internal data class OriginalWorkoutExercise(
     val type: ExerciseType,
     val recommendedSets: Int? = null,
     val goal: ExerciseGoal? = null,
+    val catalogVariantId: String? = null,
 )
 
 internal data class WorkoutExercise(
@@ -49,6 +50,7 @@ internal data class WorkoutExercise(
     val hasEverLoggedSet: Boolean = false,
     val originalExercise: OriginalWorkoutExercise? = null,
     val progressionEnabled: Boolean = true,
+    val catalogVariantId: String? = null,
 )
 
 internal data class RemovedWorkoutSet(val set: LoggedSet?)

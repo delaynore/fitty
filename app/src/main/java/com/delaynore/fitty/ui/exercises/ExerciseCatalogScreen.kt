@@ -71,17 +71,22 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 
 internal sealed interface ExerciseCatalogMode {
     data object SettingsBrowse : ExerciseCatalogMode
-    data class DayPick(val inDayExerciseIds: Set<String> = emptySet()) : ExerciseCatalogMode
+    data class DayPick(
+        val inDayExerciseIds: Set<String> = emptySet(),
+        val inDayVariantIds: Set<String> = emptySet(),
+    ) : ExerciseCatalogMode
     data class DayReplace(
         val currentExerciseName: String,
         val excludeCatalogExerciseId: String? = null,
         val inDayExerciseIds: Set<String> = emptySet(),
+        val inDayVariantIds: Set<String> = emptySet(),
     ) : ExerciseCatalogMode
     data class WorkoutReplace(
         val currentExerciseName: String,
         val currentExerciseType: ExerciseType,
         val excludeCatalogExerciseId: String? = null,
         val inWorkoutExerciseIds: Set<String> = emptySet(),
+        val inWorkoutVariantIds: Set<String> = emptySet(),
         val originalExerciseName: String? = null,
     ) : ExerciseCatalogMode
 }
@@ -224,6 +229,12 @@ internal fun ExerciseCatalogContent(
         is ExerciseCatalogMode.DayReplace -> mode.inDayExerciseIds
         is ExerciseCatalogMode.WorkoutReplace -> mode.inWorkoutExerciseIds
     }
+    val highlightedVariantIds = when (mode) {
+        ExerciseCatalogMode.SettingsBrowse -> emptySet()
+        is ExerciseCatalogMode.DayPick -> mode.inDayVariantIds
+        is ExerciseCatalogMode.DayReplace -> mode.inDayVariantIds
+        is ExerciseCatalogMode.WorkoutReplace -> mode.inWorkoutVariantIds
+    }
     val effectiveOnCreate = onCreateExercise?.takeIf { mode !is ExerciseCatalogMode.WorkoutReplace }
     val showStickyCreate = effectiveOnCreate != null && results?.isNotEmpty() == true
     val stickyRevertOriginalName = (mode as? ExerciseCatalogMode.WorkoutReplace)
@@ -332,10 +343,15 @@ internal fun ExerciseCatalogContent(
                     }
                 }
                 items(results.orEmpty(), key = { it.id }) { exercise ->
+                    val inContext = if (highlightedVariantIds.isNotEmpty()) {
+                        exercise.effectiveVariantId in highlightedVariantIds
+                    } else {
+                        exercise.id in highlightedIds
+                    }
                     ExerciseCatalogRow(
                         exercise = exercise,
                         mode = mode,
-                        inContext = exercise.id in highlightedIds,
+                        inContext = inContext,
                         onOpen = { onOpenExercise(exercise) },
                         onQuickSelect = onSelectExercise?.let { select -> { select(exercise) } },
                     )
