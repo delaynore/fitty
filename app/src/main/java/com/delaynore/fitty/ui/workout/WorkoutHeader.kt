@@ -1,9 +1,14 @@
 package com.delaynore.fitty.ui.workout
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -13,6 +18,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -110,61 +118,27 @@ internal fun WorkoutHeader(
     onBack: () -> Unit,
     restDeadlineMillis: Long? = null,
     remainingRestMillisNow: (Long) -> Long = { remainingRestMillis },
+    showTopBar: Boolean = true,
 ) {
-    val weekLamp = weekVariant.toLoadLampKind()
-    val showLightenedLamp = activeLighteningMode != null || isLightened
-    val lamps = buildSessionLoadLamps(weekVariant, showLightenedLamp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(
+                start = 20.dp,
+                end = 20.dp,
+                top = if (showTopBar) 8.dp else 0.dp,
+                bottom = 8.dp,
+            ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.semantics { contentDescription = "Назад" },
-            ) {
-                FittyGlyph(FittyIcon.Back)
-            }
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (lamps.isNotEmpty()) {
-                    val labelColor = when (weekLamp) {
-                        LoadLampKind.Heavy -> FittyTheme.colors.loadHeavy
-                        LoadLampKind.PlannedLight -> FittyTheme.colors.loadLight
-                        LoadLampKind.Lightened, null -> FittyTheme.colors.onLoadEaseContainer
-                    }
-                    val labelText = weekLamp?.label ?: "Облегчена"
-                    Row(
-                        modifier = Modifier.testTag("workout-header-week-badge"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        LoadLamps(lamps = lamps)
-                        Text(
-                            text = labelText,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = labelColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            LightenTopButton(
-                activeMode = activeLighteningMode,
-                enabled = !saving,
-                onClick = onOpenLighten,
+        if (showTopBar) {
+            WorkoutTopBar(
+                weekVariant = weekVariant,
+                activeLighteningMode = activeLighteningMode,
+                isLightened = isLightened,
+                saving = saving,
+                onOpenLighten = onOpenLighten,
+                onBack = onBack,
             )
         }
         Row(
@@ -923,6 +897,68 @@ internal fun WorkoutReplacementModule(
 }
 
 @Composable
+internal fun WorkoutTopBar(
+    weekVariant: WeekVariant = WeekVariant.REGULAR,
+    activeLighteningMode: SessionLighteningMode? = null,
+    isLightened: Boolean = false,
+    saving: Boolean = false,
+    onOpenLighten: () -> Unit = {},
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val weekLamp = weekVariant.toLoadLampKind()
+    val showLightenedLamp = activeLighteningMode != null || isLightened
+    val lamps = buildSessionLoadLamps(weekVariant, showLightenedLamp)
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.semantics { contentDescription = "Назад" },
+        ) {
+            FittyGlyph(FittyIcon.Back)
+        }
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (lamps.isNotEmpty()) {
+                val labelColor = when (weekLamp) {
+                    LoadLampKind.Heavy -> FittyTheme.colors.loadHeavy
+                    LoadLampKind.PlannedLight -> FittyTheme.colors.loadLight
+                    LoadLampKind.Lightened, null -> FittyTheme.colors.onLoadEaseContainer
+                }
+                val labelText = weekLamp?.label ?: "Облегчена"
+                Row(
+                    modifier = Modifier.testTag("workout-header-week-badge"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LoadLamps(lamps = lamps)
+                    Text(
+                        text = labelText,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        LightenTopButton(
+            activeMode = activeLighteningMode,
+            enabled = !saving,
+            onClick = onOpenLighten,
+        )
+    }
+}
+
+@Composable
 internal fun ExerciseControls(
     index: Int,
     lastIndex: Int,
@@ -934,63 +970,98 @@ internal fun ExerciseControls(
     onHoldFinishComplete: () -> Unit,
 ) {
     val isLast = index == lastIndex
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
-        FilledTonalIconButton(
-            enabled = index > 0 && !saving,
-            onClick = { onSelect(index - 1) },
-            modifier = Modifier
-                .size(48.dp)
-                .semantics { contentDescription = "Предыдущее упражнение" },
-        ) { FittyGlyph(FittyIcon.Back) }
-        Surface(
-            onClick = onShowExercises,
-            enabled = !saving,
-            color = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = CircleShape,
-            border = BorderStroke(1.5.dp, FittyTheme.colors.outlineStrong),
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .testTag("workout-plan-button"),
+        val finishProgress by animateFloatAsState(
+            targetValue = if (isLast) 1f else 0f,
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+            label = "workout-next-finish-progress",
+        )
+        val remainingWidth = (maxWidth - 48.dp - 16.dp).coerceAtLeast(160.dp)
+        val finishWidth = (remainingWidth * (1.15f / 2.15f)).coerceAtLeast(96.dp)
+        val rightButtonWidth = lerp(96.dp, finishWidth, finishProgress)
+        val planButtonWidth = (remainingWidth - rightButtonWidth).coerceAtLeast(0.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                    FittyGlyph(FittyIcon.Plan)
-                }
-                Text(
-                    text = "План",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-        if (isLast) {
-            HoldToFinishButton(
-                hasLoggedSets = hasLoggedSets,
-                enabled = !saving,
-                onZeroSetsTap = onZeroSetsFinishTap,
-                onHoldComplete = onHoldFinishComplete,
-                modifier = Modifier.weight(1.15f),
-            )
-        } else {
             FilledTonalIconButton(
-                enabled = !saving,
-                onClick = { onSelect(index + 1) },
+                enabled = index > 0 && !saving,
+                onClick = { onSelect(index - 1) },
                 modifier = Modifier
                     .size(48.dp)
-                    .semantics { contentDescription = "Следующее упражнение" },
+                    .semantics { contentDescription = "Предыдущее упражнение" },
+            ) { FittyGlyph(FittyIcon.Back) }
+            Surface(
+                onClick = onShowExercises,
+                enabled = !saving,
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = CircleShape,
+                border = BorderStroke(1.5.dp, FittyTheme.colors.outlineStrong),
+                modifier = Modifier
+                    .width(planButtonWidth)
+                    .height(48.dp)
+                    .testTag("workout-plan-button"),
             ) {
-                Row(Modifier.rotate(180f)) { FittyGlyph(FittyIcon.Back) }
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                        FittyGlyph(FittyIcon.Plan)
+                    }
+                    Text(
+                        text = "План",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            AnimatedContent(
+                targetState = isLast,
+                transitionSpec = {
+                    (fadeIn(tween(120, delayMillis = 40)) togetherWith fadeOut(tween(80)))
+                        .using(null)
+                },
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .width(rightButtonWidth)
+                    .height(48.dp),
+                label = "workout-next-finish-content",
+            ) { showFinish ->
+                if (showFinish) {
+                    HoldToFinishButton(
+                        hasLoggedSets = hasLoggedSets,
+                        enabled = !saving,
+                        onZeroSetsTap = onZeroSetsFinishTap,
+                        onHoldComplete = onHoldFinishComplete,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Surface(
+                        onClick = { onSelect(index + 1) },
+                        enabled = !saving,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        shape = CircleShape,
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("workout-next-button")
+                            .semantics { contentDescription = "Следующее упражнение" },
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Row(Modifier.rotate(180f)) { FittyGlyph(FittyIcon.Back) }
+                        }
+                    }
+                }
             }
         }
     }

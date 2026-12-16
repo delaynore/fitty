@@ -170,7 +170,7 @@ internal fun HoldToFinishButton(
             .semantics {
                 role = Role.Button
                 contentDescription = if (hasLoggedSets) {
-                    "Завершить тренировку, удерживайте 1,2 секунды"
+                    "Завершить тренировку, удерживайте"
                 } else {
                     "Завершить тренировку, нет записанных подходов"
                 }
@@ -285,7 +285,7 @@ private fun HoldToFinishContent(
     ) {
         if (showHoldHint && hasLoggedSets) {
             Text(
-                text = "Удерживайте 1,2 с",
+                text = "Удерживайте",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = contentColor,
                 maxLines = 1,

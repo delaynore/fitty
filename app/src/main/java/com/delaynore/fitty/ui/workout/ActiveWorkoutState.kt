@@ -650,7 +650,7 @@ internal class ActiveWorkoutState(
     fun isRestGuardActiveFor(exerciseId: Long): Boolean {
         val current = state.value
         val deadline = current.restDeadlineMillis ?: return false
-        return current.restOwnerExerciseId == exerciseId && remainingRestMillis(deadline) > 0L
+        return remainingRestMillis(deadline) > 0L
     }
 
     fun expireRestTimer(deadline: Long) {
