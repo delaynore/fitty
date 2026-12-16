@@ -22,8 +22,21 @@ internal class FakeExerciseCatalogRepository : ExerciseCatalogRepository {
     override val exercises: Flow<List<Exercise>> = kotlinx.coroutines.flow.combine(
         builtInDomainExercises,
         customDomainExercises,
-    ) { builtIns, customs ->
-        (builtIns + customs).sortedWith(exerciseComparator)
+        allExercises,
+    ) { builtIns, customs, legacy ->
+        val domain = if (builtIns.isEmpty() && customs.isEmpty() && legacy.isNotEmpty()) {
+            val builtInById = BuiltInExercises.exercises.associateBy(Exercise.BuiltIn::id)
+            legacy.map { item ->
+                if (!item.isCustom) {
+                    builtInById[item.id] ?: item.toDomainCustomExercise()
+                } else {
+                    item.toDomainCustomExercise()
+                }
+            }
+        } else {
+            builtIns + customs
+        }
+        domain.sortedWith(exerciseComparator)
     }
 
     val usageByExerciseId = mutableMapOf<String, ExerciseUsage>()

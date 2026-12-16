@@ -86,6 +86,7 @@ internal fun ExerciseCardScreen(
     onBack: () -> Unit,
     onSelect: ((CatalogExercise) -> Unit)? = null,
     onEdit: ((CatalogExercise) -> Unit)? = null,
+    allowedVariantIds: Set<String> = emptySet(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val currentOnBack by rememberUpdatedState(onBack)
@@ -115,11 +116,16 @@ internal fun ExerciseCardScreen(
         return
     }
 
-    val variants = remember(state.domainExercise) {
-        state.domainExercise?.resolveAllVariants().orEmpty()
+    val variants = remember(state.domainExercise, allowedVariantIds) {
+        val all = state.domainExercise?.resolveAllVariants().orEmpty()
+        if (allowedVariantIds.isEmpty()) all else all.filter { it.variantId in allowedVariantIds }
     }
-    var selectedVariantId by rememberSaveable(exercise.id) {
-        mutableStateOf(state.domainExercise?.baseVariant?.id ?: exercise.effectiveVariantId)
+    var selectedVariantId by rememberSaveable(exercise.id, allowedVariantIds.joinToString(",")) {
+        mutableStateOf(
+            variants.firstOrNull()?.variantId
+                ?: state.domainExercise?.baseVariant?.id
+                ?: exercise.effectiveVariantId,
+        )
     }
     val activeVariant = variants.find { it.variantId == selectedVariantId } ?: variants.firstOrNull()
     val displayedExercise = remember(activeVariant, exercise) {

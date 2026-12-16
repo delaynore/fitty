@@ -1,13 +1,19 @@
 package com.delaynore.fitty.ui.exercises
 
 import com.delaynore.fitty.data.exercises.BuiltInExercises
-import com.delaynore.fitty.data.exercises.CatalogExercise
-import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.ExerciseType
-import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
+import com.delaynore.fitty.domain.AdditionalEquipment
 import com.delaynore.fitty.domain.CatalogFilters
+import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.EquipmentRequirement
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseOverridableProperties
+import com.delaynore.fitty.domain.MuscleId
+import com.delaynore.fitty.domain.MuscleMarkup
 import com.delaynore.fitty.domain.MuscleRole
+import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,75 +30,103 @@ class CatalogFiltersTest {
     @Test
     fun allRequiredEquipmentMustBeAvailable() {
         val exercises = listOf(benchPress, shoulderPress)
-        val dumbbells = CatalogFilters().toggleEquipment(Equipment.DUMBBELLS)
-        assertEquals(listOf(shoulderPress), dumbbells.applyTo(exercises, ""))
-        assertEquals(exercises, dumbbells.toggleEquipment(Equipment.BENCH).applyTo(exercises, ""))
+        val dumbbells = CatalogFilters().toggleEquipment(EquipmentKind.DUMBBELLS)
+        assertEquals(listOf(shoulderPress), dumbbells.applyTo(exercises, "").map { it.exercise })
+        assertEquals(exercises, dumbbells.toggleEquipment(EquipmentKind.BENCH).applyTo(exercises, "").map { it.exercise })
     }
 
     @Test
     fun muscleRoleSelectsPrimaryOrAssistingMuscles() {
         val exercises = listOf(curl, pulldown)
-        val biceps = CatalogFilters().selectMuscle(MuscleGroup.BICEPS)
-        assertEquals(listOf(curl), biceps.applyTo(exercises, ""))
-        assertEquals(listOf(pulldown), biceps.selectMuscleRole(MuscleRole.ASSISTING).applyTo(exercises, ""))
+        val biceps = CatalogFilters().toggleMuscle(MuscleId.BICEPS)
+        assertEquals(listOf(curl), biceps.applyTo(exercises, "").map { it.exercise })
+        assertEquals(listOf(pulldown), biceps.selectMuscleRole(MuscleRole.ASSISTING).applyTo(exercises, "").map { it.exercise })
     }
 
     @Test
-    fun clearingMuscleResetsRoleToPrimary() {
+    fun clearingMusclesResetsRoleToPrimary() {
         val assistingBiceps = CatalogFilters()
-            .selectMuscle(MuscleGroup.BICEPS)
+            .toggleMuscle(MuscleId.BICEPS)
             .selectMuscleRole(MuscleRole.ASSISTING)
-        val cleared = assistingBiceps.selectMuscle(null)
-        assertEquals(null, cleared.muscle)
-        assertEquals(MuscleRole.PRIMARY, cleared.role)
+        val cleared = assistingBiceps.clearMuscles()
+        assertTrue(cleared.muscles.isEmpty())
+        assertEquals(MuscleRole.PRIMARY, cleared.muscleRole)
     }
 
     @Test
     fun searchMatchesWordsInAnyOrderIgnoringCaseWhitespaceAndYo() {
         val exercises = listOf(benchPress, shoulderPress, row)
-        assertEquals(listOf(benchPress), CatalogFilters().applyTo(exercises, "  ГАНТЕЛЕЙ ЛЕЖА  "))
-        assertEquals(listOf(benchPress), CatalogFilters().applyTo(exercises, "лежа гантелей жим"))
-        assertEquals(listOf(benchPress, shoulderPress), CatalogFilters().applyTo(exercises, "гантелей   жим"))
+        assertEquals(listOf(benchPress), CatalogFilters().applyTo(exercises, "  ГАНТЕЛЕЙ ЛЕЖА  ").map { it.exercise })
+        assertEquals(listOf(benchPress), CatalogFilters().applyTo(exercises, "лежа гантелей жим").map { it.exercise })
+        assertEquals(listOf(benchPress, shoulderPress), CatalogFilters().applyTo(exercises, "гантелей   жим").map { it.exercise })
     }
 
     @Test
     fun applyToSortsResultsAlphabeticallyWithBuiltInBeforeCustomOnNameCollision() {
-        val customBench = CatalogExercise(
+        val customBench = Exercise.Custom(
             id = "custom:bench",
             name = "жим гантелей лежа",
             type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Unspecified,
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
         )
-        val customAlpha = CatalogExercise(
+        val customAlpha = Exercise.Custom(
             id = "custom:alpha",
             name = "Армейский жим",
             type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Unspecified,
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
         )
         val result = CatalogFilters().applyTo(listOf(customBench, plank, benchPress, customAlpha), "")
         assertEquals(
             listOf("custom:alpha", "dumbbell-bench-press", "custom:bench", "plank"),
-            result.map(CatalogExercise::id),
+            result.map { it.exercise.id },
         )
     }
 
     @Test
     fun customOnlyFiltersToCustomExercises() {
-        val custom = CatalogExercise(
+        val custom = Exercise.Custom(
             id = "custom:1",
             name = "Моё упражнение",
             type = ExerciseType.REPS,
+            primaryEquipment = PrimaryEquipment.Unspecified,
         )
         val exercises = listOf(benchPress, custom, plank)
         val onlyCustom = CatalogFilters(customOnly = true)
-        assertEquals(listOf(custom), onlyCustom.applyTo(exercises, ""))
+        assertEquals(listOf(custom), onlyCustom.applyTo(exercises, "").map { it.exercise })
         assertEquals(1, onlyCustom.activeCount)
     }
 
     @Test
     fun difficultyRangeFiltersInclusiveAndSupportsSingleLevelAndReset() {
-        val beginner = CatalogExercise("b", "База", ExerciseType.REPS, difficulty = TechniqueDifficulty.BEGINNER)
-        val intermediate = CatalogExercise("i", "Среднее", ExerciseType.REPS, difficulty = TechniqueDifficulty.INTERMEDIATE)
-        val advanced = CatalogExercise("a", "Сложное", ExerciseType.REPS, difficulty = TechniqueDifficulty.ADVANCED)
-        val unset = CatalogExercise("custom:u", "Без сложности", ExerciseType.REPS, difficulty = null)
+        val beginner = Exercise.Custom(
+            id = "b",
+            name = "База",
+            type = ExerciseType.REPS,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            properties = ExerciseOverridableProperties(difficulty = TechniqueDifficulty.BEGINNER),
+        )
+        val intermediate = Exercise.Custom(
+            id = "i",
+            name = "Среднее",
+            type = ExerciseType.REPS,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            properties = ExerciseOverridableProperties(difficulty = TechniqueDifficulty.INTERMEDIATE),
+        )
+        val advanced = Exercise.Custom(
+            id = "a",
+            name = "Сложное",
+            type = ExerciseType.REPS,
+            primaryEquipment = PrimaryEquipment.EquipmentFree,
+            properties = ExerciseOverridableProperties(difficulty = TechniqueDifficulty.ADVANCED),
+        )
+        val unset = Exercise.Custom(
+            id = "custom:u",
+            name = "Без сложности",
+            type = ExerciseType.REPS,
+            primaryEquipment = PrimaryEquipment.Unspecified,
+        )
         val all = listOf(beginner, intermediate, advanced, unset)
 
         val defaultFilters = CatalogFilters()
@@ -104,13 +138,13 @@ class CatalogFiltersTest {
             TechniqueDifficulty.INTERMEDIATE,
         )
         assertTrue(singleIntermediate.isDifficultyFiltered)
-        assertEquals(listOf(intermediate), singleIntermediate.applyTo(all, ""))
+        assertEquals(listOf(intermediate), singleIntermediate.applyTo(all, "").map { it.exercise })
 
         val mediumToHard = defaultFilters.withDifficultyRange(
             TechniqueDifficulty.INTERMEDIATE,
             TechniqueDifficulty.ADVANCED,
         )
-        assertEquals(listOf(advanced, intermediate), mediumToHard.applyTo(all, ""))
+        assertEquals(listOf(advanced, intermediate), mediumToHard.applyTo(all, "").map { it.exercise })
 
         val reset = mediumToHard.resetDifficulty()
         assertFalse(reset.isDifficultyFiltered)
@@ -119,72 +153,77 @@ class CatalogFiltersTest {
 
     @Test
     fun customExercisesWithUnsetAttributesAreHiddenWhenFilteringByThatAttribute() {
-        val unsetCustom = CatalogExercise(
+        val unsetCustom = Exercise.Custom(
             id = "custom:unset",
             name = "Своё без атрибутов",
             type = ExerciseType.REPS,
-            equipment = emptySet(),
-            primaryMuscle = null,
-            assistingMuscles = emptySet(),
-            difficulty = null,
+            primaryEquipment = PrimaryEquipment.Unspecified,
         )
         val list = listOf(unsetCustom)
 
-        assertTrue(CatalogFilters().selectMuscle(MuscleGroup.CHEST).applyTo(list, "").isEmpty())
+        assertTrue(CatalogFilters().toggleMuscle(MuscleId.CHEST).applyTo(list, "").isEmpty())
         assertTrue(
             CatalogFilters()
-                .selectMuscle(MuscleGroup.CHEST)
+                .toggleMuscle(MuscleId.CHEST)
                 .selectMuscleRole(MuscleRole.ASSISTING)
                 .applyTo(list, "")
                 .isEmpty(),
         )
-        assertTrue(CatalogFilters().toggleEquipment(Equipment.NONE).applyTo(list, "").isEmpty())
-        assertTrue(CatalogFilters().toggleEquipment(Equipment.DUMBBELLS).applyTo(list, "").isEmpty())
+        assertTrue(CatalogFilters().toggleEquipmentFree().applyTo(list, "").isEmpty())
+        assertTrue(CatalogFilters().toggleEquipment(EquipmentKind.DUMBBELLS).applyTo(list, "").isEmpty())
         assertTrue(
             CatalogFilters()
                 .withDifficultyRange(TechniqueDifficulty.BEGINNER, TechniqueDifficulty.INTERMEDIATE)
                 .applyTo(list, "")
                 .isEmpty(),
         )
-        assertEquals(list, CatalogFilters(customOnly = true).applyTo(list, ""))
+        assertEquals(list, CatalogFilters(customOnly = true).applyTo(list, "").map { it.exercise })
     }
 
     @Test
     fun resultsMustMatchAllFourDimensionsAndQueryTogether() {
-        val customMatching = CatalogExercise(
+        val customMatching = Exercise.Custom(
             id = "custom:match",
             name = "Жим гантелей лёжа (своё)",
             type = ExerciseType.WEIGHT_AND_REPS,
-            equipment = setOf(Equipment.DUMBBELLS, Equipment.BENCH),
-            primaryMuscle = MuscleGroup.CHEST,
-            assistingMuscles = setOf(MuscleGroup.SHOULDERS),
-            difficulty = TechniqueDifficulty.INTERMEDIATE,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+            weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+            properties = ExerciseOverridableProperties(
+                muscles = MuscleMarkup(
+                    primary = setOf(MuscleId.CHEST),
+                    assisting = setOf(MuscleId.SHOULDERS),
+                ),
+                additionalEquipment = setOf(
+                    AdditionalEquipment(EquipmentKind.BENCH, EquipmentRequirement.REQUIRED),
+                ),
+                difficulty = TechniqueDifficulty.INTERMEDIATE,
+            ),
         )
         val exercises = listOf(benchPress, shoulderPress, row, customMatching)
         val filters = CatalogFilters(customOnly = true)
             .withDifficultyRange(TechniqueDifficulty.INTERMEDIATE, TechniqueDifficulty.ADVANCED)
-            .selectMuscle(MuscleGroup.SHOULDERS)
+            .toggleMuscle(MuscleId.SHOULDERS)
             .selectMuscleRole(MuscleRole.ASSISTING)
-            .toggleEquipment(Equipment.DUMBBELLS)
+            .toggleEquipment(EquipmentKind.DUMBBELLS)
 
         assertEquals(4, filters.activeCount)
         assertTrue(filters.applyTo(exercises, "гантелей жим").isEmpty())
 
-        val withBench = filters.toggleEquipment(Equipment.BENCH)
+        val withBench = filters.toggleEquipment(EquipmentKind.BENCH)
         assertEquals(5, withBench.activeCount)
-        assertEquals(listOf(customMatching), withBench.applyTo(exercises, "гантелей жим"))
+        assertEquals(listOf(customMatching), withBench.applyTo(exercises, "гантелей жим").map { it.exercise })
         assertTrue(withBench.applyTo(exercises, "тяга").isEmpty())
     }
 
     @Test
     fun selectingNoEquipmentReplacesTheEquipmentSelection() {
         val exercises = listOf(plank, shoulderPress)
-        val dumbbells = CatalogFilters().toggleEquipment(Equipment.DUMBBELLS)
-        val noEquipment = dumbbells.toggleEquipment(Equipment.NONE)
-        assertEquals(listOf(plank), noEquipment.applyTo(exercises, ""))
-        assertEquals(listOf(shoulderPress, plank), noEquipment.toggleEquipment(Equipment.NONE).applyTo(exercises, ""))
-        assertEquals(dumbbells, noEquipment.toggleEquipment(Equipment.DUMBBELLS))
+        val dumbbells = CatalogFilters().toggleEquipment(EquipmentKind.DUMBBELLS)
+        val noEquipment = dumbbells.toggleEquipmentFree()
+        assertEquals(listOf(plank), noEquipment.applyTo(exercises, "").map { it.exercise })
+        assertEquals(listOf(shoulderPress, plank), noEquipment.toggleEquipmentFree().applyTo(exercises, "").map { it.exercise })
+        assertEquals(dumbbells, noEquipment.toggleEquipment(EquipmentKind.DUMBBELLS))
     }
 
-    private fun exercise(id: String) = BuiltInExercises.all.single { it.id == id }
+    private fun exercise(id: String) = BuiltInExercises.exercises.single { it.id == id }
 }

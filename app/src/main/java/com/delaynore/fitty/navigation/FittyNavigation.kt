@@ -112,7 +112,12 @@ private const val DAY_EDITOR_SLIDE_DURATION_MILLIS = 360
 // Exercise picking routes repeat flat dayId and replaceId fields: a nested @Serializable argument
 // would need a custom NavType. pickExercise keeps the shared selection logic in one place.
 @Serializable private data class PickExerciseRoute(val dayId: Long, val replaceId: Long? = null)
-@Serializable private data class PickExerciseCardRoute(val dayId: Long, val replaceId: Long?, val exerciseId: String)
+@Serializable private data class PickExerciseCardRoute(
+    val dayId: Long,
+    val replaceId: Long?,
+    val exerciseId: String,
+    val allowedVariantIds: List<String> = emptyList(),
+)
 @Serializable private data class CreateExerciseRoute(val dayId: Long, val name: String, val replaceId: Long?)
 @Serializable private data class WorkoutRoute(val workoutId: Long)
 @Serializable private data class WorkoutSummaryRoute(val workoutId: Long)
@@ -121,6 +126,7 @@ private const val DAY_EDITOR_SLIDE_DURATION_MILLIS = 360
     val workoutId: Long,
     val exerciseId: Long,
     val catalogExerciseId: String,
+    val allowedVariantIds: List<String> = emptyList(),
 )
 @Serializable private data class WorkoutDetailsRoute(val workoutId: Long)
 @Serializable internal object BrowseCatalogRoute
@@ -129,7 +135,10 @@ private const val DAY_EDITOR_SLIDE_DURATION_MILLIS = 360
 @Serializable internal object AppLicensesRoute
 @Serializable private data class LicenseNoticeRoute(val notice: String)
 @Serializable private data class CreateCatalogExerciseRoute(val name: String = "")
-@Serializable private data class ExerciseCardRoute(val exerciseId: String)
+@Serializable private data class ExerciseCardRoute(
+    val exerciseId: String,
+    val allowedVariantIds: List<String> = emptyList(),
+)
 @Serializable private data class EditExerciseRoute(val exerciseId: String)
 
 private data class BottomTab(
@@ -438,10 +447,13 @@ internal fun FittyNavigation(
                         mode = mode,
                         onSelect = select,
                         onCreate = { nav.navigate(CreateExerciseRoute(dayId, it, replaceId)) },
+                        onOpenExerciseVariants = { id, variantIds ->
+                            nav.navigate(PickExerciseCardRoute(dayId, replaceId, id, variantIds))
+                        },
                     )
                 }
                 composable<PickExerciseCardRoute> { entry ->
-                    val (dayId, replaceId, exerciseId) = entry.toRoute<PickExerciseCardRoute>()
+                    val (dayId, replaceId, exerciseId, allowedVariantIds) = entry.toRoute<PickExerciseCardRoute>()
                     val editor = programEditor(nav, entry, container)
                     val editorState by editor.uiState.collectAsStateWithLifecycle()
                     val day = remember(editorState.days, dayId) {
@@ -488,6 +500,7 @@ internal fun FittyNavigation(
                         mode = mode,
                         onBack = back,
                         onSelect = { nav.pickExercise(editor, dayId, replaceId, it) },
+                        allowedVariantIds = allowedVariantIds.toSet(),
                     )
                 }
                 composable<CreateExerciseRoute> { entry ->
@@ -601,10 +614,13 @@ internal fun FittyNavigation(
                             nav.popBackStack(WorkoutRoute(workoutId), inclusive = false)
                         }
                     },
+                    onOpenExerciseVariants = { catalogExerciseId, variantIds ->
+                        nav.navigate(WorkoutReplaceCardRoute(workoutId, exerciseId, catalogExerciseId, variantIds))
+                    },
                 )
             }
             composable<WorkoutReplaceCardRoute> { entry ->
-                val (workoutId, exerciseId, catalogExerciseId) = entry.toRoute<WorkoutReplaceCardRoute>()
+                val (workoutId, exerciseId, catalogExerciseId, allowedVariantIds) = entry.toRoute<WorkoutReplaceCardRoute>()
                 val workoutState by container.activeWorkout.uiState.collectAsStateWithLifecycle()
                 val session = workoutState.session?.takeIf { it.summary.id == workoutId }
                 val alreadyInWorkout = remember(session, exerciseId, catalogExerciseId) {
@@ -631,6 +647,7 @@ internal fun FittyNavigation(
                         container.activeWorkout.replaceExercise(exerciseId, chosen)
                         nav.popBackStack(WorkoutRoute(workoutId), inclusive = false)
                     },
+                    allowedVariantIds = allowedVariantIds.toSet(),
                 )
             }
             composable<WorkoutDetailsRoute> { entry ->
@@ -668,6 +685,9 @@ internal fun FittyNavigation(
                     onBack = back,
                     onOpenExercise = { nav.navigate(ExerciseCardRoute(it)) },
                     onCreate = { nav.navigate(CreateCatalogExerciseRoute(it)) },
+                    onOpenExerciseVariants = { id, variantIds ->
+                        nav.navigate(ExerciseCardRoute(id, variantIds))
+                    },
                 )
             }
             composable<CreateCatalogExerciseRoute> { entry ->
@@ -693,13 +713,14 @@ internal fun FittyNavigation(
                 }
             }
             composable<ExerciseCardRoute> { entry ->
-                val id = entry.toRoute<ExerciseCardRoute>().exerciseId
-                val card = viewModel { ExerciseCardViewModel(id, container.catalog) }
+                val route = entry.toRoute<ExerciseCardRoute>()
+                val card = viewModel { ExerciseCardViewModel(route.exerciseId, container.catalog) }
                 ExerciseCardScreen(
                     viewModel = card,
                     mode = ExerciseCardMode.SettingsBrowse,
                     onBack = back,
                     onEdit = { nav.navigate(EditExerciseRoute(it.id)) },
+                    allowedVariantIds = route.allowedVariantIds.toSet(),
                 )
             }
             composable<EditExerciseRoute> { entry ->
