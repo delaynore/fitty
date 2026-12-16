@@ -52,7 +52,6 @@ import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -65,13 +64,11 @@ import org.robolectric.shadows.ShadowDialog
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = RootNavigationTestApplication::class)
 class RootNavigationTest {
-    @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0)
+    val database = FittyDatabaseRule()
 
-    @After
-    fun closeDatabase() {
-        ApplicationProvider.getApplicationContext<FittyApplication>().deleteDatabase()
-    }
+    @get:Rule(order = 1)
+    val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
     fun bottomBarIs64DpOnRootTabsHiddenOnChildrenAndBackReturnsToHome() {
@@ -85,7 +82,7 @@ class RootNavigationTest {
         compose.onNodeWithContentDescription("История").assertIsSelected()
 
         compose.onNodeWithContentDescription("Настройки").assertIsNotSelected().performClick()
-        compose.awaitText("Приложение и обновления")
+        compose.awaitText("О приложении")
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
         compose.onNodeWithContentDescription("Настройки").assertIsSelected()
 
@@ -94,13 +91,13 @@ class RootNavigationTest {
         compose.onNodeWithTag("bottom-nav-bar").assertDoesNotExist()
 
         compose.onNodeWithContentDescription("Назад").performClick()
-        compose.awaitText("Приложение и обновления")
+        compose.awaitText("О приложении")
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed()
 
         // Back from Settings after switching from History returns directly to Home
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.awaitText("Fitty")
-        compose.onNodeWithText("Приложение и обновления").assertDoesNotExist()
+        compose.onNodeWithText("О приложении").assertDoesNotExist()
     }
 
     @Test
@@ -467,6 +464,6 @@ class TabScrollAndBackPriorityTest {
     }
 }
 
-class RootNavigationTestApplication : FittyApplication() {
+class RootNavigationTestApplication : ConsentedTestApplication() {
     override val databaseName = "root-navigation-test.db"
 }

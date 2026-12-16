@@ -27,7 +27,7 @@ jobs:
         id: plan
         run: |
           # The PR merge commit's first parent is the base commit.
-          paths=(app gradle build.gradle.kts settings.gradle.kts gradle.properties gradlew gradlew.bat .github/actions .github/workflows/android.yml .github/workflows/android-smoke.yml)
+          paths=(app gradle build.gradle.kts settings.gradle.kts gradle.properties gradlew gradlew.bat legal scripts/legal.mjs .github/actions .github/workflows/android.yml .github/workflows/android-smoke.yml)
           if git diff --quiet HEAD^1 HEAD -- "${paths[@]}"; then
             echo 'No Android code, build, or workflow changes.'
             echo 'required=false' >> "$GITHUB_OUTPUT"
@@ -90,6 +90,23 @@ jobs:
         with:
           name: Release build
           task: ':app:assembleRelease'
+      - name: Check licenses in the release APK
+        shell: pwsh
+        run: ./gradle/tests/check-apk-licenses.ps1 app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Verify that an unknown license blocks APK packaging
+        shell: bash
+        run: |
+          export FITTY_LICENSE_TEST_REPOSITORY="$RUNNER_TEMP/fitty-license-fixture"
+          log="$RUNNER_TEMP/fitty-license-check.log"
+          if bash ./gradlew :app:mergeReleaseAssets --no-configuration-cache --console=plain \
+            --init-script gradle/tests/unknown-license.init.gradle > "$log" 2>&1; then
+            cat "$log"
+            echo 'APK asset packaging accepted an unknown license.'
+            exit 1
+          fi
+          cat "$log"
+          grep -F "Execution failed for task ':app:licenseeAndroidRelease'" "$log"
+          grep -F "Unknown license URL 'https://example.invalid/fitty-license-check-fixture' is NOT allowed" "$log"
 
   android-lint:
     name: Android lint

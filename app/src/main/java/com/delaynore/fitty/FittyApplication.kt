@@ -4,11 +4,15 @@ import android.app.Application
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.room.Room
+import com.delaynore.fitty.data.documents.readConsentRequirements
 import com.delaynore.fitty.data.local.DemoDatasetSeeder
 import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.updates.GitHubUpdateService
+import com.delaynore.fitty.data.updates.ReleaseHistoryCache
+import com.delaynore.fitty.data.updates.ReleaseHistoryRepository
 import com.delaynore.fitty.data.updates.UpdateService
 import com.delaynore.fitty.domain.TimerSignalPlayer
+import com.delaynore.fitty.platform.ConsentAccess
 import com.delaynore.fitty.platform.DemoModeStore
 import com.delaynore.fitty.platform.updates.AndroidUpdateInstaller
 import com.delaynore.fitty.platform.updates.SharedPreferencesUpdateAttemptStore
@@ -22,9 +26,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.json.JSONException
+import java.io.IOException
 
 open class FittyApplication : Application() {
     internal open val databaseName = DATABASE_NAME
+    internal val consentAccess by lazy {
+        val requirements = try {
+            assets.readConsentRequirements()
+        } catch (_: IOException) {
+            null
+        } catch (_: JSONException) {
+            null
+        }
+        ConsentAccess(this, requirements)
+    }
 
     private val demoModeStore by lazy { DemoModeStore(this, databaseName) }
     internal val isDemoModeEnabled: Boolean
@@ -115,6 +131,14 @@ open class FittyApplication : Application() {
         AndroidTimerSignalPlayer(this, scope)
 
     internal open val updateService: UpdateService by lazy { GitHubUpdateService(this) }
+    internal open val releaseHistoryRepository: ReleaseHistoryRepository by lazy {
+        ReleaseHistoryRepository(
+            readBundled = { channel ->
+                assets.open("${channel.historyFileStem}.json").bufferedReader().use { it.readText() }
+            },
+            cache = ReleaseHistoryCache(filesDir.resolve("release-history")),
+        )
+    }
     internal val updateAttemptStore by lazy { SharedPreferencesUpdateAttemptStore(this, databaseName) }
     internal open val updateInstaller: UpdateInstaller by lazy { AndroidUpdateInstaller(this, updateAttemptStore) }
 

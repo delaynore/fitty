@@ -14,7 +14,9 @@ Read only the specs for the flows the change affects. For example, changing Back
 - [Program and day editor](redesign/program-and-day-editor.md) — creation, draft lifecycle, day duplication, drag-and-drop reordering, Undo snackbar, target validation, and mid-pass edits.
 - [Exercise catalog](redesign/exercise-catalog.md) — search, multi-filter sheet, exercise passport card, and unified custom exercise create/edit form.
 - [Exercise replacement](redesign/exercise-replacement.md) — temporary replacement during an `In-progress workout` and permanent replacement in the `Training day` editor.
-- [Settings](redesign/settings.md) — Workout preferences tiles, `Timer signal` picker, Exercise base card, and fixed-height `App and updates` card.
+- [Settings](redesign/settings.md) — Workout preferences, Exercise base, About (updates, documents, licenses, and support), and Data.
 - [App updates](app-updates.md) — stable and prerelease checks, downloads, installer handoff, and data preservation.
+- [Legal documents](legal-documents.md) — bundled Russian texts, revision metadata, and the static revision archive.
 - [Navigation](redesign/navigation.md) — bottom bar visibility, Back priority order, and cross-flow back-stack rules.
+- [Consent and access](redesign/consent-and-access.md) — access before accepting the required document revisions.
 - [Text length limits and app icon](redesign/text-limits-and-icon.md) — field length limits, three-tier truncation rules, and adaptive launcher/notification icon resources.

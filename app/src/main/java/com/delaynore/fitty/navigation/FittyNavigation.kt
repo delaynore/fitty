@@ -48,7 +48,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navigation
 import androidx.navigation.toRoute
 import com.delaynore.fitty.AppContainer
+import com.delaynore.fitty.data.documents.LegalDocument
+import com.delaynore.fitty.data.documents.LicenseNotice
 import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.data.updates.currentUpdateChannel
 import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.HistoryViewMode
 import com.delaynore.fitty.domain.formatRecommendation
@@ -57,6 +60,7 @@ import com.delaynore.fitty.ui.BottomTabIcon
 import com.delaynore.fitty.ui.BottomTabItem
 import com.delaynore.fitty.ui.FittyBottomBar
 import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.documents.OfflineLegalDocumentScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCardMode
 import com.delaynore.fitty.ui.exercises.ExerciseCardScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCardViewModel
@@ -78,7 +82,13 @@ import com.delaynore.fitty.platform.elapsedRealtime
 import com.delaynore.fitty.ui.programs.ProgramsScreen
 import com.delaynore.fitty.ui.programs.ProgramsViewModel
 import com.delaynore.fitty.ui.programs.TrainingDayEditorScreen
+import com.delaynore.fitty.ui.settings.AppLicensesScreen
+import com.delaynore.fitty.ui.settings.LicenseNoticeScreen
+import com.delaynore.fitty.ui.settings.PostUpdateNotesEffect
+import com.delaynore.fitty.ui.settings.PostUpdateNotesViewModel
 import com.delaynore.fitty.ui.settings.SettingsScreen
+import com.delaynore.fitty.ui.settings.ReleaseHistoryScreen
+import com.delaynore.fitty.ui.settings.ReleaseHistoryViewModel
 import com.delaynore.fitty.ui.settings.SettingsViewModel
 import com.delaynore.fitty.ui.settings.UpdateInstallerEffect
 import com.delaynore.fitty.ui.workout.WorkoutScreen
@@ -114,6 +124,10 @@ private const val DAY_EDITOR_SLIDE_DURATION_MILLIS = 360
 )
 @Serializable private data class WorkoutDetailsRoute(val workoutId: Long)
 @Serializable internal object BrowseCatalogRoute
+@Serializable private data class ReleaseHistoryRoute(val refreshOnOpen: Boolean = false)
+@Serializable private data class LegalDocumentRoute(val document: String)
+@Serializable internal object AppLicensesRoute
+@Serializable private data class LicenseNoticeRoute(val notice: String)
 @Serializable private data class CreateCatalogExerciseRoute(val name: String = "")
 @Serializable private data class ExerciseCardRoute(val exerciseId: String)
 @Serializable private data class EditExerciseRoute(val exerciseId: String)
@@ -170,6 +184,15 @@ internal fun FittyNavigation(
     }
     val settingsVisible = onRoot && selectedTab == RootTab.Settings
     UpdateInstallerEffect(container.updates, container.updateInstaller) { settingsVisible }
+    val postUpdateNotes = viewModel {
+        PostUpdateNotesViewModel(container.postUpdateNotes, container.releaseHistory, currentUpdateChannel)
+    }
+    PostUpdateNotesEffect(
+        viewModel = postUpdateNotes,
+        workouts = container.workouts,
+        homeVisible = onRoot && selectedTab == RootTab.Home && deepLink == null,
+        onOpenHistory = { nav.navigate(ReleaseHistoryRoute()) { launchSingleTop = true } },
+    )
 
     val currentOnConsumeDeepLink by rememberUpdatedState(onConsumeDeepLink)
     val graphReady = destination != null
@@ -279,6 +302,20 @@ internal fun FittyNavigation(
                                     exporter = container.exporter,
                                     onBrowseExercises = {
                                         if (selectedTab == tab) nav.navigate(BrowseCatalogRoute)
+                                    },
+                                    onOpenReleaseHistory = {
+                                        if (selectedTab == tab) nav.navigate(ReleaseHistoryRoute()) { launchSingleTop = true }
+                                    },
+                                    onOpenUpdateNotes = {
+                                        if (selectedTab == tab) {
+                                            nav.navigate(ReleaseHistoryRoute(refreshOnOpen = true)) { launchSingleTop = true }
+                                        }
+                                    },
+                                    onOpenLegalDocument = {
+                                        if (selectedTab == tab) nav.navigate(LegalDocumentRoute(it.name)) { launchSingleTop = true }
+                                    },
+                                    onOpenLicenses = {
+                                        if (selectedTab == tab) nav.navigate(AppLicensesRoute) { launchSingleTop = true }
                                     },
                                     scrollState = settingsScroll,
                                     bottomContentPadding = BottomBarContentPadding,
@@ -558,6 +595,29 @@ internal fun FittyNavigation(
                 val id = entry.toRoute<WorkoutDetailsRoute>().workoutId
                 val details = viewModel { WorkoutDetailsViewModel(id, container.workouts) }
                 WorkoutDetailsScreen(id, details, back)
+            }
+            composable<ReleaseHistoryRoute> { entry ->
+                val route = entry.toRoute<ReleaseHistoryRoute>()
+                val history = viewModel {
+                    ReleaseHistoryViewModel(container.releaseHistory, currentUpdateChannel, route.refreshOnOpen)
+                }
+                val state by history.uiState.collectAsStateWithLifecycle()
+                ReleaseHistoryScreen(state, onBack = back, onRefresh = history::refresh)
+            }
+            composable<LegalDocumentRoute> { entry ->
+                val document = LegalDocument.valueOf(entry.toRoute<LegalDocumentRoute>().document)
+                OfflineLegalDocumentScreen(document, onBack = back, onOpenDocument = {
+                    nav.navigate(LegalDocumentRoute(it.name))
+                })
+            }
+            composable<AppLicensesRoute> {
+                AppLicensesScreen(onBack = back, onOpenNotice = {
+                    nav.navigate(LicenseNoticeRoute(it.name)) { launchSingleTop = true }
+                })
+            }
+            composable<LicenseNoticeRoute> { entry ->
+                val notice = LicenseNotice.valueOf(entry.toRoute<LicenseNoticeRoute>().notice)
+                LicenseNoticeScreen(notice, onBack = back)
             }
             composable<BrowseCatalogRoute> {
                 val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }

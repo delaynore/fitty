@@ -18,12 +18,14 @@ concurrency:
 jobs:
   publish-prerelease:
     name: Build, sign, and publish test prerelease
+    if: github.ref_type == 'branch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: actions/setup-java@v6
         with:
@@ -57,11 +59,26 @@ jobs:
           echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare Fitty Test history and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          npm install --prefix .github/scripts/notes --no-save --ignore-scripts --no-audit --no-fund yaml@2.9.0
+          export RELEASES_FILE="$RUNNER_TEMP/releases.json"
+          export NOTES_FILE="$RUNNER_TEMP/prerelease-notes.md"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RELEASES_FILE"
+          node .github/scripts/notes/build-prerelease-history.mjs
+          cp app/build/generated/prerelease-history/prerelease.json "$RUNNER_TEMP/prerelease-history.json"
+
       - name: Build unsigned prerelease APK
         run: |
           bash ./gradlew :app:assemblePrerelease --build-cache \
             "-PfittyVersionCode=${{ steps.meta.outputs.version_code }}" \
-            "-PfittyVersionName=${{ steps.meta.outputs.version_name }}"
+            "-PfittyVersionName=${{ steps.meta.outputs.version_name }}" \
+            -PfittyPrereleaseHistory=true
 
       - name: Sign and verify prerelease APK
         id: sign
@@ -88,8 +105,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.meta.outputs.tag }}" "${{ steps.sign.outputs.apk }}" \
+          gh release create "${{ steps.meta.outputs.tag }}" "${{ steps.sign.outputs.apk }}" "$RUNNER_TEMP/prerelease-history.json" \
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "${{ steps.meta.outputs.version_name }}" \
-            --notes "Test prerelease from \`$GITHUB_REF_NAME\` (\`${GITHUB_SHA::7}\`), build ${{ steps.meta.outputs.version_code }}."
+            --notes-file "$RUNNER_TEMP/prerelease-notes.md"

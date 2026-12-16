@@ -109,8 +109,8 @@ class FittyThemeTest {
                 assertTrue(stream.readBytes().isNotEmpty())
             }
         }
-        listOf(R.raw.inter_ofl, R.raw.barlow_condensed_ofl).forEach { id ->
-            val license = context.resources.openRawResource(id).bufferedReader().use { it.readText() }
+        listOf("inter-ofl.txt", "barlow-condensed-ofl.txt").forEach { name ->
+            val license = context.assets.open("licenses/$name").bufferedReader().use { it.readText() }
             assertTrue(license.contains("SIL OPEN FONT LICENSE"))
         }
     }

@@ -280,6 +280,10 @@ internal class SetTimerSignalService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!fitty.consentAccess.canUseFitty.value) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         latestStartId = startId
         when (intent?.action) {
             ACTION_STOP_EXERCISE_TIMER -> {

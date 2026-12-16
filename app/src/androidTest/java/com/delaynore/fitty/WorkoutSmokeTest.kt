@@ -52,6 +52,7 @@ class WorkoutSmokeTest {
     @Test
     fun launchesWithCleanData() {
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.acceptConsentIfRequired()
             compose.awaitText("Создать программу")
             compose.onNodeWithText("Создать программу").assertIsDisplayed()
             compose.onNodeWithContentDescription("История").performClick()
@@ -78,6 +79,7 @@ class WorkoutSmokeTest {
             }
             val workoutDate = LocalDate.now()
             ActivityScenario.launch(MainActivity::class.java).use {
+                compose.acceptConsentIfRequired()
                 createAndStartLightenedWorkout()
                 compose.onNodeWithTag("workout-finish-button").performClick()
                 compose.awaitText("Нет записанных подходов")

@@ -25,22 +25,26 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-private const val LATEST_RELEASE_URL = "https://api.github.com/repos/delaynore/fitty/releases/latest"
-private const val RELEASES_LIST_URL = "https://api.github.com/repos/delaynore/fitty/releases?per_page=20"
+internal const val GITHUB_RELEASES_URL = "https://api.github.com/repos/delaynore/fitty/releases"
+private const val LATEST_RELEASE_URL = "$GITHUB_RELEASES_URL/latest"
+private const val RELEASES_LIST_URL = "$GITHUB_RELEASES_URL?per_page=20"
 private const val RELEASE_DOWNLOAD_PATH = "/delaynore/fitty/releases/download/"
 private const val REQUEST_TIMEOUT_MILLIS = 10_000
-private const val MAX_DOWNLOAD_REDIRECTS = 5
+internal const val MAX_DOWNLOAD_REDIRECTS = 5
 
-internal enum class UpdateChannel(val releaseUrl: String, val apkRegex: Regex) {
-    Stable(LATEST_RELEASE_URL, Regex("""fitty-([1-9][0-9]*)\.apk""")),
-    Prerelease(RELEASES_LIST_URL, Regex("""fitty-prerelease-([1-9][0-9]*)\.apk""")),
+internal enum class UpdateChannel(val releaseUrl: String, val apkRegex: Regex, val historyFileStem: String) {
+    Stable(LATEST_RELEASE_URL, Regex("""fitty-([1-9][0-9]*)\.apk"""), "stable"),
+    Prerelease(RELEASES_LIST_URL, Regex("""fitty-prerelease-([1-9][0-9]*)\.apk"""), "prerelease"),
 }
 
-internal data class GitHubReleaseResponse(val status: Int, val body: String = "")
+internal val currentUpdateChannel: UpdateChannel =
+    if (BuildConfig.PRERELEASE_UPDATES) UpdateChannel.Prerelease else UpdateChannel.Stable
+
+internal data class GitHubReleaseResponse(val status: Int, val body: String = "", val hasNextPage: Boolean = false)
 
 internal class GitHubUpdateService(
     context: Context,
-    private val channel: UpdateChannel = if (BuildConfig.PRERELEASE_UPDATES) UpdateChannel.Prerelease else UpdateChannel.Stable,
+    private val channel: UpdateChannel = currentUpdateChannel,
     private val fetchApk: suspend (FittyUpdate, File, (Int) -> Unit) -> Unit = { update, file, progress ->
         downloadReleaseApk(update, file, progress)
     },
@@ -221,9 +225,15 @@ private fun parseApk(asset: JSONObject, apkName: Regex): ReleaseApk? {
     val versionCode = apkName.matchEntire(name)?.groupValues?.get(1)?.toLongOrNull() ?: return null
     if (asset.optString("state") != "uploaded") return null
 
-    val apkUrl = asset.optString("browser_download_url")
+    val apkUrl = releaseDownloadUrl(asset, name) ?: return null
+    val sizeBytes = (asset.opt("size") as? Number)?.toLong()?.takeIf { it > 0 }
+    return ReleaseApk(versionCode, apkUrl, sizeBytes)
+}
+
+internal fun releaseDownloadUrl(asset: JSONObject, name: String): String? {
+    val url = asset.optString("browser_download_url")
     val uri = try {
-        URI(apkUrl)
+        URI(url)
     } catch (_: URISyntaxException) {
         return null
     }
@@ -234,11 +244,10 @@ private fun parseApk(asset: JSONObject, apkName: Regex): ReleaseApk? {
     ) {
         return null
     }
-    val sizeBytes = (asset.opt("size") as? Number)?.toLong()?.takeIf { it > 0 }
-    return ReleaseApk(versionCode, apkUrl, sizeBytes)
+    return url
 }
 
-private fun requestRelease(url: String): GitHubReleaseResponse {
+internal fun requestRelease(url: String): GitHubReleaseResponse {
     val connection = URL(url).openConnection() as HttpURLConnection
     try {
         connection.configureReleaseRequest()
@@ -250,13 +259,14 @@ private fun requestRelease(url: String): GitHubReleaseResponse {
         } else {
             ""
         }
-        return GitHubReleaseResponse(status, body)
+        val hasNextPage = connection.getHeaderField("Link").orEmpty().contains("rel=\"next\"")
+        return GitHubReleaseResponse(status, body, hasNextPage)
     } finally {
         connection.disconnect()
     }
 }
 
-private fun HttpURLConnection.configureReleaseRequest() {
+internal fun HttpURLConnection.configureReleaseRequest() {
     connectTimeout = REQUEST_TIMEOUT_MILLIS
     readTimeout = REQUEST_TIMEOUT_MILLIS
     instanceFollowRedirects = false

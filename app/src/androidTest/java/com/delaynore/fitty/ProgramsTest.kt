@@ -32,6 +32,7 @@ class ProgramsTest {
     @SmokeTest
     fun systemBackKeepsDayDraftAndConfirmsLeavingTheProgram() {
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.acceptConsentIfRequired()
             compose.awaitText("Создать программу")
             tap("Создать программу")
             replace("program-name", "Силовая")

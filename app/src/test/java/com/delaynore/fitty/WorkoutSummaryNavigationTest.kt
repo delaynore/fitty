@@ -405,7 +405,7 @@ class WorkoutSummaryScreenUiTest {
     }
 }
 
-class WorkoutSummaryTestApplication : FittyApplication() {
+class WorkoutSummaryTestApplication : ConsentedTestApplication() {
     override val databaseName = "workout-summary-test.db"
 
     override fun buildDatabase(): FittyDatabase =

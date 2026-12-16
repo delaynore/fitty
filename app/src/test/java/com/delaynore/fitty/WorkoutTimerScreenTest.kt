@@ -404,7 +404,7 @@ class WorkoutTimerScreenTest {
     }
 }
 
-class WorkoutTimerTestApplication : FittyApplication() {
+class WorkoutTimerTestApplication : ConsentedTestApplication() {
     override val databaseName = "workout-timer-test.db"
 
     private val time = MutableStateFlow(10_000L)

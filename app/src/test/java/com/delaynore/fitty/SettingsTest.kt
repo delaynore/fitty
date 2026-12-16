@@ -21,9 +21,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.height
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.Lifecycle
@@ -33,6 +32,9 @@ import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.updates.FittyUpdate
+import com.delaynore.fitty.data.updates.ReleaseHistoryCache
+import com.delaynore.fitty.data.updates.ReleaseHistoryRepository
+import com.delaynore.fitty.data.updates.UpdateChannel
 import com.delaynore.fitty.data.updates.UpdateCheckResult
 import com.delaynore.fitty.data.updates.UpdateDownloadFailure
 import com.delaynore.fitty.data.updates.UpdateDownloadResult
@@ -48,6 +50,9 @@ import com.delaynore.fitty.domain.TimerSignalPlayer
 import com.delaynore.fitty.domain.TimerSound
 import com.delaynore.fitty.ui.settings.UpdateInstallState
 import java.io.File
+import java.io.IOException
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +63,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,9 +91,8 @@ class SettingsTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithContentDescription("Настройки").performClick()
             compose.awaitText("Удалить все данные")
-            compose.onNodeWithTag("update-card").performScrollTo().performTouchInput { swipeUp() }
             fun openWarning() {
-                compose.onNodeWithText("Удалить все данные").performScrollTo().performClick()
+                compose.scrollAboveBottomBar("Удалить все данные").performClick()
                 compose.awaitText("Продолжить")
                 compose.waitForIdle()
                 compose.onNodeWithText("Ранее экспортированные файлы сохранятся.", substring = true).assertIsDisplayed()
@@ -113,7 +118,7 @@ class SettingsTest {
             compose.onNodeWithContentDescription("Настройки").performClick()
             compose.onNodeWithText("Тренировка").assertIsDisplayed()
             compose.onNodeWithText("База упражнений").assertIsDisplayed()
-            compose.onNodeWithText("Приложение и обновления").assertIsDisplayed()
+            compose.onNodeWithText("О приложении").assertIsDisplayed()
             compose.onNodeWithText("Каталог упражнений").assertIsDisplayed()
             compose.onNodeWithText("Поиск, фильтры и техника выполнения").assertIsDisplayed()
             compose.onNodeWithText("Опрос о самочувствии").assertIsDisplayed().assertIsOn()
@@ -312,7 +317,7 @@ class SettingsTest {
             val installed = application.packageManager.getPackageInfoCompat(application.packageName)
             val installedBuild = PackageInfoCompat.getLongVersionCode(installed)
             compose.onNodeWithContentDescription("Настройки").performClick()
-            compose.onNodeWithText("Приложение и обновления").assertIsDisplayed()
+            compose.onNodeWithText("О приложении").assertIsDisplayed()
             compose.onNodeWithTag("kinetic-brand-badge").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Fitty").assertIsDisplayed()
             compose.onNodeWithText("Версия ${installed.versionName} · сборка $installedBuild").assertIsDisplayed()
@@ -335,6 +340,90 @@ class SettingsTest {
             compose.onNodeWithText("Версия ${installed.versionName} · сборка $nextBuild").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("v${installed.versionName}").assertIsDisplayed()
             compose.onNodeWithText("Обновить до v${installed.versionName}").assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun aboutOpensBundledDocumentsAndLinksToDeveloperAndIssues() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithContentDescription("Настройки").performClick()
+            compose.scrollAboveBottomBar("GitHub Issues").assertIsDisplayed()
+            compose.scrollAboveBottomBar("Разработчик · delaynore").assertIsDisplayed()
+            compose.scrollAboveBottomBar("Экспортировать данные в JSON").assertIsDisplayed()
+            compose.scrollAboveBottomBar("Удалить все данные").assertIsDisplayed()
+
+            compose.scrollAboveBottomBar("Условия использования").performClick()
+            compose.awaitText("Условия использования Fitty")
+            compose.onNodeWithContentDescription("Настройки").assertDoesNotExist()
+            val paragraph = compose.onNodeWithText("памятке по безопасности", substring = true)
+                .fetchSemanticsNode()
+            val links = paragraph.config[SemanticsProperties.Text].flatMap { it.getLinkAnnotations(0, it.length) }
+            val safetyLink = links.single().item as LinkAnnotation.Clickable
+            compose.runOnIdle {
+                requireNotNull(safetyLink.linkInteractionListener).onClick(safetyLink)
+            }
+            compose.awaitText("Безопасность тренировок")
+            compose.onNodeWithContentDescription("Назад").performClick()
+            compose.awaitText("Условия использования Fitty")
+
+            compose.onNodeWithContentDescription("Назад").performClick()
+            compose.scrollAboveBottomBar("Лицензии").performClick()
+            compose.onNodeWithText("Apache License 2.0").performClick()
+            compose.awaitNode(hasText("TERMS AND CONDITIONS", substring = true))
+        }
+    }
+
+    @Test
+    fun opensVersionHistoryFromSettingsAndShowsLocalChangesWhenUpdateNotesAreOffline() {
+        val updates = offerUpdate()
+        val fetches = AtomicInteger()
+        val published = LocalDate.of(2026, 12, 15).atStartOfDay(ZoneId.systemDefault()).toInstant()
+        application.releaseHistoryOverride = ReleaseHistoryRepository(
+            readBundled = { channel ->
+                when (channel) {
+                    UpdateChannel.Stable -> """
+                        [{"versionCode":11,"versionName":"1.1","publishedAt":null,"notes":[]},
+                         {"versionCode":12,"versionName":"1.1","publishedAt":"$published","notes":[
+                          {"type":"removed","description":"Убрали лишний шаг."},
+                          {"type":"fixed","description":"Исправили таймер.","issue":274},
+                          {"type":"added","description":"Добавили историю."},
+                          {"type":"changed","description":"Упростили настройки."}]}]
+                    """.trimIndent()
+                    UpdateChannel.Prerelease -> error("The stable screen must load only stable history")
+                }
+            },
+            cache = ReleaseHistoryCache(application.cacheDir.resolve("offline-version-history-test")),
+        ) { channel ->
+            assertEquals(UpdateChannel.Stable, channel)
+            fetches.incrementAndGet()
+            throw IOException("Offline")
+        }
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithContentDescription("Настройки").performClick()
+            compose.scrollAboveBottomBar("История версий").performClick()
+            val newest = compose.onNodeWithText("Версия 1.1 · сборка 12")
+            val older = compose.onNodeWithText("Версия 1.1 · сборка 11")
+            compose.awaitText("Версия 1.1 · сборка 12")
+            assertTrue(newest.getUnclippedBoundsInRoot().top < older.getUnclippedBoundsInRoot().top)
+            compose.onNodeWithText("15 декабря 2026").assertIsDisplayed()
+            for (heading in listOf("Добавлено", "Улучшено", "Исправлено", "Удалено")) {
+                compose.onNodeWithText(heading).assertIsDisplayed()
+            }
+            val note = compose.onNodeWithText("Исправили таймер. #274").fetchSemanticsNode()
+            val links = note.config[SemanticsProperties.Text].flatMap { it.getLinkAnnotations(0, it.length) }
+            assertEquals("https://github.com/delaynore/fitty/issues/274", (links.single().item as LinkAnnotation.Url).url)
+            assertEquals(0, fetches.get())
+            compose.onNodeWithContentDescription("Настройки").assertDoesNotExist()
+
+            compose.onNodeWithContentDescription("Назад").performClick()
+            compose.scrollAboveBottomBar("Проверить обновления").performClick()
+            compose.awaitText("Что нового")
+            compose.scrollAboveBottomBar("Что нового").performClick()
+            compose.awaitText("Не удалось обновить историю.")
+            newest.assertIsDisplayed()
+            assertEquals(1, fetches.get())
+            assertFalse(updates.downloadStarted.isCompleted)
         }
     }
 
@@ -615,14 +704,18 @@ private class FakeUpdates(
 
 }
 
-class SettingsTestApplication : FittyApplication() {
+class SettingsTestApplication : ConsentedTestApplication() {
     override val databaseName = "settings-test.db"
 
     internal var updateServiceOverride: UpdateService? = null
+    internal var releaseHistoryOverride: ReleaseHistoryRepository? = null
     internal var timerSignalPlayerOverride: TimerSignalPlayer? = null
 
     override val updateService: UpdateService
         get() = updateServiceOverride ?: super.updateService
+
+    override val releaseHistoryRepository: ReleaseHistoryRepository
+        get() = releaseHistoryOverride ?: super.releaseHistoryRepository
 
     override fun createTimerSignalPlayer(scope: CoroutineScope): TimerSignalPlayer =
         timerSignalPlayerOverride ?: super.createTimerSignalPlayer(scope)

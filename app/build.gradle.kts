@@ -1,3 +1,5 @@
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -5,6 +7,41 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.licensee)
+}
+
+apply(from = rootProject.file("gradle/third-party-licenses.gradle"))
+
+abstract class GenerateLegalAssets @Inject constructor(
+    private val execOperations: ExecOperations,
+) : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val generator: RegularFileProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val legalSources: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        execOperations.exec {
+            commandLine("node", generator.get().asFile, "apk", outputDirectory.get().asFile)
+        }
+    }
+}
+
+val legalRoot = rootProject.layout.projectDirectory
+androidComponents.onVariants { variant ->
+    val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
+    val generateLegalAssets = tasks.register<GenerateLegalAssets>("generate${variantName}LegalAssets") {
+        generator.set(legalRoot.file("scripts/legal.mjs"))
+        legalSources.set(legalRoot.dir("legal"))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(generateLegalAssets, GenerateLegalAssets::outputDirectory)
 }
 
 val fittyVersionCode = providers.gradleProperty("fittyVersionCode").map { value ->
@@ -79,6 +116,12 @@ android {
         val historyDir = layout.buildDirectory.dir("generated/release-history").get().asFile
         require(historyDir.resolve("stable.json").isFile) { "Generate stable release history before building the APK" }
         sourceSets["release"].assets.directories.add(historyDir.path)
+    }
+
+    if (providers.gradleProperty("fittyPrereleaseHistory").orNull == "true") {
+        val historyDir = layout.buildDirectory.dir("generated/prerelease-history").get().asFile
+        require(historyDir.resolve("prerelease.json").isFile) { "Generate Fitty Test history before building the APK" }
+        sourceSets["prerelease"].assets.directories.add(historyDir.path)
     }
 
     sourceSets["androidTest"].assets.directories.add(layout.projectDirectory.dir("schemas").asFile.path)

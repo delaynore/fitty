@@ -1,0 +1,37 @@
+import java.util.zip.ZipOutputStream
+
+def fixtureGroup = 'fitty.licensecheck.fixture'
+def repository = new File(System.getenv('FITTY_LICENSE_TEST_REPOSITORY'))
+def module = new File(repository, 'fitty/licensecheck/fixture/unknown/1.0')
+module.mkdirs()
+new ZipOutputStream(new FileOutputStream(new File(module, 'unknown-1.0.jar'))).close()
+new File(module, 'unknown-1.0.pom').text = """<project>
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>${fixtureGroup}</groupId>
+  <artifactId>unknown</artifactId>
+  <version>1.0</version>
+  <licenses>
+    <license>
+      <name>License check fixture</name>
+      <url>https://example.invalid/fitty-license-check-fixture</url>
+    </license>
+  </licenses>
+</project>
+"""
+
+gradle.settingsEvaluated { settings ->
+    settings.dependencyResolutionManagement.repositories {
+        exclusiveContent {
+            forRepository {
+                maven { url = repository.toURI() }
+            }
+            filter { includeGroup(fixtureGroup) }
+        }
+    }
+}
+
+gradle.afterProject { project ->
+    if (project.path == ':app') {
+        project.dependencies.add('releaseRuntimeOnly', "${fixtureGroup}:unknown:1.0")
+    }
+}
