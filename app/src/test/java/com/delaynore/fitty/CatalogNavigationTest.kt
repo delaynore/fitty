@@ -406,7 +406,7 @@ class CatalogNavigationTest {
 
         // Returns to updated H3 card
         awaitText("Своё упражнение")
-        compose.onNodeWithText("Тяга гантели в наклоне").assertIsDisplayed()
+        awaitText("Тяга гантели в наклоне")
 
         // Program exercise name was cascaded
         runBlocking {
