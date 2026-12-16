@@ -1,5 +1,6 @@
 package com.delaynore.fitty.navigation
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -24,9 +25,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
@@ -91,6 +95,7 @@ import com.delaynore.fitty.ui.programs.ProgramsScreen
 import com.delaynore.fitty.ui.programs.ProgramsViewModel
 import com.delaynore.fitty.ui.programs.TrainingDayEditorScreen
 import com.delaynore.fitty.ui.settings.AppLicensesScreen
+import com.delaynore.fitty.ui.settings.DeveloperMenuScreen
 import com.delaynore.fitty.ui.settings.LicenseNoticeScreen
 import com.delaynore.fitty.ui.settings.PostUpdateNotesEffect
 import com.delaynore.fitty.ui.settings.PostUpdateNotesViewModel
@@ -137,6 +142,7 @@ private object ProgramEditorTransitionKey : NavMetadataKey<Boolean>
 @Serializable internal data class ReleaseHistoryRoute(val refreshOnOpen: Boolean = false) : NavKey
 @Serializable internal data class LegalDocumentRoute(val document: String, val visitId: Int = 0) : NavKey
 @Serializable internal data object AppLicensesRoute : NavKey
+@Serializable internal data object DeveloperMenuRoute : NavKey
 @Serializable internal data class LicenseNoticeRoute(val notice: String) : NavKey
 @Serializable internal data class CreateCatalogExerciseRoute(val name: String = "") : NavKey
 @Serializable internal data class ExerciseCardRoute(
@@ -360,8 +366,11 @@ internal fun FittyNavigation(
                                         scrollState = settingsScroll,
                                         bottomContentPadding = BottomBarContentPadding,
                                         demoModeEnabled = demoModeEnabled,
-                                        onToggleDemoMode = onToggleDemoMode,
-                                        onResetDemoData = onResetDemoData,
+                                        onOpenDeveloperMenu = {
+                                            if (selectedTab == tab) {
+                                                backStack.navigateSingleTop(DeveloperMenuRoute)
+                                            }
+                                        },
                                         onEraseLocalData = onEraseLocalData,
                                     )
                                 }
@@ -793,6 +802,14 @@ internal fun FittyNavigation(
                     }
                     ExerciseEditorDestination(exercise, ExerciseEditorSubmitMode.Edit, back) { backStack.popBack() }
                 }
+                entry<DeveloperMenuRoute> {
+                    DeveloperMenuScreen(
+                        demoModeEnabled = demoModeEnabled,
+                        onToggleDemoMode = onToggleDemoMode,
+                        onResetDemoData = onResetDemoData,
+                        onBack = back,
+                    )
+                }
             },
         )
 
@@ -800,7 +817,21 @@ internal fun FittyNavigation(
             selectedTab = RootTab.Home
         }
         if (onRoot) {
+            val context = LocalContext.current
             val scrollScope = key(selectedTab) { rememberCoroutineScope() }
+            var settingsTabTapCount by remember { mutableIntStateOf(0) }
+            var developerToast by remember { mutableStateOf<Toast?>(null) }
+            LaunchedEffect(selectedTab) {
+                settingsTabTapCount = 0
+                developerToast?.cancel()
+                developerToast = null
+            }
+            DisposableEffect(Unit) {
+                onDispose {
+                    developerToast?.cancel()
+                    developerToast = null
+                }
+            }
             FittyBottomBar(
                 items = bottomTabs.map { it.item },
                 selectedIndex = selectedTab.ordinal,
@@ -811,12 +842,46 @@ internal fun FittyNavigation(
                 val tappedTab = bottomTabs[index]
                 if (tab != selectedTab) {
                     selectedTab = tab
-                } else if (tappedTab.scrollState.canScrollBackward) {
-                    scrollScope.launch { tappedTab.scrollToTop() }
+                } else {
+                    if (tappedTab.scrollState.canScrollBackward) {
+                        scrollScope.launch { tappedTab.scrollToTop() }
+                    }
+                    if (tab == RootTab.Settings) {
+                        val next = settingsTabTapCount + 1
+                        if (next >= DEVELOPER_MENU_TAPS) {
+                            settingsTabTapCount = 0
+                            developerToast?.cancel()
+                            developerToast = null
+                            backStack.navigateSingleTop(DeveloperMenuRoute)
+                        } else {
+                            settingsTabTapCount = next
+                            val remaining = DEVELOPER_MENU_TAPS - next
+                            if (remaining <= DEVELOPER_MENU_HINT_THRESHOLD) {
+                                developerToast?.cancel()
+                                developerToast = Toast.makeText(
+                                    context,
+                                    developerCountdownMessage(remaining),
+                                    Toast.LENGTH_SHORT,
+                                ).also { it.show() }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private const val DEVELOPER_MENU_TAPS = 10
+private const val DEVELOPER_MENU_HINT_THRESHOLD = 3
+
+private fun developerCountdownMessage(remaining: Int): String {
+    val word = when {
+        remaining % 10 == 1 && remaining % 100 != 11 -> "нажатие"
+        remaining % 10 in 2..4 && remaining % 100 !in 12..14 -> "нажатия"
+        else -> "нажатий"
+    }
+    return "Осталось $remaining $word до меню разработчика"
 }
 
 private fun NavBackStack<NavKey>.popBack() {

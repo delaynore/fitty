@@ -39,17 +39,17 @@ class DemoModeTest {
     }
 
     @Test
-    fun tenTapsOnSettingsHeaderOpensDeveloperMenu() {
+    fun tenTapsOnSettingsTabOpensDeveloperMenuScreen() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.onNodeWithContentDescription("Настройки").performClick()
+            val settingsTab = compose.onNodeWithContentDescription("Настройки")
+            settingsTab.performClick()
             compose.awaitText("О приложении")
 
-            val header = compose.onNodeWithTag("settings-header")
-            repeat(9) { header.performClick() }
-            compose.onNodeWithTag("developer-menu-sheet").assertDoesNotExist()
+            repeat(9) { settingsTab.performClick() }
+            compose.onNodeWithTag("developer-menu-screen").assertDoesNotExist()
 
-            header.performClick()
-            compose.onNodeWithTag("developer-menu-sheet").assertIsDisplayed()
+            settingsTab.performClick()
+            compose.onNodeWithTag("developer-menu-screen").assertIsDisplayed()
             compose.onNodeWithText("Меню разработчика").assertIsDisplayed()
             compose.onNodeWithText("Демо-режим").assertIsDisplayed()
         }
