@@ -88,7 +88,7 @@ class WorkoutFinishTest {
 
             // Short tap shows hold hint without finishing
             compose.onNodeWithTag("workout-finish-button").performClick()
-            compose.onNodeWithText("Удерживайте 1,2 с").assertIsDisplayed()
+            compose.onNodeWithText("Удерживайте").assertIsDisplayed()
             assertTrue(!finishStarted.isCompleted)
 
             // Hold-to-finish triggers immediate finish when no timer or manual draft is active

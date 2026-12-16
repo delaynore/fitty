@@ -258,9 +258,6 @@ private fun WorkoutContent(
 ) {
     val workout = uiState.session
     val finishCheck = uiState.evaluateFinish()
-    val rows = exercise?.let { uiState.rows(it.id) } ?: WorkoutRowDrafts()
-    val distanceUnit = exercise?.let { uiState.distanceUnitFor(it) } ?: DistanceUnit.METERS
-    val sessionDurationTargetSeconds = exercise?.let { uiState.sessionDurationTargetFor(it) }
     val timer = uiState.setTimer
     val restDeadlineMillis = uiState.restDeadlineMillis
 
@@ -310,6 +307,9 @@ private fun WorkoutContent(
             val catalogId = exercise.catalogExerciseId
             val hideRestRing = timer?.matches(exercise) == true
             val effectiveTarget = uiState.effectiveTarget(exercise)
+            val rows = uiState.rows(exercise.id)
+            val distanceUnit = uiState.distanceUnitFor(exercise)
+            val sessionDurationTargetSeconds = uiState.sessionDurationTargetFor(exercise)
             val activeCalibration = uiState.calibration?.takeIf { it.exerciseId == exercise.id }
             val activeProgressionPrompt = uiState.activeProgressionPrompt(exercise)
             WorkoutHeader(
@@ -380,8 +380,7 @@ private fun WorkoutContent(
                             durationMode = if (uiState.durationManualMode) DurationEntryMode.Manual else DurationEntryMode.Auto,
                             sessionDurationTargetSeconds = sessionDurationTargetSeconds,
                             suggestionFor = { position -> uiState.suggestionFor(exercise, position) },
-                            restGuardActive = remainingRestMillisValue > 0L &&
-                                uiState.restOwnerExerciseId == exercise.id,
+                            restGuardActive = remainingRestMillisValue > 0L,
                             restGuardArmed = uiState.restGuardArmed?.takeIf { it.exerciseId == exercise.id },
                             remainingRestMillis = remainingRestMillisValue,
                             setTimerNowMillis = callbacks.setTimerNowMillis,

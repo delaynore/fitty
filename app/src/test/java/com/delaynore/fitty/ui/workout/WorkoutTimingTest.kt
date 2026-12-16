@@ -515,7 +515,7 @@ class WorkoutTimingTest {
     }
 
     @Test
-    fun softRestGuardRequiresTwoTapsOnOwnerExerciseAndAllowsOneTapOnOtherExercise() = runTest {
+    fun softRestGuardRequiresTwoTapsAcrossAllExercisesUntilRestResets() = runTest {
         val prefs = InMemoryWorkoutPreferencesStore(WorkoutPreferences(restDefaultSeconds = 90, restAutoStart = true))
         val (workout, id) = openWorkout(
             exerciseType = ExerciseType.REPS,
@@ -554,13 +554,19 @@ class WorkoutTimingTest {
         assertEquals(2, workout.uiState.value.session!!.exercises[0].sets.size)
         assertEquals(90_000L, workout.remainingRestMillis(requireNotNull(workout.uiState.value.restDeadlineMillis)))
 
-        // Switch to ex2 -> guard does not apply, 1 tap logs immediately and transfers rest owner to ex2
+        // Switch to ex2 -> guard still applies: first tap arms, second tap logs and transfers rest owner to ex2
         workout.selectExercise(1)
         val ex2 = workout.uiState.value.session!!.exercises[1]
-        assertFalse(workout.isRestGuardActiveFor(ex2.id))
+        assertTrue(workout.isRestGuardActiveFor(ex2.id))
         workout.changeDraft(ex2, 1, SetInputField.Measure, "15")
         workout.logSet(id, ex2, 1)
         runCurrent()
+        assertEquals(0, workout.uiState.value.session!!.exercises[1].sets.size)
+        assertEquals(1, workout.uiState.value.restGuardArmed?.position)
+        advanceTimeBy(1_000)
+        workout.logSet(id, ex2, 1)
+        runCurrent()
+        assertNull(workout.uiState.value.restGuardArmed)
         assertEquals(1, workout.uiState.value.session!!.exercises[1].sets.size)
         assertEquals(ex2.id, workout.uiState.value.restOwnerExerciseId)
 
