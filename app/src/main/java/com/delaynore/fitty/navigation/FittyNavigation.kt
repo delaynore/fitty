@@ -43,6 +43,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import com.delaynore.fitty.domain.resolveEffectiveVariantId
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navigation
@@ -423,7 +424,7 @@ internal fun FittyNavigation(
                     val inDayVariantIds = remember(day, replaceId) {
                         day?.exercises
                             ?.filter { replaceId == null || it.id != replaceId }
-                            ?.mapNotNull { it.catalogVariantId ?: it.catalogExerciseId?.let { id -> "$id:base" } }
+                            ?.mapNotNull { resolveEffectiveVariantId(it.catalogExerciseId, it.catalogVariantId) }
                             ?.toSet()
                             .orEmpty()
                     }
@@ -473,7 +474,7 @@ internal fun FittyNavigation(
                     val inDayVariantIds = remember(day, replaceId) {
                         day?.exercises
                             ?.filter { replaceId == null || it.id != replaceId }
-                            ?.mapNotNull { it.catalogVariantId ?: it.catalogExerciseId?.let { id -> "$id:base" } }
+                            ?.mapNotNull { resolveEffectiveVariantId(it.catalogExerciseId, it.catalogVariantId) }
                             ?.toSet()
                             .orEmpty()
                     }
@@ -591,7 +592,7 @@ internal fun FittyNavigation(
                 val inWorkoutVariantIds = remember(session, exerciseId) {
                     session.exercises
                         .filter { it.id != exerciseId }
-                        .mapNotNull { it.catalogVariantId ?: it.catalogExerciseId?.let { id -> "$id:base" } }
+                        .mapNotNull { resolveEffectiveVariantId(it.catalogExerciseId, it.catalogVariantId) }
                         .toSet()
                 }
                 val catalog = viewModel { ExerciseCatalogViewModel(container.catalog) }
@@ -639,7 +640,7 @@ internal fun FittyNavigation(
                 val inWorkoutVariantIds = remember(session, exerciseId) {
                     session?.exercises
                         ?.filter { it.id != exerciseId }
-                        ?.mapNotNull { it.catalogVariantId ?: it.catalogExerciseId?.let { id -> "$id:base" } }
+                        ?.mapNotNull { resolveEffectiveVariantId(it.catalogExerciseId, it.catalogVariantId) }
                         ?.toSet()
                         .orEmpty()
                 }

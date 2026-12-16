@@ -19,8 +19,10 @@ import com.delaynore.fitty.domain.ExerciseMergeCompatibility
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.ExerciseVariant
 import com.delaynore.fitty.domain.MergeMappingValidationResult
+import com.delaynore.fitty.domain.OverridableProperty
 import com.delaynore.fitty.domain.PersonalPropertyOverride
 import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.PropertyOrigin
 import com.delaynore.fitty.domain.StorageException
 import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.VariantPropertyOverride
@@ -28,6 +30,8 @@ import com.delaynore.fitty.domain.compatibleMergeTargets
 import com.delaynore.fitty.domain.compatibleTargetVariantsForSameExercise
 import com.delaynore.fitty.domain.defaultExerciseMergeMappings
 import com.delaynore.fitty.domain.evaluateExerciseMergeCompatibility
+import com.delaynore.fitty.domain.hasAnyPersonalOverrides
+import com.delaynore.fitty.domain.isPerSideSetAllowed
 import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.domain.resolveExerciseRemovalAction
 import com.delaynore.fitty.domain.validateExerciseMergeMappings
@@ -41,78 +45,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-internal enum class OverridableProperty {
-    MUSCLES,
-    ADDITIONAL_MOVEMENTS,
-    ADDITIONAL_EQUIPMENT,
-    DIFFICULTY,
-    TECHNIQUE,
-}
-
-internal enum class PropertyOrigin {
-    DEFAULT,
-    INHERITED,
-    PERSONAL,
-}
-
-internal fun Exercise.BuiltIn.propertyOrigin(
-    variantId: String,
-    property: OverridableProperty,
-): PropertyOrigin {
-    if (variantId == baseVariant.id) {
-        val overridden = when (property) {
-            OverridableProperty.MUSCLES -> personalOverrides.muscles != PersonalPropertyOverride.None
-            OverridableProperty.ADDITIONAL_MOVEMENTS -> personalOverrides.additionalMovements != PersonalPropertyOverride.None
-            OverridableProperty.ADDITIONAL_EQUIPMENT -> personalOverrides.additionalEquipment != PersonalPropertyOverride.None
-            OverridableProperty.DIFFICULTY -> personalOverrides.difficulty != PersonalPropertyOverride.None
-            OverridableProperty.TECHNIQUE -> personalOverrides.technique != PersonalPropertyOverride.None
-        }
-        return if (overridden) PropertyOrigin.PERSONAL else PropertyOrigin.DEFAULT
-    }
-    return when (val variant = namedVariants.find { it.id == variantId }) {
-        is ExerciseVariant.Named.BuiltIn -> {
-            val personal = when (property) {
-                OverridableProperty.MUSCLES -> variant.personalOverrides.muscles != null
-                OverridableProperty.ADDITIONAL_MOVEMENTS -> variant.personalOverrides.additionalMovements != null
-                OverridableProperty.ADDITIONAL_EQUIPMENT -> variant.personalOverrides.additionalEquipment != null
-                OverridableProperty.DIFFICULTY -> variant.personalOverrides.difficulty != null
-                OverridableProperty.TECHNIQUE -> variant.personalOverrides.technique != null
-            }
-            if (personal) {
-                PropertyOrigin.PERSONAL
-            } else {
-                val inherited = when (property) {
-                    OverridableProperty.MUSCLES -> variant.effectiveOverrides.muscles == VariantPropertyOverride.Inherited
-                    OverridableProperty.ADDITIONAL_MOVEMENTS -> variant.effectiveOverrides.additionalMovements == VariantPropertyOverride.Inherited
-                    OverridableProperty.ADDITIONAL_EQUIPMENT -> variant.effectiveOverrides.additionalEquipment == VariantPropertyOverride.Inherited
-                    OverridableProperty.DIFFICULTY -> variant.effectiveOverrides.difficulty == VariantPropertyOverride.Inherited
-                    OverridableProperty.TECHNIQUE -> variant.effectiveOverrides.technique == VariantPropertyOverride.Inherited
-                }
-                if (inherited) PropertyOrigin.INHERITED else PropertyOrigin.DEFAULT
-            }
-        }
-        is ExerciseVariant.Named.Custom -> {
-            val inherited = when (property) {
-                OverridableProperty.MUSCLES -> variant.overrides.muscles == VariantPropertyOverride.Inherited
-                OverridableProperty.ADDITIONAL_MOVEMENTS -> variant.overrides.additionalMovements == VariantPropertyOverride.Inherited
-                OverridableProperty.ADDITIONAL_EQUIPMENT -> variant.overrides.additionalEquipment == VariantPropertyOverride.Inherited
-                OverridableProperty.DIFFICULTY -> variant.overrides.difficulty == VariantPropertyOverride.Inherited
-                OverridableProperty.TECHNIQUE -> variant.overrides.technique == VariantPropertyOverride.Inherited
-            }
-            if (inherited) PropertyOrigin.INHERITED else PropertyOrigin.PERSONAL
-        }
-        null -> PropertyOrigin.DEFAULT
-    }
-}
-
-internal fun Exercise.BuiltIn.hasAnyPersonalOverrides(): Boolean =
-    !personalOverrides.isEmpty ||
-        namedVariants.filterIsInstance<ExerciseVariant.Named.BuiltIn>().any { !it.personalOverrides.isEmpty }
-
 internal data class VariantEditorDraft(
     val editingVariantId: String? = null,
     val name: String = "",
     val isPerSideSet: Boolean = false,
+    val perSideSupported: Boolean = true,
     val perSideLocked: Boolean = false,
     val saving: Boolean = false,
     val error: String? = null,
@@ -361,21 +298,32 @@ internal class ExerciseCardViewModel(
     }
 
     fun openCreateVariant() {
-        localState.update { it.copy(variantEditor = VariantEditorDraft()) }
+        val exercise = uiState.value.domainExercise
+        val perSideSupported = exercise == null || isPerSideSetAllowed(exercise.type)
+        localState.update {
+            it.copy(
+                variantEditor = VariantEditorDraft(
+                    perSideSupported = perSideSupported,
+                ),
+            )
+        }
     }
 
     fun openEditVariant(variantId: String) {
-        val variant = uiState.value.domainExercise
-            ?.namedVariants
-            ?.filterIsInstance<ExerciseVariant.Named.Custom>()
-            ?.find { it.id == variantId }
+        val exercise = uiState.value.domainExercise ?: return
+        val variant = exercise
+            .namedVariants
+            .filterIsInstance<ExerciseVariant.Named.Custom>()
+            .find { it.id == variantId }
             ?: return
+        val perSideSupported = isPerSideSetAllowed(exercise.type)
         localState.update {
             it.copy(
                 variantEditor = VariantEditorDraft(
                     editingVariantId = variant.id,
                     name = variant.name,
-                    isPerSideSet = variant.isPerSideSet,
+                    isPerSideSet = variant.isPerSideSet && perSideSupported,
+                    perSideSupported = perSideSupported,
                     perSideLocked = false,
                 ),
             )
@@ -405,7 +353,7 @@ internal class ExerciseCardViewModel(
     fun toggleVariantPerSide(enabled: Boolean) {
         localState.update { current ->
             val draft = current.variantEditor ?: return@update current
-            if (draft.perSideLocked) return@update current
+            if (!draft.perSideSupported || draft.perSideLocked) return@update current
             current.copy(variantEditor = draft.copy(isPerSideSet = enabled, error = null))
         }
     }
@@ -535,31 +483,42 @@ internal class ExerciseCardViewModel(
     }
 
     fun resetBuiltInProperty(variantId: String, property: OverridableProperty) {
-        val builtIn = uiState.value.domainExercise as? Exercise.BuiltIn ?: return
+        val exercise = uiState.value.domainExercise ?: return
         viewModelScope.launch {
             try {
-                if (variantId == builtIn.baseVariant.id) {
+                if (exercise is Exercise.BuiltIn && variantId == exercise.baseVariant.id) {
                     val updated = when (property) {
-                        OverridableProperty.MUSCLES -> builtIn.personalOverrides.copy(muscles = PersonalPropertyOverride.None)
-                        OverridableProperty.ADDITIONAL_MOVEMENTS -> builtIn.personalOverrides.copy(additionalMovements = PersonalPropertyOverride.None)
-                        OverridableProperty.ADDITIONAL_EQUIPMENT -> builtIn.personalOverrides.copy(additionalEquipment = PersonalPropertyOverride.None)
-                        OverridableProperty.DIFFICULTY -> builtIn.personalOverrides.copy(difficulty = PersonalPropertyOverride.None)
-                        OverridableProperty.TECHNIQUE -> builtIn.personalOverrides.copy(technique = PersonalPropertyOverride.None)
+                        OverridableProperty.MUSCLES -> exercise.personalOverrides.copy(muscles = PersonalPropertyOverride.None)
+                        OverridableProperty.ADDITIONAL_MOVEMENTS -> exercise.personalOverrides.copy(additionalMovements = PersonalPropertyOverride.None)
+                        OverridableProperty.ADDITIONAL_EQUIPMENT -> exercise.personalOverrides.copy(additionalEquipment = PersonalPropertyOverride.None)
+                        OverridableProperty.DIFFICULTY -> exercise.personalOverrides.copy(difficulty = PersonalPropertyOverride.None)
+                        OverridableProperty.TECHNIQUE -> exercise.personalOverrides.copy(technique = PersonalPropertyOverride.None)
                     }
                     catalog.saveBuiltInExerciseOverrides(exerciseId, updated)
                 } else {
-                    val variant = builtIn.namedVariants
-                        .filterIsInstance<ExerciseVariant.Named.BuiltIn>()
-                        .find { it.id == variantId }
-                        ?: return@launch
-                    val updated = when (property) {
-                        OverridableProperty.MUSCLES -> variant.personalOverrides.copy(muscles = null)
-                        OverridableProperty.ADDITIONAL_MOVEMENTS -> variant.personalOverrides.copy(additionalMovements = null)
-                        OverridableProperty.ADDITIONAL_EQUIPMENT -> variant.personalOverrides.copy(additionalEquipment = null)
-                        OverridableProperty.DIFFICULTY -> variant.personalOverrides.copy(difficulty = null)
-                        OverridableProperty.TECHNIQUE -> variant.personalOverrides.copy(technique = null)
+                    when (val variant = exercise.namedVariants.find { it.id == variantId }) {
+                        is ExerciseVariant.Named.BuiltIn -> {
+                            val updated = when (property) {
+                                OverridableProperty.MUSCLES -> variant.personalOverrides.copy(muscles = null)
+                                OverridableProperty.ADDITIONAL_MOVEMENTS -> variant.personalOverrides.copy(additionalMovements = null)
+                                OverridableProperty.ADDITIONAL_EQUIPMENT -> variant.personalOverrides.copy(additionalEquipment = null)
+                                OverridableProperty.DIFFICULTY -> variant.personalOverrides.copy(difficulty = null)
+                                OverridableProperty.TECHNIQUE -> variant.personalOverrides.copy(technique = null)
+                            }
+                            catalog.saveBuiltInVariantOverrides(exerciseId, variant.id, updated)
+                        }
+                        is ExerciseVariant.Named.Custom -> {
+                            val updatedOverrides = when (property) {
+                                OverridableProperty.MUSCLES -> variant.overrides.copy(muscles = VariantPropertyOverride.Inherited)
+                                OverridableProperty.ADDITIONAL_MOVEMENTS -> variant.overrides.copy(additionalMovements = VariantPropertyOverride.Inherited)
+                                OverridableProperty.ADDITIONAL_EQUIPMENT -> variant.overrides.copy(additionalEquipment = VariantPropertyOverride.Inherited)
+                                OverridableProperty.DIFFICULTY -> variant.overrides.copy(difficulty = VariantPropertyOverride.Inherited)
+                                OverridableProperty.TECHNIQUE -> variant.overrides.copy(technique = VariantPropertyOverride.Inherited)
+                            }
+                            catalog.updateCustomVariant(exerciseId, variant.copy(overrides = updatedOverrides))
+                        }
+                        null -> return@launch
                     }
-                    catalog.saveBuiltInVariantOverrides(exerciseId, variant.id, updated)
                 }
             } catch (_: StorageException) {
                 localState.update { it.copy(usageError = true) }

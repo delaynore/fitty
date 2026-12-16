@@ -299,6 +299,7 @@ class FittyDatabaseMigrationTest {
         }
     }
 
+    @MigrationTest
     @Test
     fun migrate14To15AddsArchiveFlagsDefaultingToFalse() = runBlocking {
         helper.createDatabase(databaseName, 14).apply {

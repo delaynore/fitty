@@ -326,7 +326,7 @@ internal fun CatalogExercise.toDomainCustomExercise(
     )
 }
 
-private fun Equipment.toEquipmentKind(): EquipmentKind? = when (this) {
+internal fun Equipment.toEquipmentKind(): EquipmentKind? = when (this) {
     Equipment.NONE -> null
     Equipment.BAND -> EquipmentKind.BAND
     Equipment.BARBELL -> EquipmentKind.BARBELL

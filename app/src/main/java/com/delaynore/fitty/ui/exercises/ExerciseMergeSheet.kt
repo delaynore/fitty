@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -50,7 +51,12 @@ internal fun ExerciseMergeModalSheet(
     onSelectTargetVariant: (String) -> Unit,
     onConfirmMergeVariant: () -> Unit,
 ) {
-    FittyModalSheet(onDismissRequest = onDismiss) {
+    val merging = (sheet as? ExerciseMergeSheetState.ExerciseWizard)?.merging == true ||
+        (sheet as? ExerciseMergeSheetState.VariantWizard)?.merging == true
+    FittyModalSheet(
+        onDismissRequest = onDismiss,
+        dismissible = !merging,
+    ) {
         when (sheet) {
             is ExerciseMergeSheetState.BlockedByActiveWorkout -> {
                 BlockedByActiveWorkoutContent(
@@ -159,6 +165,7 @@ private fun ExerciseMergeWizardContent(
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
                                     .clickable(role = Role.Button) { onSelectTargetExercise(target.id) }
                                     .testTag("merge-target-${target.id}"),
                             ) {
@@ -481,6 +488,7 @@ private fun VariantMergeWizardContent(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
                                 .clickable(role = Role.Button) { onSelectTargetVariant(targetVariant.id) }
                                 .testTag("merge-variant-target-${targetVariant.id}"),
                         ) {

@@ -20,7 +20,7 @@ internal fun CatalogExercise.isEligibleWorkoutReplacementFor(
     currentCatalogVariantId: String? = null,
 ): Boolean {
     if (!type.isCompatibleForWorkoutReplacement(currentType)) return false
-    val excludedVariantId = currentCatalogVariantId ?: currentCatalogExerciseId?.let { "$it:base" }
+    val excludedVariantId = resolveEffectiveVariantId(currentCatalogExerciseId, currentCatalogVariantId)
     return excludedVariantId == null || effectiveVariantId != excludedVariantId
 }
 

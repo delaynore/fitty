@@ -13,6 +13,7 @@ import com.delaynore.fitty.domain.ExerciseOverridableProperties
 import com.delaynore.fitty.domain.ExercisePersonalOverrides
 import com.delaynore.fitty.domain.ExerciseVariant
 import com.delaynore.fitty.domain.MergeMappingValidationResult
+import com.delaynore.fitty.domain.MovementSelection
 import com.delaynore.fitty.domain.PersonalPropertyOverride
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.VariantMergeAction
@@ -23,6 +24,7 @@ import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.catalogExerciseComparator
 import com.delaynore.fitty.domain.compatibleTargetVariantsForSameExercise
 import com.delaynore.fitty.domain.evaluateExerciseMergeCompatibility
+import com.delaynore.fitty.domain.excludePrimaryFromAdditional
 import com.delaynore.fitty.domain.exerciseComparator
 import com.delaynore.fitty.domain.normalizeExerciseName
 import com.delaynore.fitty.domain.validateExerciseMergeMappings
@@ -550,17 +552,59 @@ internal class RoomExerciseCatalogRepository(
                 return@withTransaction MergeExerciseResult.BlockedByActiveWorkout
             }
 
-            if (target is Exercise.Custom &&
+            val effectiveTargetPrimaryEquipment = if (
+                target is Exercise.Custom &&
                 confirmedTargetPrimaryEquipment != null &&
                 confirmedTargetPrimaryEquipment != target.primaryEquipment
             ) {
+                confirmedTargetPrimaryEquipment
+            } else {
+                target.primaryEquipment
+            }
+
+            if (target is Exercise.Custom &&
+                effectiveTargetPrimaryEquipment != target.primaryEquipment
+            ) {
                 val storedTarget = custom.findById(target.id)
                     ?: return@withTransaction MergeExerciseResult.NotFound
+                val prunedProperties = target.properties.copy(
+                    additionalEquipment = excludePrimaryFromAdditional(
+                        effectiveTargetPrimaryEquipment,
+                        target.properties.additionalEquipment,
+                    ),
+                )
+                val prunedNamedVariants = target.namedVariants.map { variant ->
+                    val sanitizedOverrides = sanitizeVariantOverridesForTarget(
+                        overrides = variant.overrides,
+                        targetPrimaryEquipment = effectiveTargetPrimaryEquipment,
+                        targetPrimaryMovement = target.primaryMovement,
+                    )
+                    if (sanitizedOverrides == variant.overrides) {
+                        variant
+                    } else {
+                        variant.copy(overrides = sanitizedOverrides)
+                    }
+                }
                 val updatedTarget = target.copy(
-                    primaryEquipment = confirmedTargetPrimaryEquipment,
+                    primaryEquipment = effectiveTargetPrimaryEquipment,
+                    properties = prunedProperties,
+                    namedVariants = prunedNamedVariants,
                     isArchived = storedTarget.isArchived,
                 )
                 custom.update(updatedTarget.toEntity())
+                prunedNamedVariants.forEachIndexed { index, variant ->
+                    if (variant != target.namedVariants[index]) {
+                        val storedVariant = custom.findVariantById(variant.id)
+                        if (storedVariant != null) {
+                            custom.updateVariant(
+                                variant.toEntity(
+                                    exerciseId = target.id,
+                                    position = storedVariant.position,
+                                ),
+                            )
+                        }
+                    }
+                }
             }
 
             val sourceVariants = buildList<ExerciseVariant> {
@@ -581,7 +625,11 @@ internal class RoomExerciseCatalogRepository(
                         val newVariantId = "${target.id}:variant:${UUID.randomUUID()}"
                         val overrides = when (sourceVariant) {
                             is ExerciseVariant.Base -> VariantOverrides.ALL_INHERITED
-                            is ExerciseVariant.Named.Custom -> sourceVariant.overrides
+                            is ExerciseVariant.Named.Custom -> sanitizeVariantOverridesForTarget(
+                                overrides = sourceVariant.overrides,
+                                targetPrimaryEquipment = effectiveTargetPrimaryEquipment,
+                                targetPrimaryMovement = target.primaryMovement,
+                            )
                             is ExerciseVariant.Named.BuiltIn -> VariantOverrides.ALL_INHERITED
                         }
                         val newVariant = ExerciseVariant.Named.Custom(
@@ -596,7 +644,7 @@ internal class RoomExerciseCatalogRepository(
                                 position = nextPosition++,
                             ),
                         )
-                        val displayName = "${target.name} ($trimmedName)"
+                        val displayName = "${target.name} — $trimmedName"
                         resolvedTargets += Triple(sourceVariant, newVariantId, displayName)
                     }
                 }
@@ -848,3 +896,32 @@ private fun StoredExerciseProgramUsage.toUsage() = ExerciseProgramUsage(
     dayId = dayId,
     dayName = dayName,
 )
+
+private fun sanitizeVariantOverridesForTarget(
+    overrides: VariantOverrides,
+    targetPrimaryEquipment: PrimaryEquipment,
+    targetPrimaryMovement: MovementSelection?,
+): VariantOverrides {
+    val sanitizedMovements = when (val m = overrides.additionalMovements) {
+        is VariantPropertyOverride.Overridden -> {
+            if (targetPrimaryMovement == null) {
+                VariantPropertyOverride.Inherited
+            } else {
+                val filtered = m.value.filterNot { it == targetPrimaryMovement }.toSet()
+                if (filtered.isEmpty()) VariantPropertyOverride.Inherited else VariantPropertyOverride.Overridden(filtered)
+            }
+        }
+        else -> m
+    }
+    val sanitizedEquipment = when (val e = overrides.additionalEquipment) {
+        is VariantPropertyOverride.Overridden -> {
+            val filtered = excludePrimaryFromAdditional(targetPrimaryEquipment, e.value)
+            if (filtered.isEmpty()) VariantPropertyOverride.Inherited else VariantPropertyOverride.Overridden(filtered)
+        }
+        else -> e
+    }
+    return overrides.copy(
+        additionalMovements = sanitizedMovements,
+        additionalEquipment = sanitizedEquipment,
+    )
+}

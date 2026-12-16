@@ -2,17 +2,33 @@ package com.delaynore.fitty.ui.exercises
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.delaynore.fitty.data.exercises.BuiltInOverrideResult
 import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.data.exercises.CreateCustomExerciseDraft
 import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.ExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.exercises.UpdateCustomExerciseResult
+import com.delaynore.fitty.data.exercises.toEquipmentKind
+import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
+import com.delaynore.fitty.domain.AdditionalEquipment
+import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.EquipmentRequirement
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseOverridableProperties
+import com.delaynore.fitty.domain.ExercisePersonalOverrides
 import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.MuscleCatalog
+import com.delaynore.fitty.domain.MuscleMarkup
+import com.delaynore.fitty.domain.PersonalPropertyOverride
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.StorageException
 import com.delaynore.fitty.domain.WeightRecordingMethod
+import com.delaynore.fitty.domain.excludePrimaryFromAdditional
+import com.delaynore.fitty.domain.isPrimaryEquipmentAllowed
+import com.delaynore.fitty.domain.isWeightRecordingMethodValid
 import com.delaynore.fitty.domain.normalizeEquipmentSelection
 import com.delaynore.fitty.domain.normalizeExerciseName
 import com.delaynore.fitty.domain.normalizeSingleLineInput
@@ -42,10 +58,14 @@ internal data class ExerciseEditorSnapshot(
     val equipment: Set<Equipment>,
     val difficulty: TechniqueDifficulty?,
     val technique: String,
+    val primaryEquipment: PrimaryEquipment = PrimaryEquipment.Unspecified,
+    val weightRecordingMethod: WeightRecordingMethod? = null,
+    val primaryMovement: MovementSelection? = null,
 )
 
 internal data class ExerciseEditorState(
     val editingId: String? = null,
+    val isEditingBuiltIn: Boolean = false,
     val name: String,
     val type: ExerciseType? = null,
     val primaryMuscle: MuscleGroup? = null,
@@ -67,6 +87,9 @@ internal data class ExerciseEditorState(
         equipment = equipment,
         difficulty = difficulty,
         technique = technique,
+        primaryEquipment = primaryEquipment,
+        weightRecordingMethod = weightRecordingMethod,
+        primaryMovement = primaryMovement,
     ),
     val saving: Boolean = false,
     val error: String? = null,
@@ -85,6 +108,9 @@ internal data class ExerciseEditorState(
             equipment = equipment,
             difficulty = difficulty,
             technique = technique,
+            primaryEquipment = primaryEquipment,
+            weightRecordingMethod = weightRecordingMethod,
+            primaryMovement = primaryMovement,
         )
 
     val isDirty: Boolean get() = currentSnapshot != initialSnapshot
@@ -105,6 +131,7 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
     val uiState = state.asStateFlow()
 
     private var catalogExercises: List<CatalogExercise> = emptyList()
+    private var domainExercises: List<Exercise> = emptyList()
 
     init {
         viewModelScope.launch {
@@ -116,6 +143,11 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
                     if (draft.duplicateName == duplicate) current
                     else current.copy(draft = draft.copy(duplicateName = duplicate))
                 }
+            }
+        }
+        viewModelScope.launch {
+            catalog.exercises.collect { exercises ->
+                domainExercises = exercises
             }
         }
     }
@@ -131,9 +163,16 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
     }
 
     fun open(exercise: CatalogExercise) {
+        val domain = domainExercises.find { it.id == exercise.id }
+        val isBuiltIn = domain is Exercise.BuiltIn || !exercise.isCustom
+        val primaryEquipment = domain?.primaryEquipment ?: PrimaryEquipment.Unspecified
+        val weightRecordingMethod = domain?.weightRecordingMethod
+            ?: recommendedWeightRecordingMethod(exercise.type, primaryEquipment)
+        val primaryMovement = domain?.primaryMovement
         val version = openDraft(
             ExerciseEditorState(
                 editingId = exercise.id,
+                isEditingBuiltIn = isBuiltIn,
                 name = exercise.name,
                 type = exercise.type,
                 primaryMuscle = exercise.primaryMuscle,
@@ -142,22 +181,47 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
                 equipment = exercise.equipment,
                 difficulty = exercise.difficulty,
                 technique = exercise.technique.orEmpty(),
-                typeLocked = false,
+                primaryEquipment = primaryEquipment,
+                weightRecordingMethod = weightRecordingMethod,
+                primaryMovement = primaryMovement,
+                typeLocked = isBuiltIn,
                 duplicateName = findDuplicateName(catalogExercises, exercise.name, editingId = exercise.id),
             ),
         )
         viewModelScope.launch {
-            val locked = try {
-                catalog.usage(exercise.id).isTypeLocked
+            val loadedDomain = domain ?: try {
+                catalog.findExercise(exercise.id)
             } catch (_: StorageException) {
-                false
+                null
+            }
+            val locked = if (isBuiltIn || loadedDomain is Exercise.BuiltIn) {
+                true
+            } else {
+                try {
+                    catalog.usage(exercise.id).isTypeLocked
+                } catch (_: StorageException) {
+                    false
+                }
             }
             state.update { current ->
                 if (current.draftVersion != version) return@update current
                 val draft = current.draft ?: return@update current
-                if (draft.typeLocked == locked) current
-                else current.copy(
+                val updatedPrimaryEquipment = loadedDomain?.primaryEquipment ?: draft.primaryEquipment
+                val updatedWeightMethod = loadedDomain?.weightRecordingMethod ?: draft.weightRecordingMethod
+                val updatedPrimaryMovement = loadedDomain?.primaryMovement ?: draft.primaryMovement
+                val updatedIsBuiltIn = loadedDomain is Exercise.BuiltIn || draft.isEditingBuiltIn
+                val updatedSnapshot = draft.initialSnapshot.copy(
+                    primaryEquipment = updatedPrimaryEquipment,
+                    weightRecordingMethod = updatedWeightMethod,
+                    primaryMovement = updatedPrimaryMovement,
+                )
+                current.copy(
                     draft = draft.copy(
+                        isEditingBuiltIn = updatedIsBuiltIn,
+                        primaryEquipment = updatedPrimaryEquipment,
+                        weightRecordingMethod = updatedWeightMethod,
+                        primaryMovement = updatedPrimaryMovement,
+                        initialSnapshot = updatedSnapshot,
                         typeLocked = locked,
                         type = if (locked) draft.initialSnapshot.type else draft.type,
                     ),
@@ -290,6 +354,7 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
             current.copy(
                 draft = draft.copy(
                     editingId = null,
+                    isEditingBuiltIn = false,
                     type = nextType,
                     primaryEquipment = nextPrimaryEquipment,
                     weightRecordingMethod = nextWeightMethod,
@@ -404,7 +469,65 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
                 if (it.draftVersion == version) it.copy(draft = it.draft?.copy(saving = false)) else it
             },
         ) {
-            if (editingId != null) {
+            if (editingId != null && current.isEditingBuiltIn) {
+                val builtIn = catalog.findExercise(editingId) as? Exercise.BuiltIn
+                if (builtIn == null) {
+                    state.update {
+                        if (it.draftVersion == version) {
+                            it.copy(draft = it.draft?.copy(error = "Не удалось сохранить упражнение"))
+                        } else {
+                            it
+                        }
+                    }
+                } else {
+                    val primaryMuscleId = current.primaryMuscle?.let(MuscleCatalog::fromLegacy)
+                    val cleanedAssisting = current.primaryMuscle?.let { current.assistingMuscles - it }
+                        ?: current.assistingMuscles
+                    val editedMuscles = MuscleMarkup(
+                        primary = setOfNotNull(primaryMuscleId),
+                        assisting = cleanedAssisting.mapTo(LinkedHashSet(), MuscleCatalog::fromLegacy),
+                    )
+                    val editedAdditionalEquipment = excludePrimaryFromAdditional(
+                        builtIn.primaryEquipment,
+                        current.equipment.toAdditionalEquipmentSet(),
+                    )
+                    val overrides = ExercisePersonalOverrides(
+                        muscles = toPersonalOverride(editedMuscles, builtIn.defaultProperties.muscles, MuscleMarkup.EMPTY),
+                        additionalMovements = builtIn.personalOverrides.additionalMovements,
+                        additionalEquipment = toPersonalOverride(
+                            editedAdditionalEquipment,
+                            builtIn.defaultProperties.additionalEquipment,
+                            emptySet(),
+                        ),
+                        difficulty = toNullablePersonalOverride(current.difficulty, builtIn.defaultProperties.difficulty),
+                        technique = toNullablePersonalOverride(normalizedTechnique, builtIn.defaultProperties.technique),
+                    )
+                    when (val result = catalog.saveBuiltInExerciseOverrides(editingId, overrides)) {
+                        is BuiltInOverrideResult.Updated -> {
+                            state.update {
+                                if (it.draftVersion == version) {
+                                    it.copy(
+                                        pendingEvent = ExerciseEditorEvent.Saved(
+                                            result.exercise.resolveBaseVariant().toLegacyCatalogExercise(),
+                                        ),
+                                    )
+                                } else {
+                                    it
+                                }
+                            }
+                        }
+                        BuiltInOverrideResult.NotFound -> {
+                            state.update {
+                                if (it.draftVersion == version) {
+                                    it.copy(draft = it.draft?.copy(error = "Не удалось сохранить упражнение"))
+                                } else {
+                                    it
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (editingId != null) {
                 val result = catalog.updateCustom(
                     CatalogExercise(
                         id = editingId,
@@ -454,16 +577,39 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
                     }
                 }
             } else {
-                val saved = catalog.create(
-                    name = current.name.trim(),
-                    type = type,
-                    equipment = current.equipment,
-                    primaryMuscle = current.primaryMuscle,
-                    assistingMuscles = current.primaryMuscle?.let { current.assistingMuscles - it }
-                        ?: current.assistingMuscles,
-                    difficulty = current.difficulty,
-                    technique = normalizedTechnique,
+                val primaryEquipment = if (isPrimaryEquipmentAllowed(type, current.primaryEquipment)) {
+                    current.primaryEquipment
+                } else {
+                    PrimaryEquipment.Unspecified
+                }
+                val weightMethod = current.weightRecordingMethod?.takeIf {
+                    isWeightRecordingMethodValid(type, it)
+                } ?: recommendedWeightRecordingMethod(type, primaryEquipment)
+                val additionalEquipment = excludePrimaryFromAdditional(
+                    primaryEquipment,
+                    current.equipment.toAdditionalEquipmentSet(),
                 )
+                val primaryMuscleId = current.primaryMuscle?.let(MuscleCatalog::fromLegacy)
+                val cleanedAssisting = current.primaryMuscle?.let { current.assistingMuscles - it }
+                    ?: current.assistingMuscles
+                val saved = catalog.createCustomExercise(
+                    CreateCustomExerciseDraft(
+                        name = current.name.trim(),
+                        type = type,
+                        primaryEquipment = primaryEquipment,
+                        weightRecordingMethod = weightMethod,
+                        primaryMovement = current.primaryMovement,
+                        properties = ExerciseOverridableProperties(
+                            muscles = MuscleMarkup(
+                                primary = setOfNotNull(primaryMuscleId),
+                                assisting = cleanedAssisting.mapTo(LinkedHashSet(), MuscleCatalog::fromLegacy),
+                            ),
+                            additionalEquipment = additionalEquipment,
+                            difficulty = current.difficulty,
+                            technique = normalizedTechnique,
+                        ),
+                    ),
+                ).resolveBaseVariant().toLegacyCatalogExercise()
                 state.update {
                     if (it.draftVersion == version) {
                         it.copy(pendingEvent = ExerciseEditorEvent.Saved(saved))
@@ -492,3 +638,25 @@ private fun findDuplicateName(
         it.id != editingId && normalizeExerciseName(it.name) == normalized
     }?.name
 }
+
+private fun <T> toPersonalOverride(
+    edited: T,
+    defaultValue: T,
+    emptyValue: T,
+): PersonalPropertyOverride<T> = when {
+    edited == defaultValue -> PersonalPropertyOverride.None
+    edited == emptyValue -> PersonalPropertyOverride.Cleared
+    else -> PersonalPropertyOverride.Overridden(edited)
+}
+
+private fun <T : Any> toNullablePersonalOverride(
+    edited: T?,
+    defaultValue: T?,
+): PersonalPropertyOverride<T> = when {
+    edited == defaultValue -> PersonalPropertyOverride.None
+    edited == null -> PersonalPropertyOverride.Cleared
+    else -> PersonalPropertyOverride.Overridden(edited)
+}
+
+private fun Set<Equipment>.toAdditionalEquipmentSet(): Set<AdditionalEquipment> =
+    mapNotNullTo(LinkedHashSet()) { it.toEquipmentKind()?.let { kind -> AdditionalEquipment(kind, EquipmentRequirement.REQUIRED) } }

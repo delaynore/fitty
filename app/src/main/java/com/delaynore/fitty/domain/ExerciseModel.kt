@@ -736,3 +736,8 @@ private fun validateExerciseInvariants(
         )
     }
 }
+
+internal fun resolveEffectiveVariantId(
+    catalogExerciseId: String?,
+    catalogVariantId: String?,
+): String? = catalogVariantId ?: catalogExerciseId?.let { "$it:base" }

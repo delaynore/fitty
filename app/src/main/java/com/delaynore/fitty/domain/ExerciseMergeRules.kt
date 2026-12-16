@@ -165,7 +165,7 @@ internal fun validateExerciseMergeMappings(
 }
 
 internal fun normalizeMergeVariantName(name: String): String =
-    name.trim().lowercase().replace('ё', 'е')
+    normalizeExerciseName(name)
 
 private fun suggestUniqueVariantName(
     baseName: String,

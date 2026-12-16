@@ -60,6 +60,7 @@ import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.domain.CatalogFilterMatch
 import com.delaynore.fitty.domain.CatalogFilters
 import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.resolveEffectiveVariantId
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.MovementSelection
 import com.delaynore.fitty.domain.MuscleCatalog
@@ -234,9 +235,9 @@ private fun filterBaseExercisesForMode(
 
 private fun excludedVariantIdForMode(mode: ExerciseCatalogMode): String? = when (mode) {
     is ExerciseCatalogMode.DayReplace ->
-        mode.excludeCatalogVariantId ?: mode.excludeCatalogExerciseId?.let { "$it:base" }
+        resolveEffectiveVariantId(mode.excludeCatalogExerciseId, mode.excludeCatalogVariantId)
     is ExerciseCatalogMode.WorkoutReplace ->
-        mode.excludeCatalogVariantId ?: mode.excludeCatalogExerciseId?.let { "$it:base" }
+        resolveEffectiveVariantId(mode.excludeCatalogExerciseId, mode.excludeCatalogVariantId)
     else -> null
 }
 

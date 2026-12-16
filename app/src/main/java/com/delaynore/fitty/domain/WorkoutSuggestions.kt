@@ -122,7 +122,7 @@ internal fun resolveVariantReferenceHints(
 }
 
 internal fun WorkoutExercise.effectiveVariantId(): String? =
-    catalogVariantId ?: catalogExerciseId?.let { "$it:base" }
+    resolveEffectiveVariantId(catalogExerciseId, catalogVariantId)
 
 internal fun WorkoutExercise.isBaseVariant(): Boolean {
     val exerciseId = catalogExerciseId ?: return false

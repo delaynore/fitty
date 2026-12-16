@@ -54,10 +54,14 @@ import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.OverridableProperty
 import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.PropertyOrigin
 import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.defaultProgressionEnabled
+import com.delaynore.fitty.domain.hasAnyPersonalOverrides
 import com.delaynore.fitty.domain.isCompatibleForDayReplacement
+import com.delaynore.fitty.domain.propertyOrigin
 import com.delaynore.fitty.ui.AnchoredMenuAction
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyAnchoredMenu
@@ -165,7 +169,7 @@ internal fun ExerciseCardScreen(
         usageError = state.usageError,
         onBack = exitOnce,
         onSelect = onSelect?.let { select -> { select(displayedExercise) } },
-        onEdit = onEdit?.takeIf { mode is ExerciseCardMode.SettingsBrowse && exercise.isCustom }?.let { edit ->
+        onEdit = onEdit?.takeIf { mode is ExerciseCardMode.SettingsBrowse && state.domainExercise?.isArchived != true }?.let { edit ->
             { edit(exercise) }
         },
         onCreateVariant = viewModel::openCreateVariant,
@@ -422,9 +426,9 @@ internal fun ExerciseCardContent(
                 )
             }
 
-            if (domainExercise is Exercise.BuiltIn) {
+            if (domainExercise != null) {
                 BuiltInOverridesSection(
-                    builtIn = domainExercise,
+                    domainExercise = domainExercise,
                     selectedVariantId = selectedVariantId,
                     showResetActions = mode is ExerciseCardMode.SettingsBrowse,
                     onResetProperty = { property -> onResetBuiltInProperty(selectedVariantId, property) },
@@ -1101,20 +1105,20 @@ private fun ConfirmDeleteSheet(
 
 @Composable
 private fun BuiltInOverridesSection(
-    builtIn: Exercise.BuiltIn,
+    domainExercise: Exercise,
     selectedVariantId: String,
     showResetActions: Boolean,
     onResetProperty: (OverridableProperty) -> Unit,
     onResetAll: () -> Unit,
 ) {
-    val entries = remember(builtIn, selectedVariantId) {
+    val entries = remember(domainExercise, selectedVariantId) {
         OverridableProperty.entries.map { property ->
-            property to builtIn.propertyOrigin(selectedVariantId, property)
+            property to domainExercise.propertyOrigin(selectedVariantId, property)
         }.filter { (_, origin) ->
             origin == PropertyOrigin.PERSONAL || origin == PropertyOrigin.INHERITED
         }
     }
-    val hasAnyPersonal = builtIn.hasAnyPersonalOverrides()
+    val hasAnyPersonal = (domainExercise as? Exercise.BuiltIn)?.hasAnyPersonalOverrides() == true
     if (entries.isEmpty() && !hasAnyPersonal) return
 
     Surface(
@@ -1243,7 +1247,14 @@ private fun VariantEditorSheet(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    if (draft.perSideLocked) {
+                    if (!draft.perSideSupported) {
+                        Text(
+                            text = "Для упражнений на дистанцию учёт по сторонам недоступен",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("variant-editor-per-side-unsupported"),
+                        )
+                    } else if (draft.perSideLocked) {
                         Text(
                             text = "Нельзя изменить после использования в программе или истории",
                             style = MaterialTheme.typography.bodySmall,
@@ -1255,7 +1266,7 @@ private fun VariantEditorSheet(
                 Switch(
                     checked = draft.isPerSideSet,
                     onCheckedChange = onPerSideToggle,
-                    enabled = !draft.saving && !draft.perSideLocked,
+                    enabled = !draft.saving && draft.perSideSupported && !draft.perSideLocked,
                     modifier = Modifier.testTag("variant-editor-per-side"),
                 )
             }
