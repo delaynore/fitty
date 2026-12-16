@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 15,
-    "identityHash": "6711cf87b5c35d07c8c552c574fdcb49",
+    "identityHash": "638cfff89edab968c976622611705b40",
     "entities": [
       {
         "tableName": "training_programs",
@@ -640,7 +640,7 @@
       },
       {
         "tableName": "custom_exercises",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `primaryEquipment` TEXT NOT NULL, `weightRecordingMethod` TEXT, `primaryMovement` TEXT, `primaryMuscles` TEXT NOT NULL, `assistingMuscles` TEXT NOT NULL, `chestAccents` TEXT NOT NULL, `additionalMovements` TEXT NOT NULL, `additionalEquipment` TEXT NOT NULL, `difficulty` TEXT, `technique` TEXT, `baseVariantId` TEXT NOT NULL, `baseVariantIsPerSideSet` INTEGER NOT NULL, `isArchived` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `primaryEquipment` TEXT NOT NULL, `weightRecordingMethod` TEXT, `primaryMovement` TEXT, `primaryMuscles` TEXT NOT NULL, `assistingMuscles` TEXT NOT NULL, `chestAccents` TEXT NOT NULL, `additionalMovements` TEXT NOT NULL, `additionalEquipment` TEXT NOT NULL, `difficulty` TEXT, `technique` TEXT, `baseVariantId` TEXT NOT NULL, `baseVariantIsPerSideSet` INTEGER NOT NULL, `isArchived` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -732,7 +732,8 @@
             "fieldPath": "isArchived",
             "columnName": "isArchived",
             "affinity": "INTEGER",
-            "notNull": true
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -744,7 +745,7 @@
       },
       {
         "tableName": "custom_exercise_variants",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `exerciseId` TEXT NOT NULL, `position` INTEGER NOT NULL, `name` TEXT NOT NULL, `isPerSideSet` INTEGER NOT NULL, `musclesState` TEXT NOT NULL, `primaryMuscles` TEXT, `assistingMuscles` TEXT, `chestAccents` TEXT, `additionalMovementsState` TEXT NOT NULL, `additionalMovements` TEXT, `additionalEquipmentState` TEXT NOT NULL, `additionalEquipment` TEXT, `difficultyState` TEXT NOT NULL, `difficulty` TEXT, `techniqueState` TEXT NOT NULL, `technique` TEXT, `isArchived` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `exerciseId` TEXT NOT NULL, `position` INTEGER NOT NULL, `name` TEXT NOT NULL, `isPerSideSet` INTEGER NOT NULL, `musclesState` TEXT NOT NULL, `primaryMuscles` TEXT, `assistingMuscles` TEXT, `chestAccents` TEXT, `additionalMovementsState` TEXT NOT NULL, `additionalMovements` TEXT, `additionalEquipmentState` TEXT NOT NULL, `additionalEquipment` TEXT, `difficultyState` TEXT NOT NULL, `difficulty` TEXT, `techniqueState` TEXT NOT NULL, `technique` TEXT, `isArchived` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -845,7 +846,8 @@
             "fieldPath": "isArchived",
             "columnName": "isArchived",
             "affinity": "INTEGER",
-            "notNull": true
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -878,7 +880,7 @@
       },
       {
         "tableName": "built_in_exercise_overrides",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`exerciseId` TEXT NOT NULL, `musclesState` TEXT NOT NULL, `primaryMuscles` TEXT, `assistingMuscles` TEXT, `chestAccents` TEXT, `additionalMovementsState` TEXT NOT NULL, `additionalMovements` TEXT, `additionalEquipmentState` TEXT NOT NULL, `additionalEquipment` TEXT, `difficultyState` TEXT NOT NULL, `difficulty` TEXT, `techniqueState` TEXT NOT NULL, `technique` TEXT, `isArchived` INTEGER NOT NULL, PRIMARY KEY(`exerciseId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`exerciseId` TEXT NOT NULL, `musclesState` TEXT NOT NULL, `primaryMuscles` TEXT, `assistingMuscles` TEXT, `chestAccents` TEXT, `additionalMovementsState` TEXT NOT NULL, `additionalMovements` TEXT, `additionalEquipmentState` TEXT NOT NULL, `additionalEquipment` TEXT, `difficultyState` TEXT NOT NULL, `difficulty` TEXT, `techniqueState` TEXT NOT NULL, `technique` TEXT, `isArchived` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`exerciseId`))",
         "fields": [
           {
             "fieldPath": "exerciseId",
@@ -955,7 +957,8 @@
             "fieldPath": "isArchived",
             "columnName": "isArchived",
             "affinity": "INTEGER",
-            "notNull": true
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -967,7 +970,7 @@
       },
       {
         "tableName": "built_in_variant_overrides",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`variantId` TEXT NOT NULL, `exerciseId` TEXT NOT NULL, `musclesState` TEXT NOT NULL, `primaryMuscles` TEXT, `assistingMuscles` TEXT, `chestAccents` TEXT, `additionalMovementsState` TEXT NOT NULL, `additionalMovements` TEXT, `additionalEquipmentState` TEXT NOT NULL, `additionalEquipment` TEXT, `difficultyState` TEXT NOT NULL, `difficulty` TEXT, `techniqueState` TEXT NOT NULL, `technique` TEXT, `isArchived` INTEGER NOT NULL, PRIMARY KEY(`variantId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`variantId` TEXT NOT NULL, `exerciseId` TEXT NOT NULL, `musclesState` TEXT NOT NULL, `primaryMuscles` TEXT, `assistingMuscles` TEXT, `chestAccents` TEXT, `additionalMovementsState` TEXT NOT NULL, `additionalMovements` TEXT, `additionalEquipmentState` TEXT NOT NULL, `additionalEquipment` TEXT, `difficultyState` TEXT NOT NULL, `difficulty` TEXT, `techniqueState` TEXT NOT NULL, `technique` TEXT, `isArchived` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`variantId`))",
         "fields": [
           {
             "fieldPath": "variantId",
@@ -1050,7 +1053,8 @@
             "fieldPath": "isArchived",
             "columnName": "isArchived",
             "affinity": "INTEGER",
-            "notNull": true
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -1199,7 +1203,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '6711cf87b5c35d07c8c552c574fdcb49')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '638cfff89edab968c976622611705b40')"
     ]
   }
 }
