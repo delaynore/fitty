@@ -217,6 +217,27 @@ class ArchitectureBoundaryTest {
         )
     }
 
+    @Test
+    fun robolectricTestsDoNotOverrideSdkAwayFromCachedApi36() {
+        val sdkOverride = Regex("""@Config\s*\([^)]*\bsdk\s*=\s*\[([^\]]+)\]""")
+        val violations = unitTestRoot().walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filter { it.name != "ArchitectureBoundaryTest.kt" }
+            .flatMap { file ->
+                val text = file.readText()
+                if (!text.contains("RobolectricTestRunner")) return@flatMap emptySequence()
+                sdkOverride.findAll(text).mapNotNull { match ->
+                    val sdks = match.groupValues[1].trim()
+                    if (sdks != "36") "${file.name}: @Config(sdk = [$sdks]) must use sdk = [36] to match CI Robolectric cache" else null
+                }
+            }
+            .toList()
+        assertTrue(
+            "Robolectric tests must use the cached API 36 SDK:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     private fun appRoot(): File =
         listOf(File("."), File("app"))
             .first { it.resolve("src/main/java/com/delaynore/fitty").isDirectory }
