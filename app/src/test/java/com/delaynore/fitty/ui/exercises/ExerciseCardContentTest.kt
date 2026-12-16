@@ -77,7 +77,7 @@ class ExerciseCardContentTest {
         compose.onNodeWithText("Поставь локти под плечи и держи корпус ровно.").performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithContentDescription("Редактировать").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Ещё").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Ещё").assertIsDisplayed()
         compose.onNodeWithTag("exercise-card-cta").assertDoesNotExist()
     }
 

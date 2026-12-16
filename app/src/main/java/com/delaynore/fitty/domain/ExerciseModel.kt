@@ -160,6 +160,7 @@ internal sealed interface ExerciseVariant {
         get() = !isBuiltIn
     val name: String?
     val isPerSideSet: Boolean
+    val isArchived: Boolean
     val effectiveOverrides: VariantOverrides
 
     data class Base(
@@ -173,6 +174,7 @@ internal sealed interface ExerciseVariant {
 
         override val isBase: Boolean get() = true
         override val name: String? get() = null
+        override val isArchived: Boolean get() = false
         override val effectiveOverrides: VariantOverrides get() = VariantOverrides.ALL_INHERITED
     }
 
@@ -186,6 +188,7 @@ internal sealed interface ExerciseVariant {
             override val isPerSideSet: Boolean = false,
             val defaultOverrides: VariantOverrides = VariantOverrides.ALL_INHERITED,
             val personalOverrides: VariantPersonalOverrides = VariantPersonalOverrides.NONE,
+            override val isArchived: Boolean = false,
         ) : Named {
             init {
                 require(id.isNotBlank()) { "Variant id must not be blank" }
@@ -208,6 +211,7 @@ internal sealed interface ExerciseVariant {
             override val name: String,
             override val isPerSideSet: Boolean = false,
             val overrides: VariantOverrides = VariantOverrides.ALL_INHERITED,
+            override val isArchived: Boolean = false,
         ) : Named {
             init {
                 require(id.isNotBlank()) { "Variant id must not be blank" }
@@ -240,6 +244,7 @@ internal data class EffectiveExerciseVariant(
     val movementClassification: ExerciseMovementClassification,
     val difficulty: TechniqueDifficulty?,
     val technique: String?,
+    val isArchived: Boolean = false,
 ) {
     val displayName: String
         get() = if (variantName != null) "$exerciseName — $variantName" else exerciseName
@@ -298,9 +303,16 @@ internal sealed interface Exercise {
     val isBuiltIn: Boolean
     val isCustom: Boolean
         get() = !isBuiltIn
+    val isArchived: Boolean
     val effectiveProperties: ExerciseOverridableProperties
     val baseVariant: ExerciseVariant.Base
     val namedVariants: List<ExerciseVariant.Named>
+
+    val activeNamedVariants: List<ExerciseVariant.Named>
+        get() = if (isArchived) emptyList() else namedVariants.filter { !it.isArchived }
+
+    val archivedNamedVariants: List<ExerciseVariant.Named>
+        get() = namedVariants.filter { it.isArchived }
 
     val variants: List<ExerciseVariant>
         get() = listOf(baseVariant) + namedVariants
@@ -316,6 +328,9 @@ internal sealed interface Exercise {
 
     fun resolveAllVariants(): List<EffectiveExerciseVariant> =
         variants.map(::resolveVariant)
+
+    fun resolveActiveVariants(): List<EffectiveExerciseVariant> =
+        if (isArchived) emptyList() else (listOf(baseVariant) + activeNamedVariants).map(::resolveVariant)
 
     fun withPrimaryEquipment(
         primaryEquipment: PrimaryEquipment,
@@ -361,6 +376,7 @@ internal sealed interface Exercise {
                 parentValue = parent.technique,
                 clearedValue = null,
             ),
+            isArchived = isArchived || variant.isArchived,
         )
     }
 
@@ -377,6 +393,7 @@ internal sealed interface Exercise {
             isBuiltIn = false,
         ),
         override val namedVariants: List<ExerciseVariant.Named.Custom> = emptyList(),
+        override val isArchived: Boolean = false,
     ) : Exercise {
         init {
             require(!baseVariant.isBuiltIn) { "Custom exercise base variant must not be built-in" }
@@ -424,6 +441,7 @@ internal sealed interface Exercise {
             isBuiltIn = true,
         ),
         override val namedVariants: List<ExerciseVariant.Named> = emptyList(),
+        override val isArchived: Boolean = false,
     ) : Exercise {
         override val isBuiltIn: Boolean get() = true
         override val effectiveProperties: ExerciseOverridableProperties =
@@ -704,11 +722,6 @@ private fun validateExerciseInvariants(
     val allVariants = listOf(baseVariant) + namedVariants
     require(allVariants.map { it.id }.distinct().size == allVariants.size) {
         "Variant ids must be unique within exercise $id"
-    }
-
-    val normalizedNames = namedVariants.map { normalizeExerciseName(it.name) }
-    require(normalizedNames.distinct().size == normalizedNames.size) {
-        "Named variant names must be unique within exercise $id"
     }
 
     for (variant in allVariants) {

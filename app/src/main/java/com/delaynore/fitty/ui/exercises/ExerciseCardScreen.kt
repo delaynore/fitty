@@ -52,6 +52,7 @@ import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.defaultProgressionEnabled
 import com.delaynore.fitty.domain.isCompatibleForDayReplacement
@@ -134,9 +135,14 @@ internal fun ExerciseCardScreen(
         is ExerciseCardMode.WorkoutReplace -> mode.excludeVariantId
         else -> null
     }
-    val variants = remember(state.domainExercise, allowedVariantIds, excludedVariantId) {
-        val all = state.domainExercise?.resolveAllVariants().orEmpty()
-        val byAllowed = if (allowedVariantIds.isEmpty()) all else all.filter { it.variantId in allowedVariantIds }
+    val variants = remember(state.domainExercise, mode, allowedVariantIds, excludedVariantId) {
+        val domain = state.domainExercise
+        val base = when {
+            domain == null -> emptyList()
+            mode is ExerciseCardMode.SettingsBrowse -> domain.resolveAllVariants()
+            else -> domain.resolveActiveVariants()
+        }
+        val byAllowed = if (allowedVariantIds.isEmpty()) base else base.filter { it.variantId in allowedVariantIds }
         if (excludedVariantId == null) byAllowed else byAllowed.filterNot { it.variantId == excludedVariantId }
     }
     val activeVariant = variants.find { it.variantId == selectedVariantId } ?: variants.firstOrNull()
@@ -151,6 +157,7 @@ internal fun ExerciseCardScreen(
         variants = variants,
         selectedVariantId = activeVariant?.variantId ?: selectedVariantId,
         onSelectVariant = { selectedVariantId = it },
+        isExerciseArchived = state.domainExercise?.isArchived == true,
         deleteSheet = state.deleteSheet,
         variantEditor = state.variantEditor,
         usageError = state.usageError,
@@ -168,6 +175,9 @@ internal fun ExerciseCardScreen(
         onResetBuiltInProperty = viewModel::resetBuiltInProperty,
         onResetAllBuiltInOverrides = viewModel::resetAllBuiltInOverrides,
         onRequestDelete = viewModel::requestDelete,
+        onRestoreExercise = viewModel::restoreExercise,
+        onRequestRemoveVariant = viewModel::requestRemoveVariant,
+        onRestoreVariant = viewModel::restoreVariant,
         onConfirmDelete = viewModel::confirmDelete,
         onDismissDeleteSheet = viewModel::dismissDeleteSheet,
     )
@@ -181,6 +191,7 @@ internal fun ExerciseCardContent(
     variants: List<EffectiveExerciseVariant> = emptyList(),
     selectedVariantId: String = exercise.effectiveVariantId,
     onSelectVariant: (String) -> Unit = {},
+    isExerciseArchived: Boolean = false,
     deleteSheet: ExerciseDeleteSheet? = null,
     variantEditor: VariantEditorDraft? = null,
     usageError: Boolean = false,
@@ -196,10 +207,14 @@ internal fun ExerciseCardContent(
     onResetBuiltInProperty: (String, OverridableProperty) -> Unit = { _, _ -> },
     onResetAllBuiltInOverrides: () -> Unit = {},
     onRequestDelete: () -> Unit = {},
+    onRestoreExercise: () -> Unit = {},
+    onRequestRemoveVariant: (String) -> Unit = {},
+    onRestoreVariant: (String) -> Unit = {},
     onConfirmDelete: () -> Unit = {},
     onDismissDeleteSheet: () -> Unit = {},
 ) {
-    val showCustomActions = mode is ExerciseCardMode.SettingsBrowse && exercise.isCustom
+    val showBrowseActions = mode is ExerciseCardMode.SettingsBrowse && !isExerciseArchived
+    val showCustomEdit = showBrowseActions && exercise.isCustom
     val inContextVariantIds = when (mode) {
         ExerciseCardMode.SettingsBrowse -> emptySet()
         is ExerciseCardMode.DayPick -> mode.inDayVariantIds
@@ -233,20 +248,22 @@ internal fun ExerciseCardContent(
             PageHeader(
                 title = "Упражнение",
                 onBack = onBack,
-                actions = if (showCustomActions) {
+                actions = if (showBrowseActions) {
                     {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { onEdit?.invoke() },
-                                modifier = Modifier
-                                    .semantics { contentDescription = "Редактировать" }
-                                    .testTag("exercise-card-edit"),
-                            ) {
-                                CatalogIcon(
-                                    glyph = CatalogGlyph.Edit,
-                                    size = 20.dp,
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                )
+                            if (showCustomEdit) {
+                                IconButton(
+                                    onClick = { onEdit?.invoke() },
+                                    modifier = Modifier
+                                        .semantics { contentDescription = "Редактировать" }
+                                        .testTag("exercise-card-edit"),
+                                ) {
+                                    CatalogIcon(
+                                        glyph = CatalogGlyph.Edit,
+                                        size = 20.dp,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
                             }
                             Box {
                                 IconButton(
@@ -264,17 +281,27 @@ internal fun ExerciseCardContent(
                                 FittyAnchoredMenu(
                                     expanded = menuExpanded,
                                     onDismissRequest = { menuExpanded = false },
-                                    actions = listOf(
-                                        AnchoredMenuAction(
-                                            label = "Редактировать",
-                                            onClick = { onEdit?.invoke() },
-                                        ),
-                                        AnchoredMenuAction(
-                                            label = "Удалить",
-                                            destructive = true,
-                                            onClick = onRequestDelete,
-                                        ),
-                                    ),
+                                    actions = if (exercise.isCustom) {
+                                        listOf(
+                                            AnchoredMenuAction(
+                                                label = "Редактировать",
+                                                onClick = { onEdit?.invoke() },
+                                            ),
+                                            AnchoredMenuAction(
+                                                label = "Удалить",
+                                                destructive = true,
+                                                onClick = onRequestDelete,
+                                            ),
+                                        )
+                                    } else {
+                                        listOf(
+                                            AnchoredMenuAction(
+                                                label = "В архив",
+                                                destructive = true,
+                                                onClick = onRequestDelete,
+                                            ),
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -304,6 +331,13 @@ internal fun ExerciseCardContent(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (isExerciseArchived) {
+                        CardQuietBadge(
+                            text = "В архиве",
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (contextBadgeLabel != null) {
                         CardQuietBadge(
                             text = contextBadgeLabel,
@@ -326,6 +360,18 @@ internal fun ExerciseCardContent(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
+            }
+
+            if (isExerciseArchived && mode is ExerciseCardMode.SettingsBrowse) {
+                Button(
+                    onClick = onRestoreExercise,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("exercise-card-restore"),
+                ) {
+                    Text("Восстановить упражнение")
+                }
             }
 
             val canCreateVariant = mode is ExerciseCardMode.SettingsBrowse ||
@@ -352,6 +398,34 @@ internal fun ExerciseCardContent(
                     onResetProperty = { property -> onResetBuiltInProperty(selectedVariantId, property) },
                     onResetAll = onResetAllBuiltInOverrides,
                 )
+                val selectedVariant = variants.find { it.variantId == selectedVariantId }
+                if (mode is ExerciseCardMode.SettingsBrowse &&
+                    !isExerciseArchived &&
+                    selectedVariant != null &&
+                    !selectedVariant.isBaseVariant
+                ) {
+                    if (selectedVariant.isArchived) {
+                        Button(
+                            onClick = { onRestoreVariant(selectedVariant.variantId) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .testTag("exercise-variant-restore"),
+                        ) {
+                            Text("Восстановить вариант")
+                        }
+                    } else {
+                        Button(
+                            onClick = { onRequestRemoveVariant(selectedVariant.variantId) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .testTag("exercise-variant-remove"),
+                        ) {
+                            Text(if (selectedVariant.isBuiltInVariant) "Вариант в архив" else "Удалить или архивировать вариант")
+                        }
+                    }
+                }
             }
 
             ExercisePassportCard(exercise = exercise)
@@ -441,12 +515,14 @@ internal fun ExerciseCardContent(
 
     when (deleteSheet) {
         is ExerciseDeleteSheet.Blocked -> BlockedDeleteSheet(
-            exerciseName = exercise.name,
+            exerciseName = deleteSheet.variantName?.let { "${exercise.name} — $it" } ?: exercise.name,
             usages = deleteSheet.usages,
             onDismiss = onDismissDeleteSheet,
         )
         is ExerciseDeleteSheet.Confirm -> ConfirmDeleteSheet(
             exercise = exercise,
+            action = deleteSheet.action,
+            variantName = deleteSheet.variantName,
             deleting = deleteSheet.deleting,
             failed = deleteSheet.failed,
             onConfirm = onConfirmDelete,
@@ -881,18 +957,44 @@ private fun BlockedDeleteSheet(
 @Composable
 private fun ConfirmDeleteSheet(
     exercise: CatalogExercise,
+    action: ExerciseRemovalAction,
+    variantName: String?,
     deleting: Boolean,
     failed: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isArchive = action == ExerciseRemovalAction.ARCHIVE
+    val isVariant = variantName != null
+    val title = when {
+        isArchive && isVariant -> "Архивировать вариант?"
+        isArchive -> "Архивировать упражнение?"
+        isVariant -> "Удалить вариант?"
+        else -> "Удалить упражнение?"
+    }
+    val confirmLabel = when {
+        isArchive -> "В архив"
+        isVariant -> "Удалить вариант"
+        else -> "Удалить упражнение"
+    }
+    val bodyText = when {
+        isArchive && isVariant -> "Вариант скроется из активного каталога и выбора, но останется доступен в архиве для восстановления."
+        isArchive -> "Упражнение скроется из активного каталога и выбора, но останется доступно в архиве для восстановления. Записи в истории сохранятся."
+        isVariant -> "Вариант исчезнет из каталога навсегда без отмены."
+        else -> "Упражнение исчезнет из каталога навсегда без отмены. Записи в истории тренировок сохранятся."
+    }
+    val errorText = when {
+        isArchive -> "Не удалось отправить в архив. Попробуйте ещё раз."
+        isVariant -> "Не удалось удалить вариант. Попробуйте ещё раз."
+        else -> "Не удалось удалить упражнение. Попробуйте ещё раз."
+    }
     FittyConfirmationSheet(
-        title = "Удалить упражнение?",
-        confirmLabel = "Удалить упражнение",
+        title = title,
+        confirmLabel = confirmLabel,
         dismissLabel = "Отмена",
         onConfirm = onConfirm,
         onDismiss = onDismiss,
-        destructive = true,
+        destructive = !isArchive,
         busy = deleting,
     ) {
         Surface(
@@ -907,7 +1009,7 @@ private fun ConfirmDeleteSheet(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 FullWrapText(
-                    text = exercise.name,
+                    text = if (variantName != null) "${exercise.name} — $variantName" else exercise.name,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -923,13 +1025,13 @@ private fun ConfirmDeleteSheet(
             }
         }
         Text(
-            text = "Упражнение исчезнет из каталога навсегда без отмены. Записи в истории тренировок сохранятся.",
+            text = bodyText,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (failed) {
             Text(
-                text = "Не удалось удалить упражнение. Попробуйте ещё раз.",
+                text = errorText,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )

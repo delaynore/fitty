@@ -52,6 +52,7 @@ internal data class CustomExerciseEntity(
     val technique: String?,
     val baseVariantId: String,
     val baseVariantIsPerSideSet: Boolean,
+    val isArchived: Boolean = false,
 )
 
 @Entity(
@@ -79,6 +80,7 @@ internal data class CustomExerciseVariantEntity(
     val difficulty: TechniqueDifficulty?,
     val techniqueState: OverrideState,
     val technique: String?,
+    val isArchived: Boolean = false,
 )
 
 @Entity(tableName = "built_in_exercise_overrides")
@@ -96,6 +98,7 @@ internal data class BuiltInExerciseOverrideEntity(
     val difficulty: TechniqueDifficulty?,
     val techniqueState: PersonalOverrideState,
     val technique: String?,
+    val isArchived: Boolean = false,
 )
 
 @Entity(
@@ -117,6 +120,7 @@ internal data class BuiltInVariantOverrideEntity(
     val difficulty: TechniqueDifficulty?,
     val techniqueState: VariantPersonalOverrideState,
     val technique: String?,
+    val isArchived: Boolean = false,
 )
 
 internal data class StoredCustomExercise(
@@ -216,6 +220,9 @@ internal interface CustomExerciseDao {
 
     @Query("SELECT * FROM built_in_variant_overrides WHERE exerciseId = :exerciseId")
     suspend fun builtInVariantOverridesForExercise(exerciseId: String): List<BuiltInVariantOverrideEntity>
+
+    @Query("SELECT * FROM built_in_variant_overrides WHERE variantId = :variantId")
+    suspend fun findBuiltInVariantOverride(variantId: String): BuiltInVariantOverrideEntity?
 
     @Upsert
     suspend fun upsertBuiltInVariantOverride(entity: BuiltInVariantOverrideEntity)

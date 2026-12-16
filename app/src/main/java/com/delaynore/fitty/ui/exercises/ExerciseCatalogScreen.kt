@@ -75,6 +75,9 @@ import com.delaynore.fitty.domain.resolveQuickSelect
 import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.FittySheetContent
+import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -116,6 +119,7 @@ internal fun ExerciseCatalogScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showFilters by rememberSaveable { mutableStateOf(false) }
+    var showArchive by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
     val openExerciseWithVariants: (String, List<String>) -> Unit = { exerciseId, variantIds ->
@@ -180,7 +184,28 @@ internal fun ExerciseCatalogScreen(
             }
         },
         onRevertOriginal = onRevertOriginal,
+        onOpenArchive = if (mode is ExerciseCatalogMode.SettingsBrowse && state.archivedCount > 0) {
+            {
+                focusManager.clearFocus()
+                showArchive = true
+            }
+        } else {
+            null
+        },
     )
+
+    if (showArchive && mode is ExerciseCatalogMode.SettingsBrowse) {
+        CatalogArchiveSheet(
+            archivedExercises = state.archivedExercises,
+            onOpenExercise = { exerciseId ->
+                showArchive = false
+                onOpenExercise(exerciseId)
+            },
+            onRestoreExercise = viewModel::restoreExercise,
+            onRestoreVariant = viewModel::restoreVariant,
+            onDismiss = { showArchive = false },
+        )
+    }
 
     if (showFilters) {
         val baseExercises = filterBaseExercisesForMode(state.exercises.orEmpty(), mode)
@@ -234,6 +259,7 @@ internal fun ExerciseCatalogContent(
     onSelectExercise: ((CatalogExercise) -> Unit)?,
     onCreateExercise: ((String) -> Unit)?,
     onRevertOriginal: (() -> Unit)? = null,
+    onOpenArchive: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
 ) {
     val baseExercises = state.exercises?.let { filterBaseExercisesForMode(it, mode) }
@@ -297,7 +323,22 @@ internal fun ExerciseCatalogContent(
                 .padding(top = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            PageHeader(title = title, onBack = onBack, subtitle = subtitle)
+            PageHeader(
+                title = title,
+                onBack = onBack,
+                subtitle = subtitle,
+                actions = onOpenArchive?.let { openArchive ->
+                    {
+                        OutlinedButton(
+                            onClick = openArchive,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("catalog-archive-button"),
+                        ) {
+                            Text("Архив (${state.archivedCount})")
+                        }
+                    }
+                },
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1093,3 +1134,118 @@ private fun compactEquipmentText(equipment: Set<Equipment>): String? {
 
 private fun abbreviateQuery(query: String, maxChars: Int = 24): String =
     if (query.graphemeCount() > maxChars) "${query.capGraphemes(maxChars).trimEnd()}…" else query
+
+@Composable
+private fun CatalogArchiveSheet(
+    archivedExercises: List<Exercise>,
+    onOpenExercise: (String) -> Unit,
+    onRestoreExercise: (String) -> Unit,
+    onRestoreVariant: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    FittyModalSheet(onDismissRequest = onDismiss) {
+        FittySheetContent(
+            title = "Архив",
+        ) {
+            Text(
+                text = "Заархивированные упражнения и варианты скрыты из каталога и выбора.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (archivedExercises.isEmpty()) {
+                Text(
+                    text = "Архив пуст.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        var rowIndex = 0
+                        for (exercise in archivedExercises) {
+                            if (exercise.isArchived) {
+                                if (rowIndex++ > 0) {
+                                    HorizontalDivider(color = FittyTheme.colors.surfaceDivider)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenExercise(exercise.id) }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        FullWrapText(
+                                            text = exercise.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = "Упражнение",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onRestoreExercise(exercise.id) },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.testTag("archive-restore-exercise-${exercise.id}"),
+                                    ) {
+                                        Text("Восстановить")
+                                    }
+                                }
+                            } else {
+                                for (variant in exercise.archivedNamedVariants) {
+                                    if (rowIndex++ > 0) {
+                                        HorizontalDivider(color = FittyTheme.colors.surfaceDivider)
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onOpenExercise(exercise.id) }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            FullWrapText(
+                                                text = "${exercise.name} — ${variant.name}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = "Вариант",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onRestoreVariant(exercise.id, variant.id) },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier.testTag("archive-restore-variant-${variant.id}"),
+                                        ) {
+                                            Text("Восстановить")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Закрыть")
+            }
+        }
+    }
+}
