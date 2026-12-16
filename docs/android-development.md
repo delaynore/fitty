@@ -14,7 +14,7 @@ Install JDK 21 and the Android SDK as described below. The Gradle wrapper can la
 
 Put Node.js 22 or later on `PATH` so Gradle can generate the bundled [legal documents](legal-documents.md).
 
-When working in a separate Git worktree on Windows, create it under a short path with `git -c core.longpaths=true worktree add <short-path> ...` (deep paths under `%APPDATA%` hit Windows path limits on nested skill reference files) and copy `local.properties` from the main checkout if the worktree lacks it. Before removing the worktree, check `git status --short` there and preserve any uncommitted work. Run `.\gradlew.bat :app:clean` from that worktree's root to clear long paths under `app/build`, then run `git worktree remove <path>` from the main checkout (if Windows still fails to delete leftover long-path directories, run `cmd /c "rmdir /s /q \\?\<path>"`).
+When working in a separate Git worktree on Windows, create it under a short path with `.\scripts\new-worktree.ps1 -Path <short-path> -Branch <branch> -BaseRef <base>` (it applies `core.longpaths=true` and copies `local.properties` automatically; deep paths under `%APPDATA%` hit Windows path limits on nested skill reference files). Before removing the worktree, check `git status --short` there and preserve any uncommitted work. Run `.\gradlew.bat :app:clean` from that worktree's root to clear long paths under `app/build`, then run `git worktree remove <path>` from the main checkout (if Windows still fails to delete leftover long-path directories, run `cmd /c "rmdir /s /q \\?\<path>"`).
 
 From the repository root, run one JVM class while you work. This example reruns the Robolectric cursor test on API 36. A targeted run should take at most 15 seconds once Gradle is warm.
 
@@ -34,9 +34,10 @@ Start a dedicated Android emulator with animations disabled. CI uses AOSP ATD AP
 ```powershell
 & "$env:ANDROID_HOME/platform-tools/adb.exe" devices
 .\scripts\test-android.ps1 -Serial emulator-5556 -Smoke
+.\scripts\test-android.ps1 -Serial emulator-5556 -Migration
 ```
 
-The script prints the test log path under `build/reports/android-device/`. On an instrumentation failure, it also records the emulator's focused window and app in that log. The script selects methods marked with `@SmokeTest` when you pass `-Smoke`. Omit the switch to run the full instrumented suite while investigating a failure.
+The script resolves the Android SDK from `ANDROID_HOME` or `local.properties`, and prints the test log path under `build/reports/android-device/`. On an instrumentation failure, it also records the emulator's focused window and app in that log. Pass `-Smoke` for `@SmokeTest`, `-Migration` for `@MigrationTest`, or omit both to run the full instrumented suite while investigating a failure.
 
 The [Android checks workflow](../.github/workflows/android.yml) runs JVM tests, the debug build, the unsigned release build, Android lint, and the isolated Room migration tests on non-draft pull requests that change Android code, build files, or CI workflows. Draft pull requests skip all jobs and trigger automatically when marked ready for review; docs-only pull requests skip the Android jobs while keeping the required status checks clear. The four fast checks run in parallel and should finish within two minutes of workflow creation with warm caches. The migration job uses its own AOSP ATD emulator and does not add migration coverage to Smoke.
 

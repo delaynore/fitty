@@ -4,15 +4,33 @@ param(
     [ValidatePattern('^emulator-[0-9]{4,5}$')]
     [string]$Serial,
 
-    [switch]$Smoke
+    [switch]$Smoke,
+
+    [switch]$Migration
 )
 
 $ErrorActionPreference = 'Stop'
 
-if (-not $env:ANDROID_HOME) {
-    throw 'Set ANDROID_HOME to the Android SDK directory.'
+if ($Smoke -and $Migration) {
+    throw 'Pass either -Smoke or -Migration, not both.'
 }
-$adb = Join-Path $env:ANDROID_HOME 'platform-tools/adb.exe'
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$sdkDir = $env:ANDROID_HOME
+if (-not $sdkDir) {
+    $localProperties = Join-Path $repoRoot 'local.properties'
+    if (Test-Path -LiteralPath $localProperties -PathType Leaf) {
+        $sdkLine = Get-Content -LiteralPath $localProperties | Where-Object { $_ -match '^\s*sdk\.dir\s*=' } | Select-Object -First 1
+        if ($sdkLine) {
+            $rawDir = ($sdkLine -replace '^\s*sdk\.dir\s*=\s*', '').Trim()
+            $sdkDir = $rawDir -replace '\\\\', '\' -replace '\\:', ':'
+        }
+    }
+}
+if (-not $sdkDir) {
+    throw 'Set ANDROID_HOME or sdk.dir in local.properties to the Android SDK directory.'
+}
+$adb = Join-Path $sdkDir 'platform-tools/adb.exe'
 if (-not (Test-Path -LiteralPath $adb -PathType Leaf)) {
     throw "Android Debug Bridge not found at $adb."
 }
@@ -55,6 +73,8 @@ try {
     $testFilter = @()
     if ($Smoke) {
         $testFilter = @('-e', 'annotation', 'com.delaynore.fitty.SmokeTest')
+    } elseif ($Migration) {
+        $testFilter = @('-e', 'annotation', 'com.delaynore.fitty.MigrationTest')
     }
 
     $passed = $false

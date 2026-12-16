@@ -146,9 +146,86 @@ class ArchitectureBoundaryTest {
         )
     }
 
-    private fun sourceRoot(): File =
-        listOf(File("src/main/java/com/delaynore/fitty"), File("app/src/main/java/com/delaynore/fitty"))
-            .first(File::isDirectory)
+    @Test
+    fun allRoomMigrationTestsAreAnnotatedWithMigrationTestAndHaveSchemaSnapshots() {
+        val migrationTestFile = androidTestRoot().resolve("data/local/FittyDatabaseMigrationTest.kt")
+        assertTrue("Missing FittyDatabaseMigrationTest.kt", migrationTestFile.isFile)
+        val lines = migrationTestFile.readLines()
+        val missingMigrationAnnotation = mutableListOf<String>()
+        var sawTestAnnotation = false
+        var sawMigrationAnnotation = false
+        lines.forEachIndexed { index, rawLine ->
+            val trimmed = rawLine.trim()
+            when {
+                trimmed == "@Test" -> sawTestAnnotation = true
+                trimmed == "@MigrationTest" -> sawMigrationAnnotation = true
+                trimmed.startsWith("@") || trimmed.isEmpty() -> Unit
+                trimmed.contains("fun ") -> {
+                    if (sawTestAnnotation && !sawMigrationAnnotation) {
+                        missingMigrationAnnotation += "${migrationTestFile.name}:${index + 1}: $trimmed"
+                    }
+                    sawTestAnnotation = false
+                    sawMigrationAnnotation = false
+                }
+                else -> {
+                    sawTestAnnotation = false
+                    sawMigrationAnnotation = false
+                }
+            }
+        }
+        assertTrue(
+            "Every @Test in FittyDatabaseMigrationTest must also declare @MigrationTest:\n${missingMigrationAnnotation.joinToString("\n")}",
+            missingMigrationAnnotation.isEmpty(),
+        )
+
+        val dbSource = sourceRoot().resolve("data/local/FittyDatabase.kt").readText()
+        val versionMatch = Regex("""const\s+val\s+VERSION\s*=\s*(\d+)""").find(dbSource)
+        val currentVersion = requireNotNull(versionMatch?.groupValues?.get(1)?.toInt()) {
+            "Could not parse FittyDatabase.VERSION"
+        }
+        val schemasDir = appRoot().resolve("schemas/com.delaynore.fitty.data.local.FittyDatabase")
+        val missingSchemas = (1..currentVersion)
+            .filterNot { version -> schemasDir.resolve("$version.json").isFile }
+        assertTrue(
+            "Missing exported Room schema JSON files for versions: $missingSchemas in ${schemasDir.path}",
+            missingSchemas.isEmpty(),
+        )
+    }
+
+    @Test
+    fun mainActivityComposeTestsUseFittyDatabaseRuleBeforeComposeRule() {
+        val violations = unitTestRoot().walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filter { it.name != "ArchitectureBoundaryTest.kt" }
+            .mapNotNull { file ->
+                val text = file.readText()
+                if (!text.contains("createAndroidComposeRule<MainActivity>()")) return@mapNotNull null
+                val hasOrderedDbRule = Regex("""@get:Rule\s*\(\s*order\s*=\s*0\s*\)\s+val\s+\w+\s*=\s*FittyDatabaseRule\s*\(\s*\)""")
+                    .containsMatchIn(text)
+                val closesDbInAfter = Regex("""@After[\s\S]*?(deleteDatabase|closeDatabase)\s*\(""")
+                    .containsMatchIn(text)
+                when {
+                    !hasOrderedDbRule -> "${file.name}: must declare @get:Rule(order = 0) val ... = FittyDatabaseRule() before createAndroidComposeRule<MainActivity>()"
+                    closesDbInAfter -> "${file.name}: must not call deleteDatabase()/closeDatabase() in @After (use FittyDatabaseRule with order = 0)"
+                    else -> null
+                }
+            }
+            .toList()
+        assertTrue(
+            "MainActivity Compose tests must tear down Room via FittyDatabaseRule(order = 0):\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    private fun appRoot(): File =
+        listOf(File("."), File("app"))
+            .first { it.resolve("src/main/java/com/delaynore/fitty").isDirectory }
+
+    private fun sourceRoot(): File = appRoot().resolve("src/main/java/com/delaynore/fitty")
+
+    private fun unitTestRoot(): File = appRoot().resolve("src/test/java/com/delaynore/fitty")
+
+    private fun androidTestRoot(): File = appRoot().resolve("src/androidTest/java/com/delaynore/fitty")
 
     private fun findViolations(root: File, forbiddenPrefixes: List<String>): List<String> =
         root.walkTopDown()
