@@ -6,6 +6,7 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.ExerciseUsage
 import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
 import kotlinx.coroutines.Dispatchers
+import com.delaynore.fitty.domain.ExerciseRemovalAction
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -69,7 +70,7 @@ class ExerciseCardViewModelTest {
         repo.usageByExerciseId[custom.id] = ExerciseUsage(
             programDays = emptyList(),
             usedInActiveWorkout = true,
-            usedInHistory = true,
+            usedInHistory = false,
         )
 
         val viewModel = ExerciseCardViewModel(custom.id, repo)
@@ -96,7 +97,7 @@ class ExerciseCardViewModelTest {
     }
 
     @Test
-    fun builtInExerciseIgnoresDeleteRequests() = runTest(mainDispatcher) {
+    fun builtInExerciseOffersArchiveInsteadOfPermanentDelete() = runTest(mainDispatcher) {
         val repo = FakeExerciseCatalogRepository()
         val builtIn = CatalogExercise("bench-press", "Жим штанги лёжа", ExerciseType.WEIGHT_AND_REPS)
         repo.allExercises.value = listOf(builtIn)
@@ -110,7 +111,10 @@ class ExerciseCardViewModelTest {
         viewModel.requestDelete()
         advanceUntilIdle()
 
-        assertNull(viewModel.uiState.value.deleteSheet)
+        assertEquals(
+            ExerciseDeleteSheet.Confirm(action = ExerciseRemovalAction.ARCHIVE),
+            viewModel.uiState.value.deleteSheet,
+        )
         assertTrue(repo.allExercises.value.any { it.id == builtIn.id })
         collector.cancel()
     }

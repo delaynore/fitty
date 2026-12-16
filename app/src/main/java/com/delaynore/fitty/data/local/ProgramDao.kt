@@ -210,4 +210,20 @@ internal interface ProgramDao {
         """,
     )
     suspend fun exerciseProgramUsages(exerciseId: String): List<StoredExerciseProgramUsage>
+
+    @Query(
+        """
+        SELECT DISTINCT
+            training_programs.id AS programId,
+            training_programs.name AS programName,
+            training_days.id AS dayId,
+            training_days.name AS dayName
+        FROM training_exercises
+        JOIN training_days ON training_days.id = training_exercises.dayId
+        JOIN training_programs ON training_programs.id = training_days.programId
+        WHERE training_exercises.catalogVariantId = :variantId
+        ORDER BY training_programs.id, training_days.position, training_days.id
+        """,
+    )
+    suspend fun variantProgramUsages(variantId: String): List<StoredExerciseProgramUsage>
 }

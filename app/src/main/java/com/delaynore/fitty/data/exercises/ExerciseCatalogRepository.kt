@@ -34,7 +34,30 @@ internal data class ExerciseUsage(
 internal sealed interface DeleteCustomExerciseResult {
     data object Deleted : DeleteCustomExerciseResult
     data class BlockedByPrograms(val usages: List<ExerciseProgramUsage>) : DeleteCustomExerciseResult
+    data object BlockedByHistory : DeleteCustomExerciseResult
     data object NotFound : DeleteCustomExerciseResult
+}
+
+internal sealed interface ArchiveExerciseResult {
+    data object Archived : ArchiveExerciseResult
+    data class BlockedByPrograms(val usages: List<ExerciseProgramUsage>) : ArchiveExerciseResult
+    data object NotFound : ArchiveExerciseResult
+}
+
+internal sealed interface RestoreExerciseResult {
+    data object Restored : RestoreExerciseResult
+    data object NotFound : RestoreExerciseResult
+}
+
+internal sealed interface ArchiveVariantResult {
+    data class Archived(val exercise: Exercise) : ArchiveVariantResult
+    data class BlockedByPrograms(val usages: List<ExerciseProgramUsage>) : ArchiveVariantResult
+    data object NotFound : ArchiveVariantResult
+}
+
+internal sealed interface RestoreVariantResult {
+    data class Restored(val exercise: Exercise) : RestoreVariantResult
+    data object NotFound : RestoreVariantResult
 }
 
 internal sealed interface UpdateCustomExerciseResult {
@@ -75,6 +98,8 @@ internal sealed interface SaveCustomVariantResult {
 
 internal sealed interface DeleteCustomVariantResult {
     data class Deleted(val exercise: Exercise) : DeleteCustomVariantResult
+    data class BlockedByPrograms(val usages: List<ExerciseProgramUsage>) : DeleteCustomVariantResult
+    data object BlockedByHistory : DeleteCustomVariantResult
     data object NotFound : DeleteCustomVariantResult
 }
 
@@ -86,6 +111,7 @@ internal sealed interface BuiltInOverrideResult {
 internal interface ExerciseCatalogRepository {
     val allExercises: Flow<List<CatalogExercise>>
     val exercises: Flow<List<Exercise>>
+    val archivedExercises: Flow<List<Exercise>>
     fun observeExercise(exerciseId: String): Flow<Exercise?>
     suspend fun findExercise(exerciseId: String): Exercise?
     suspend fun create(
@@ -121,5 +147,10 @@ internal interface ExerciseCatalogRepository {
     suspend fun resetBuiltInVariantOverrides(exerciseId: String, variantId: String): BuiltInOverrideResult
     suspend fun resetAllBuiltInOverrides(exerciseId: String): BuiltInOverrideResult
     suspend fun usage(exerciseId: String): ExerciseUsage
+    suspend fun variantUsage(exerciseId: String, variantId: String): ExerciseUsage
     suspend fun deleteCustom(exerciseId: String): DeleteCustomExerciseResult
+    suspend fun archiveExercise(exerciseId: String): ArchiveExerciseResult
+    suspend fun restoreExercise(exerciseId: String): RestoreExerciseResult
+    suspend fun archiveVariant(exerciseId: String, variantId: String): ArchiveVariantResult
+    suspend fun restoreVariant(exerciseId: String, variantId: String): RestoreVariantResult
 }

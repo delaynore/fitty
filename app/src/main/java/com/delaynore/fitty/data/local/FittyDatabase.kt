@@ -46,7 +46,7 @@ internal abstract class FittyDatabase : RoomDatabase() {
     abstract fun trainingWeeks(): TrainingWeekDao
 
     companion object {
-        const val VERSION = 14
+        const val VERSION = 15
 
         // One-time reset from pre-exercise-model versions per decision #262; versions 13+ must migrate explicitly.
         private val PRE_MODEL_RESET_VERSIONS = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
@@ -89,10 +89,19 @@ internal abstract class FittyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE custom_exercises ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE custom_exercise_variants ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE built_in_exercise_overrides ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE built_in_variant_overrides ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun configureBuilder(builder: Builder<FittyDatabase>): Builder<FittyDatabase> =
             builder
                 .fallbackToDestructiveMigrationFrom(dropAllTables = true, *PRE_MODEL_RESET_VERSIONS)
-                .addMigrations(MIGRATION_13_14)
+                .addMigrations(MIGRATION_13_14, MIGRATION_14_15)
     }
 }
 

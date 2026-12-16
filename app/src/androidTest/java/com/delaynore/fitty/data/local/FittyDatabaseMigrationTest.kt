@@ -299,6 +299,49 @@ class FittyDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrate14To15AddsArchiveFlagsDefaultingToFalse() = runBlocking {
+        helper.createDatabase(databaseName, 14).apply {
+            execSQL(
+                """
+                INSERT INTO custom_exercises (
+                    id, name, type, primaryEquipment, weightRecordingMethod, primaryMovement,
+                    primaryMuscles, assistingMuscles, chestAccents, additionalMovements,
+                    additionalEquipment, difficulty, technique, baseVariantId, baseVariantIsPerSideSet
+                ) VALUES (
+                    'custom:my-press', 'My Press', 'WEIGHT_AND_REPS', 'UNSPECIFIED', 'TOTAL', NULL,
+                    '', '', '', '', '', NULL, NULL, 'custom:my-press:base', 0
+                )
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO custom_exercise_variants (
+                    id, exerciseId, position, name, isPerSideSet,
+                    musclesState, primaryMuscles, assistingMuscles, chestAccents,
+                    additionalMovementsState, additionalMovements,
+                    additionalEquipmentState, additionalEquipment,
+                    difficultyState, difficulty, techniqueState, technique
+                ) VALUES (
+                    'custom:my-press:v1', 'custom:my-press', 0, 'Pause', 0,
+                    'INHERITED', NULL, NULL, NULL,
+                    'INHERITED', NULL, 'INHERITED', NULL,
+                    'INHERITED', NULL, 'INHERITED', NULL
+                )
+                """.trimIndent(),
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(databaseName, 15, true, FittyDatabase.MIGRATION_14_15).close()
+
+        withOpenDatabase { database ->
+            val stored = requireNotNull(database.customExercises().findCustomExercise("custom:my-press"))
+            assertEquals(false, stored.exercise.isArchived)
+            assertEquals(false, stored.namedVariants.single().isArchived)
+        }
+    }
+
     private val migrations: Array<Migration>
         get() = (
             FittyDatabase_Impl().createAutoMigrations(
@@ -307,7 +350,7 @@ class FittyDatabaseMigrationTest {
                     PreserveWorkoutReplacementLocks::class to PreserveWorkoutReplacementLocks(),
                     SetDefaultProgressionByExerciseType::class to SetDefaultProgressionByExerciseType(),
                 ),
-            ) + FittyDatabase.MIGRATION_13_14
+            ) + FittyDatabase.MIGRATION_13_14 + FittyDatabase.MIGRATION_14_15
             ).toTypedArray()
 
     private fun openDatabase(): FittyDatabase = FittyDatabase.configureBuilder(

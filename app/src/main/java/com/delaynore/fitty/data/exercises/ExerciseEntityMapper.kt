@@ -50,6 +50,7 @@ internal fun Exercise.Custom.toEntity(): CustomExerciseEntity = CustomExerciseEn
     technique = properties.technique,
     baseVariantId = baseVariant.id,
     baseVariantIsPerSideSet = baseVariant.isPerSideSet,
+    isArchived = isArchived,
 )
 
 internal fun StoredCustomExercise.toDomain(): Exercise.Custom = Exercise.Custom(
@@ -76,6 +77,7 @@ internal fun StoredCustomExercise.toDomain(): Exercise.Custom = Exercise.Custom(
         isPerSideSet = exercise.baseVariantIsPerSideSet,
     ),
     namedVariants = orderedVariants().map(CustomExerciseVariantEntity::toDomain),
+    isArchived = exercise.isArchived,
 )
 
 internal fun ExerciseVariant.Named.Custom.toEntity(
@@ -106,6 +108,7 @@ internal fun ExerciseVariant.Named.Custom.toEntity(
         difficulty = difficulty.second,
         techniqueState = technique.first,
         technique = technique.second,
+        isArchived = isArchived,
     )
 }
 
@@ -122,9 +125,13 @@ internal fun CustomExerciseVariantEntity.toDomain(): ExerciseVariant.Named.Custo
         difficulty = difficultyState.decodeOverride(difficulty) { it },
         technique = techniqueState.decodeOverride(technique) { it },
     ),
+    isArchived = isArchived,
 )
 
-internal fun ExercisePersonalOverrides.toEntity(exerciseId: String): BuiltInExerciseOverrideEntity {
+internal fun ExercisePersonalOverrides.toEntity(
+    exerciseId: String,
+    isArchived: Boolean = false,
+): BuiltInExerciseOverrideEntity {
     val musclesParts = when (muscles) {
         PersonalPropertyOverride.None -> EncodedMuscles(PersonalOverrideState.NONE)
         PersonalPropertyOverride.Cleared -> EncodedMuscles(PersonalOverrideState.CLEARED)
@@ -149,6 +156,7 @@ internal fun ExercisePersonalOverrides.toEntity(exerciseId: String): BuiltInExer
         difficulty = difficultyParts.second,
         techniqueState = techniqueParts.first,
         technique = techniqueParts.second,
+        isArchived = isArchived,
     )
 }
 
@@ -175,6 +183,7 @@ internal fun BuiltInExerciseOverrideEntity.toDomain(): ExercisePersonalOverrides
 internal fun VariantPersonalOverrides.toEntity(
     exerciseId: String,
     variantId: String,
+    isArchived: Boolean = false,
 ): BuiltInVariantOverrideEntity {
     val musclesParts = when (muscles) {
         null -> EncodedMuscles(VariantPersonalOverrideState.NONE)
@@ -202,6 +211,7 @@ internal fun VariantPersonalOverrides.toEntity(
         difficulty = difficultyParts.second,
         techniqueState = techniqueParts.first,
         technique = techniqueParts.second,
+        isArchived = isArchived,
     )
 }
 
