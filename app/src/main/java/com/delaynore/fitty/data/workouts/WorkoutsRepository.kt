@@ -6,6 +6,7 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.VariantReferenceHint
 import com.delaynore.fitty.domain.WeekVariant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -89,6 +90,7 @@ internal interface WorkoutsRepository {
     suspend fun hasInProgressWorkout(): Boolean
     fun observeWorkout(id: Long): Flow<WorkoutSession?>
     suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> = emptyMap()
+    suspend fun variantReferenceHints(sessionId: Long): Map<Long, VariantReferenceHint> = emptyMap()
     suspend fun exercisesWithNormalHistory(sessionId: Long): Set<Long> = emptySet()
     suspend fun recentComparableNormalWorkouts(sessionId: Long, limit: Int = 2): List<WorkoutSession> = emptyList()
     suspend fun progressionPrompts(sessionId: Long): Map<Long, ProgressionPrompt> = emptyMap()
