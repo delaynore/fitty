@@ -285,8 +285,12 @@ class RoomExerciseCatalogRepositoryTest {
                             ),
                         )
 
-                        val deleted = catalog.deleteCustom(custom.id)
-                        assertEquals(DeleteCustomExerciseResult.Deleted, deleted)
+                        val blockedByHistory = catalog.deleteCustom(custom.id)
+                        assertEquals(DeleteCustomExerciseResult.BlockedByHistory, blockedByHistory)
+                        assertTrue(catalog.allExercises.first().any { it.id == custom.id })
+
+                        val archived = catalog.archiveExercise(custom.id)
+                        assertEquals(ArchiveExerciseResult.Archived, archived)
                         assertFalse(catalog.allExercises.first().any { it.id == custom.id })
 
                         val storedHistory = requireNotNull(workouts.observeWorkout(historyWorkoutId).first())
@@ -297,6 +301,11 @@ class RoomExerciseCatalogRepositoryTest {
                         val storedActive = requireNotNull(workouts.observeWorkout(activeWorkoutId).first())
                         assertEquals("Своя тяга", storedActive.exercises.single().name)
                         assertEquals(custom.id, storedActive.exercises.single().catalogExerciseId)
+
+                        val unusedCustom = catalog.create("Неиспользованная тяга", ExerciseType.WEIGHT_AND_REPS)
+                        val deleted = catalog.deleteCustom(unusedCustom.id)
+                        assertEquals(DeleteCustomExerciseResult.Deleted, deleted)
+                        assertFalse(catalog.allExercises.first().any { it.id == unusedCustom.id })
                     }
                 }
             }

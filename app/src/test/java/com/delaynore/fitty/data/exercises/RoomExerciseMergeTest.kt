@@ -153,7 +153,7 @@ class RoomExerciseMergeTest {
         assertEquals(target.name, updatedDay.exercises[0].name)
         assertEquals(target.id, updatedDay.exercises[1].catalogExerciseId)
         assertEquals(transferred.id, updatedDay.exercises[1].catalogVariantId)
-        assertEquals("${target.name} (Одной рукой)", updatedDay.exercises[1].name)
+        assertEquals("${target.name} — Одной рукой", updatedDay.exercises[1].name)
 
         // Workout history rebinds identity but preserves original snapshot name
         val historyWorkout = requireNotNull(workouts.observeWorkout(sessionId).first())

@@ -282,8 +282,8 @@ class CatalogNavigationTest {
 
         compose.onNodeWithContentDescription("Ещё").performClick()
         tap("Удалить")
-        awaitText("Удалить упражнение?")
-        tap("Удалить упражнение")
+        awaitText("Архивировать упражнение?")
+        tap("В архив")
 
         awaitText("Каталог упражнений")
         compose.onNodeWithTag("catalog-search-input").assertTextContains("тяга")
@@ -309,6 +309,7 @@ class CatalogNavigationTest {
         compose.onNodeWithTag("chip-custom-only").performClick()
         val longQuery = "Очень длинное название пользовательского упражнения для проверки переноса"
         search(longQuery)
+        compose.awaitNode(hasTestTag("empty-create-exercise"))
         compose.onNodeWithTag("empty-create-exercise").performClick()
 
         // Full query carried without silent truncation
@@ -396,8 +397,8 @@ class CatalogNavigationTest {
 
         compose.onNodeWithContentDescription("Редактировать").performClick()
         awaitText("Редактирование")
-        compose.onNodeWithTag("exercise-type-locked").assertIsDisplayed()
-        compose.onNodeWithText("Тип записи нельзя изменить", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("exercise-type-locked").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Тип записи нельзя изменить", substring = true).performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithTag("exercise-name-input").performTextReplacement("Тяга гантели в наклоне")
         tap("Сохранить изменения")
@@ -543,6 +544,7 @@ class CatalogNavigationTest {
         tap("Вес и повторы")
         tap("Создать и заменить в дне")
 
+        compose.awaitNode(hasTestTag("day-name"))
         awaitText(customName)
         compose.onNodeWithTag("day-name").assertTextContains("День рук")
         compose.onNodeWithText(initial).assertDoesNotExist()

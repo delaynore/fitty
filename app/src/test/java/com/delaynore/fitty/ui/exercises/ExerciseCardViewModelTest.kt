@@ -117,8 +117,15 @@ class ExerciseCardViewModelTest {
     @Test
     fun builtInExerciseOffersArchiveInsteadOfPermanentDelete() = runTest(mainDispatcher) {
         val repo = FakeExerciseCatalogRepository()
-        val builtIn = CatalogExercise("bench-press", "Жим штанги лёжа", ExerciseType.WEIGHT_AND_REPS)
-        repo.allExercises.value = listOf(builtIn)
+        val builtIn = Exercise.BuiltIn(
+            id = "bench-press",
+            name = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            baseVariant = ExerciseVariant.Base(id = "bench-press:base", isBuiltIn = true),
+        )
+        repo.builtInDomainExercises.value = listOf(builtIn)
 
         val viewModel = ExerciseCardViewModel(builtIn.id, repo)
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -133,7 +140,7 @@ class ExerciseCardViewModelTest {
             ExerciseDeleteSheet.Confirm(action = ExerciseRemovalAction.ARCHIVE),
             viewModel.uiState.value.deleteSheet,
         )
-        assertTrue(repo.allExercises.value.any { it.id == builtIn.id })
+        assertTrue(repo.builtInDomainExercises.value.any { it.id == builtIn.id })
         collector.cancel()
     }
 

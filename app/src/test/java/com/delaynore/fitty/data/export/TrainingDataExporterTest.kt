@@ -35,8 +35,8 @@ class TrainingDataExporterTest {
     @Test fun exportsSessionsSetsAndPrograms() = runBlocking {
         val sql = db.openHelper.writableDatabase
         sql.execSQL(
-            "INSERT INTO custom_exercises (id, name, type, primaryEquipment, primaryMuscles, assistingMuscles, chestAccents, additionalMovements, additionalEquipment, baseVariantId, baseVariantIsPerSideSet) " +
-                "VALUES ('x', 'Жим', 'WEIGHT_AND_REPS', 'SPECIFIC:BARBELL', '', '', '', '', '', 'x:base', 0)",
+            "INSERT INTO custom_exercises (id, name, type, primaryEquipment, primaryMuscles, assistingMuscles, chestAccents, additionalMovements, additionalEquipment, baseVariantId, baseVariantIsPerSideSet, isArchived) " +
+                "VALUES ('x', 'Жим', 'WEIGHT_AND_REPS', 'SPECIFIC:BARBELL', '', '', '', '', '', 'x:base', 0, 0)",
         )
         sql.execSQL("INSERT INTO workout_sessions (id, programName, dayName, startedAtMillis, finishedAtMillis) VALUES (2, 'План', 'День', 10, 20)")
         sql.execSQL("INSERT INTO workout_exercises (id, sessionId, position, name) VALUES (2, 2, 0, 'Жим')")
