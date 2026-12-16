@@ -1,6 +1,6 @@
 # Settings
 
-> Part of [Android redesign](../android-redesign.md).
+> Part of [Android feature specifications](README.md).
 
 - Organize the **Settings** (`Настройки`) tab on top of baseline Board 08 (`#141914` borderless cards, `.d` uppercase section kickers, `64 dp` floating bottom nav with **Settings** active) into four thematic sections in order: **Workout** (`Тренировка`), **Exercise base** (`База упражнений`), **Data** (`Данные`), and **About** (`О приложении`).
 - In **Workout** (`Тренировка`):

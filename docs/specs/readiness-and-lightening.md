@@ -1,6 +1,6 @@
 # Readiness check-in and one-off session lightening
 
-> Part of [Android redesign](../android-redesign.md).
+> Part of [Android feature specifications](README.md).
 
 - Before tapping **Start**, Home shows an optional, non-blocking `Readiness check-in` (**Recovered** / **Feeling fatigued**). Leaving it untouched skips the prompt with zero extra taps. Choosing **Feeling fatigued** offers to lighten today's `Workout session` right away while keeping the underlying `Training program` unchanged.
 - An app-wide **Readiness check-in** toggle in Settings (on by default) hides the pre-workout prompt on Home (leaving Home clean) while keeping manual mid-workout lightening available inside the workout screen.

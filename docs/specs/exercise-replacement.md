@@ -1,6 +1,6 @@
 # Exercise replacement
 
-> Part of [Android redesign](../android-redesign.md).
+> Part of [Android feature specifications](README.md).
 
 - **Direct `Exercise catalog` flow in v2 (`#123`):** Defer curated replacement sections (`Recommended replacement` and `Same-muscle alternative`) until a future version expands the built-in exercise base. In v2, replacing an exercise—both during an `In-progress workout` and in the `Training day` editor—opens the standard `Exercise catalog` directly with search and filters. Exclude the slot's currently active exercise from the replacement list (so an exercise cannot replace itself). Keep the unified catalog selection pattern: tapping a row opens the exercise card (showing its technique and only the primary selection CTA—hiding **`Редактировать`** and **`Удалить`**, matching `#122`), while the quick-select action on the row applies the replacement immediately and collapses the stack back to the workout or day editor (`#119`). Do not hide other exercises already present in the session or day; mark them with a quiet non-blocking **`В тренировке`** / **`В дне`** cue (duplicates remain allowed per `#120`).
 - **Replacing during an `In-progress workout`:**

@@ -1,6 +1,6 @@
 # Gym workflow
 
-> Part of [Android redesign](../android-redesign.md).
+> Part of [Android feature specifications](README.md).
 
 - After the lifter finishes a training day, Home suggests the next day in program order and wraps to the first day after the last. The lifter can select another day and review its exercises before tapping Start.
 - Returning to Fitty from the background during an `In-progress workout` keeps the lifter on the same exercise with logged sets, timers, and any unconfirmed row draft in memory. Tapping a lock-screen `Rest timer` or `Exercise timer` live notification opens the workout screen directly (focusing the timed exercise for `Exercise timer`), with Home underneath on a cold start so Back returns to Home instead of exiting. A cold launch from the app icon opens Home with the `In-progress workout` Hero card; persist the active exercise index across process restarts so the Hero card shows the last viewed exercise and **Continue workout** (`Продолжить тренировку`) resumes directly on it.

@@ -1,6 +1,6 @@
 # Heavy and light weeks and progression
 
-> Part of [Android redesign](../android-redesign.md).
+> Part of [Android feature specifications](README.md).
 
 - Each `training program` has an **Alternate heavy and light weeks** toggle (off by default) and a program-level light-week rule selector with three modes: **Easier sets** (default), **Fewer sets (−1)**, and **Manual** (copies heavy targets without auto-calculation). When first enabled on an existing program, current exercise targets become the heavy-week targets, light-week targets auto-calculate immediately under **Easier sets** (for exercises with **Progression** on; unchanged when off), and Fitty proposes starting with a heavy week (changeable before starting the pass).
 - A `training week` lasts one full pass through the program's training days, independent of calendar boundaries or breaks between workouts. Days may be performed in any order or explicitly skipped for the current pass only. Once all days in the pass are completed or skipped, Fitty proposes the opposite week variant.

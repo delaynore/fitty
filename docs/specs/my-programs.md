@@ -1,6 +1,6 @@
 # My Programs
 
-> Part of [Android redesign](../android-redesign.md).
+> Part of [Android feature specifications](README.md).
 
 - Open **My Programs** (`Мои программы`) by tapping the green program card on **Home** (`Главная`) (or from the empty-Home state when `0` programs exist). Hide the bottom navigation bar (`#119`) and show `←` + `.d` **`МОИ ПРОГРАММЫ`** at the top, with a sticky lime **`+ Создать программу`** pill button pinned at the bottom.
 - Display each `Training program` as a borderless `#141914` card (`20 dp` radius; active program highlighted in `#1A2413` with a `#4A6128` border and a `На Главной` pill) divided into **three distinct, symmetrical full-height hit zones** across the card header (`48 dp` left and right strips on `390 dp`, `44 dp` on `360 dp`, each separated by a hairline vertical divider):

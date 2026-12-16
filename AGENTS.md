@@ -6,7 +6,7 @@
 ## Android
 
 - Before writing or reviewing Android code, read [coding standards](CODING_STANDARDS.md) and [architecture](docs/architecture.md).
-- For feature behavior, use the [spec index](docs/android-redesign.md) to read and update only affected flow specs.
+- For feature behavior, use the [spec index](docs/specs/README.md) to read and update only affected flow specs.
 - For tests, builds, lint, and device checks, follow [Run checks](docs/agents/run-checks.md). Report which checks passed, failed, or were skipped and why.
 - For Room schema changes, follow [Distribution and migrations](docs/architecture.md#distribution-and-migrations), extend `FittyDatabaseMigrationTest`, and [verify an APK upgrade](docs/android-development.md#install-or-update-fitty).
 

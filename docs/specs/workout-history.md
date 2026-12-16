@@ -1,6 +1,6 @@
 # Workout history
 
-> Part of [Android redesign](../android-redesign.md).
+> Part of [Android feature specifications](README.md).
 
 ## History tab
 

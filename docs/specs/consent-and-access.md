@@ -1,6 +1,6 @@
 # Consent and access
 
-> Part of [Android redesign](../android-redesign.md).
+> Part of [Android feature specifications](README.md).
 
 - Require [current consent](../../GLOSSARY.md) on first launch and before opening any Fitty feature, including read-only views, Settings, export, and data deletion. Read the current revisions and minimum required revisions of the three documents from the bundled `legal/versions.json`. Require consent again when any saved revision falls below its required revision. An editorial correction that leaves the required revision unchanged keeps existing consent valid.
 - Show links to the Russian Terms of Use, Privacy Policy, and training safety guide in the shared offline viewer. Links between bundled documents stay in the viewer. Before acceptance, allow only reading bundled documents, returning to the consent screen, and exiting. Exiting without accepting leaves access blocked on the next launch.
