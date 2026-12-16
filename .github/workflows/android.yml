@@ -154,3 +154,11 @@ jobs:
         if: failure()
         run: |
           find app/build/outputs/androidTest-results/connected -name '*.xml' -print -exec cat {} +
+      - name: Upload failed migration test results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-migration-results
+          path: |
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/

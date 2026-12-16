@@ -23,9 +23,10 @@ runs:
     - uses: gradle/actions/setup-gradle@v6
       with:
         cache-read-only: false
-    - name: Cache Robolectric Android SDK
+    - name: Restore Robolectric Android SDK cache
+      id: robolectric-cache
       if: inputs.cache-robolectric == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache/restore@v6
       with:
         path: ~/.m2/repository/org/robolectric/android-all-instrumented
         # Match the SDK used by the Robolectric tests.
@@ -33,3 +34,9 @@ runs:
     - name: Run ${{ inputs.name }}
       shell: bash
       run: bash ./gradlew --build-cache ${{ inputs.task }}
+    - name: Save Robolectric Android SDK cache
+      if: always() && inputs.cache-robolectric == 'true' && steps.robolectric-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.m2/repository/org/robolectric/android-all-instrumented
+        key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}

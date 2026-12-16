@@ -758,7 +758,12 @@ internal class ActiveWorkoutState(
         if (exercise == null || timer.position in exercise.removedPositions) {
             discardSetTimer()
         } else if (exercise.sets.any { it.position == timer.position }) {
-            if (timer.stoppedAtMillis == null) discardSetTimer() else clearSetTimer()
+            if (timer.stoppedAtMillis == null) {
+                discardSetTimer()
+            } else if (!state.value.saving) {
+                // While stopSetTimer is still saving, let it start the rest timer before clearing the exercise notification.
+                clearSetTimer()
+            }
         } else {
             scheduleFutureCue(timer)
             if (timer.stoppedAtMillis == null) {

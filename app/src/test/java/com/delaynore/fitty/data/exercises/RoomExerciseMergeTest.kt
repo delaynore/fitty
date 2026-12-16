@@ -30,7 +30,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [36])
 class RoomExerciseMergeTest {
     private lateinit var database: FittyDatabase
     private lateinit var catalog: RoomExerciseCatalogRepository
