@@ -59,25 +59,11 @@ class UpdateCardHeightTest {
 
         compose.setContent {
             FittyTheme {
-                SettingsContent(
-                    onExport = {},
-                    state = SettingsUiState(
-                        installedApp = InstalledApp(versionName = "1.1", versionCode = 11),
-                        updateCheck = current.first,
-                        updateInstall = current.second,
-                    ),
-                    scrollState = rememberScrollState(),
-                    onSelectRestSeconds = {},
-                    onStepRestSeconds = {},
-                    onToggleRestAutoStart = {},
-                    onSelectOneRmFormula = {},
-                    onSelectTimerSound = {},
-                    onToggleTimerVibration = {},
-                    onOpenTimerSignalSheet = {},
-                    onDismissTimerSignalSheet = {},
-                    onToggleReadinessCheckIn = {},
-                    onToggleLoadPrompts = {},
-                    onBrowseExercises = {},
+                AboutAppContent(
+                    installedApp = InstalledApp(versionName = "1.1", versionCode = 11),
+                    check = current.first,
+                    install = current.second,
+                    onBack = {},
                     onOpenReleaseHistory = {},
                     onOpenUpdateNotes = {},
                     onOpenLegalDocument = {},
@@ -88,6 +74,7 @@ class UpdateCardHeightTest {
                     onDismissWarning = {},
                     onCancelDownload = {},
                     onContinueInstallation = {},
+                    scrollState = rememberScrollState(),
                 )
             }
         }

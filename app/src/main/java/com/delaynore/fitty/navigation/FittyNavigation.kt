@@ -101,6 +101,8 @@ import com.delaynore.fitty.ui.settings.PostUpdateNotesEffect
 import com.delaynore.fitty.ui.settings.PostUpdateNotesViewModel
 import com.delaynore.fitty.ui.settings.ReleaseHistoryScreen
 import com.delaynore.fitty.ui.settings.ReleaseHistoryViewModel
+import com.delaynore.fitty.ui.settings.AboutAppScreen
+import com.delaynore.fitty.ui.settings.DataManagementScreen
 import com.delaynore.fitty.ui.settings.SettingsScreen
 import com.delaynore.fitty.ui.settings.SettingsViewModel
 import com.delaynore.fitty.ui.settings.UpdateInstallerEffect
@@ -139,6 +141,8 @@ private object ProgramEditorTransitionKey : NavMetadataKey<Boolean>
 ) : NavKey
 @Serializable internal data class WorkoutDetailsRoute(val workoutId: Long) : NavKey
 @Serializable internal data object BrowseCatalogRoute : NavKey
+@Serializable internal data object DataManagementRoute : NavKey
+@Serializable internal data object AboutAppRoute : NavKey
 @Serializable internal data class ReleaseHistoryRoute(val refreshOnOpen: Boolean = false) : NavKey
 @Serializable internal data class LegalDocumentRoute(val document: String, val visitId: Int = 0) : NavKey
 @Serializable internal data object AppLicensesRoute : NavKey
@@ -223,8 +227,8 @@ internal fun FittyNavigation(
             },
         )
     }
-    val settingsVisible = onRoot && selectedTab == RootTab.Settings
-    UpdateInstallerEffect(container.updates, container.updateInstaller) { settingsVisible }
+    val aboutVisible = backStack.lastOrNull() == AboutAppRoute
+    UpdateInstallerEffect(container.updates, container.updateInstaller) { aboutVisible }
     val postUpdateNotes = viewModel {
         PostUpdateNotesViewModel(container.postUpdateNotes, container.releaseHistory, currentUpdateChannel)
     }
@@ -339,28 +343,17 @@ internal fun FittyNavigation(
                                     }
                                     SettingsScreen(
                                         viewModel = settings,
-                                        exporter = container.exporter,
                                         onBrowseExercises = {
                                             if (selectedTab == tab) backStack.add(BrowseCatalogRoute)
                                         },
-                                        onOpenReleaseHistory = {
+                                        onOpenData = {
                                             if (selectedTab == tab) {
-                                                backStack.navigateSingleTop(ReleaseHistoryRoute())
+                                                backStack.navigateSingleTop(DataManagementRoute)
                                             }
                                         },
-                                        onOpenUpdateNotes = {
+                                        onOpenAbout = {
                                             if (selectedTab == tab) {
-                                                backStack.navigateSingleTop(ReleaseHistoryRoute(refreshOnOpen = true))
-                                            }
-                                        },
-                                        onOpenLegalDocument = {
-                                            if (selectedTab == tab) {
-                                                backStack.navigateSingleTop(LegalDocumentRoute(it.name))
-                                            }
-                                        },
-                                        onOpenLicenses = {
-                                            if (selectedTab == tab) {
-                                                backStack.navigateSingleTop(AppLicensesRoute)
+                                                backStack.navigateSingleTop(AboutAppRoute)
                                             }
                                         },
                                         scrollState = settingsScroll,
@@ -371,7 +364,6 @@ internal fun FittyNavigation(
                                                 backStack.navigateSingleTop(DeveloperMenuRoute)
                                             }
                                         },
-                                        onEraseLocalData = onEraseLocalData,
                                     )
                                 }
                             }
@@ -720,6 +712,31 @@ internal fun FittyNavigation(
                     val id = route.workoutId
                     val details = viewModel { WorkoutDetailsViewModel(id, container.workouts) }
                     WorkoutDetailsScreen(id, details, back)
+                }
+                entry<DataManagementRoute> {
+                    DataManagementScreen(
+                        exporter = container.exporter,
+                        onBack = back,
+                        onEraseLocalData = onEraseLocalData,
+                    )
+                }
+                entry<AboutAppRoute> {
+                    AboutAppScreen(
+                        updates = container.updates,
+                        onBack = back,
+                        onOpenReleaseHistory = {
+                            backStack.navigateSingleTop(ReleaseHistoryRoute())
+                        },
+                        onOpenUpdateNotes = {
+                            backStack.navigateSingleTop(ReleaseHistoryRoute(refreshOnOpen = true))
+                        },
+                        onOpenLegalDocument = {
+                            backStack.navigateSingleTop(LegalDocumentRoute(it.name))
+                        },
+                        onOpenLicenses = {
+                            backStack.navigateSingleTop(AppLicensesRoute)
+                        },
+                    )
                 }
                 entry<ReleaseHistoryRoute> { route ->
                     val history = viewModel {
