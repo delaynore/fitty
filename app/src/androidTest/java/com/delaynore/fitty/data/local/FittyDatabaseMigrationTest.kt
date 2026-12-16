@@ -276,7 +276,7 @@ class FittyDatabaseMigrationTest {
             }
         }
 
-        helper.runMigrationsAndValidate(databaseName, 14, true, *migrations)
+        helper.runMigrationsAndValidate(databaseName, 14, true, *migrations).close()
 
         withOpenDatabase { database ->
             val programs = RoomProgramsRepository(database)

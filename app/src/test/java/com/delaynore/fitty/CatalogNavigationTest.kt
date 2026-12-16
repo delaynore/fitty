@@ -397,6 +397,7 @@ class CatalogNavigationTest {
 
         compose.onNodeWithContentDescription("Редактировать").performClick()
         awaitText("Редактирование")
+        compose.awaitNode(androidx.compose.ui.test.hasTestTag("exercise-type-locked"))
         compose.onNodeWithTag("exercise-type-locked").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Тип записи нельзя изменить", substring = true).performScrollTo().assertIsDisplayed()
 
