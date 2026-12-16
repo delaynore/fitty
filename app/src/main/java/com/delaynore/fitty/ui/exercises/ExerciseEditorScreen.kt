@@ -134,6 +134,22 @@ internal fun ExerciseEditorScreen(
         }
     }
 
+    if (draft.createBasedOnPrompt != null) {
+        FittyConfirmationSheet(
+            title = "Создать новое упражнение?",
+            confirmLabel = "Создать на основе",
+            dismissLabel = "Отмена",
+            onConfirm = viewModel::confirmCreateBasedOn,
+            onDismiss = viewModel::dismissCreateBasedOn,
+        ) {
+            Text(
+                text = "Изменение базового свойства создаст новое упражнение с предзаполненными параметрами, не затрагивая прежнее.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
     key(uiState.draftVersion) {
         ExerciseEditorContent(
             state = draft,

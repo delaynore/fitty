@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -58,6 +60,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.programs.ProgramSelection
 import com.delaynore.fitty.data.programs.TrainingDay
+import com.delaynore.fitty.domain.ProgramMovementCoverage
+import com.delaynore.fitty.domain.ProgramMovementCoverageItem
+import com.delaynore.fitty.domain.ProgramMovementRole
 import com.delaynore.fitty.domain.formatRecommendation
 import com.delaynore.fitty.ui.AnchoredMenuAction
 import com.delaynore.fitty.ui.FittyAnchoredMenu
@@ -147,6 +152,7 @@ internal fun ProgramsContent(
                             val isRunning = state.inProgressWorkout?.matchesProgram(program.id, program.name) == true
                             ProgramCard(
                                 program = program,
+                                movementCoverage = state.movementCoverageByProgramId[program.id],
                                 expanded = program.id in state.expandedProgramIds,
                                 hasRunningWorkout = isRunning,
                                 busy = state.busy,
@@ -255,6 +261,7 @@ private fun StickyCreateProgramBar(onCreate: () -> Unit) {
 @Composable
 private fun ProgramCard(
     program: ProgramSelection,
+    movementCoverage: ProgramMovementCoverage?,
     expanded: Boolean,
     hasRunningWorkout: Boolean,
     busy: Boolean,
@@ -358,6 +365,10 @@ private fun ProgramCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+
+                    if (movementCoverage != null && !movementCoverage.isEmpty) {
+                        ProgramMovementCoverageSummary(coverage = movementCoverage)
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -480,6 +491,52 @@ private fun SelectionCircle(selected: Boolean) {
                 .size(26.dp)
                 .clip(CircleShape)
                 .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProgramMovementCoverageSummary(coverage: ProgramMovementCoverage) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        coverage.items.forEach { item ->
+            MovementCoverageChip(item = item)
+        }
+    }
+}
+
+@Composable
+private fun MovementCoverageChip(item: ProgramMovementCoverageItem) {
+    val label = when (item.role) {
+        ProgramMovementRole.PRIMARY -> item.family.label
+        ProgramMovementRole.PRIMARY_AND_ADDITIONAL -> "${item.family.label} · осн. + доп."
+        ProgramMovementRole.ADDITIONAL -> "${item.family.label} · доп."
+    }
+    val isPrimary = item.role != ProgramMovementRole.ADDITIONAL
+    val containerColor = if (isPrimary) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val contentColor = if (isPrimary) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = CircleShape,
+        color = containerColor,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.programs.TrainingDay
@@ -47,7 +48,7 @@ class LongTextDisplayTest {
                 )
             )
         }
-        val viewModel = ProgramsViewModel(programs, FakeWorkoutsRepository())
+        val viewModel = ProgramsViewModel(programs, FakeWorkoutsRepository(), FakeExerciseCatalogRepository())
         var selectedCalled = false
 
         rule.setContent {

@@ -26,6 +26,7 @@ import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.domain.StorageException
+import com.delaynore.fitty.domain.VariantReferenceHint
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import com.delaynore.fitty.domain.WorkoutTimerStore
@@ -158,6 +159,7 @@ internal data class WorkoutUiState(
     val sessionDurationTargets: Map<Long, Int?> = emptyMap(),
     val distanceUnitsByExercise: Map<Long, DistanceUnit> = emptyMap(),
     val firstSetSuggestions: Map<Long, SetResult> = emptyMap(),
+    val variantReferenceHints: Map<Long, VariantReferenceHint> = emptyMap(),
     val progressionPrompts: Map<Long, ProgressionPrompt> = emptyMap(),
     val dismissedProgressionPromptIds: Set<Long> = emptySet(),
     val calibratedSuggestions: Map<Long, SetResult.WeightAndReps> = emptyMap(),
@@ -407,6 +409,13 @@ internal class ActiveWorkoutState(
         } catch (_: Exception) {
             emptyMap()
         }
+        val referenceHints = try {
+            workouts.variantReferenceHints(sessionId)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            emptyMap()
+        }
         val withNormalHistory = try {
             workouts.exercisesWithNormalHistory(sessionId)
         } catch (failure: CancellationException) {
@@ -426,6 +435,7 @@ internal class ActiveWorkoutState(
             updateStateSyncingCalibrationSnackbar { current ->
                 current.copy(
                     firstSetSuggestions = suggestions,
+                    variantReferenceHints = referenceHints,
                     progressionPrompts = prompts,
                     calibratedSuggestions = current.calibratedSuggestions - withNormalHistory,
                     exercisesWithNormalHistory = withNormalHistory,
@@ -456,6 +466,7 @@ internal class ActiveWorkoutState(
             val previous = previousExercises[exercise.id] ?: return@mapNotNull null
             exercise.id.takeIf {
                 previous.catalogExerciseId != exercise.catalogExerciseId ||
+                    previous.catalogVariantId != exercise.catalogVariantId ||
                     previous.type != exercise.type ||
                     previous.name != exercise.name ||
                     previous.originalExercise != exercise.originalExercise
@@ -484,6 +495,7 @@ internal class ActiveWorkoutState(
                 restOwnerExerciseId = if (it.restOwnerExerciseId in replaced) null else it.restOwnerExerciseId,
                 sessionDurationTargets = updatedTargets,
                 firstSetSuggestions = it.firstSetSuggestions - replaced,
+                variantReferenceHints = it.variantReferenceHints - replaced,
                 progressionPrompts = it.progressionPrompts - replaced,
                 dismissedProgressionPromptIds = it.dismissedProgressionPromptIds - replaced,
                 calibratedSuggestions = nextCalibratedSuggestions,

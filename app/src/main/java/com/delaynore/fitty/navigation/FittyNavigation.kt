@@ -339,7 +339,9 @@ internal fun FittyNavigation(
                 }
             }
             composable<ProgramsRoute> {
-                val programs = viewModel { ProgramsViewModel(container.programs, container.workouts) }
+                val programs = viewModel {
+                    ProgramsViewModel(container.programs, container.workouts, container.catalog)
+                }
                 ProgramsScreen(
                     viewModel = programs,
                     onBack = back,

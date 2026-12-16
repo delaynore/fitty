@@ -21,7 +21,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,10 +51,12 @@ import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
+import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.defaultProgressionEnabled
 import com.delaynore.fitty.domain.isCompatibleForDayReplacement
 import com.delaynore.fitty.ui.AnchoredMenuAction
+import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyAnchoredMenu
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.FittyModalSheet
@@ -98,8 +102,15 @@ internal fun ExerciseCardScreen(
         }
     }
 
+    var selectedVariantId by rememberSaveable(state.exercise?.id) {
+        mutableStateOf(state.domainExercise?.baseVariant?.id ?: state.exercise?.effectiveVariantId.orEmpty())
+    }
+
     UiEventEffect(state.pendingEvent, viewModel::consumeEvent) { event ->
-        if (event is ExerciseCardEvent.Deleted) exitOnce()
+        when (event) {
+            ExerciseCardEvent.Deleted -> exitOnce()
+            is ExerciseCardEvent.VariantSaved -> selectedVariantId = event.variantId
+        }
     }
 
     LaunchedEffect(state.loaded, state.exercise == null, state.pendingEvent == null) {
@@ -120,13 +131,6 @@ internal fun ExerciseCardScreen(
         val all = state.domainExercise?.resolveAllVariants().orEmpty()
         if (allowedVariantIds.isEmpty()) all else all.filter { it.variantId in allowedVariantIds }
     }
-    var selectedVariantId by rememberSaveable(exercise.id, allowedVariantIds.joinToString(",")) {
-        mutableStateOf(
-            variants.firstOrNull()?.variantId
-                ?: state.domainExercise?.baseVariant?.id
-                ?: exercise.effectiveVariantId,
-        )
-    }
     val activeVariant = variants.find { it.variantId == selectedVariantId } ?: variants.firstOrNull()
     val displayedExercise = remember(activeVariant, exercise) {
         activeVariant?.toLegacyCatalogExercise() ?: exercise
@@ -135,16 +139,26 @@ internal fun ExerciseCardScreen(
     ExerciseCardContent(
         exercise = displayedExercise,
         mode = mode,
+        domainExercise = state.domainExercise,
         variants = variants,
         selectedVariantId = activeVariant?.variantId ?: selectedVariantId,
         onSelectVariant = { selectedVariantId = it },
         deleteSheet = state.deleteSheet,
+        variantEditor = state.variantEditor,
         usageError = state.usageError,
         onBack = exitOnce,
         onSelect = onSelect?.let { select -> { select(displayedExercise) } },
         onEdit = onEdit?.takeIf { mode is ExerciseCardMode.SettingsBrowse && exercise.isCustom }?.let { edit ->
             { edit(exercise) }
         },
+        onCreateVariant = viewModel::openCreateVariant,
+        onEditVariant = viewModel::openEditVariant,
+        onVariantNameChange = viewModel::changeVariantName,
+        onVariantPerSideToggle = viewModel::toggleVariantPerSide,
+        onSaveVariant = viewModel::saveVariant,
+        onDismissVariantEditor = viewModel::dismissVariantEditor,
+        onResetBuiltInProperty = viewModel::resetBuiltInProperty,
+        onResetAllBuiltInOverrides = viewModel::resetAllBuiltInOverrides,
         onRequestDelete = viewModel::requestDelete,
         onConfirmDelete = viewModel::confirmDelete,
         onDismissDeleteSheet = viewModel::dismissDeleteSheet,
@@ -155,14 +169,24 @@ internal fun ExerciseCardScreen(
 internal fun ExerciseCardContent(
     exercise: CatalogExercise,
     mode: ExerciseCardMode,
+    domainExercise: Exercise? = null,
     variants: List<EffectiveExerciseVariant> = emptyList(),
     selectedVariantId: String = exercise.effectiveVariantId,
     onSelectVariant: (String) -> Unit = {},
     deleteSheet: ExerciseDeleteSheet? = null,
+    variantEditor: VariantEditorDraft? = null,
     usageError: Boolean = false,
     onBack: () -> Unit,
     onSelect: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
+    onCreateVariant: () -> Unit = {},
+    onEditVariant: (String) -> Unit = {},
+    onVariantNameChange: (String) -> Unit = {},
+    onVariantPerSideToggle: (Boolean) -> Unit = {},
+    onSaveVariant: () -> Unit = {},
+    onDismissVariantEditor: () -> Unit = {},
+    onResetBuiltInProperty: (String, OverridableProperty) -> Unit = { _, _ -> },
+    onResetAllBuiltInOverrides: () -> Unit = {},
     onRequestDelete: () -> Unit = {},
     onConfirmDelete: () -> Unit = {},
     onDismissDeleteSheet: () -> Unit = {},
@@ -296,13 +320,29 @@ internal fun ExerciseCardContent(
                 )
             }
 
-            if (variants.size > 1) {
+            val canCreateVariant = mode is ExerciseCardMode.SettingsBrowse ||
+                mode is ExerciseCardMode.DayPick ||
+                mode is ExerciseCardMode.DayReplace
+            if (variants.size > 1 || (canCreateVariant && domainExercise != null)) {
                 ExerciseVariantsSection(
                     variants = variants,
                     selectedVariantId = selectedVariantId,
                     mode = mode,
                     inContextVariantIds = inContextVariantIds,
+                    canCreateVariant = canCreateVariant,
                     onSelectVariant = onSelectVariant,
+                    onCreateVariant = onCreateVariant,
+                    onEditVariant = onEditVariant,
+                )
+            }
+
+            if (domainExercise is Exercise.BuiltIn) {
+                BuiltInOverridesSection(
+                    builtIn = domainExercise,
+                    selectedVariantId = selectedVariantId,
+                    showResetActions = mode is ExerciseCardMode.SettingsBrowse,
+                    onResetProperty = { property -> onResetBuiltInProperty(selectedVariantId, property) },
+                    onResetAll = onResetAllBuiltInOverrides,
                 )
             }
 
@@ -406,6 +446,16 @@ internal fun ExerciseCardContent(
         )
         null -> Unit
     }
+
+    if (variantEditor != null) {
+        VariantEditorSheet(
+            draft = variantEditor,
+            onNameChange = onVariantNameChange,
+            onPerSideToggle = onVariantPerSideToggle,
+            onSave = onSaveVariant,
+            onDismiss = onDismissVariantEditor,
+        )
+    }
 }
 
 @Composable
@@ -414,7 +464,10 @@ private fun ExerciseVariantsSection(
     selectedVariantId: String,
     mode: ExerciseCardMode,
     inContextVariantIds: Set<String>,
+    canCreateVariant: Boolean,
     onSelectVariant: (String) -> Unit,
+    onCreateVariant: () -> Unit,
+    onEditVariant: (String) -> Unit,
 ) {
     val contextLabel = when (mode) {
         ExerciseCardMode.SettingsBrowse -> null
@@ -430,11 +483,25 @@ private fun ExerciseVariantsSection(
         is ExerciseCardMode.WorkoutReplace -> mode.alreadyInWorkout && inContextVariantIds.isEmpty()
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "Варианты",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Варианты",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (canCreateVariant) {
+                TextButton(
+                    onClick = onCreateVariant,
+                    modifier = Modifier.testTag("exercise-card-add-variant"),
+                ) {
+                    Text("+ Новый вариант")
+                }
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             variants.forEach { variant ->
                 val selected = variant.variantId == selectedVariantId
@@ -479,6 +546,14 @@ private fun ExerciseVariantsSection(
                             },
                             modifier = Modifier.weight(1f),
                         )
+                        if (mode is ExerciseCardMode.SettingsBrowse && !variant.isBaseVariant && !variant.isBuiltInVariant) {
+                            TextButton(
+                                onClick = { onEditVariant(variant.variantId) },
+                                modifier = Modifier.testTag("exercise-card-edit-variant-${variant.variantId}"),
+                            ) {
+                                Text("Изменить")
+                            }
+                        }
                         if (inContext && contextLabel != null) {
                             CardQuietBadge(
                                 text = contextLabel,
@@ -850,6 +925,188 @@ private fun ConfirmDeleteSheet(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )
+        }
+    }
+}
+
+@Composable
+private fun BuiltInOverridesSection(
+    builtIn: Exercise.BuiltIn,
+    selectedVariantId: String,
+    showResetActions: Boolean,
+    onResetProperty: (OverridableProperty) -> Unit,
+    onResetAll: () -> Unit,
+) {
+    val entries = remember(builtIn, selectedVariantId) {
+        OverridableProperty.entries.map { property ->
+            property to builtIn.propertyOrigin(selectedVariantId, property)
+        }.filter { (_, origin) ->
+            origin == PropertyOrigin.PERSONAL || origin == PropertyOrigin.INHERITED
+        }
+    }
+    val hasAnyPersonal = builtIn.hasAnyPersonalOverrides()
+    if (entries.isEmpty() && !hasAnyPersonal) return
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("exercise-card-overrides-section"),
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Свойства и переопределения",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (showResetActions && hasAnyPersonal) {
+                    TextButton(
+                        onClick = onResetAll,
+                        modifier = Modifier.testTag("exercise-card-reset-all-overrides"),
+                    ) {
+                        Text("Сбросить все")
+                    }
+                }
+            }
+            entries.forEach { (property, origin) ->
+                val label = when (property) {
+                    OverridableProperty.MUSCLES -> "Мышцы"
+                    OverridableProperty.ADDITIONAL_MOVEMENTS -> "Доп. движения"
+                    OverridableProperty.ADDITIONAL_EQUIPMENT -> "Доп. инвентарь"
+                    OverridableProperty.DIFFICULTY -> "Сложность"
+                    OverridableProperty.TECHNIQUE -> "Техника"
+                }
+                val originLabel = when (origin) {
+                    PropertyOrigin.PERSONAL -> "Своё"
+                    PropertyOrigin.INHERITED -> "От упражнения"
+                    PropertyOrigin.DEFAULT -> ""
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        CardQuietBadge(
+                            text = originLabel,
+                            containerColor = if (origin == PropertyOrigin.PERSONAL) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            contentColor = if (origin == PropertyOrigin.PERSONAL) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    if (showResetActions && origin == PropertyOrigin.PERSONAL) {
+                        TextButton(
+                            onClick = { onResetProperty(property) },
+                            modifier = Modifier.testTag("exercise-card-reset-${property.name}"),
+                        ) {
+                            Text("Сбросить")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VariantEditorSheet(
+    draft: VariantEditorDraft,
+    onNameChange: (String) -> Unit,
+    onPerSideToggle: (Boolean) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    FittyModalSheet(
+        onDismissRequest = onDismiss,
+        dismissible = !draft.saving,
+    ) {
+        FittySheetContent(
+            title = if (draft.isEditing) "Редактировать вариант" else "Новый вариант",
+        ) {
+            DraftTextField(
+                value = draft.name,
+                onValueChange = onNameChange,
+                placeholder = { Text("Например: Узким хватом") },
+                enabled = !draft.saving,
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("variant-editor-name"),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Подход на каждую сторону",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (draft.perSideLocked) {
+                        Text(
+                            text = "Нельзя изменить после использования в программе или истории",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("variant-editor-per-side-locked"),
+                        )
+                    }
+                }
+                Switch(
+                    checked = draft.isPerSideSet,
+                    onCheckedChange = onPerSideToggle,
+                    enabled = !draft.saving && !draft.perSideLocked,
+                    modifier = Modifier.testTag("variant-editor-per-side"),
+                )
+            }
+            if (draft.error != null) {
+                Text(
+                    text = draft.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("variant-editor-error"),
+                )
+            }
+            Button(
+                onClick = onSave,
+                enabled = !draft.saving,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("variant-editor-save"),
+            ) {
+                Text("Сохранить")
+            }
         }
     }
 }

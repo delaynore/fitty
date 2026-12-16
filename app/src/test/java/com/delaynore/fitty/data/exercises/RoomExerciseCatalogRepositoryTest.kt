@@ -1118,6 +1118,192 @@ class RoomExerciseCatalogRepositoryTest {
         }
     }
 
+    @Test
+    fun renamingCustomVariantUpdatesProgramsButNotHistoryOrActiveWorkout() {
+        withInMemoryDatabase { database ->
+            runBlocking {
+                withTimeout(10_000) {
+                    val catalog = RoomExerciseCatalogRepository(database)
+                    val programs = RoomProgramsRepository(database)
+                    val workouts = RoomWorkoutsRepository(database)
+
+                    val created = catalog.createCustomExercise(
+                        CreateCustomExerciseDraft(
+                            name = "Жим гантелей",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                        ),
+                    )
+                    val variant = (catalog.createCustomVariant(
+                        created.id,
+                        CreateCustomVariantDraft(name = "Нейтральный хват"),
+                    ) as SaveCustomVariantResult.Saved).variant
+
+                    programs.saveProgram(
+                        TrainingProgram(
+                            id = 0,
+                            name = "Верх",
+                            days = listOf(
+                                TrainingDay(
+                                    id = 0,
+                                    name = "День 1",
+                                    exercises = listOf(
+                                        TrainingExercise(
+                                            id = 0,
+                                            name = "Жим гантелей — Нейтральный хват",
+                                            recommendedSets = 3,
+                                            goal = null,
+                                            catalogExerciseId = created.id,
+                                            catalogVariantId = variant.id,
+                                            type = ExerciseType.WEIGHT_AND_REPS,
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    )
+                    val savedProgram = requireNotNull(programs.homeProgram.first())
+                    val dayId = savedProgram.days.single().id
+
+                    // Create a finished workout in history
+                    val historyWorkoutId = requireNotNull(workouts.startWorkout(dayId))
+                    val historyExercise = requireNotNull(workouts.observeWorkout(historyWorkoutId).first())
+                        .exercises.single()
+                    workouts.logSet(historyWorkoutId, historyExercise, LoggedSet(id = 0, position = 1, result = SetResult.WeightAndReps(20.0, 10)))
+                    workouts.finishWorkout(historyWorkoutId)
+
+                    // Create an in-progress workout
+                    val activeWorkoutId = requireNotNull(workouts.startWorkout(dayId))
+
+                    // Rename the custom variant
+                    val renamedResult = catalog.updateCustomVariant(
+                        created.id,
+                        variant.copy(name = "Молотковый хват"),
+                    )
+                    assertTrue(renamedResult is SaveCustomVariantResult.Saved)
+
+                    // Program reference is updated
+                    val updatedProgram = requireNotNull(programs.observeProgram(savedProgram.id).first())
+                    assertEquals(
+                        "Жим гантелей — Молотковый хват",
+                        updatedProgram.days.single().exercises.single().name,
+                    )
+
+                    // History snapshot is unchanged
+                    val historySession = requireNotNull(workouts.observeWorkout(historyWorkoutId).first())
+                    assertEquals(
+                        "Жим гантелей — Нейтральный хват",
+                        historySession.exercises.single().name,
+                    )
+
+                    // In-progress workout snapshot is unchanged
+                    val activeSession = requireNotNull(workouts.observeWorkout(activeWorkoutId).first())
+                    assertEquals(
+                        "Жим гантелей — Нейтральный хват",
+                        activeSession.exercises.single().name,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun variantPerSideIsEditableUntilUsedInProgramOrHistory() {
+        withInMemoryDatabase { database ->
+            runBlocking {
+                withTimeout(10_000) {
+                    val catalog = RoomExerciseCatalogRepository(database)
+                    val programs = RoomProgramsRepository(database)
+                    val workouts = RoomWorkoutsRepository(database)
+
+                    val created = catalog.createCustomExercise(
+                        CreateCustomExerciseDraft(
+                            name = "Тяга гантели",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                        ),
+                    )
+                    val variant = (catalog.createCustomVariant(
+                        created.id,
+                        CreateCustomVariantDraft(name = "Одной рукой", isPerSideSet = false),
+                    ) as SaveCustomVariantResult.Saved).variant
+
+                    // Unused variant: freely editable
+                    assertFalse(catalog.variantUsage(variant.id).isPerSideLocked)
+                    val toggled = catalog.updateCustomVariant(created.id, variant.copy(isPerSideSet = true))
+                    assertTrue(toggled is SaveCustomVariantResult.Saved)
+                    val updatedVariant = (toggled as SaveCustomVariantResult.Saved).variant
+                    assertTrue(updatedVariant.isPerSideSet)
+
+                    // Add to program -> locked
+                    programs.saveProgram(
+                        TrainingProgram(
+                            id = 0,
+                            name = "Спина",
+                            days = listOf(
+                                TrainingDay(
+                                    id = 0,
+                                    name = "День 1",
+                                    exercises = listOf(
+                                        TrainingExercise(
+                                            id = 0,
+                                            name = "Тяга гантели — Одной рукой",
+                                            recommendedSets = 3,
+                                            goal = null,
+                                            catalogExerciseId = created.id,
+                                            catalogVariantId = updatedVariant.id,
+                                            type = ExerciseType.WEIGHT_AND_REPS,
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    )
+                    val savedProgram = requireNotNull(programs.homeProgram.first())
+                    assertTrue(catalog.variantUsage(updatedVariant.id).isPerSideLocked)
+                    assertEquals(
+                        SaveCustomVariantResult.PerSideLocked,
+                        catalog.updateCustomVariant(created.id, updatedVariant.copy(isPerSideSet = false)),
+                    )
+
+                    // Log in history, then delete program -> still locked by history
+                    val dayId = savedProgram.days.single().id
+                    val workoutId = requireNotNull(workouts.startWorkout(dayId))
+                    val workoutExercise = requireNotNull(workouts.observeWorkout(workoutId).first())
+                        .exercises.single()
+                    workouts.logSet(workoutId, workoutExercise, LoggedSet(id = 0, position = 1, result = SetResult.WeightAndReps(24.0, 8)))
+                    workouts.finishWorkout(workoutId)
+                    programs.saveProgram(
+                        savedProgram.copy(
+                            days = listOf(
+                                savedProgram.days.single().copy(
+                                    exercises = listOf(
+                                        TrainingExercise(
+                                            id = 0,
+                                            name = "Планка",
+                                            recommendedSets = 3,
+                                            goal = null,
+                                            catalogExerciseId = null,
+                                            catalogVariantId = null,
+                                            type = ExerciseType.DURATION,
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    )
+
+                    val usageAfterDelete = catalog.variantUsage(updatedVariant.id)
+                    assertFalse(usageAfterDelete.usedInPrograms)
+                    assertTrue(usageAfterDelete.usedInHistory)
+                    assertTrue(usageAfterDelete.isPerSideLocked)
+                    assertEquals(
+                        SaveCustomVariantResult.PerSideLocked,
+                        catalog.updateCustomVariant(created.id, updatedVariant.copy(isPerSideSet = false)),
+                    )
+                }
+            }
+        }
+    }
+
     private inline fun <T> withInMemoryDatabase(test: (FittyDatabase) -> T): T {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.inMemoryDatabaseBuilder(context, FittyDatabase::class.java)

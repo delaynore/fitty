@@ -340,4 +340,30 @@ internal interface WorkoutDao {
         """,
     )
     suspend fun isExerciseUsedInHistory(exerciseId: String): Boolean
+
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM workout_exercises
+            JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
+            WHERE workout_sessions.finishedAtMillis IS NULL
+              AND (workout_exercises.catalogVariantId = :variantId
+                OR workout_exercises.originalCatalogVariantId = :variantId)
+        )
+        """,
+    )
+    suspend fun isVariantUsedInActiveWorkout(variantId: String): Boolean
+
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM workout_exercises
+            JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
+            WHERE workout_sessions.finishedAtMillis IS NOT NULL
+              AND (workout_exercises.catalogVariantId = :variantId
+                OR workout_exercises.originalCatalogVariantId = :variantId)
+        )
+        """,
+    )
+    suspend fun isVariantUsedInHistory(variantId: String): Boolean
 }
