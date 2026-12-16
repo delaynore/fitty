@@ -433,6 +433,8 @@ internal fun FittyNavigation(
                         ExerciseCatalogMode.DayReplace(
                             currentExerciseName = replaceSlot?.name.orEmpty(),
                             excludeCatalogExerciseId = replaceSlot?.catalogExerciseId,
+                            excludeCatalogVariantId = replaceSlot?.catalogVariantId
+                                ?: replaceSlot?.catalogExerciseId?.let { "$it:base" },
                             inDayExerciseIds = inDayExerciseIds,
                             inDayVariantIds = inDayVariantIds,
                         )
@@ -490,6 +492,8 @@ internal fun FittyNavigation(
                             alreadyInDay = alreadyInDay,
                             inDayVariantIds = inDayVariantIds,
                             preview = preview,
+                            excludeVariantId = replaceSlot?.catalogVariantId
+                                ?: replaceSlot?.catalogExerciseId?.let { "$it:base" },
                         )
                     } else {
                         ExerciseCardMode.DayPick(
@@ -595,6 +599,8 @@ internal fun FittyNavigation(
                     currentExerciseName = slot.name,
                     currentExerciseType = slot.type,
                     excludeCatalogExerciseId = slot.catalogExerciseId,
+                    excludeCatalogVariantId = slot.catalogVariantId
+                        ?: slot.catalogExerciseId?.let { "$it:base" },
                     inWorkoutExerciseIds = inWorkoutExerciseIds,
                     inWorkoutVariantIds = inWorkoutVariantIds,
                     originalExerciseName = slot.originalExercise?.name,
@@ -637,12 +643,17 @@ internal fun FittyNavigation(
                         ?.toSet()
                         .orEmpty()
                 }
+                val slot = remember(session, exerciseId) {
+                    session?.exercises?.find { it.id == exerciseId }
+                }
                 val card = viewModel { ExerciseCardViewModel(catalogExerciseId, container.catalog) }
                 ExerciseCardScreen(
                     viewModel = card,
                     mode = ExerciseCardMode.WorkoutReplace(
                         alreadyInWorkout = alreadyInWorkout,
                         inWorkoutVariantIds = inWorkoutVariantIds,
+                        excludeVariantId = slot?.catalogVariantId
+                            ?: slot?.catalogExerciseId?.let { "$it:base" },
                     ),
                     onBack = back,
                     onSelect = { chosen ->

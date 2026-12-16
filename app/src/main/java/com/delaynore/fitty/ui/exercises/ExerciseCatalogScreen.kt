@@ -67,8 +67,10 @@ import com.delaynore.fitty.domain.MuscleId
 import com.delaynore.fitty.domain.MuscleRole
 import com.delaynore.fitty.domain.QuickSelectOutcome
 import com.delaynore.fitty.domain.capGraphemes
+import com.delaynore.fitty.domain.excludingVariant
 import com.delaynore.fitty.domain.graphemeCount
 import com.delaynore.fitty.domain.isCompatibleForWorkoutReplacement
+import com.delaynore.fitty.domain.rankReplacementMatches
 import com.delaynore.fitty.domain.resolveQuickSelect
 import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyGlyph
@@ -86,6 +88,7 @@ internal sealed interface ExerciseCatalogMode {
     data class DayReplace(
         val currentExerciseName: String,
         val excludeCatalogExerciseId: String? = null,
+        val excludeCatalogVariantId: String? = null,
         val inDayExerciseIds: Set<String> = emptySet(),
         val inDayVariantIds: Set<String> = emptySet(),
     ) : ExerciseCatalogMode
@@ -93,6 +96,7 @@ internal sealed interface ExerciseCatalogMode {
         val currentExerciseName: String,
         val currentExerciseType: ExerciseType,
         val excludeCatalogExerciseId: String? = null,
+        val excludeCatalogVariantId: String? = null,
         val inWorkoutExerciseIds: Set<String> = emptySet(),
         val inWorkoutVariantIds: Set<String> = emptySet(),
         val originalExerciseName: String? = null,
@@ -198,18 +202,17 @@ private fun filterBaseExercisesForMode(
     exercises: List<Exercise>,
     mode: ExerciseCatalogMode,
 ): List<Exercise> = when (mode) {
-    is ExerciseCatalogMode.DayReplace ->
-        if (mode.excludeCatalogExerciseId == null) {
-            exercises
-        } else {
-            exercises.filterNot { it.id == mode.excludeCatalogExerciseId }
-        }
     is ExerciseCatalogMode.WorkoutReplace ->
-        exercises.filter {
-            it.type.isCompatibleForWorkoutReplacement(mode.currentExerciseType) &&
-                it.id != mode.excludeCatalogExerciseId
-        }
+        exercises.filter { it.type.isCompatibleForWorkoutReplacement(mode.currentExerciseType) }
     else -> exercises
+}
+
+private fun excludedVariantIdForMode(mode: ExerciseCatalogMode): String? = when (mode) {
+    is ExerciseCatalogMode.DayReplace ->
+        mode.excludeCatalogVariantId ?: mode.excludeCatalogExerciseId?.let { "$it:base" }
+    is ExerciseCatalogMode.WorkoutReplace ->
+        mode.excludeCatalogVariantId ?: mode.excludeCatalogExerciseId?.let { "$it:base" }
+    else -> null
 }
 
 @Composable
@@ -234,7 +237,20 @@ internal fun ExerciseCatalogContent(
     listState: LazyListState = rememberLazyListState(),
 ) {
     val baseExercises = state.exercises?.let { filterBaseExercisesForMode(it, mode) }
-    val results: List<CatalogFilterMatch>? = baseExercises?.let { state.filters.applyTo(it, state.query) }
+    val excludedVariantId = excludedVariantIdForMode(mode)
+    val sourceVariant = excludedVariantId?.let { variantId ->
+        state.exercises?.firstNotNullOfOrNull { it.resolveVariant(variantId) }
+    }
+    val rawResults: List<CatalogFilterMatch>? = baseExercises
+        ?.let { state.filters.applyTo(it, state.query) }
+        ?.excludingVariant(excludedVariantId)
+    val results: List<CatalogFilterMatch>? = rawResults?.let { matches ->
+        if (mode is ExerciseCatalogMode.DayReplace || mode is ExerciseCatalogMode.WorkoutReplace) {
+            rankReplacementMatches(matches, source = sourceVariant, queryHasText = state.query.isNotBlank())
+        } else {
+            matches
+        }
+    }
     val hasAnyCustomExercises = baseExercises?.any {
         it.isCustom || it.namedVariants.any { variant -> variant.isCustom }
     } == true
@@ -269,7 +285,8 @@ internal fun ExerciseCatalogContent(
         ?.originalExerciseName
         ?.takeIf(String::isNotBlank)
     val showStickyRevert = stickyRevertOriginalName != null && onRevertOriginal != null
-    val noCompatibleWorkoutCandidates = mode is ExerciseCatalogMode.WorkoutReplace && baseExercises?.isEmpty() == true
+    val noCompatibleWorkoutCandidates = mode is ExerciseCatalogMode.WorkoutReplace &&
+        baseExercises?.let { CatalogFilters().applyTo(it, "").excludingVariant(excludedVariantId) }?.isEmpty() == true
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
