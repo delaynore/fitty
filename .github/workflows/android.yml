@@ -150,3 +150,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash ./gradlew :app:connectedDebugAndroidTest --build-cache --configuration-cache '-Pandroid.testInstrumentationRunnerArguments.annotation=com.delaynore.fitty.MigrationTest'
+      - name: Print failed migration test results
+        if: failure()
+        run: |
+          find app/build/outputs/androidTest-results/connected -name '*.xml' -print -exec cat {} +

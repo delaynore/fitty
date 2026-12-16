@@ -4,6 +4,7 @@ import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.AutoMigrationSpec
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
@@ -45,13 +46,62 @@ internal abstract class FittyDatabase : RoomDatabase() {
     abstract fun trainingWeeks(): TrainingWeekDao
 
     companion object {
-        const val VERSION = 13
+        const val VERSION = 15
 
         // One-time reset from pre-exercise-model versions per decision #262; versions 13+ must migrate explicitly.
         private val PRE_MODEL_RESET_VERSIONS = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
 
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE training_exercises ADD COLUMN catalogVariantId TEXT")
+                db.execSQL("ALTER TABLE workout_exercises ADD COLUMN catalogVariantId TEXT")
+                db.execSQL("ALTER TABLE workout_exercises ADD COLUMN originalCatalogVariantId TEXT")
+                db.execSQL(
+                    """
+                    UPDATE training_exercises
+                    SET catalogVariantId = COALESCE(
+                        (SELECT baseVariantId FROM custom_exercises WHERE custom_exercises.id = training_exercises.catalogExerciseId),
+                        catalogExerciseId || ':base'
+                    )
+                    WHERE catalogExerciseId IS NOT NULL
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    UPDATE workout_exercises
+                    SET catalogVariantId = COALESCE(
+                        (SELECT baseVariantId FROM custom_exercises WHERE custom_exercises.id = workout_exercises.catalogExerciseId),
+                        catalogExerciseId || ':base'
+                    )
+                    WHERE catalogExerciseId IS NOT NULL
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    UPDATE workout_exercises
+                    SET originalCatalogVariantId = COALESCE(
+                        (SELECT baseVariantId FROM custom_exercises WHERE custom_exercises.id = workout_exercises.originalCatalogExerciseId),
+                        originalCatalogExerciseId || ':base'
+                    )
+                    WHERE originalCatalogExerciseId IS NOT NULL
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE custom_exercises ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE custom_exercise_variants ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE built_in_exercise_overrides ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE built_in_variant_overrides ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun configureBuilder(builder: Builder<FittyDatabase>): Builder<FittyDatabase> =
-            builder.fallbackToDestructiveMigrationFrom(dropAllTables = true, *PRE_MODEL_RESET_VERSIONS)
+            builder
+                .fallbackToDestructiveMigrationFrom(dropAllTables = true, *PRE_MODEL_RESET_VERSIONS)
+                .addMigrations(MIGRATION_13_14, MIGRATION_14_15)
     }
 }
 

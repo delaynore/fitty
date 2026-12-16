@@ -1,6 +1,7 @@
 package com.delaynore.fitty.ui.workout
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.workouts.LoggedSet
@@ -253,6 +254,72 @@ class WorkoutReplacementStateTest {
         assertEquals("barbell-bench", reverted.catalogExerciseId)
         val revertedSuggestion = requireNotNull(active.uiState.value.suggestionFor(reverted, 1))
         assertEquals("60" to "10", revertedSuggestion.weight to revertedSuggestion.measure)
+    }
+
+    @Test
+    fun chainedVariantReplacementAToBToCRevertsToOriginalVariantAAndGoal() = runTest {
+        val originalGoal = ExerciseGoal.Repetitions(repetitions = 8, maxRepetitions = 12)
+        val variantA = WorkoutExercise(
+            id = 1,
+            name = "Жим лёжа",
+            sets = emptyList(),
+            catalogExerciseId = "bench",
+            catalogVariantId = "bench:base",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            recommendedSets = 4,
+            goal = originalGoal,
+        )
+        val variantB = CatalogExercise(
+            id = "bench",
+            name = "Жим лёжа — С паузой",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            variantId = "bench:pause",
+        )
+        val variantC = CatalogExercise(
+            id = "push-up",
+            name = "Отжимания",
+            type = ExerciseType.REPS,
+            variantId = "push-up:base",
+        )
+        val day = WorkoutSession(WorkoutSummary(0, "Strength", "Day A", null), listOf(variantA))
+        val workouts = FakeWorkoutsRepository(mapOf(1L to day))
+        val active = ActiveWorkoutState(
+            workouts, -1, { testScheduler.currentTime }, NoTimerSignals, backgroundScope, NoopWorkoutTimerStore, InMemoryWorkoutPreferencesStore(),
+        )
+        val id = requireNotNull(workouts.startWorkout(1L))
+        active.open(id)
+        runCurrent()
+
+        // A -> B (different variant of the SAME exercise, goal preserved)
+        active.replaceExercise(variantA.id, variantB)
+        runCurrent()
+        val afterB = requireNotNull(active.uiState.value.session).exercises.single()
+        assertEquals("bench", afterB.catalogExerciseId)
+        assertEquals("bench:pause", afterB.catalogVariantId)
+        assertEquals("Жим лёжа — С паузой", afterB.name)
+        assertEquals(originalGoal, afterB.goal)
+        assertEquals("bench:base", afterB.originalExercise?.catalogVariantId)
+
+        // B -> C (WEIGHT_AND_REPS -> REPS, compatible goal preserved, original stays A)
+        active.replaceExercise(variantA.id, variantC)
+        runCurrent()
+        val afterC = requireNotNull(active.uiState.value.session).exercises.single()
+        assertEquals("push-up", afterC.catalogExerciseId)
+        assertEquals("push-up:base", afterC.catalogVariantId)
+        assertEquals(originalGoal, afterC.goal)
+        assertEquals("bench:base", afterC.originalExercise?.catalogVariantId)
+        assertEquals("Жим лёжа", afterC.originalExercise?.name)
+
+        // Revert restores A, its snapshot name, and its original goal
+        active.revertExercise(variantA.id)
+        runCurrent()
+        val reverted = requireNotNull(active.uiState.value.session).exercises.single()
+        assertEquals("bench", reverted.catalogExerciseId)
+        assertEquals("bench:base", reverted.catalogVariantId)
+        assertEquals("Жим лёжа", reverted.name)
+        assertEquals(ExerciseType.WEIGHT_AND_REPS, reverted.type)
+        assertEquals(originalGoal, reverted.goal)
+        assertNull(reverted.originalExercise)
     }
 
     private class RecordingTimerSignals : SetTimerSignalScheduler {

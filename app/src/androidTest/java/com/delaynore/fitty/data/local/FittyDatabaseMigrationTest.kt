@@ -228,24 +228,131 @@ class FittyDatabaseMigrationTest {
 
     @Test
     @MigrationTest
-    fun versionThirteenSchemaValidatesAndOpensCleanly() = runBlocking {
-        helper.createDatabase(databaseName, 13).close()
+    fun versionThirteenSchemaValidatesAndMigratesToFourteenBackfillingBaseVariants() = runBlocking {
+        helper.createDatabase(databaseName, 13).let { db ->
+            try {
+                db.execSQL("INSERT INTO training_programs (name, id) VALUES ('Силовая', 1)")
+                db.execSQL("INSERT INTO training_days (programId, name, id, position) VALUES (1, 'День А', 10, 0)")
+                db.execSQL(
+                    "INSERT INTO custom_exercises " +
+                        "(id, name, type, primaryEquipment, weightRecordingMethod, primaryMovement, " +
+                        "primaryMuscles, assistingMuscles, chestAccents, additionalMovements, additionalEquipment, " +
+                        "difficulty, technique, baseVariantId, baseVariantIsPerSideSet) " +
+                        "VALUES ('custom:my-press', 'Мой жим', 'WEIGHT_AND_REPS', 'SPECIFIC:BARBELL', 'TOTAL_WEIGHT', " +
+                        "'HORIZONTAL_PRESS', 'PECTORALIS_MAJOR', '', '', '', '', NULL, NULL, 'custom:my-press:v0', 0)",
+                )
+                db.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, catalogExerciseId, type, id, position) " +
+                        "VALUES (10, 'Жим штанги лёжа', 'barbell-bench-press', 'WEIGHT_AND_REPS', 100, 0)",
+                )
+                db.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, catalogExerciseId, type, id, position) " +
+                        "VALUES (10, 'Мой жим', 'custom:my-press', 'WEIGHT_AND_REPS', 101, 1)",
+                )
+                db.execSQL(
+                    "INSERT INTO training_exercises (dayId, name, catalogExerciseId, type, id, position) " +
+                        "VALUES (10, 'Без привязки', NULL, 'WEIGHT_AND_REPS', 102, 2)",
+                )
+                db.execSQL("INSERT INTO home_program (programId, id) VALUES (1, 0)")
+                db.execSQL(
+                    "INSERT INTO workout_sessions (programName, dayName, startedAtMillis, finishedAtMillis, id, programId, trainingDayId) " +
+                        "VALUES ('Силовая', 'День А', 1000, 2000, 200, 1, 10)",
+                )
+                db.execSQL(
+                    "INSERT INTO workout_sessions (programName, dayName, startedAtMillis, finishedAtMillis, id, programId, trainingDayId) " +
+                        "VALUES ('Силовая', 'День А', 3000, NULL, 201, 1, 10)",
+                )
+                db.execSQL(
+                    "INSERT INTO workout_exercises (sessionId, position, name, catalogExerciseId, type, hasEverLoggedSet, id) " +
+                        "VALUES (200, 0, 'Жим штанги лёжа', 'barbell-bench-press', 'WEIGHT_AND_REPS', 1, 300)",
+                )
+                db.execSQL(
+                    "INSERT INTO workout_exercises (sessionId, position, name, catalogExerciseId, type, hasEverLoggedSet, id, originalCatalogExerciseId, originalName, originalType) " +
+                        "VALUES (201, 0, 'Мой жим', 'custom:my-press', 'WEIGHT_AND_REPS', 0, 301, 'barbell-bench-press', 'Жим штанги лёжа', 'WEIGHT_AND_REPS')",
+                )
+                db.execSQL("INSERT INTO logged_sets (exerciseId, position, weightKg, repetitions, id) VALUES (300, 1, 80, 5, 400)")
+            } finally {
+                db.close()
+            }
+        }
+
+        helper.runMigrationsAndValidate(databaseName, 14, true, *migrations).close()
+
         withOpenDatabase { database ->
-            assertEquals(0, database.rowCount("custom_exercises"))
-            assertEquals(0, database.rowCount("custom_exercise_variants"))
-            assertEquals(0, database.rowCount("built_in_exercise_overrides"))
-            assertEquals(0, database.rowCount("built_in_variant_overrides"))
+            val programs = RoomProgramsRepository(database)
+            val workouts = RoomWorkoutsRepository(database)
+
+            val homeProgram = requireNotNull(programs.homeProgram.first())
+            val exercises = homeProgram.days.single().exercises
+            assertEquals(3, exercises.size)
+            assertEquals("barbell-bench-press:base", exercises[0].catalogVariantId)
+            assertEquals("custom:my-press:v0", exercises[1].catalogVariantId)
+            assertNull(exercises[2].catalogVariantId)
+
+            val completed = requireNotNull(workouts.observeWorkout(200).first())
+            assertEquals("barbell-bench-press:base", completed.exercises.single().catalogVariantId)
+            assertEquals(1, completed.exercises.single().sets.size)
+
+            val inProgress = requireNotNull(workouts.observeWorkout(201).first())
+            assertEquals("custom:my-press:v0", inProgress.exercises.single().catalogVariantId)
+            assertEquals("barbell-bench-press:base", inProgress.exercises.single().originalExercise?.catalogVariantId)
+        }
+    }
+
+    @MigrationTest
+    @Test
+    fun migrate14To15AddsArchiveFlagsDefaultingToFalse() = runBlocking {
+        helper.createDatabase(databaseName, 14).apply {
+            execSQL(
+                """
+                INSERT INTO custom_exercises (
+                    id, name, type, primaryEquipment, weightRecordingMethod, primaryMovement,
+                    primaryMuscles, assistingMuscles, chestAccents, additionalMovements,
+                    additionalEquipment, difficulty, technique, baseVariantId, baseVariantIsPerSideSet
+                ) VALUES (
+                    'custom:my-press', 'My Press', 'WEIGHT_AND_REPS', 'UNSPECIFIED', 'TOTAL_WEIGHT', NULL,
+                    '', '', '', '', '', NULL, NULL, 'custom:my-press:base', 0
+                )
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO custom_exercise_variants (
+                    id, exerciseId, position, name, isPerSideSet,
+                    musclesState, primaryMuscles, assistingMuscles, chestAccents,
+                    additionalMovementsState, additionalMovements,
+                    additionalEquipmentState, additionalEquipment,
+                    difficultyState, difficulty, techniqueState, technique
+                ) VALUES (
+                    'custom:my-press:v1', 'custom:my-press', 0, 'Pause', 0,
+                    'INHERITED', NULL, NULL, NULL,
+                    'INHERITED', NULL, 'INHERITED', NULL,
+                    'INHERITED', NULL, 'INHERITED', NULL
+                )
+                """.trimIndent(),
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(databaseName, 15, true, FittyDatabase.MIGRATION_14_15).close()
+
+        withOpenDatabase { database ->
+            val stored = requireNotNull(database.customExercises().findCustomExercise("custom:my-press"))
+            assertEquals(false, stored.exercise.isArchived)
+            assertEquals(false, stored.namedVariants.single().isArchived)
         }
     }
 
     private val migrations: Array<Migration>
-        get() = FittyDatabase_Impl().createAutoMigrations(
-            mapOf(
-                PreserveLegacySetTypes::class to PreserveLegacySetTypes(),
-                PreserveWorkoutReplacementLocks::class to PreserveWorkoutReplacementLocks(),
-                SetDefaultProgressionByExerciseType::class to SetDefaultProgressionByExerciseType(),
-            ),
-        ).toTypedArray()
+        get() = (
+            FittyDatabase_Impl().createAutoMigrations(
+                mapOf(
+                    PreserveLegacySetTypes::class to PreserveLegacySetTypes(),
+                    PreserveWorkoutReplacementLocks::class to PreserveWorkoutReplacementLocks(),
+                    SetDefaultProgressionByExerciseType::class to SetDefaultProgressionByExerciseType(),
+                ),
+            ) + FittyDatabase.MIGRATION_13_14 + FittyDatabase.MIGRATION_14_15
+            ).toTypedArray()
 
     private fun openDatabase(): FittyDatabase = FittyDatabase.configureBuilder(
         Room.databaseBuilder(context, FittyDatabase::class.java, databaseName),

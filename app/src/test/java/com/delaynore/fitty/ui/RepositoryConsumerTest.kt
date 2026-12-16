@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
 import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.data.exercises.CreateCustomExerciseDraft
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.ExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
+import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
 import com.delaynore.fitty.data.programs.ProgramsRepository
 import com.delaynore.fitty.data.programs.TrainingDay
@@ -89,7 +91,7 @@ class RepositoryConsumerTest {
             backgroundScope.launch { home.uiState.collect() }
             runCurrent()
             assertEquals("Warmup", home.uiState.value.program?.name)
-            val programsList = ProgramsViewModel(programs, workouts)
+            val programsList = ProgramsViewModel(programs, workouts, FakeExerciseCatalogRepository())
             try {
                 backgroundScope.launch { programsList.uiState.collect() }
                 runCurrent()
@@ -247,9 +249,9 @@ class RepositoryConsumerTest {
         withViewModel({ ExerciseCatalogViewModel(catalog) }) { viewModel ->
             viewModel.uiState.test {
                 assertNull(awaitItem().exercises)
-                assertEquals(emptyList<CatalogExercise>(), awaitItem().exercises)
+                assertEquals(emptyList<Exercise>(), awaitItem().exercises)
                 val created = catalog.create("Планка", ExerciseType.DURATION)
-                assertEquals(listOf(created), awaitItem().exercises)
+                assertEquals(listOf(created.id to created.name), awaitItem().exercises?.map { it.id to it.name })
             }
         }
     }
@@ -261,19 +263,19 @@ class RepositoryConsumerTest {
         withViewModel({ ExerciseCatalogViewModel(catalog) }) { viewModel ->
             val firstCollection = backgroundScope.launch { viewModel.uiState.collect() }
             runCurrent()
-            assertEquals(1, catalog.allExercises.subscriptionCount.value)
-            assertEquals(listOf(exercise), viewModel.uiState.value.exercises)
+            assertEquals(2, catalog.allExercises.subscriptionCount.value)
+            assertEquals(listOf(exercise.id), viewModel.uiState.value.exercises?.map { it.id })
 
             firstCollection.cancel()
             advanceTimeBy(4_000)
             runCurrent()
-            assertEquals(1, catalog.allExercises.subscriptionCount.value)
-            assertEquals(listOf(exercise), viewModel.uiState.value.exercises)
+            assertEquals(2, catalog.allExercises.subscriptionCount.value)
+            assertEquals(listOf(exercise.id), viewModel.uiState.value.exercises?.map { it.id })
 
             val secondCollection = backgroundScope.launch { viewModel.uiState.collect() }
             runCurrent()
-            assertEquals(1, catalog.allExercises.subscriptionCount.value)
-            assertEquals(listOf(exercise), viewModel.uiState.value.exercises)
+            assertEquals(2, catalog.allExercises.subscriptionCount.value)
+            assertEquals(listOf(exercise.id), viewModel.uiState.value.exercises?.map { it.id })
 
             secondCollection.cancel()
             advanceTimeBy(5_000)
@@ -306,15 +308,7 @@ class RepositoryConsumerTest {
     fun exerciseEditorRemainsEditableWhenStorageFails() = runTest {
         val stored = FakeExerciseCatalogRepository()
         val failing = object : ExerciseCatalogRepository by stored {
-            override suspend fun create(
-                name: String,
-                type: ExerciseType,
-                equipment: Set<com.delaynore.fitty.data.exercises.Equipment>,
-                primaryMuscle: com.delaynore.fitty.data.exercises.MuscleGroup?,
-                assistingMuscles: Set<com.delaynore.fitty.data.exercises.MuscleGroup>,
-                difficulty: com.delaynore.fitty.data.exercises.TechniqueDifficulty?,
-                technique: String?,
-            ): CatalogExercise =
+            override suspend fun createCustomExercise(draft: CreateCustomExerciseDraft): Exercise.Custom =
                 throw StorageException(IllegalStateException("storage failed"))
         }
         withViewModel({ ExerciseEditorViewModel(failing) }) { editor ->
@@ -337,18 +331,10 @@ class RepositoryConsumerTest {
         val saveStarted = CompletableDeferred<Unit>()
         val finishSave = CompletableDeferred<Unit>()
         val delayed = object : ExerciseCatalogRepository by stored {
-            override suspend fun create(
-                name: String,
-                type: ExerciseType,
-                equipment: Set<com.delaynore.fitty.data.exercises.Equipment>,
-                primaryMuscle: com.delaynore.fitty.data.exercises.MuscleGroup?,
-                assistingMuscles: Set<com.delaynore.fitty.data.exercises.MuscleGroup>,
-                difficulty: com.delaynore.fitty.data.exercises.TechniqueDifficulty?,
-                technique: String?,
-            ): CatalogExercise {
+            override suspend fun createCustomExercise(draft: CreateCustomExerciseDraft): Exercise.Custom {
                 saveStarted.complete(Unit)
                 finishSave.await()
-                return stored.create(name, type, equipment, primaryMuscle, assistingMuscles, difficulty, technique)
+                return stored.createCustomExercise(draft)
             }
         }
         withViewModel({ ExerciseEditorViewModel(delayed) }) { editor ->
@@ -375,17 +361,9 @@ class RepositoryConsumerTest {
         val stored = FakeExerciseCatalogRepository()
         var createCount = 0
         val counting = object : ExerciseCatalogRepository by stored {
-            override suspend fun create(
-                name: String,
-                type: ExerciseType,
-                equipment: Set<com.delaynore.fitty.data.exercises.Equipment>,
-                primaryMuscle: com.delaynore.fitty.data.exercises.MuscleGroup?,
-                assistingMuscles: Set<com.delaynore.fitty.data.exercises.MuscleGroup>,
-                difficulty: com.delaynore.fitty.data.exercises.TechniqueDifficulty?,
-                technique: String?,
-            ): CatalogExercise {
+            override suspend fun createCustomExercise(draft: CreateCustomExerciseDraft): Exercise.Custom {
                 createCount += 1
-                return stored.create(name, type, equipment, primaryMuscle, assistingMuscles, difficulty, technique)
+                return stored.createCustomExercise(draft)
             }
         }
         withViewModel({ ExerciseEditorViewModel(counting) }) { editor ->

@@ -20,6 +20,7 @@ internal data class TrainingExercise(
     val lightManualOverride: Boolean = false,
     val lightRecommendedSets: Int? = null,
     val lightGoal: ExerciseGoal? = null,
+    val catalogVariantId: String? = null,
 )
 
 internal data class TrainingDay(val id: Long, val name: String, val exercises: List<TrainingExercise>)

@@ -61,8 +61,14 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.domain.EXERCISE_NAME_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.MovementFamily
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.TECHNIQUE_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.evaluateTextLimit
+import com.delaynore.fitty.domain.isPrimaryEquipmentAllowed
 import com.delaynore.fitty.domain.matchesNormalizedWordQuery
 import com.delaynore.fitty.domain.toggleEquipmentSelection
 import com.delaynore.fitty.domain.validateExerciseName
@@ -88,6 +94,9 @@ internal enum class ExerciseEditorSubmitMode {
 
 private enum class EditorSheet {
     TYPE,
+    PRIMARY_EQUIPMENT,
+    WEIGHT_RECORDING_METHOD,
+    PRIMARY_MOVEMENT,
     PRIMARY_MUSCLE,
     ASSISTING_MUSCLES,
     EQUIPMENT,
@@ -134,6 +143,22 @@ internal fun ExerciseEditorScreen(
         }
     }
 
+    if (draft.createBasedOnPrompt != null) {
+        FittyConfirmationSheet(
+            title = "Создать новое упражнение?",
+            confirmLabel = "Создать на основе",
+            dismissLabel = "Отмена",
+            onConfirm = viewModel::confirmCreateBasedOn,
+            onDismiss = viewModel::dismissCreateBasedOn,
+        ) {
+            Text(
+                text = "Изменение базового свойства создаст новое упражнение с предзаполненными параметрами, не затрагивая прежнее.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
     key(uiState.draftVersion) {
         ExerciseEditorContent(
             state = draft,
@@ -141,6 +166,9 @@ internal fun ExerciseEditorScreen(
             submitMode = resolvedSubmitMode,
             onNameChange = viewModel::changeName,
             onTypeSelected = viewModel::selectType,
+            onPrimaryEquipmentSelected = viewModel::selectPrimaryEquipment,
+            onWeightRecordingMethodSelected = viewModel::selectWeightRecordingMethod,
+            onPrimaryMovementSelected = viewModel::selectPrimaryMovement,
             onPrimaryMuscleSelected = viewModel::selectPrimaryMuscle,
             onAssistingMusclesChange = viewModel::setAssistingMuscles,
             onEquipmentChange = viewModel::setEquipment,
@@ -163,6 +191,9 @@ internal fun ExerciseEditorContent(
     },
     onNameChange: (String) -> Unit,
     onTypeSelected: (ExerciseType) -> Unit,
+    onPrimaryEquipmentSelected: (PrimaryEquipment) -> Unit = {},
+    onWeightRecordingMethodSelected: (WeightRecordingMethod?) -> Unit = {},
+    onPrimaryMovementSelected: (MovementSelection?) -> Unit = {},
     onPrimaryMuscleSelected: (MuscleGroup?) -> Unit,
     onAssistingMusclesChange: (Set<MuscleGroup>) -> Unit,
     onEquipmentChange: (Set<Equipment>) -> Unit,
@@ -237,7 +268,7 @@ internal fun ExerciseEditorContent(
                             .fillMaxWidth()
                             .focusRequester(nameFocusRequester)
                             .testTag("exercise-name-input"),
-                        enabled = !state.saving,
+                        enabled = !state.saving && !state.isEditingBuiltIn,
                         label = { Text("Название *") },
                         placeholder = { Text("Название упражнения") },
                         singleLine = true,
@@ -261,7 +292,14 @@ internal fun ExerciseEditorContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (state.typeLocked && state.type != null) {
-                        LockedExerciseTypeCard(type = state.type)
+                        LockedExerciseTypeCard(
+                            type = state.type,
+                            enabled = !state.saving,
+                            onClick = {
+                                focusManager.clearFocus()
+                                activeSheet = EditorSheet.TYPE
+                            },
+                        )
                     } else {
                         val typeError = state.showValidation && state.type == null
                         EditorPickerField(
@@ -287,6 +325,62 @@ internal fun ExerciseEditorContent(
                             )
                         }
                     }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Основной инвентарь",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    EditorPickerField(
+                        value = primaryEquipmentEditorLabel(state.primaryEquipment),
+                        placeholder = "Не указан",
+                        enabled = !state.saving,
+                        testTag = "exercise-primary-equipment-field",
+                        onClick = {
+                            focusManager.clearFocus()
+                            activeSheet = EditorSheet.PRIMARY_EQUIPMENT
+                        },
+                    )
+                }
+
+                if (state.type == ExerciseType.WEIGHT_AND_REPS) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Учёт веса",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        EditorPickerField(
+                            value = state.weightRecordingMethod?.label,
+                            placeholder = "Общий вес",
+                            enabled = !state.saving,
+                            testTag = "exercise-weight-method-field",
+                            onClick = {
+                                focusManager.clearFocus()
+                                activeSheet = EditorSheet.WEIGHT_RECORDING_METHOD
+                            },
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Основное движение",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    EditorPickerField(
+                        value = state.primaryMovement?.family?.label,
+                        placeholder = "Не указано",
+                        enabled = !state.saving,
+                        testTag = "exercise-primary-movement-field",
+                        onClick = {
+                            focusManager.clearFocus()
+                            activeSheet = EditorSheet.PRIMARY_MOVEMENT
+                        },
+                    )
                 }
             }
 
@@ -434,6 +528,31 @@ internal fun ExerciseEditorContent(
             },
             onDismiss = { activeSheet = null },
         )
+        EditorSheet.PRIMARY_EQUIPMENT -> PrimaryEquipmentPickerSheet(
+            exerciseType = state.type,
+            selected = state.primaryEquipment,
+            onSelect = { equipment ->
+                onPrimaryEquipmentSelected(equipment)
+                activeSheet = null
+            },
+            onDismiss = { activeSheet = null },
+        )
+        EditorSheet.WEIGHT_RECORDING_METHOD -> WeightRecordingMethodPickerSheet(
+            selected = state.weightRecordingMethod,
+            onSelect = { method ->
+                onWeightRecordingMethodSelected(method)
+                activeSheet = null
+            },
+            onDismiss = { activeSheet = null },
+        )
+        EditorSheet.PRIMARY_MOVEMENT -> PrimaryMovementPickerSheet(
+            selected = state.primaryMovement,
+            onSelect = { movement ->
+                onPrimaryMovementSelected(movement)
+                activeSheet = null
+            },
+            onDismiss = { activeSheet = null },
+        )
         EditorSheet.PRIMARY_MUSCLE -> PrimaryMusclePickerSheet(
             selected = state.primaryMuscle,
             onSelect = { muscle ->
@@ -523,12 +642,17 @@ private fun DuplicateNameBanner(duplicateName: String) {
 }
 
 @Composable
-private fun LockedExerciseTypeCard(type: ExerciseType) {
+private fun LockedExerciseTypeCard(
+    type: ExerciseType,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
     val dashColor = MaterialTheme.colorScheme.outlineVariant
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .background(FittyTheme.colors.surfaceSlider)
             .drawBehind {
                 drawRoundRect(
@@ -1082,4 +1206,173 @@ private fun ExerciseType.exampleHint(): String = when (this) {
     ExerciseType.REPS -> "Отжимания, подтягивания"
     ExerciseType.DURATION -> "Планка, статические удержания"
     ExerciseType.DISTANCE -> "Бег, прогулка фермера"
+}
+
+private fun primaryEquipmentEditorLabel(equipment: PrimaryEquipment): String? = when (equipment) {
+    PrimaryEquipment.Unspecified -> null
+    PrimaryEquipment.EquipmentFree -> "Без инвентаря"
+    is PrimaryEquipment.Specific -> equipment.equipment.label
+}
+
+@Composable
+private fun PrimaryEquipmentPickerSheet(
+    exerciseType: ExerciseType?,
+    selected: PrimaryEquipment,
+    onSelect: (PrimaryEquipment) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val options = remember(exerciseType) {
+        buildList {
+            add(PrimaryEquipment.Unspecified)
+            if (exerciseType == null || isPrimaryEquipmentAllowed(exerciseType, PrimaryEquipment.EquipmentFree)) {
+                add(PrimaryEquipment.EquipmentFree)
+            }
+            EquipmentKind.entries.forEach { kind ->
+                val candidate = PrimaryEquipment.Specific(kind)
+                if (exerciseType == null || isPrimaryEquipmentAllowed(exerciseType, candidate)) {
+                    add(candidate)
+                }
+            }
+        }
+    }
+    FittyModalSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Основной инвентарь",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            options.forEach { option ->
+                val label = primaryEquipmentEditorLabel(option) ?: "Не указан"
+                val tag = when (option) {
+                    PrimaryEquipment.Unspecified -> "unspecified"
+                    PrimaryEquipment.EquipmentFree -> "equipment_free"
+                    is PrimaryEquipment.Specific -> option.equipment.id
+                }
+                val isSelected = option == selected
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.Button) { onSelect(option) }
+                        .testTag("primary-equipment-option-$tag"),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeightRecordingMethodPickerSheet(
+    selected: WeightRecordingMethod?,
+    onSelect: (WeightRecordingMethod?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    FittyModalSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Учёт веса",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            WeightRecordingMethod.entries.forEach { method ->
+                val isSelected = method == selected
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.Button) { onSelect(method) }
+                        .testTag("weight-method-option-${method.name}"),
+                ) {
+                    Text(
+                        text = method.label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrimaryMovementPickerSheet(
+    selected: MovementSelection?,
+    onSelect: (MovementSelection?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val options = remember { listOf<MovementSelection?>(null) + MovementFamily.entries.map(MovementSelection::FamilyOnly) }
+    FittyModalSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Основное движение",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            options.forEach { option ->
+                val label = option?.family?.label ?: "Не указано"
+                val tag = option?.family?.name ?: "NONE"
+                val isSelected = option == selected
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(role = Role.Button) { onSelect(option) }
+                        .testTag("primary-movement-option-$tag"),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    )
+                }
+            }
+        }
+    }
 }

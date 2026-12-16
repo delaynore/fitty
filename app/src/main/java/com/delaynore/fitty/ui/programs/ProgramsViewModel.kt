@@ -2,11 +2,14 @@ package com.delaynore.fitty.ui.programs
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.delaynore.fitty.data.exercises.ExerciseCatalogRepository
 import com.delaynore.fitty.data.programs.ProgramSelection
 import com.delaynore.fitty.data.programs.ProgramsRepository
 import com.delaynore.fitty.data.workouts.InProgressWorkout
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.ProgramMovementCoverage
+import com.delaynore.fitty.domain.calculateProgramMovementCoverage
 import com.delaynore.fitty.ui.consumePendingEvent
 import com.delaynore.fitty.ui.launchPersistenceSave
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +37,7 @@ internal data class ProgramDeleteConfirmation(
 
 internal data class ProgramsUiState(
     val programs: List<ProgramSelection>? = null,
+    val movementCoverageByProgramId: Map<Long, ProgramMovementCoverage> = emptyMap(),
     val inProgressWorkout: InProgressWorkout? = null,
     val expandedProgramIds: Set<Long> = emptySet(),
     val switchConfirmation: ProgramSwitchConfirmation? = null,
@@ -50,6 +54,7 @@ internal sealed interface ProgramsEvent {
 internal class ProgramsViewModel(
     private val programs: ProgramsRepository,
     private val workouts: WorkoutsRepository,
+    private val exercises: ExerciseCatalogRepository,
 ) : ViewModel() {
     private val localState = MutableStateFlow(ProgramsUiState())
     private var latestPrograms: List<ProgramSelection> = emptyList()
@@ -58,16 +63,21 @@ internal class ProgramsViewModel(
 
     val uiState = combine(
         programs.allPrograms,
+        exercises.exercises,
         workouts.inProgressWorkout,
         workouts.history,
         localState,
-    ) { list, inProgress, history, local ->
+    ) { list, catalogExercises, inProgress, history, local ->
         latestPrograms = list
         latestInProgress = inProgress
         latestHistory = history
         val validIds = list.mapTo(HashSet()) { it.id }
+        val coverage = list.associate { program ->
+            program.id to calculateProgramMovementCoverage(program.days, catalogExercises)
+        }
         local.copy(
             programs = list,
+            movementCoverageByProgramId = coverage,
             inProgressWorkout = inProgress,
             expandedProgramIds = local.expandedProgramIds.intersect(validIds),
         )

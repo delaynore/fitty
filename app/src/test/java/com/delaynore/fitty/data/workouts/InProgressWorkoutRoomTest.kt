@@ -318,6 +318,54 @@ class InProgressWorkoutRoomTest {
         assertEquals(SetResult.WeightAndReps(62.5, 9), afterRelog.sets.first { it.position == 2 }.result)
     }
 
+    @Test
+    fun namedVariantPersistsFromTrainingDayToActiveWorkoutAndCompletedHistory() = runBlocking {
+        val programs = RoomProgramsRepository(database)
+        val namedVariantId = "barbell-bench-press:close-grip"
+        val displayName = "Жим штанги лёжа — Узким хватом"
+        programs.saveProgram(
+            TrainingProgram(
+                id = 0,
+                name = "Варианты",
+                days = listOf(
+                    TrainingDay(
+                        id = 0,
+                        name = "Жимовой день",
+                        exercises = listOf(
+                            TrainingExercise(
+                                id = 0,
+                                name = displayName,
+                                recommendedSets = 3,
+                                goal = ExerciseGoal.Repetitions(8),
+                                catalogExerciseId = "barbell-bench-press",
+                                catalogVariantId = namedVariantId,
+                                type = ExerciseType.WEIGHT_AND_REPS,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val variantDayId = programs.allPrograms.first().last().days.single().id
+        val sessionId = requireNotNull(workouts.startWorkout(variantDayId))
+
+        reopen()
+        val activeExercise = exercise(sessionId)
+        assertEquals("barbell-bench-press", activeExercise.catalogExerciseId)
+        assertEquals(namedVariantId, activeExercise.catalogVariantId)
+        assertEquals(displayName, activeExercise.name)
+
+        assertTrue(workouts.logSet(sessionId, activeExercise, LoggedSet(1, SetResult.WeightAndReps(70.0, 8))))
+        assertTrue(workouts.finishWorkout(sessionId))
+
+        reopen()
+        val completed = requireNotNull(workouts.observeWorkout(sessionId).first())
+        val completedExercise = completed.exercises.single()
+        assertEquals("barbell-bench-press", completedExercise.catalogExerciseId)
+        assertEquals(namedVariantId, completedExercise.catalogVariantId)
+        assertEquals(displayName, completedExercise.name)
+    }
+
     private suspend fun exercise(id: Long): WorkoutExercise =
         requireNotNull(workouts.observeWorkout(id).first()).exercises.single()
 

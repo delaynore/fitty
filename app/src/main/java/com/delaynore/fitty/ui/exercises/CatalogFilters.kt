@@ -19,7 +19,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -42,15 +41,21 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.delaynore.fitty.data.exercises.CatalogExercise
-import com.delaynore.fitty.data.exercises.Equipment
-import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.domain.CATALOG_SEARCH_MAX_GRAPHEMES
 import com.delaynore.fitty.domain.CatalogFilters
+import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.Movement
+import com.delaynore.fitty.domain.MovementCatalog
+import com.delaynore.fitty.domain.MovementFamily
+import com.delaynore.fitty.domain.MovementRole
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.MuscleCatalog
+import com.delaynore.fitty.domain.MuscleId
+import com.delaynore.fitty.domain.MuscleMatchMode
 import com.delaynore.fitty.domain.MuscleRole
 import com.delaynore.fitty.domain.capGraphemes
-import com.delaynore.fitty.domain.matchesNormalizedWordQuery
 import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyModalSheet
@@ -58,24 +63,44 @@ import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlin.math.roundToInt
 
+private fun encodeMovementSelection(selection: MovementSelection): String = when (selection) {
+    is MovementSelection.FamilyOnly -> "F:${selection.family.name}"
+    is MovementSelection.Specific -> "M:${selection.movement.name}"
+}
+
+private fun decodeMovementSelection(raw: String): MovementSelection = when {
+    raw.startsWith("F:") -> MovementSelection.FamilyOnly(MovementFamily.valueOf(raw.removePrefix("F:")))
+    raw.startsWith("M:") -> MovementSelection.Specific(Movement.valueOf(raw.removePrefix("M:")))
+    else -> error("Unknown encoded movement selection: $raw")
+}
+
 internal val CatalogFiltersSaver = listSaver<CatalogFilters, String>(
     save = { filters ->
         listOf(
             filters.customOnly.toString(),
             filters.minDifficulty.name,
             filters.maxDifficulty.name,
-            filters.muscle?.name.orEmpty(),
-            filters.role.name,
-        ) + filters.availableEquipment.map { it.name }
+            filters.muscleRole.name,
+            filters.muscleMatchMode.name,
+            filters.movementRole.name,
+            filters.equipmentFreeOnly.toString(),
+            filters.muscles.joinToString(",") { it.name },
+            filters.movements.joinToString(",") { encodeMovementSelection(it) },
+            filters.availableEquipment.joinToString(",") { it.name },
+        )
     },
     restore = { list ->
         CatalogFilters(
             customOnly = list[0].toBoolean(),
             minDifficulty = TechniqueDifficulty.valueOf(list[1]),
             maxDifficulty = TechniqueDifficulty.valueOf(list[2]),
-            muscle = list[3].takeIf(String::isNotEmpty)?.let(MuscleGroup::valueOf),
-            role = MuscleRole.valueOf(list[4]),
-            availableEquipment = list.drop(5).map(Equipment::valueOf).toSet(),
+            muscleRole = MuscleRole.valueOf(list[3]),
+            muscleMatchMode = MuscleMatchMode.valueOf(list[4]),
+            movementRole = MovementRole.valueOf(list[5]),
+            equipmentFreeOnly = list[6].toBoolean(),
+            muscles = list[7].split(",").filter(String::isNotEmpty).map(MuscleId::valueOf).toSet(),
+            movements = list[8].split(",").filter(String::isNotEmpty).map(::decodeMovementSelection).toSet(),
+            availableEquipment = list[9].split(",").filter(String::isNotEmpty).map(EquipmentKind::valueOf).toSet(),
         )
     },
 )
@@ -83,13 +108,14 @@ internal val CatalogFiltersSaver = listSaver<CatalogFilters, String>(
 private enum class FilterAccordionSection {
     DIFFICULTY,
     MUSCLES,
+    MOVEMENTS,
     EQUIPMENT,
 }
 
 @Composable
 internal fun CatalogFiltersSheet(
     filters: CatalogFilters,
-    exercises: List<CatalogExercise>,
+    exercises: List<Exercise>,
     query: String,
     onApply: (CatalogFilters) -> Unit,
     onCancel: () -> Unit,
@@ -171,7 +197,7 @@ internal fun CatalogFiltersSheet(
                 FilterAccordionCard(
                     title = "Мышцы",
                     subtitle = muscleSummaryLabel(draft),
-                    badgeCount = if (draft.muscle != null) 1 else 0,
+                    badgeCount = draft.muscles.size,
                     expanded = expandedSection == FilterAccordionSection.MUSCLES,
                     onToggle = {
                         expandedSection = if (expandedSection == FilterAccordionSection.MUSCLES) {
@@ -193,19 +219,37 @@ internal fun CatalogFiltersSheet(
                             muscleQuery = ""
                             muscleQueryVersion += 1
                         },
-                        onMuscleSelect = { group ->
-                            draft = draft.selectMuscle(if (draft.muscle == group) null else group)
-                        },
-                        onRoleSelect = { role ->
-                            draft = draft.selectMuscleRole(role)
-                        },
+                        onMuscleToggle = { id -> draft = draft.toggleMuscle(id) },
+                        onRoleSelect = { role -> draft = draft.selectMuscleRole(role) },
+                        onMatchModeSelect = { mode -> draft = draft.selectMuscleMatchMode(mode) },
+                    )
+                }
+
+                FilterAccordionCard(
+                    title = "Движения",
+                    subtitle = movementSummaryLabel(draft),
+                    badgeCount = draft.movements.size,
+                    expanded = expandedSection == FilterAccordionSection.MOVEMENTS,
+                    onToggle = {
+                        expandedSection = if (expandedSection == FilterAccordionSection.MOVEMENTS) {
+                            null
+                        } else {
+                            FilterAccordionSection.MOVEMENTS
+                        }
+                    },
+                    headerTestTag = "filter-accordion-movements",
+                ) {
+                    MovementAccordionBody(
+                        filters = draft,
+                        onMovementToggle = { selection -> draft = draft.toggleMovement(selection) },
+                        onRoleSelect = { role -> draft = draft.selectMovementRole(role) },
                     )
                 }
 
                 FilterAccordionCard(
                     title = "Доступный инвентарь",
                     subtitle = equipmentSummaryLabel(draft),
-                    badgeCount = draft.availableEquipment.size,
+                    badgeCount = if (draft.equipmentFreeOnly) 1 else draft.availableEquipment.size,
                     expanded = expandedSection == FilterAccordionSection.EQUIPMENT,
                     onToggle = {
                         expandedSection = if (expandedSection == FilterAccordionSection.EQUIPMENT) {
@@ -218,7 +262,9 @@ internal fun CatalogFiltersSheet(
                 ) {
                     EquipmentAccordionBody(
                         selected = draft.availableEquipment,
+                        equipmentFreeOnly = draft.equipmentFreeOnly,
                         onToggle = { draft = draft.toggleEquipment(it) },
+                        onToggleFree = { draft = draft.toggleEquipmentFree() },
                     )
                 }
             }
@@ -266,12 +312,12 @@ private fun CustomOnlyToggleCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "Только свои упражнения",
+                    text = "Только свои",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Показать только созданные вручную",
+                    text = "Свои упражнения и встроенные со своими вариантами",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -455,21 +501,20 @@ private fun DifficultyAccordionBody(
 }
 
 @Composable
-private fun MuscleAccordionBody(
-    filters: CatalogFilters,
-    searchQuery: String,
-    searchVersion: Long,
-    onSearchChange: (String) -> Unit,
-    onClearSearch: () -> Unit,
-    onMuscleSelect: (MuscleGroup) -> Unit,
-    onRoleSelect: (MuscleRole) -> Unit,
+private fun <T> FilterSegmentedBar(
+    options: List<T>,
+    selected: T,
+    enabled: Boolean,
+    label: (T) -> String,
+    testTagPrefix: String,
+    optionTag: (T) -> String,
+    onSelect: (T) -> Unit,
 ) {
-    val roleEnabled = filters.muscle != null
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .height(40.dp)
-            .alpha(if (roleEnabled) 1f else 0.45f),
+            .alpha(if (enabled) 1f else 0.45f),
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = MaterialTheme.shapes.small,
     ) {
@@ -479,22 +524,22 @@ private fun MuscleAccordionBody(
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            MuscleRole.entries.forEach { role ->
-                val selected = filters.role == role
+            options.forEach { option ->
+                val isSelected = selected == option
                 Surface(
                     modifier = Modifier
                         .weight(1f)
                         .height(34.dp)
                         .clip(MaterialTheme.shapes.extraSmall)
-                        .clickable(enabled = roleEnabled) { onRoleSelect(role) }
-                        .testTag("filter-muscle-role-${role.name}"),
-                    color = if (selected && roleEnabled) {
+                        .clickable(enabled = enabled) { onSelect(option) }
+                        .testTag("$testTagPrefix-${optionTag(option)}"),
+                    color = if (isSelected && enabled) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant
                     },
                     shape = MaterialTheme.shapes.extraSmall,
-                    border = if (selected && roleEnabled) {
+                    border = if (isSelected && enabled) {
                         BorderStroke(1.dp, FittyTheme.colors.primaryBorder)
                     } else {
                         null
@@ -502,9 +547,9 @@ private fun MuscleAccordionBody(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         CompactText(
-                            text = role.label,
+                            text = label(option),
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (selected && roleEnabled) {
+                            color = if (isSelected && enabled) {
                                 MaterialTheme.colorScheme.onPrimaryContainer
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -515,6 +560,40 @@ private fun MuscleAccordionBody(
             }
         }
     }
+}
+
+@Composable
+private fun MuscleAccordionBody(
+    filters: CatalogFilters,
+    searchQuery: String,
+    searchVersion: Long,
+    onSearchChange: (String) -> Unit,
+    onClearSearch: () -> Unit,
+    onMuscleToggle: (MuscleId) -> Unit,
+    onRoleSelect: (MuscleRole) -> Unit,
+    onMatchModeSelect: (MuscleMatchMode) -> Unit,
+) {
+    FilterSegmentedBar(
+        options = MuscleRole.entries,
+        selected = filters.muscleRole,
+        enabled = filters.muscles.isNotEmpty(),
+        label = { it.label },
+        testTagPrefix = "filter-muscle-role",
+        optionTag = { it.name },
+        onSelect = onRoleSelect,
+    )
+
+    if (filters.muscles.size > 1) {
+        FilterSegmentedBar(
+            options = MuscleMatchMode.entries,
+            selected = filters.muscleMatchMode,
+            enabled = true,
+            label = { it.label },
+            testTagPrefix = "filter-muscle-mode",
+            optionTag = { it.name },
+            onSelect = onMatchModeSelect,
+        )
+    }
 
     MuscleSearchInput(
         value = searchQuery,
@@ -524,7 +603,7 @@ private fun MuscleAccordionBody(
     )
 
     val filteredMuscles = remember(searchQuery) {
-        MuscleGroup.entries.filter { matchesNormalizedWordQuery(it.label, searchQuery) }
+        MuscleCatalog.searchNodes(searchQuery)
     }
 
     if (filteredMuscles.isEmpty()) {
@@ -536,30 +615,103 @@ private fun MuscleAccordionBody(
         )
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            filteredMuscles.forEach { group ->
-                val selected = filters.muscle == group
+            filteredMuscles.forEach { node ->
+                val checked = node.id in filters.muscles
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(MaterialTheme.shapes.small)
-                        .clickable(role = Role.RadioButton) { onMuscleSelect(group) }
+                        .clickable(role = Role.Checkbox) { onMuscleToggle(node.id) }
                         .padding(horizontal = 4.dp)
-                        .testTag("filter-muscle-${group.name}"),
+                        .testTag("filter-muscle-${node.id.name}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    RadioButton(
-                        selected = selected,
-                        onClick = null,
+                    Checkbox(
+                        checked = checked,
+                        onCheckedChange = null,
                     )
                     Text(
-                        text = group.label,
+                        text = node.label,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (selected) {
+                        color = if (checked) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MovementAccordionBody(
+    filters: CatalogFilters,
+    onMovementToggle: (MovementSelection) -> Unit,
+    onRoleSelect: (MovementRole) -> Unit,
+) {
+    FilterSegmentedBar(
+        options = MovementRole.entries,
+        selected = filters.movementRole,
+        enabled = filters.movements.isNotEmpty(),
+        label = { it.label },
+        testTagPrefix = "filter-movement-role",
+        optionTag = { it.name },
+        onSelect = onRoleSelect,
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        MovementFamily.entries.forEach { family ->
+            val familySelection = MovementSelection.FamilyOnly(family)
+            val familyChecked = familySelection in filters.movements
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(role = Role.Checkbox) { onMovementToggle(familySelection) }
+                    .padding(horizontal = 4.dp)
+                    .testTag("filter-movement-family-${family.name}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Checkbox(checked = familyChecked, onCheckedChange = null)
+                Text(
+                    text = family.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (familyChecked) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+            }
+            MovementCatalog.movementsFor(family).forEach { movement ->
+                val movementSelection = MovementSelection.Specific(movement)
+                val movementChecked = movementSelection in filters.movements
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable(role = Role.Checkbox) { onMovementToggle(movementSelection) }
+                        .padding(start = 24.dp, end = 4.dp)
+                        .testTag("filter-movement-${movement.name}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Checkbox(checked = movementChecked, onCheckedChange = null)
+                    Text(
+                        text = movement.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (movementChecked) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
                 }
@@ -591,16 +743,43 @@ private fun MuscleSearchInput(
 
 @Composable
 private fun EquipmentAccordionBody(
-    selected: Set<Equipment>,
-    onToggle: (Equipment) -> Unit,
+    selected: Set<EquipmentKind>,
+    equipmentFreeOnly: Boolean,
+    onToggle: (EquipmentKind) -> Unit,
+    onToggleFree: () -> Unit,
 ) {
     Text(
-        text = "Показываем упражнения, для которых хватит отмеченного инвентаря.",
+        text = "Показываем варианты, для которых хватит отмеченного инвентаря. Опциональный инвентарь не отсеивает вариант.",
         style = MaterialTheme.typography.bodySmall,
         color = FittyTheme.colors.textDim,
     )
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Equipment.entries.forEach { equipment ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(MaterialTheme.shapes.small)
+                .clickable(role = Role.Checkbox) { onToggleFree() }
+                .padding(horizontal = 4.dp)
+                .testTag("filter-equipment-NONE"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Checkbox(
+                checked = equipmentFreeOnly,
+                onCheckedChange = null,
+            )
+            Text(
+                text = "Без инвентаря",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (equipmentFreeOnly) {
+                    FittyTheme.colors.bodyweight
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            )
+        }
+        EquipmentKind.entries.forEach { equipment ->
             val checked = equipment in selected
             Row(
                 modifier = Modifier
@@ -621,11 +800,7 @@ private fun EquipmentAccordionBody(
                     text = equipment.label,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (checked) {
-                        if (equipment == Equipment.NONE) {
-                            FittyTheme.colors.bodyweight
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        }
+                        MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
@@ -642,16 +817,31 @@ internal fun difficultySummaryLabel(filters: CatalogFilters): String = when {
 }
 
 private fun muscleSummaryLabel(filters: CatalogFilters): String {
-    val muscle = filters.muscle ?: return "Любая"
-    return when (filters.role) {
-        MuscleRole.PRIMARY -> "${muscle.label} (основная)"
-        MuscleRole.ASSISTING -> "${muscle.label} (вспом.)"
+    if (filters.muscles.isEmpty()) return "Любая"
+    val names = filters.muscles.joinToString(", ") { MuscleCatalog.node(it).label }
+    val roleSuffix = when (filters.muscleRole) {
+        MuscleRole.PRIMARY -> "основная"
+        MuscleRole.ASSISTING -> "вспом."
+        MuscleRole.ANY -> "любая роль"
     }
+    return "$names ($roleSuffix)"
+}
+
+private fun movementSummaryLabel(filters: CatalogFilters): String {
+    if (filters.movements.isEmpty()) return "Любое"
+    val names = filters.movements.joinToString(", ") { selection ->
+        when (selection) {
+            is MovementSelection.FamilyOnly -> selection.family.label
+            is MovementSelection.Specific -> selection.movement.label
+        }
+    }
+    return names
 }
 
 private fun equipmentSummaryLabel(filters: CatalogFilters): String {
+    if (filters.equipmentFreeOnly) return "Без инвентаря"
     if (filters.availableEquipment.isEmpty()) return "Любой"
-    return Equipment.entries
+    return EquipmentKind.entries
         .filter { it in filters.availableEquipment }
         .joinToString(", ") { it.label }
 }

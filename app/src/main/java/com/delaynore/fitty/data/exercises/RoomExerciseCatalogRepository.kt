@@ -8,18 +8,26 @@ import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.local.StoredExerciseProgramUsage
 import com.delaynore.fitty.data.local.runStorageOperation
 import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseMergeCompatibility
 import com.delaynore.fitty.domain.ExerciseOverridableProperties
 import com.delaynore.fitty.domain.ExercisePersonalOverrides
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.MergeMappingValidationResult
+import com.delaynore.fitty.domain.MovementSelection
 import com.delaynore.fitty.domain.PersonalPropertyOverride
 import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.VariantOverrides
 import com.delaynore.fitty.domain.VariantPersonalOverrides
 import com.delaynore.fitty.domain.VariantPropertyOverride
 import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.catalogExerciseComparator
+import com.delaynore.fitty.domain.compatibleTargetVariantsForSameExercise
+import com.delaynore.fitty.domain.evaluateExerciseMergeCompatibility
+import com.delaynore.fitty.domain.excludePrimaryFromAdditional
 import com.delaynore.fitty.domain.exerciseComparator
 import com.delaynore.fitty.domain.normalizeExerciseName
+import com.delaynore.fitty.domain.validateExerciseMergeMappings
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -34,7 +42,7 @@ internal class RoomExerciseCatalogRepository(
     private val workouts = database.workouts()
     private val builtInById = builtInTemplates.associateBy(Exercise.BuiltIn::id)
 
-    override val exercises: Flow<List<Exercise>> = combine(
+    private val allDomainExercises: Flow<List<Exercise>> = combine(
         custom.observeAllCustomExercises(),
         custom.observeBuiltInCustomVariants(),
         custom.observeBuiltInExerciseOverrides(),
@@ -53,6 +61,14 @@ internal class RoomExerciseCatalogRepository(
             )
         }
         (builtIns + customExercises.map { it.toDomain() }).sortedWith(exerciseComparator)
+    }
+
+    override val exercises: Flow<List<Exercise>> = allDomainExercises.map { list ->
+        list.filterNot(Exercise::isArchived).map { it.withOnlyActiveVariants() }
+    }
+
+    override val archivedExercises: Flow<List<Exercise>> = allDomainExercises.map { list ->
+        list.filter { it.isArchived || it.namedVariants.any(ExerciseVariant.Named::isArchived) }
     }
 
     override val allExercises: Flow<List<CatalogExercise>> = exercises.map { list ->
@@ -244,10 +260,19 @@ internal class RoomExerciseCatalogRepository(
             if (hasVariantNameConflict(existingExercise, normalizedVariant.name, excludeVariantId = normalizedVariant.id)) {
                 return@withTransaction SaveCustomVariantResult.DuplicateName
             }
+            if (storedRow.isPerSideSet != normalizedVariant.isPerSideSet && isVariantPerSideLocked(normalizedVariant.id)) {
+                return@withTransaction SaveCustomVariantResult.PerSideLocked
+            }
             val updatedExercise = existingExercise.mapNamedVariants { variants ->
                 variants.map { if (it.id == normalizedVariant.id) normalizedVariant else it }
             }
             custom.updateVariant(normalizedVariant.toEntity(exerciseId = exerciseId, position = storedRow.position))
+            if (storedRow.name != normalizedVariant.name) {
+                programs.renameCatalogVariant(
+                    variantId = normalizedVariant.id,
+                    name = "${existingExercise.name} — ${normalizedVariant.name}",
+                )
+            }
             SaveCustomVariantResult.Saved(updatedExercise, normalizedVariant)
         }
     }
@@ -260,6 +285,13 @@ internal class RoomExerciseCatalogRepository(
             val storedRow = custom.findVariantById(variantId)
                 ?.takeIf { it.exerciseId == exerciseId }
                 ?: return@withTransaction DeleteCustomVariantResult.NotFound
+            val usages = programs.variantProgramUsages(variantId).map { it.toUsage() }
+            if (usages.isNotEmpty()) {
+                return@withTransaction DeleteCustomVariantResult.BlockedByPrograms(usages)
+            }
+            if (workouts.isVariantUsedInHistory(variantId)) {
+                return@withTransaction DeleteCustomVariantResult.BlockedByHistory
+            }
             custom.deleteVariantById(storedRow.id)
             val updatedExercise = loadExercise(exerciseId)
                 ?: return@withTransaction DeleteCustomVariantResult.NotFound
@@ -276,10 +308,12 @@ internal class RoomExerciseCatalogRepository(
             val existing = loadBuiltInExercise(exerciseId)
                 ?: return@withTransaction BuiltInOverrideResult.NotFound
             val updated = existing.withExercisePersonalOverrides(normalized)
-            if (normalized.isEmpty) {
+            if (normalized.isEmpty && !existing.isArchived) {
                 custom.deleteBuiltInExerciseOverride(exerciseId)
             } else {
-                custom.upsertBuiltInExerciseOverride(normalized.toEntity(exerciseId))
+                custom.upsertBuiltInExerciseOverride(
+                    normalized.toEntity(exerciseId, isArchived = existing.isArchived),
+                )
             }
             BuiltInOverrideResult.Updated(updated)
         }
@@ -302,10 +336,12 @@ internal class RoomExerciseCatalogRepository(
                 .firstOrNull { it.id == variantId }
                 ?: return@withTransaction BuiltInOverrideResult.NotFound
             val updated = existing.withVariantPersonalOverrides(targetVariant.id, normalized)
-            if (normalized.isEmpty) {
+            if (normalized.isEmpty && !targetVariant.isArchived) {
                 custom.deleteBuiltInVariantOverride(variantId)
             } else {
-                custom.upsertBuiltInVariantOverride(normalized.toEntity(exerciseId, variantId))
+                custom.upsertBuiltInVariantOverride(
+                    normalized.toEntity(exerciseId, variantId, isArchived = targetVariant.isArchived),
+                )
             }
             BuiltInOverrideResult.Updated(updated)
         }
@@ -321,8 +357,23 @@ internal class RoomExerciseCatalogRepository(
             val existing = loadBuiltInExercise(exerciseId)
                 ?: return@withTransaction BuiltInOverrideResult.NotFound
             val updated = existing.resetAllPersonalOverrides()
-            custom.deleteBuiltInExerciseOverride(exerciseId)
+            if (existing.isArchived) {
+                custom.upsertBuiltInExerciseOverride(
+                    ExercisePersonalOverrides.NONE.toEntity(exerciseId, isArchived = true),
+                )
+            } else {
+                custom.deleteBuiltInExerciseOverride(exerciseId)
+            }
+            val archivedVariantIds = existing.namedVariants
+                .filterIsInstance<ExerciseVariant.Named.BuiltIn>()
+                .filter { it.isArchived }
+                .map { it.id }
             custom.deleteBuiltInVariantOverridesForExercise(exerciseId)
+            for (archivedVariantId in archivedVariantIds) {
+                custom.upsertBuiltInVariantOverride(
+                    VariantPersonalOverrides.NONE.toEntity(exerciseId, archivedVariantId, isArchived = true),
+                )
+            }
             BuiltInOverrideResult.Updated(updated)
         }
     }
@@ -337,17 +388,350 @@ internal class RoomExerciseCatalogRepository(
         }
     }
 
+    override suspend fun variantUsage(exerciseId: String, variantId: String): ExerciseUsage = runStorageOperation {
+        database.withTransaction {
+            ExerciseUsage(
+                programDays = programs.variantProgramUsages(variantId).map { it.toUsage() },
+                usedInActiveWorkout = workouts.isVariantUsedInActiveWorkout(variantId),
+                usedInHistory = workouts.isVariantUsedInHistory(variantId),
+            )
+        }
+    }
+
+    override suspend fun variantUsage(variantId: String): VariantUsage = runStorageOperation {
+        database.withTransaction {
+            VariantUsage(
+                usedInPrograms = programs.isVariantUsedInPrograms(variantId),
+                usedInActiveWorkout = workouts.isVariantUsedInActiveWorkout(variantId),
+                usedInHistory = workouts.isVariantUsedInHistory(variantId),
+            )
+        }
+    }
+
     override suspend fun deleteCustom(exerciseId: String): DeleteCustomExerciseResult = runStorageOperation {
         require(exerciseId.startsWith(CUSTOM_EXERCISE_ID_PREFIX))
         database.withTransaction {
             val usages = programs.exerciseProgramUsages(exerciseId).map { it.toUsage() }
             if (usages.isNotEmpty()) {
                 DeleteCustomExerciseResult.BlockedByPrograms(usages)
+            } else if (workouts.isExerciseUsedInHistory(exerciseId)) {
+                DeleteCustomExerciseResult.BlockedByHistory
             } else if (custom.deleteCustomExerciseWithVariants(exerciseId) > 0) {
                 DeleteCustomExerciseResult.Deleted
             } else {
                 DeleteCustomExerciseResult.NotFound
             }
+        }
+    }
+
+    override suspend fun archiveExercise(exerciseId: String): ArchiveExerciseResult = runStorageOperation {
+        database.withTransaction {
+            val usages = programs.exerciseProgramUsages(exerciseId).map { it.toUsage() }
+            if (usages.isNotEmpty()) {
+                return@withTransaction ArchiveExerciseResult.BlockedByPrograms(usages)
+            }
+            val builtIn = loadBuiltInExercise(exerciseId)
+            if (builtIn != null) {
+                custom.upsertBuiltInExerciseOverride(
+                    builtIn.personalOverrides.toEntity(exerciseId, isArchived = true),
+                )
+                return@withTransaction ArchiveExerciseResult.Archived
+            }
+            val storedCustom = custom.findById(exerciseId)
+                ?: return@withTransaction ArchiveExerciseResult.NotFound
+            custom.update(storedCustom.copy(isArchived = true))
+            ArchiveExerciseResult.Archived
+        }
+    }
+
+    override suspend fun restoreExercise(exerciseId: String): RestoreExerciseResult = runStorageOperation {
+        database.withTransaction {
+            val builtIn = loadBuiltInExercise(exerciseId)
+            if (builtIn != null) {
+                if (builtIn.personalOverrides.isEmpty) {
+                    custom.deleteBuiltInExerciseOverride(exerciseId)
+                } else {
+                    custom.upsertBuiltInExerciseOverride(
+                        builtIn.personalOverrides.toEntity(exerciseId, isArchived = false),
+                    )
+                }
+                return@withTransaction RestoreExerciseResult.Restored
+            }
+            val storedCustom = custom.findById(exerciseId)
+                ?: return@withTransaction RestoreExerciseResult.NotFound
+            custom.update(storedCustom.copy(isArchived = false))
+            RestoreExerciseResult.Restored
+        }
+    }
+
+    override suspend fun archiveVariant(exerciseId: String, variantId: String): ArchiveVariantResult =
+        runStorageOperation {
+            database.withTransaction {
+                val usages = programs.variantProgramUsages(variantId).map { it.toUsage() }
+                if (usages.isNotEmpty()) {
+                    return@withTransaction ArchiveVariantResult.BlockedByPrograms(usages)
+                }
+                val storedCustomVariant = custom.findVariantById(variantId)?.takeIf { it.exerciseId == exerciseId }
+                if (storedCustomVariant != null) {
+                    custom.updateVariant(storedCustomVariant.copy(isArchived = true))
+                    val updated = loadExercise(exerciseId)
+                        ?: return@withTransaction ArchiveVariantResult.NotFound
+                    return@withTransaction ArchiveVariantResult.Archived(updated)
+                }
+                val builtIn = loadBuiltInExercise(exerciseId)
+                    ?: return@withTransaction ArchiveVariantResult.NotFound
+                val builtInVariant = builtIn.namedVariants
+                    .filterIsInstance<ExerciseVariant.Named.BuiltIn>()
+                    .firstOrNull { it.id == variantId }
+                    ?: return@withTransaction ArchiveVariantResult.NotFound
+                custom.upsertBuiltInVariantOverride(
+                    builtInVariant.personalOverrides.toEntity(exerciseId, variantId, isArchived = true),
+                )
+                val updated = loadBuiltInExercise(exerciseId)
+                    ?: return@withTransaction ArchiveVariantResult.NotFound
+                ArchiveVariantResult.Archived(updated)
+            }
+        }
+
+    override suspend fun restoreVariant(exerciseId: String, variantId: String): RestoreVariantResult =
+        runStorageOperation {
+            database.withTransaction {
+                val storedCustomVariant = custom.findVariantById(variantId)?.takeIf { it.exerciseId == exerciseId }
+                if (storedCustomVariant != null) {
+                    custom.updateVariant(storedCustomVariant.copy(isArchived = false))
+                    val updated = loadExercise(exerciseId)
+                        ?: return@withTransaction RestoreVariantResult.NotFound
+                    return@withTransaction RestoreVariantResult.Restored(updated)
+                }
+                val builtIn = loadBuiltInExercise(exerciseId)
+                    ?: return@withTransaction RestoreVariantResult.NotFound
+                val builtInVariant = builtIn.namedVariants
+                    .filterIsInstance<ExerciseVariant.Named.BuiltIn>()
+                    .firstOrNull { it.id == variantId }
+                    ?: return@withTransaction RestoreVariantResult.NotFound
+                if (builtInVariant.personalOverrides.isEmpty) {
+                    custom.deleteBuiltInVariantOverride(variantId)
+                } else {
+                    custom.upsertBuiltInVariantOverride(
+                        builtInVariant.personalOverrides.toEntity(exerciseId, variantId, isArchived = false),
+                    )
+                }
+                val updated = loadBuiltInExercise(exerciseId)
+                    ?: return@withTransaction RestoreVariantResult.NotFound
+                RestoreVariantResult.Restored(updated)
+            }
+        }
+
+    override suspend fun mergeExercise(
+        sourceExerciseId: String,
+        targetExerciseId: String,
+        variantMappings: Map<String, VariantMergeAction>,
+        confirmedTargetPrimaryEquipment: PrimaryEquipment?,
+    ): MergeExerciseResult = runStorageOperation {
+        database.withTransaction {
+            val source = custom.findCustomExercise(sourceExerciseId)?.toDomain()
+                ?: return@withTransaction MergeExerciseResult.NotFound
+            val target = loadExercise(targetExerciseId)
+                ?: return@withTransaction MergeExerciseResult.NotFound
+
+            val compatibility = evaluateExerciseMergeCompatibility(source, target)
+            if (compatibility == ExerciseMergeCompatibility.Incompatible) {
+                return@withTransaction MergeExerciseResult.Incompatible
+            }
+            if (compatibility is ExerciseMergeCompatibility.RequiresEquipmentConfirmation) {
+                if (confirmedTargetPrimaryEquipment == null || confirmedTargetPrimaryEquipment !in compatibility.options) {
+                    return@withTransaction MergeExerciseResult.Incompatible
+                }
+            }
+
+            if (validateExerciseMergeMappings(source, target, variantMappings) != MergeMappingValidationResult.Valid) {
+                return@withTransaction MergeExerciseResult.InvalidMapping
+            }
+
+            if (workouts.isExerciseUsedInActiveWorkout(source.id)) {
+                return@withTransaction MergeExerciseResult.BlockedByActiveWorkout
+            }
+
+            val effectiveTargetPrimaryEquipment = if (
+                target is Exercise.Custom &&
+                confirmedTargetPrimaryEquipment != null &&
+                confirmedTargetPrimaryEquipment != target.primaryEquipment
+            ) {
+                confirmedTargetPrimaryEquipment
+            } else {
+                target.primaryEquipment
+            }
+
+            if (target is Exercise.Custom &&
+                effectiveTargetPrimaryEquipment != target.primaryEquipment
+            ) {
+                val storedTarget = custom.findById(target.id)
+                    ?: return@withTransaction MergeExerciseResult.NotFound
+                val prunedProperties = target.properties.copy(
+                    additionalEquipment = excludePrimaryFromAdditional(
+                        effectiveTargetPrimaryEquipment,
+                        target.properties.additionalEquipment,
+                    ),
+                )
+                val prunedNamedVariants = target.namedVariants.map { variant ->
+                    val sanitizedOverrides = sanitizeVariantOverridesForTarget(
+                        overrides = variant.overrides,
+                        targetPrimaryEquipment = effectiveTargetPrimaryEquipment,
+                        targetPrimaryMovement = target.primaryMovement,
+                    )
+                    if (sanitizedOverrides == variant.overrides) {
+                        variant
+                    } else {
+                        variant.copy(overrides = sanitizedOverrides)
+                    }
+                }
+                val updatedTarget = target.copy(
+                    primaryEquipment = effectiveTargetPrimaryEquipment,
+                    properties = prunedProperties,
+                    namedVariants = prunedNamedVariants,
+                    isArchived = storedTarget.isArchived,
+                )
+                custom.update(updatedTarget.toEntity())
+                prunedNamedVariants.forEachIndexed { index, variant ->
+                    if (variant != target.namedVariants[index]) {
+                        val storedVariant = custom.findVariantById(variant.id)
+                        if (storedVariant != null) {
+                            custom.updateVariant(
+                                variant.toEntity(
+                                    exerciseId = target.id,
+                                    position = storedVariant.position,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
+            val sourceVariants = buildList<ExerciseVariant> {
+                add(source.baseVariant)
+                addAll(source.namedVariants)
+            }
+            var nextPosition = custom.nextVariantPosition(target.id)
+            val resolvedTargets = mutableListOf<Triple<ExerciseVariant, String, String>>()
+            for (sourceVariant in sourceVariants) {
+                when (val action = variantMappings.getValue(sourceVariant.id)) {
+                    is VariantMergeAction.MergeInto -> {
+                        val targetDisplayName = target.resolveVariant(action.targetVariantId)?.displayName
+                            ?: target.name
+                        resolvedTargets += Triple(sourceVariant, action.targetVariantId, targetDisplayName)
+                    }
+                    is VariantMergeAction.TransferAsNew -> {
+                        val trimmedName = action.name.trim()
+                        val newVariantId = "${target.id}:variant:${UUID.randomUUID()}"
+                        val overrides = when (sourceVariant) {
+                            is ExerciseVariant.Base -> VariantOverrides.ALL_INHERITED
+                            is ExerciseVariant.Named.Custom -> sanitizeVariantOverridesForTarget(
+                                overrides = sourceVariant.overrides,
+                                targetPrimaryEquipment = effectiveTargetPrimaryEquipment,
+                                targetPrimaryMovement = target.primaryMovement,
+                            )
+                            is ExerciseVariant.Named.BuiltIn -> VariantOverrides.ALL_INHERITED
+                        }
+                        val newVariant = ExerciseVariant.Named.Custom(
+                            id = newVariantId,
+                            name = trimmedName,
+                            isPerSideSet = sourceVariant.isPerSideSet,
+                            overrides = overrides,
+                        )
+                        custom.insertVariant(
+                            newVariant.toEntity(
+                                exerciseId = target.id,
+                                position = nextPosition++,
+                            ),
+                        )
+                        val displayName = "${target.name} — $trimmedName"
+                        resolvedTargets += Triple(sourceVariant, newVariantId, displayName)
+                    }
+                }
+            }
+
+            for ((sourceVariant, targetVariantId, targetDisplayName) in resolvedTargets) {
+                programs.rebindProgramVariant(
+                    sourceVariantId = sourceVariant.id,
+                    targetExerciseId = target.id,
+                    targetVariantId = targetVariantId,
+                    targetDisplayName = targetDisplayName,
+                )
+                workouts.rebindHistoryVariant(
+                    sourceVariantId = sourceVariant.id,
+                    targetExerciseId = target.id,
+                    targetVariantId = targetVariantId,
+                )
+                workouts.rebindHistoryOriginalVariant(
+                    sourceVariantId = sourceVariant.id,
+                    targetExerciseId = target.id,
+                    targetVariantId = targetVariantId,
+                )
+                if (sourceVariant is ExerciseVariant.Base) {
+                    programs.rebindProgramExerciseLegacyBase(
+                        sourceExerciseId = source.id,
+                        targetExerciseId = target.id,
+                        targetVariantId = targetVariantId,
+                        targetDisplayName = targetDisplayName,
+                    )
+                    workouts.rebindHistoryExerciseLegacyBase(
+                        sourceExerciseId = source.id,
+                        targetExerciseId = target.id,
+                        targetVariantId = targetVariantId,
+                    )
+                    workouts.rebindHistoryOriginalExerciseLegacyBase(
+                        sourceExerciseId = source.id,
+                        targetExerciseId = target.id,
+                        targetVariantId = targetVariantId,
+                    )
+                }
+            }
+
+            custom.deleteCustomExerciseWithVariants(source.id)
+            MergeExerciseResult.Merged(targetExerciseId = target.id)
+        }
+    }
+
+    override suspend fun mergeVariant(
+        exerciseId: String,
+        sourceVariantId: String,
+        targetVariantId: String,
+    ): MergeVariantResult = runStorageOperation {
+        database.withTransaction {
+            val exercise = loadExercise(exerciseId)
+                ?: return@withTransaction MergeVariantResult.NotFound
+            val sourceVariant = exercise.namedVariants.find { it.id == sourceVariantId }
+                ?: return@withTransaction MergeVariantResult.NotFound
+            val compatibleTargets = compatibleTargetVariantsForSameExercise(sourceVariant, exercise)
+            val targetVariant = compatibleTargets.find { it.id == targetVariantId }
+                ?: return@withTransaction MergeVariantResult.Incompatible
+
+            if (workouts.isVariantUsedInActiveWorkout(sourceVariantId)) {
+                return@withTransaction MergeVariantResult.BlockedByActiveWorkout
+            }
+
+            val targetDisplayName = exercise.resolveVariant(targetVariant.id)?.displayName
+                ?: exercise.name
+            programs.rebindProgramVariant(
+                sourceVariantId = sourceVariantId,
+                targetExerciseId = exercise.id,
+                targetVariantId = targetVariant.id,
+                targetDisplayName = targetDisplayName,
+            )
+            workouts.rebindHistoryVariant(
+                sourceVariantId = sourceVariantId,
+                targetExerciseId = exercise.id,
+                targetVariantId = targetVariant.id,
+            )
+            workouts.rebindHistoryOriginalVariant(
+                sourceVariantId = sourceVariantId,
+                targetExerciseId = exercise.id,
+                targetVariantId = targetVariant.id,
+            )
+            custom.deleteVariantById(sourceVariantId)
+            val updated = loadExercise(exerciseId)
+                ?: return@withTransaction MergeVariantResult.NotFound
+            MergeVariantResult.Merged(updated)
         }
     }
 
@@ -370,12 +754,19 @@ internal class RoomExerciseCatalogRepository(
         variantOverrides: List<BuiltInVariantOverrideEntity>,
         customVariants: List<CustomExerciseVariantEntity>,
     ): Exercise.BuiltIn {
-        val variantOverridesById = variantOverrides.associate { it.variantId to it.toDomain() }
+        val variantOverridesById = variantOverrides.associateBy { it.variantId }
         val builtInNamed = template.namedVariants.map { variant ->
             when (variant) {
                 is ExerciseVariant.Named.BuiltIn -> {
-                    val override = variantOverridesById[variant.id]
-                    if (override != null) variant.withPersonalOverrides(override) else variant
+                    val overrideEntity = variantOverridesById[variant.id]
+                    if (overrideEntity != null) {
+                        variant.copy(
+                            personalOverrides = overrideEntity.toDomain(),
+                            isArchived = overrideEntity.isArchived,
+                        )
+                    } else {
+                        variant
+                    }
                 }
                 is ExerciseVariant.Named.Custom -> variant
             }
@@ -383,7 +774,13 @@ internal class RoomExerciseCatalogRepository(
         return template.copy(
             personalOverrides = exerciseOverride?.toDomain() ?: template.personalOverrides,
             namedVariants = builtInNamed + customVariants.map(CustomExerciseVariantEntity::toDomain),
+            isArchived = exerciseOverride?.isArchived == true,
         )
+    }
+
+    private fun Exercise.withOnlyActiveVariants(): Exercise = when (this) {
+        is Exercise.Custom -> copy(namedVariants = namedVariants.filterNot(ExerciseVariant.Named::isArchived))
+        is Exercise.BuiltIn -> copy(namedVariants = namedVariants.filterNot(ExerciseVariant.Named::isArchived))
     }
 
     private suspend fun isTypeChangeBlocked(
@@ -410,9 +807,20 @@ internal class RoomExerciseCatalogRepository(
             }
         }
         if (existing.name != updated.name) {
-            programs.renameCatalogExercise(updated.id, updated.name)
+            programs.renameCatalogExerciseBase(updated.id, updated.baseVariant.id, updated.name)
+            updated.namedVariants.forEach { variant ->
+                programs.renameCatalogVariant(
+                    variantId = variant.id,
+                    name = "${updated.name} — ${variant.name}",
+                )
+            }
         }
     }
+
+    private suspend fun isVariantPerSideLocked(variantId: String): Boolean =
+        programs.isVariantUsedInPrograms(variantId) ||
+            workouts.isVariantUsedInActiveWorkout(variantId) ||
+            workouts.isVariantUsedInHistory(variantId)
 
     private fun hasVariantNameConflict(
         exercise: Exercise,
@@ -421,7 +829,7 @@ internal class RoomExerciseCatalogRepository(
     ): Boolean {
         val normalizedCandidate = normalizeExerciseName(candidateName)
         return exercise.namedVariants.any {
-            it.id != excludeVariantId && normalizeExerciseName(it.name) == normalizedCandidate
+            !it.isArchived && it.id != excludeVariantId && normalizeExerciseName(it.name) == normalizedCandidate
         }
     }
 
@@ -488,3 +896,32 @@ private fun StoredExerciseProgramUsage.toUsage() = ExerciseProgramUsage(
     dayId = dayId,
     dayName = dayName,
 )
+
+private fun sanitizeVariantOverridesForTarget(
+    overrides: VariantOverrides,
+    targetPrimaryEquipment: PrimaryEquipment,
+    targetPrimaryMovement: MovementSelection?,
+): VariantOverrides {
+    val sanitizedMovements = when (val m = overrides.additionalMovements) {
+        is VariantPropertyOverride.Overridden -> {
+            if (targetPrimaryMovement == null) {
+                VariantPropertyOverride.Inherited
+            } else {
+                val filtered = m.value.filterNot { it == targetPrimaryMovement }.toSet()
+                if (filtered.isEmpty()) VariantPropertyOverride.Inherited else VariantPropertyOverride.Overridden(filtered)
+            }
+        }
+        else -> m
+    }
+    val sanitizedEquipment = when (val e = overrides.additionalEquipment) {
+        is VariantPropertyOverride.Overridden -> {
+            val filtered = excludePrimaryFromAdditional(targetPrimaryEquipment, e.value)
+            if (filtered.isEmpty()) VariantPropertyOverride.Inherited else VariantPropertyOverride.Overridden(filtered)
+        }
+        else -> e
+    }
+    return overrides.copy(
+        additionalMovements = sanitizedMovements,
+        additionalEquipment = sanitizedEquipment,
+    )
+}

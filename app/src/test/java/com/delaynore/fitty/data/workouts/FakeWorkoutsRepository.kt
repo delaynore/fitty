@@ -5,6 +5,7 @@ import com.delaynore.fitty.data.programs.FakeProgramsRepository
 import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.VariantReferenceHint
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.calculateHistoryWorkoutTonnage
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
@@ -12,6 +13,7 @@ import com.delaynore.fitty.domain.resolveEffectiveLightTarget
 import com.delaynore.fitty.domain.resolveExercisesWithNormalHistory
 import com.delaynore.fitty.domain.resolveFirstSetSuggestions
 import com.delaynore.fitty.domain.resolveProgressionPrompts
+import com.delaynore.fitty.domain.resolveVariantReferenceHints
 import com.delaynore.fitty.domain.selectComparableNormalSessions
 import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.transferWorkoutGoal
@@ -71,6 +73,11 @@ internal class FakeWorkoutsRepository(
     override suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> {
         val current = sessions.value[sessionId] ?: return emptyMap()
         return resolveFirstSetSuggestions(current, completedNormalSessions())
+    }
+
+    override suspend fun variantReferenceHints(sessionId: Long): Map<Long, VariantReferenceHint> {
+        val current = sessions.value[sessionId] ?: return emptyMap()
+        return resolveVariantReferenceHints(current, completedNormalSessions())
     }
 
     override suspend fun exercisesWithNormalHistory(sessionId: Long): Set<Long> {
@@ -151,6 +158,7 @@ internal class FakeWorkoutsRepository(
                 recommendedSets = sets,
                 goal = goal,
                 catalogExerciseId = exercise.catalogExerciseId,
+                catalogVariantId = exercise.catalogVariantId,
                 type = exercise.type,
                 progressionEnabled = exercise.progressionEnabled,
             )
@@ -194,12 +202,19 @@ internal class FakeWorkoutsRepository(
     override suspend fun replaceExercise(sessionId: Long, exerciseId: Long, replacement: CatalogExercise): Boolean {
         val session = sessions.value[sessionId]?.takeIf { it.summary.finishedAtMillis == null } ?: return false
         val current = session.exercises.find { it.id == exerciseId } ?: return false
-        if (current.sets.isNotEmpty() || !replacement.isEligibleWorkoutReplacementFor(current.type, current.catalogExerciseId)) {
+        if (current.sets.isNotEmpty() ||
+            !replacement.isEligibleWorkoutReplacementFor(
+                currentType = current.type,
+                currentCatalogExerciseId = current.catalogExerciseId,
+                currentCatalogVariantId = current.catalogVariantId,
+            )
+        ) {
             return false
         }
         return editExercise(sessionId, exerciseId) { exercise ->
             val original = exercise.originalExercise ?: OriginalWorkoutExercise(
                 catalogExerciseId = exercise.catalogExerciseId,
+                catalogVariantId = exercise.catalogVariantId,
                 name = exercise.name,
                 type = exercise.type,
                 recommendedSets = exercise.recommendedSets,
@@ -208,6 +223,7 @@ internal class FakeWorkoutsRepository(
             exercise.copy(
                 name = replacement.name,
                 catalogExerciseId = replacement.id,
+                catalogVariantId = replacement.effectiveVariantId,
                 type = replacement.type,
                 goal = transferWorkoutGoal(exercise.goal, exercise.type, replacement.type),
                 removedPositions = emptySet(),
@@ -225,6 +241,7 @@ internal class FakeWorkoutsRepository(
             exercise.copy(
                 name = original.name,
                 catalogExerciseId = original.catalogExerciseId,
+                catalogVariantId = original.catalogVariantId,
                 type = original.type,
                 recommendedSets = original.recommendedSets,
                 goal = original.goal,

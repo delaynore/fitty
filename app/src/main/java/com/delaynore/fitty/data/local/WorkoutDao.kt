@@ -50,6 +50,7 @@ internal data class WorkoutExerciseEntity(
     val recommendedSets: Int? = null,
     val recommendedRepetitions: Int? = null,
     val catalogExerciseId: String? = null,
+    val catalogVariantId: String? = null,
     @ColumnInfo(defaultValue = "'WEIGHT_AND_REPS'") val type: ExerciseType = ExerciseType.WEIGHT_AND_REPS,
     val recommendedDurationSeconds: Int? = null,
     val recommendedDistanceMeters: Double? = null,
@@ -57,6 +58,7 @@ internal data class WorkoutExerciseEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val recommendedRepetitionsMax: Int? = null,
     val originalCatalogExerciseId: String? = null,
+    val originalCatalogVariantId: String? = null,
     val originalName: String? = null,
     val originalType: ExerciseType? = null,
     val originalRecommendedSets: Int? = null,
@@ -338,4 +340,91 @@ internal interface WorkoutDao {
         """,
     )
     suspend fun isExerciseUsedInHistory(exerciseId: String): Boolean
+
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM workout_exercises
+            JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
+            WHERE workout_sessions.finishedAtMillis IS NULL
+              AND (workout_exercises.catalogVariantId = :variantId
+                OR workout_exercises.originalCatalogVariantId = :variantId)
+        )
+        """,
+    )
+    suspend fun isVariantUsedInActiveWorkout(variantId: String): Boolean
+
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM workout_exercises
+            JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
+            WHERE workout_sessions.finishedAtMillis IS NOT NULL
+              AND (workout_exercises.catalogVariantId = :variantId
+                OR workout_exercises.originalCatalogVariantId = :variantId)
+        )
+        """,
+    )
+    suspend fun isVariantUsedInHistory(variantId: String): Boolean
+    @Query(
+        """
+        UPDATE workout_exercises
+        SET catalogExerciseId = :targetExerciseId,
+            catalogVariantId = :targetVariantId
+        WHERE catalogVariantId = :sourceVariantId
+          AND sessionId IN (SELECT id FROM workout_sessions WHERE finishedAtMillis IS NOT NULL)
+        """,
+    )
+    suspend fun rebindHistoryVariant(
+        sourceVariantId: String,
+        targetExerciseId: String,
+        targetVariantId: String,
+    )
+
+    @Query(
+        """
+        UPDATE workout_exercises
+        SET catalogExerciseId = :targetExerciseId,
+            catalogVariantId = :targetVariantId
+        WHERE catalogExerciseId = :sourceExerciseId
+          AND catalogVariantId IS NULL
+          AND sessionId IN (SELECT id FROM workout_sessions WHERE finishedAtMillis IS NOT NULL)
+        """,
+    )
+    suspend fun rebindHistoryExerciseLegacyBase(
+        sourceExerciseId: String,
+        targetExerciseId: String,
+        targetVariantId: String,
+    )
+
+    @Query(
+        """
+        UPDATE workout_exercises
+        SET originalCatalogExerciseId = :targetExerciseId,
+            originalCatalogVariantId = :targetVariantId
+        WHERE originalCatalogVariantId = :sourceVariantId
+          AND sessionId IN (SELECT id FROM workout_sessions WHERE finishedAtMillis IS NOT NULL)
+        """,
+    )
+    suspend fun rebindHistoryOriginalVariant(
+        sourceVariantId: String,
+        targetExerciseId: String,
+        targetVariantId: String,
+    )
+
+    @Query(
+        """
+        UPDATE workout_exercises
+        SET originalCatalogExerciseId = :targetExerciseId,
+            originalCatalogVariantId = :targetVariantId
+        WHERE originalCatalogExerciseId = :sourceExerciseId
+          AND originalCatalogVariantId IS NULL
+          AND sessionId IN (SELECT id FROM workout_sessions WHERE finishedAtMillis IS NOT NULL)
+        """,
+    )
+    suspend fun rebindHistoryOriginalExerciseLegacyBase(
+        sourceExerciseId: String,
+        targetExerciseId: String,
+        targetVariantId: String,
+    )
 }

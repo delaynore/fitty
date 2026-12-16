@@ -26,13 +26,15 @@ internal fun EffectiveExerciseVariant.toLegacyCatalogExercise(): CatalogExercise
     }
     return CatalogExercise(
         id = exerciseId,
-        name = exerciseName,
+        name = displayName,
         type = type,
         equipment = toLegacyEquipmentSet(primaryEquipment, additionalEquipment),
         primaryMuscle = primaryMuscle,
         assistingMuscles = assistingMuscles,
         difficulty = difficulty,
         technique = technique,
+        variantId = variantId,
+        variantName = variantName,
     )
 }
 

@@ -5,6 +5,12 @@ import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 
+internal data class VariantReferenceHint(
+    val sourceName: String,
+    val isFromBaseVariant: Boolean,
+    val result: SetResult,
+)
+
 internal fun resolveFirstSetSuggestions(
     current: WorkoutSession,
     completed: List<WorkoutSession>,
@@ -68,6 +74,61 @@ internal fun resolveExercisesWithNormalHistory(
     }
 }
 
+internal fun resolveVariantReferenceHints(
+    current: WorkoutSession,
+    completed: List<WorkoutSession>,
+): Map<Long, VariantReferenceHint> {
+    if (completed.isEmpty() || current.exercises.isEmpty()) return emptyMap()
+
+    val normalCompleted = completed
+        .filter { past -> past.summary.finishedAtMillis != null && !past.summary.isLightened }
+        .sortedWith(
+            compareByDescending<WorkoutSession> { it.summary.finishedAtMillis ?: Long.MIN_VALUE }
+                .thenByDescending { it.summary.id },
+        )
+    if (normalCompleted.isEmpty()) return emptyMap()
+
+    val ownHistoryIds = resolveExercisesWithNormalHistory(current, normalCompleted)
+
+    fun findReference(slot: WorkoutExercise, requireBase: Boolean): VariantReferenceHint? {
+        val exerciseId = slot.catalogExerciseId ?: return null
+        val targetVariantId = slot.effectiveVariantId()
+        for (past in normalCompleted) {
+            val match = past.exercises.firstOrNull { candidate ->
+                candidate.type == slot.type &&
+                    candidate.sets.isNotEmpty() &&
+                    candidate.catalogExerciseId == exerciseId &&
+                    candidate.effectiveVariantId() != targetVariantId &&
+                    (!requireBase || candidate.isBaseVariant())
+            } ?: continue
+            val firstResult = match.sets.minByOrNull { it.position }?.result ?: continue
+            return VariantReferenceHint(
+                sourceName = match.name,
+                isFromBaseVariant = match.isBaseVariant(),
+                result = firstResult,
+            )
+        }
+        return null
+    }
+
+    return buildMap {
+        current.exercises.forEach { slot ->
+            if (slot.catalogExerciseId == null || slot.id in ownHistoryIds) return@forEach
+            val hint = findReference(slot, requireBase = true)
+                ?: findReference(slot, requireBase = false)
+            if (hint != null) put(slot.id, hint)
+        }
+    }
+}
+
+internal fun WorkoutExercise.effectiveVariantId(): String? =
+    resolveEffectiveVariantId(catalogExerciseId, catalogVariantId)
+
+internal fun WorkoutExercise.isBaseVariant(): Boolean {
+    val exerciseId = catalogExerciseId ?: return false
+    return effectiveVariantId() == "$exerciseId:base"
+}
+
 internal fun WorkoutExercise.normalizedNameForMatch(): String? =
     if (catalogExerciseId == null) normalizeExerciseName(name) else null
 
@@ -77,7 +138,8 @@ internal fun WorkoutExercise.matchesExerciseHistoryFor(
 ): Boolean = type == target.type &&
     sets.isNotEmpty() &&
     if (target.catalogExerciseId != null) {
-        catalogExerciseId == target.catalogExerciseId
+        catalogExerciseId == target.catalogExerciseId &&
+            effectiveVariantId() == target.effectiveVariantId()
     } else {
         normalizeExerciseName(name) == targetNormalizedName
     }

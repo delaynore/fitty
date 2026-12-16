@@ -78,7 +78,7 @@ class TextLimitsUiTest {
     fun techniqueFieldAlwaysShowsCounterAndSavesBlankAsNull() {
         val catalog = FakeExerciseCatalogRepository()
         val exercise = CatalogExercise(
-            id = "ex-1",
+            id = "custom:ex-1",
             name = "Жим",
             type = ExerciseType.WEIGHT_AND_REPS,
             primaryMuscle = MuscleGroup.CHEST,

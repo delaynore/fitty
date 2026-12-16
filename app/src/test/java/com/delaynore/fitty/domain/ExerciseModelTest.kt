@@ -122,7 +122,7 @@ class ExerciseModelTest {
     }
 
     @Test
-    fun `variant names must be non-blank and unique per exercise ignoring case trim and yo-vs-e, but can repeat across exercises`() {
+    fun `variant names must be non-blank and can repeat after archive restore or across exercises`() {
         assertThrows(IllegalArgumentException::class.java) {
             Exercise.Custom(
                 id = "custom:row",
@@ -136,19 +136,18 @@ class ExerciseModelTest {
             )
         }
 
-        assertThrows(IllegalArgumentException::class.java) {
-            Exercise.Custom(
-                id = "custom:press",
-                name = "Жим",
-                type = ExerciseType.WEIGHT_AND_REPS,
-                primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
-                weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
-                namedVariants = listOf(
-                    ExerciseVariant.Named.Custom(id = "v1", name = "Подъём с паузой"),
-                    ExerciseVariant.Named.Custom(id = "v2", name = "  подъем с паузой "),
-                ),
-            )
-        }
+        val restoredDuplicate = Exercise.Custom(
+            id = "custom:press",
+            name = "Жим",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            namedVariants = listOf(
+                ExerciseVariant.Named.Custom(id = "v1", name = "Подъём с паузой"),
+                ExerciseVariant.Named.Custom(id = "v2", name = "  подъем с паузой "),
+            ),
+        )
+        assertEquals(2, restoredDuplicate.namedVariants.size)
 
         val otherExercise = Exercise.Custom(
             id = "custom:squat",

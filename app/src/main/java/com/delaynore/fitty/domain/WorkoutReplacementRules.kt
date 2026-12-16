@@ -17,12 +17,20 @@ internal fun ExerciseType.compatibleWorkoutReplacementTypes(): Set<ExerciseType>
 internal fun CatalogExercise.isEligibleWorkoutReplacementFor(
     currentType: ExerciseType,
     currentCatalogExerciseId: String?,
-): Boolean = type.isCompatibleForWorkoutReplacement(currentType) && id != currentCatalogExerciseId
+    currentCatalogVariantId: String? = null,
+): Boolean {
+    if (!type.isCompatibleForWorkoutReplacement(currentType)) return false
+    val excludedVariantId = resolveEffectiveVariantId(currentCatalogExerciseId, currentCatalogVariantId)
+    return excludedVariantId == null || effectiveVariantId != excludedVariantId
+}
 
 internal fun List<CatalogExercise>.workoutReplacementCandidatesFor(
     currentType: ExerciseType,
     currentCatalogExerciseId: String?,
-): List<CatalogExercise> = filter { it.isEligibleWorkoutReplacementFor(currentType, currentCatalogExerciseId) }
+    currentCatalogVariantId: String? = null,
+): List<CatalogExercise> = filter {
+    it.isEligibleWorkoutReplacementFor(currentType, currentCatalogExerciseId, currentCatalogVariantId)
+}
 
 internal fun transferWorkoutGoal(
     goal: ExerciseGoal?,

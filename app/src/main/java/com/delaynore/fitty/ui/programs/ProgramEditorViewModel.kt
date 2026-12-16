@@ -61,6 +61,7 @@ internal data class ExerciseDraft(
     val repsMode: RepsTargetMode = RepsTargetMode.EXACT,
     val distanceUnit: DistanceDisplayUnit = DistanceDisplayUnit.METERS,
     val catalogExerciseId: String? = null,
+    val catalogVariantId: String? = null,
     val type: ExerciseType = ExerciseType.WEIGHT_AND_REPS,
     val progressionEnabled: Boolean = type.usesRepetitions,
     val lightManualOverride: Boolean = false,
@@ -149,6 +150,7 @@ internal data class ExerciseDraft(
         recommendedSets = heavyValidation.sets.value,
         goal = heavyValidation.goal.value,
         catalogExerciseId = catalogExerciseId,
+        catalogVariantId = catalogVariantId,
         type = type,
         progressionEnabled = progressionEnabled,
         lightManualOverride = lightManualOverride,
@@ -320,6 +322,7 @@ internal class ProgramEditorViewModel(
                     repsMode = repsModeFor(exercise.goal),
                     distanceUnit = heavyUnit,
                     catalogExerciseId = exercise.catalogExerciseId,
+                    catalogVariantId = exercise.catalogVariantId,
                     type = exercise.type,
                     progressionEnabled = exercise.progressionEnabled,
                     lightManualOverride = exercise.lightManualOverride,
@@ -533,6 +536,7 @@ internal class ProgramEditorViewModel(
                         id = newId,
                         name = exercise.name,
                         catalogExerciseId = exercise.id,
+                        catalogVariantId = exercise.effectiveVariantId,
                         type = exercise.type,
                     )
                     val added = if (current.alternatingWeeks) base.withRecalculatedLight(current.lightWeekRule) else base
@@ -564,6 +568,7 @@ internal class ProgramEditorViewModel(
                                 val updated = draft.copy(
                                     name = exercise.name,
                                     catalogExerciseId = exercise.id,
+                                    catalogVariantId = exercise.effectiveVariantId,
                                     type = exercise.type,
                                     progressionEnabled = transferred.progressionEnabled,
                                     lightManualOverride = transferred.lightManualOverride,
@@ -600,6 +605,7 @@ internal class ProgramEditorViewModel(
                                     repsMode = resetRepsMode,
                                     distanceUnit = DistanceDisplayUnit.METERS,
                                     catalogExerciseId = exercise.id,
+                                    catalogVariantId = exercise.effectiveVariantId,
                                     type = exercise.type,
                                     progressionEnabled = transferred.progressionEnabled,
                                     lightManualOverride = transferred.lightManualOverride,

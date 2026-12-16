@@ -56,32 +56,53 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.Equipment
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
+import com.delaynore.fitty.domain.CatalogFilterMatch
 import com.delaynore.fitty.domain.CatalogFilters
+import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.resolveEffectiveVariantId
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.MuscleCatalog
+import com.delaynore.fitty.domain.MuscleId
 import com.delaynore.fitty.domain.MuscleRole
+import com.delaynore.fitty.domain.QuickSelectOutcome
 import com.delaynore.fitty.domain.capGraphemes
-import com.delaynore.fitty.domain.dayReplacementCandidatesExcluding
+import com.delaynore.fitty.domain.excludingVariant
 import com.delaynore.fitty.domain.graphemeCount
-import com.delaynore.fitty.domain.workoutReplacementCandidatesFor
+import com.delaynore.fitty.domain.isCompatibleForWorkoutReplacement
+import com.delaynore.fitty.domain.rankReplacementMatches
+import com.delaynore.fitty.domain.resolveQuickSelect
 import com.delaynore.fitty.ui.CompactText
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.FittySheetContent
+import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.ListTitleText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 internal sealed interface ExerciseCatalogMode {
     data object SettingsBrowse : ExerciseCatalogMode
-    data class DayPick(val inDayExerciseIds: Set<String> = emptySet()) : ExerciseCatalogMode
+    data class DayPick(
+        val inDayExerciseIds: Set<String> = emptySet(),
+        val inDayVariantIds: Set<String> = emptySet(),
+    ) : ExerciseCatalogMode
     data class DayReplace(
         val currentExerciseName: String,
         val excludeCatalogExerciseId: String? = null,
+        val excludeCatalogVariantId: String? = null,
         val inDayExerciseIds: Set<String> = emptySet(),
+        val inDayVariantIds: Set<String> = emptySet(),
     ) : ExerciseCatalogMode
     data class WorkoutReplace(
         val currentExerciseName: String,
         val currentExerciseType: ExerciseType,
         val excludeCatalogExerciseId: String? = null,
+        val excludeCatalogVariantId: String? = null,
         val inWorkoutExerciseIds: Set<String> = emptySet(),
+        val inWorkoutVariantIds: Set<String> = emptySet(),
         val originalExerciseName: String? = null,
     ) : ExerciseCatalogMode
 }
@@ -95,11 +116,20 @@ internal fun ExerciseCatalogScreen(
     onSelect: ((CatalogExercise) -> Unit)? = null,
     onCreate: ((String) -> Unit)? = null,
     onRevertOriginal: (() -> Unit)? = null,
+    onOpenExerciseVariants: ((String, List<String>) -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showFilters by rememberSaveable { mutableStateOf(false) }
+    var showArchive by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
+    val openExerciseWithVariants: (String, List<String>) -> Unit = { exerciseId, variantIds ->
+        if (onOpenExerciseVariants != null) {
+            onOpenExerciseVariants(exerciseId, variantIds)
+        } else {
+            onOpenExercise(exerciseId)
+        }
+    }
 
     ExerciseCatalogContent(
         state = state,
@@ -125,19 +155,27 @@ internal fun ExerciseCatalogScreen(
             listState.requestScrollToItem(0)
             viewModel.resetDifficultyFilter()
         },
-        onClearMuscle = {
+        onRemoveMuscle = { muscle ->
             listState.requestScrollToItem(0)
-            viewModel.clearMuscleFilter()
+            viewModel.removeMuscleFilter(muscle)
+        },
+        onRemoveMovement = { movement ->
+            listState.requestScrollToItem(0)
+            viewModel.removeMovementFilter(movement)
         },
         onRemoveEquipment = { equipment ->
             listState.requestScrollToItem(0)
             viewModel.toggleEquipmentFilter(equipment)
         },
+        onRemoveEquipmentFree = {
+            listState.requestScrollToItem(0)
+            viewModel.toggleEquipmentFreeFilter()
+        },
         onClearAllFilters = {
             listState.requestScrollToItem(0)
             viewModel.clearAllFilters()
         },
-        onOpenExercise = { onOpenExercise(it.id) },
+        onOpenExercise = openExerciseWithVariants,
         onBack = onBack,
         onSelectExercise = onSelect,
         onCreateExercise = onCreate?.takeIf { mode !is ExerciseCatalogMode.WorkoutReplace }?.let { create ->
@@ -147,19 +185,31 @@ internal fun ExerciseCatalogScreen(
             }
         },
         onRevertOriginal = onRevertOriginal,
+        onOpenArchive = if (mode is ExerciseCatalogMode.SettingsBrowse && state.archivedCount > 0) {
+            {
+                focusManager.clearFocus()
+                showArchive = true
+            }
+        } else {
+            null
+        },
     )
 
+    if (showArchive && mode is ExerciseCatalogMode.SettingsBrowse) {
+        CatalogArchiveSheet(
+            archivedExercises = state.archivedExercises,
+            onOpenExercise = { exerciseId ->
+                showArchive = false
+                onOpenExercise(exerciseId)
+            },
+            onRestoreExercise = viewModel::restoreExercise,
+            onRestoreVariant = viewModel::restoreVariant,
+            onDismiss = { showArchive = false },
+        )
+    }
+
     if (showFilters) {
-        val baseExercises = when (mode) {
-            is ExerciseCatalogMode.DayReplace ->
-                state.exercises.orEmpty().dayReplacementCandidatesExcluding(mode.excludeCatalogExerciseId)
-            is ExerciseCatalogMode.WorkoutReplace ->
-                state.exercises.orEmpty().workoutReplacementCandidatesFor(
-                    currentType = mode.currentExerciseType,
-                    currentCatalogExerciseId = mode.excludeCatalogExerciseId,
-                )
-            else -> state.exercises.orEmpty()
-        }
+        val baseExercises = filterBaseExercisesForMode(state.exercises.orEmpty(), mode)
         CatalogFiltersSheet(
             filters = state.filters,
             exercises = baseExercises,
@@ -174,6 +224,23 @@ internal fun ExerciseCatalogScreen(
     }
 }
 
+private fun filterBaseExercisesForMode(
+    exercises: List<Exercise>,
+    mode: ExerciseCatalogMode,
+): List<Exercise> = when (mode) {
+    is ExerciseCatalogMode.WorkoutReplace ->
+        exercises.filter { it.type.isCompatibleForWorkoutReplacement(mode.currentExerciseType) }
+    else -> exercises
+}
+
+private fun excludedVariantIdForMode(mode: ExerciseCatalogMode): String? = when (mode) {
+    is ExerciseCatalogMode.DayReplace ->
+        resolveEffectiveVariantId(mode.excludeCatalogExerciseId, mode.excludeCatalogVariantId)
+    is ExerciseCatalogMode.WorkoutReplace ->
+        resolveEffectiveVariantId(mode.excludeCatalogExerciseId, mode.excludeCatalogVariantId)
+    else -> null
+}
+
 @Composable
 internal fun ExerciseCatalogContent(
     state: ExerciseCatalogUiState,
@@ -183,28 +250,37 @@ internal fun ExerciseCatalogContent(
     onOpenFilters: () -> Unit,
     onToggleCustomOnly: () -> Unit,
     onResetDifficulty: () -> Unit,
-    onClearMuscle: () -> Unit,
-    onRemoveEquipment: (Equipment) -> Unit,
+    onRemoveMuscle: (MuscleId) -> Unit,
+    onRemoveMovement: (MovementSelection) -> Unit,
+    onRemoveEquipment: (EquipmentKind) -> Unit,
+    onRemoveEquipmentFree: () -> Unit,
     onClearAllFilters: () -> Unit,
-    onOpenExercise: (CatalogExercise) -> Unit,
+    onOpenExercise: (String, List<String>) -> Unit,
     onBack: () -> Unit,
     onSelectExercise: ((CatalogExercise) -> Unit)?,
     onCreateExercise: ((String) -> Unit)?,
     onRevertOriginal: (() -> Unit)? = null,
+    onOpenArchive: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    val baseExercises = when (mode) {
-        is ExerciseCatalogMode.DayReplace ->
-            state.exercises?.dayReplacementCandidatesExcluding(mode.excludeCatalogExerciseId)
-        is ExerciseCatalogMode.WorkoutReplace ->
-            state.exercises?.workoutReplacementCandidatesFor(
-                currentType = mode.currentExerciseType,
-                currentCatalogExerciseId = mode.excludeCatalogExerciseId,
-            )
-        else -> state.exercises
+    val baseExercises = state.exercises?.let { filterBaseExercisesForMode(it, mode) }
+    val excludedVariantId = excludedVariantIdForMode(mode)
+    val sourceVariant = excludedVariantId?.let { variantId ->
+        state.exercises?.firstNotNullOfOrNull { it.resolveVariant(variantId) }
     }
-    val results = baseExercises?.let { state.filters.applyTo(it, state.query) }
-    val hasAnyCustomExercises = baseExercises?.any { it.isCustom } == true
+    val rawResults: List<CatalogFilterMatch>? = baseExercises
+        ?.let { state.filters.applyTo(it, state.query) }
+        ?.excludingVariant(excludedVariantId)
+    val results: List<CatalogFilterMatch>? = rawResults?.let { matches ->
+        if (mode is ExerciseCatalogMode.DayReplace || mode is ExerciseCatalogMode.WorkoutReplace) {
+            rankReplacementMatches(matches, source = sourceVariant, queryHasText = state.query.isNotBlank())
+        } else {
+            matches
+        }
+    }
+    val hasAnyCustomExercises = baseExercises?.any {
+        it.isCustom || it.namedVariants.any { variant -> variant.isCustom }
+    } == true
     val title = when (mode) {
         ExerciseCatalogMode.SettingsBrowse -> "Каталог упражнений"
         is ExerciseCatalogMode.DayPick -> "Выбор упражнения"
@@ -224,13 +300,20 @@ internal fun ExerciseCatalogContent(
         is ExerciseCatalogMode.DayReplace -> mode.inDayExerciseIds
         is ExerciseCatalogMode.WorkoutReplace -> mode.inWorkoutExerciseIds
     }
+    val highlightedVariantIds = when (mode) {
+        ExerciseCatalogMode.SettingsBrowse -> emptySet()
+        is ExerciseCatalogMode.DayPick -> mode.inDayVariantIds
+        is ExerciseCatalogMode.DayReplace -> mode.inDayVariantIds
+        is ExerciseCatalogMode.WorkoutReplace -> mode.inWorkoutVariantIds
+    }
     val effectiveOnCreate = onCreateExercise?.takeIf { mode !is ExerciseCatalogMode.WorkoutReplace }
     val showStickyCreate = effectiveOnCreate != null && results?.isNotEmpty() == true
     val stickyRevertOriginalName = (mode as? ExerciseCatalogMode.WorkoutReplace)
         ?.originalExerciseName
         ?.takeIf(String::isNotBlank)
     val showStickyRevert = stickyRevertOriginalName != null && onRevertOriginal != null
-    val noCompatibleWorkoutCandidates = mode is ExerciseCatalogMode.WorkoutReplace && baseExercises?.isEmpty() == true
+    val noCompatibleWorkoutCandidates = mode is ExerciseCatalogMode.WorkoutReplace &&
+        baseExercises?.let { CatalogFilters().applyTo(it, "").excludingVariant(excludedVariantId) }?.isEmpty() == true
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -241,7 +324,22 @@ internal fun ExerciseCatalogContent(
                 .padding(top = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            PageHeader(title = title, onBack = onBack, subtitle = subtitle)
+            PageHeader(
+                title = title,
+                onBack = onBack,
+                subtitle = subtitle,
+                actions = onOpenArchive?.let { openArchive ->
+                    {
+                        OutlinedButton(
+                            onClick = openArchive,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("catalog-archive-button"),
+                        ) {
+                            Text("Архив (${state.archivedCount})")
+                        }
+                    }
+                },
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -268,8 +366,10 @@ internal fun ExerciseCatalogContent(
                     ?.let(::compatibleTypeLockLabel),
                 onToggleCustomOnly = onToggleCustomOnly,
                 onResetDifficulty = onResetDifficulty,
-                onClearMuscle = onClearMuscle,
+                onRemoveMuscle = onRemoveMuscle,
+                onRemoveMovement = onRemoveMovement,
                 onRemoveEquipment = onRemoveEquipment,
+                onRemoveEquipmentFree = onRemoveEquipmentFree,
                 onClearAll = onClearAllFilters,
             )
 
@@ -331,13 +431,37 @@ internal fun ExerciseCatalogContent(
                         )
                     }
                 }
-                items(results.orEmpty(), key = { it.id }) { exercise ->
+                items(results.orEmpty(), key = { it.exercise.id }) { match ->
+                    val legacyExercise = match.exercise.toLegacyCatalogExercise()
+                    val inContext = if (highlightedVariantIds.isNotEmpty()) {
+                        match.matchingVariants.any { it.variantId in highlightedVariantIds }
+                    } else {
+                        match.exercise.id in highlightedIds
+                    }
+                    val restrictedVariantIds = if (state.filters.customOnly && match.exercise.isBuiltIn) {
+                        match.matchingVariants.map { it.variantId }
+                    } else {
+                        emptyList()
+                    }
                     ExerciseCatalogRow(
-                        exercise = exercise,
+                        exercise = legacyExercise,
                         mode = mode,
-                        inContext = exercise.id in highlightedIds,
-                        onOpen = { onOpenExercise(exercise) },
-                        onQuickSelect = onSelectExercise?.let { select -> { select(exercise) } },
+                        inContext = inContext,
+                        onOpen = { onOpenExercise(match.exercise.id, restrictedVariantIds) },
+                        onQuickSelect = onSelectExercise?.let { select ->
+                            {
+                                when (val outcome = resolveQuickSelect(match.matchingVariants)) {
+                                    is QuickSelectOutcome.SelectVariant ->
+                                        select(outcome.variant.toLegacyCatalogExercise())
+                                    is QuickSelectOutcome.OpenVariantPicker ->
+                                        onOpenExercise(
+                                            match.exercise.id,
+                                            outcome.variants.map { it.variantId },
+                                        )
+                                    null -> Unit
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -496,8 +620,10 @@ private fun CatalogChipsBar(
     lockedTypeLabel: String?,
     onToggleCustomOnly: () -> Unit,
     onResetDifficulty: () -> Unit,
-    onClearMuscle: () -> Unit,
-    onRemoveEquipment: (Equipment) -> Unit,
+    onRemoveMuscle: (MuscleId) -> Unit,
+    onRemoveMovement: (MovementSelection) -> Unit,
+    onRemoveEquipment: (EquipmentKind) -> Unit,
+    onRemoveEquipmentFree: () -> Unit,
     onClearAll: () -> Unit,
 ) {
     Row(
@@ -543,19 +669,41 @@ private fun CatalogChipsBar(
             )
         }
 
-        filters.muscle?.let { muscle ->
-            val label = when (filters.role) {
-                MuscleRole.PRIMARY -> muscle.label
-                MuscleRole.ASSISTING -> "${muscle.label} (вспом.)"
+        filters.muscles.forEach { muscle ->
+            val nodeLabel = MuscleCatalog.node(muscle).label
+            val label = when (filters.muscleRole) {
+                MuscleRole.PRIMARY -> nodeLabel
+                MuscleRole.ASSISTING -> "$nodeLabel (вспом.)"
+                MuscleRole.ANY -> "$nodeLabel (любая)"
             }
             ActiveFilterChip(
                 label = label,
-                onRemove = onClearMuscle,
-                testTag = "chip-muscle-active",
+                onRemove = { onRemoveMuscle(muscle) },
+                testTag = "chip-muscle-${muscle.name}",
             )
         }
 
-        Equipment.entries
+        filters.movements.forEach { selection ->
+            val label = when (selection) {
+                is MovementSelection.FamilyOnly -> selection.family.label
+                is MovementSelection.Specific -> selection.movement.label
+            }
+            ActiveFilterChip(
+                label = label,
+                onRemove = { onRemoveMovement(selection) },
+                testTag = "chip-movement-$label",
+            )
+        }
+
+        if (filters.equipmentFreeOnly) {
+            ActiveFilterChip(
+                label = "Без инвентаря",
+                onRemove = onRemoveEquipmentFree,
+                testTag = "chip-equipment-NONE",
+            )
+        }
+
+        EquipmentKind.entries
             .filter { it in filters.availableEquipment }
             .forEach { equipment ->
                 ActiveFilterChip(
@@ -987,3 +1135,118 @@ private fun compactEquipmentText(equipment: Set<Equipment>): String? {
 
 private fun abbreviateQuery(query: String, maxChars: Int = 24): String =
     if (query.graphemeCount() > maxChars) "${query.capGraphemes(maxChars).trimEnd()}…" else query
+
+@Composable
+private fun CatalogArchiveSheet(
+    archivedExercises: List<Exercise>,
+    onOpenExercise: (String) -> Unit,
+    onRestoreExercise: (String) -> Unit,
+    onRestoreVariant: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    FittyModalSheet(onDismissRequest = onDismiss) {
+        FittySheetContent(
+            title = "Архив",
+        ) {
+            Text(
+                text = "Заархивированные упражнения и варианты скрыты из каталога и выбора.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (archivedExercises.isEmpty()) {
+                Text(
+                    text = "Архив пуст.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        var rowIndex = 0
+                        for (exercise in archivedExercises) {
+                            if (exercise.isArchived) {
+                                if (rowIndex++ > 0) {
+                                    HorizontalDivider(color = FittyTheme.colors.surfaceDivider)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenExercise(exercise.id) }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        FullWrapText(
+                                            text = exercise.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = "Упражнение",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onRestoreExercise(exercise.id) },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.testTag("archive-restore-exercise-${exercise.id}"),
+                                    ) {
+                                        Text("Восстановить")
+                                    }
+                                }
+                            } else {
+                                for (variant in exercise.archivedNamedVariants) {
+                                    if (rowIndex++ > 0) {
+                                        HorizontalDivider(color = FittyTheme.colors.surfaceDivider)
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onOpenExercise(exercise.id) }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            FullWrapText(
+                                                text = "${exercise.name} — ${variant.name}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = "Вариант",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onRestoreVariant(exercise.id, variant.id) },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier.testTag("archive-restore-variant-${variant.id}"),
+                                        ) {
+                                            Text("Восстановить")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Закрыть")
+            }
+        }
+    }
+}

@@ -6,6 +6,7 @@ import com.delaynore.fitty.domain.ExercisePersonalOverrides
 import com.delaynore.fitty.domain.ExerciseVariant
 import com.delaynore.fitty.domain.MovementSelection
 import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.VariantOverrides
 import com.delaynore.fitty.domain.VariantPersonalOverrides
 import com.delaynore.fitty.domain.WeightRecordingMethod
@@ -31,10 +32,42 @@ internal data class ExerciseUsage(
         get() = usedInPrograms || usedInActiveWorkout || usedInHistory
 }
 
+internal data class VariantUsage(
+    val usedInPrograms: Boolean = false,
+    val usedInActiveWorkout: Boolean = false,
+    val usedInHistory: Boolean = false,
+) {
+    val isPerSideLocked: Boolean
+        get() = usedInPrograms || usedInActiveWorkout || usedInHistory
+}
+
 internal sealed interface DeleteCustomExerciseResult {
     data object Deleted : DeleteCustomExerciseResult
     data class BlockedByPrograms(val usages: List<ExerciseProgramUsage>) : DeleteCustomExerciseResult
+    data object BlockedByHistory : DeleteCustomExerciseResult
     data object NotFound : DeleteCustomExerciseResult
+}
+
+internal sealed interface ArchiveExerciseResult {
+    data object Archived : ArchiveExerciseResult
+    data class BlockedByPrograms(val usages: List<ExerciseProgramUsage>) : ArchiveExerciseResult
+    data object NotFound : ArchiveExerciseResult
+}
+
+internal sealed interface RestoreExerciseResult {
+    data object Restored : RestoreExerciseResult
+    data object NotFound : RestoreExerciseResult
+}
+
+internal sealed interface ArchiveVariantResult {
+    data class Archived(val exercise: Exercise) : ArchiveVariantResult
+    data class BlockedByPrograms(val usages: List<ExerciseProgramUsage>) : ArchiveVariantResult
+    data object NotFound : ArchiveVariantResult
+}
+
+internal sealed interface RestoreVariantResult {
+    data class Restored(val exercise: Exercise) : RestoreVariantResult
+    data object NotFound : RestoreVariantResult
 }
 
 internal sealed interface UpdateCustomExerciseResult {
@@ -71,10 +104,13 @@ internal sealed interface SaveCustomVariantResult {
     data object ExerciseNotFound : SaveCustomVariantResult
     data object VariantNotFound : SaveCustomVariantResult
     data object DuplicateName : SaveCustomVariantResult
+    data object PerSideLocked : SaveCustomVariantResult
 }
 
 internal sealed interface DeleteCustomVariantResult {
     data class Deleted(val exercise: Exercise) : DeleteCustomVariantResult
+    data class BlockedByPrograms(val usages: List<ExerciseProgramUsage>) : DeleteCustomVariantResult
+    data object BlockedByHistory : DeleteCustomVariantResult
     data object NotFound : DeleteCustomVariantResult
 }
 
@@ -83,9 +119,25 @@ internal sealed interface BuiltInOverrideResult {
     data object NotFound : BuiltInOverrideResult
 }
 
+internal sealed interface MergeExerciseResult {
+    data class Merged(val targetExerciseId: String) : MergeExerciseResult
+    data object BlockedByActiveWorkout : MergeExerciseResult
+    data object Incompatible : MergeExerciseResult
+    data object InvalidMapping : MergeExerciseResult
+    data object NotFound : MergeExerciseResult
+}
+
+internal sealed interface MergeVariantResult {
+    data class Merged(val exercise: Exercise) : MergeVariantResult
+    data object BlockedByActiveWorkout : MergeVariantResult
+    data object Incompatible : MergeVariantResult
+    data object NotFound : MergeVariantResult
+}
+
 internal interface ExerciseCatalogRepository {
     val allExercises: Flow<List<CatalogExercise>>
     val exercises: Flow<List<Exercise>>
+    val archivedExercises: Flow<List<Exercise>>
     fun observeExercise(exerciseId: String): Flow<Exercise?>
     suspend fun findExercise(exerciseId: String): Exercise?
     suspend fun create(
@@ -121,5 +173,22 @@ internal interface ExerciseCatalogRepository {
     suspend fun resetBuiltInVariantOverrides(exerciseId: String, variantId: String): BuiltInOverrideResult
     suspend fun resetAllBuiltInOverrides(exerciseId: String): BuiltInOverrideResult
     suspend fun usage(exerciseId: String): ExerciseUsage
+    suspend fun variantUsage(exerciseId: String, variantId: String): ExerciseUsage
+    suspend fun variantUsage(variantId: String): VariantUsage
     suspend fun deleteCustom(exerciseId: String): DeleteCustomExerciseResult
+    suspend fun archiveExercise(exerciseId: String): ArchiveExerciseResult
+    suspend fun restoreExercise(exerciseId: String): RestoreExerciseResult
+    suspend fun archiveVariant(exerciseId: String, variantId: String): ArchiveVariantResult
+    suspend fun restoreVariant(exerciseId: String, variantId: String): RestoreVariantResult
+    suspend fun mergeExercise(
+        sourceExerciseId: String,
+        targetExerciseId: String,
+        variantMappings: Map<String, VariantMergeAction>,
+        confirmedTargetPrimaryEquipment: PrimaryEquipment? = null,
+    ): MergeExerciseResult
+    suspend fun mergeVariant(
+        exerciseId: String,
+        sourceVariantId: String,
+        targetVariantId: String,
+    ): MergeVariantResult
 }
