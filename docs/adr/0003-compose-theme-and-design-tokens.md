@@ -1,6 +1,6 @@
 # Centralize Compose theme and design tokens in `ui/theme/`
 
-Own Fitty's colors, typography, and shapes in a dedicated `ui/theme/` package (`Color.kt`, `Type.kt`, `Shape.kt`, `Theme.kt`) separate from screen layout helpers and icons. Use `docs/android-redesign-prototype.html` as the visual source of truth for token values.
+Own Fitty's colors, typography, and shapes in a dedicated `ui/theme/` package (`Color.kt`, `Type.kt`, `Shape.kt`, `Theme.kt`) separate from screen layout helpers and icons. Keep `ui/theme/` as the single source of truth for token values.
 
 Keep all raw color values in `ui/theme/Color.kt`, split into two sections: brand and surface colors (the single place to swap when re-skinning the app) and domain semantic colors (errors, amber warnings, heavy/light/lightened load tones, set-progress accents, and dimmed/placeholder/disabled text steps). Keeping domain semantics in the same theme layer lets their container and border contrast adapt if a light theme is added later.
 

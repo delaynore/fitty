@@ -2,7 +2,7 @@
 
 ## Settings
 
-The update card in Settings under «О приложении» shows the installed version and build number and provides access to update checks. See the [Settings specification](redesign/settings.md) for the card layout and states.
+The update card in Settings under «О приложении» shows the installed version and build number and provides access to update checks. See the [Settings specification](specs/settings.md) for the card layout and states.
 
 Fitty checks for updates only when the lifter taps the button. Fitty reads the latest stable GitHub Release. Fitty Test shows `Предрелиз` in the card and checks GitHub prereleases. Both compare the APK's advertised Android version code with the installed code. If the release has a higher code, Fitty shows the available version and the Update button («Обновить до v<version>»). If the installed build is current or the channel has no releases yet, Fitty says there is no update available. If the check fails or a published release is missing its APK, Fitty explains the problem and offers to retry. The workout workflow works offline.
 
@@ -18,7 +18,7 @@ If GitHub is unreachable or the history asset contains invalid data, Fitty keeps
 
 ## What's new after an update
 
-On the first visit to Home after installing a newer APK, show a «Что нового» sheet using the bundled and cached history. Wait until the lifter has [current consent](redesign/consent-and-access.md), there is no in-progress workout, and the lifter is on Home. Keep the notice pending across restarts while the workout is in progress. This works for both manual APK installs over an existing app and updates started from Settings.
+On the first visit to Home after installing a newer APK, show a «Что нового» sheet using the bundled and cached history. Wait until the lifter has [current consent](specs/consent-and-access.md), there is no in-progress workout, and the lifter is on Home. Keep the notice pending across restarts while the workout is in progress. This works for both manual APK installs over an existing app and updates started from Settings.
 
 For Fitty, show the stable builds newer than the last seen build through the installed build, newest first. For Fitty Test, show only the installed build and its branch. If Android reports an app update and Fitty has no recorded previous build, show only the installed build. If the installed build has no history entry, show its version and build number. The sheet links to «История версий» for the current channel. Record the installed build when the sheet opens so it appears once. A clean first install records the build without opening the sheet.
 
@@ -27,7 +27,7 @@ For Fitty, show the stable builds newer than the last seen build through the ins
 1. The lifter taps Update in Settings. If a workout is in progress, Fitty shows a warning sheet and lets the lifter continue or go back. The warning explains that saved programs and logged sets will remain. If no workout is in progress, Fitty starts the download immediately.
 2. Fitty downloads the APK, shows progress, and lets the lifter cancel. If the lifter leaves Settings, Fitty waits until they return before opening the installer. If the download fails, the lifter can retry.
 3. Fitty hands the APK to Android's installer. If Android asks the lifter to allow installs from Fitty, they can grant permission and return to continue. The lifter confirms the update in the installer.
-4. After installing the update, the lifter can open Fitty and see the new version in Settings once [current consent](redesign/consent-and-access.md) is in place. Fitty keeps the selected program, training programs, any in-progress workout and its logged sets, and workout history, except for the [one-time reset of databases older than schema 13](architecture.md#distribution-and-migrations).
+4. After installing the update, the lifter can open Fitty and see the new version in Settings once [current consent](specs/consent-and-access.md) is in place. Fitty keeps the selected program, training programs, any in-progress workout and its logged sets, and workout history, except for the [one-time reset of databases older than schema 13](architecture.md#distribution-and-migrations).
 
 ## Publish and verify
 

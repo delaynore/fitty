@@ -1,6 +1,6 @@
 # Navigation
 
-> Part of [Android redesign](../android-redesign.md).
+> Part of [Android feature specifications](README.md).
 
 Apply the [consent guard](consent-and-access.md) before opening or restoring the feature back stack, including entry from workout notifications.
 

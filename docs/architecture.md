@@ -2,7 +2,7 @@
 
 Fitty is a personal Android strength training log. It stores all data locally in SQLite (Room) on the phone so the full workout workflow—including resuming an `In-progress workout` after process restart—works in airplane mode.
 
-See the [glossary](../GLOSSARY.md) for domain terms and the [Android feature specifications](android-redesign.md) for feature behavior and UI.
+See the [glossary](../GLOSSARY.md) for domain terms and the [Android feature specifications](specs/README.md) for feature behavior and UI.
 
 ## Data and workout invariants
 
