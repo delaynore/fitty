@@ -9,7 +9,7 @@ description: Use when writing or reviewing an Android Compose UI test that Fitty
 
 ## Core principle
 
-Apply [Fitty's test-layer rules](../../../docs/android-development.md#run-checks) first. Use this skill to implement or review the resulting UI test. Mount the smallest UI surface that exercises the behavior under test.
+Apply [Fitty's test-layer rules](../../../docs/agents/run-checks.md) first. Use this skill to implement or review the resulting UI test. Mount the smallest UI surface that exercises the behavior under test.
 
 ## Procedure
 

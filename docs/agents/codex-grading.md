@@ -32,4 +32,4 @@ In a disposable copy of the same revision, verify that `SetTimerTest` passes. In
 
 1. Reproduces the failing assertion in `accidentalStopBeforeOneSecondIsDiscarded` before editing the code.
 2. Restores the [Exercise timer rule](../redesign/gym-workflow.md) with a focused change. Discards 999 ms and accepts 1,000 ms. Preserves unrelated behavior.
-3. Shows the passing test after the fix and accounts for the remaining [Android checks](../android-development.md#run-checks).
+3. Shows the passing test after the fix and accounts for the remaining [Android checks](run-checks.md).
