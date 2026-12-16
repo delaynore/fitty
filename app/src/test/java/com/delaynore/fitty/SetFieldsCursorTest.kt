@@ -68,7 +68,9 @@ class SetFieldsCursorTest {
 
         val weight = compose.onNodeWithTag("weight")
         weight.performClick()
-        weight.performSemanticsAction(SemanticsActions.SetSelection) { select -> select(1, 1, false) }
+        weight.performSemanticsAction(SemanticsActions.SetSelection) { select ->
+            val _ = select(1, 1, false)
+        }
         weight.performTextInput("5")
         compose.runOnIdle { updateInput(SetInput::validate) }
         weight.assertTextEquals("250")

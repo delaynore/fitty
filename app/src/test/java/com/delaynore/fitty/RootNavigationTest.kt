@@ -358,7 +358,9 @@ internal fun ComposeTestRule.scrollAboveBottomBar(node: SemanticsNodeInteraction
     val bar = onNodeWithTag("bottom-nav-bar")
     val overlap = node.fetchSemanticsNode().boundsInRoot.bottom - bar.fetchSemanticsNode().boundsInRoot.top
     if (overlap > 0) {
-        bar.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> scrollBy(0f, overlap) }
+        bar.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
+            val _ = scrollBy(0f, overlap)
+        }
     }
     return node
 }

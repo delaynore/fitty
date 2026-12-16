@@ -395,9 +395,9 @@ class WorkoutTimingTest {
         val base = FakeWorkoutsRepository(mapOf(1L to session))
         var shouldFail = true
         val failingRepo = object : WorkoutsRepository by base {
-            override suspend fun logSet(sessionId: Long, exercise: WorkoutExercise, set: LoggedSet): Boolean {
+            override suspend fun logSet(sessionId: Long, expectedExercise: WorkoutExercise, set: LoggedSet): Boolean {
                 if (shouldFail) throw StorageException(IllegalStateException("db error"))
-                return base.logSet(sessionId, exercise, set)
+                return base.logSet(sessionId, expectedExercise, set)
             }
         }
         val id = requireNotNull(base.startWorkout(1))

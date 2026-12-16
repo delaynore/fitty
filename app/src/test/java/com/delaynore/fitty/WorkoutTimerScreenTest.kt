@@ -388,7 +388,10 @@ class WorkoutTimerScreenTest {
 
     private fun tapTag(tag: String) {
         val node = compose.onNodeWithTag(tag)
-        runCatching { node.performScrollTo() }
+        try {
+            node.performScrollTo()
+        } catch (_: AssertionError) {
+        }
         node.performClick()
     }
 
