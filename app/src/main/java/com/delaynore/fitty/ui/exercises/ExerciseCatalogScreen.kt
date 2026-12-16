@@ -316,7 +316,7 @@ internal fun ExerciseCatalogContent(
                 if (noCompatibleWorkoutCandidates) {
                     item(key = "workout-replace-empty") {
                         WorkoutReplaceNoCompatibleEmptyState(
-                            typeLabel = compatibleTypeLockLabel((mode as ExerciseCatalogMode.WorkoutReplace).currentExerciseType),
+                            typeLabel = compatibleTypeLockLabel(mode.currentExerciseType),
                             onBackToWorkout = onBack,
                         )
                     }
@@ -357,7 +357,7 @@ internal fun ExerciseCatalogContent(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                 ) {
                     Button(
-                        onClick = { effectiveOnCreate?.invoke(state.query.trim()) },
+                        onClick = { effectiveOnCreate(state.query.trim()) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
