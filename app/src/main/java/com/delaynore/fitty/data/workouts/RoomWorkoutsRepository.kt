@@ -22,12 +22,14 @@ import com.delaynore.fitty.data.local.toDomain
 import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.VariantReferenceHint
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
 import com.delaynore.fitty.domain.resolveEffectiveLightTarget
 import com.delaynore.fitty.domain.resolveExercisesWithNormalHistory
 import com.delaynore.fitty.domain.resolveFirstSetSuggestions
 import com.delaynore.fitty.domain.resolveProgressionPrompts
+import com.delaynore.fitty.domain.resolveVariantReferenceHints
 import com.delaynore.fitty.domain.selectComparableNormalSessions
 import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.transferWorkoutGoal
@@ -80,6 +82,12 @@ internal class RoomWorkoutsRepository(
         val current = workouts.workoutSnapshot(sessionId)?.toWorkoutSession() ?: return@runStorageOperation emptyMap()
         val completed = workouts.completedNormalWorkouts().map { it.toWorkoutSession() }
         resolveFirstSetSuggestions(current, completed)
+    }
+
+    override suspend fun variantReferenceHints(sessionId: Long): Map<Long, VariantReferenceHint> = runStorageOperation {
+        val current = workouts.workoutSnapshot(sessionId)?.toWorkoutSession() ?: return@runStorageOperation emptyMap()
+        val completed = workouts.completedNormalWorkouts().map { it.toWorkoutSession() }
+        resolveVariantReferenceHints(current, completed)
     }
 
     override suspend fun exercisesWithNormalHistory(sessionId: Long): Set<Long> = runStorageOperation {

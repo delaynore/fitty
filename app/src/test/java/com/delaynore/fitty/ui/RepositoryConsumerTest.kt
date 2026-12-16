@@ -89,7 +89,7 @@ class RepositoryConsumerTest {
             backgroundScope.launch { home.uiState.collect() }
             runCurrent()
             assertEquals("Warmup", home.uiState.value.program?.name)
-            val programsList = ProgramsViewModel(programs, workouts)
+            val programsList = ProgramsViewModel(programs, workouts, FakeExerciseCatalogRepository())
             try {
                 backgroundScope.launch { programsList.uiState.collect() }
                 runCurrent()

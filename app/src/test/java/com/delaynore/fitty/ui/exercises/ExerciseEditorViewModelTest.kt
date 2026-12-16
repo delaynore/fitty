@@ -11,6 +11,11 @@ import com.delaynore.fitty.data.exercises.ExerciseUsage
 import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
+import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.MovementFamily
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -251,6 +256,67 @@ class ExerciseEditorViewModelTest {
             block(vm)
         } finally {
             store.clear()
+        }
+    }
+
+    @Test
+    fun changingCorePropertiesOnExistingExerciseOffersCreateBasedOn() = runTest(dispatcher) {
+        val repo = FakeExerciseCatalogRepository()
+        val existing = repo.create(
+            name = "Жим гантелей",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryMuscle = MuscleGroup.CHEST,
+            difficulty = TechniqueDifficulty.INTERMEDIATE,
+            technique = "Лопатки сведены",
+        )
+        repo.usageByExerciseId[existing.id] = ExerciseUsage(usedInHistory = true)
+
+        withViewModel(repo) { vm ->
+            vm.open(existing)
+            runCurrent()
+
+            // Locked type change offers create-based-on
+            vm.selectType(ExerciseType.REPS)
+            assertEquals(CreateBasedOnChange.Type(ExerciseType.REPS), vm.uiState.value.draft?.createBasedOnPrompt)
+            assertEquals(ExerciseType.WEIGHT_AND_REPS, vm.uiState.value.draft?.type)
+            vm.dismissCreateBasedOn()
+            assertNull(vm.uiState.value.draft?.createBasedOnPrompt)
+
+            // Primary equipment change offers create-based-on
+            val barbell = PrimaryEquipment.Specific(EquipmentKind.BARBELL)
+            vm.selectPrimaryEquipment(barbell)
+            assertEquals(
+                CreateBasedOnChange.PrimaryEquipmentChange(barbell),
+                vm.uiState.value.draft?.createBasedOnPrompt,
+            )
+            vm.dismissCreateBasedOn()
+
+            // Weight recording method change offers create-based-on
+            vm.selectWeightRecordingMethod(WeightRecordingMethod.WEIGHT_PER_IMPLEMENT)
+            assertEquals(
+                CreateBasedOnChange.WeightRecordingMethodChange(WeightRecordingMethod.WEIGHT_PER_IMPLEMENT),
+                vm.uiState.value.draft?.createBasedOnPrompt,
+            )
+            vm.dismissCreateBasedOn()
+
+            // Primary movement change offers create-based-on & confirming switches to new exercise draft
+            val movement = MovementSelection.FamilyOnly(MovementFamily.entries.first())
+            vm.selectPrimaryMovement(movement)
+            assertEquals(
+                CreateBasedOnChange.PrimaryMovementChange(movement),
+                vm.uiState.value.draft?.createBasedOnPrompt,
+            )
+            vm.confirmCreateBasedOn()
+
+            val draft = requireNotNull(vm.uiState.value.draft)
+            assertFalse(draft.isEditing)
+            assertFalse(draft.typeLocked)
+            assertNull(draft.createBasedOnPrompt)
+            assertEquals("Жим гантелей", draft.name)
+            assertEquals(MuscleGroup.CHEST, draft.primaryMuscle)
+            assertEquals(TechniqueDifficulty.INTERMEDIATE, draft.difficulty)
+            assertEquals("Лопатки сведены", draft.technique)
+            assertEquals(movement, draft.primaryMovement)
         }
     }
 }

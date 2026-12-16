@@ -197,6 +197,22 @@ internal interface ProgramDao {
 
     @Query(
         """
+        UPDATE training_exercises
+        SET name = :name
+        WHERE catalogExerciseId = :exerciseId
+          AND (catalogVariantId IS NULL OR catalogVariantId = :baseVariantId)
+        """,
+    )
+    suspend fun renameCatalogExerciseBase(exerciseId: String, baseVariantId: String, name: String)
+
+    @Query("UPDATE training_exercises SET name = :name WHERE catalogVariantId = :variantId")
+    suspend fun renameCatalogVariant(variantId: String, name: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM training_exercises WHERE catalogVariantId = :variantId)")
+    suspend fun isVariantUsedInPrograms(variantId: String): Boolean
+
+    @Query(
+        """
         SELECT DISTINCT
             training_programs.id AS programId,
             training_programs.name AS programName,

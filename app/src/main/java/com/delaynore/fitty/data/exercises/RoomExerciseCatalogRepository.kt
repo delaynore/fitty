@@ -252,10 +252,19 @@ internal class RoomExerciseCatalogRepository(
             if (hasVariantNameConflict(existingExercise, normalizedVariant.name, excludeVariantId = normalizedVariant.id)) {
                 return@withTransaction SaveCustomVariantResult.DuplicateName
             }
+            if (storedRow.isPerSideSet != normalizedVariant.isPerSideSet && isVariantPerSideLocked(normalizedVariant.id)) {
+                return@withTransaction SaveCustomVariantResult.PerSideLocked
+            }
             val updatedExercise = existingExercise.mapNamedVariants { variants ->
                 variants.map { if (it.id == normalizedVariant.id) normalizedVariant else it }
             }
             custom.updateVariant(normalizedVariant.toEntity(exerciseId = exerciseId, position = storedRow.position))
+            if (storedRow.name != normalizedVariant.name) {
+                programs.renameCatalogVariant(
+                    variantId = normalizedVariant.id,
+                    name = "${existingExercise.name} — ${normalizedVariant.name}",
+                )
+            }
             SaveCustomVariantResult.Saved(updatedExercise, normalizedVariant)
         }
     }
@@ -375,6 +384,16 @@ internal class RoomExerciseCatalogRepository(
         database.withTransaction {
             ExerciseUsage(
                 programDays = programs.variantProgramUsages(variantId).map { it.toUsage() },
+                usedInActiveWorkout = workouts.isVariantUsedInActiveWorkout(variantId),
+                usedInHistory = workouts.isVariantUsedInHistory(variantId),
+            )
+        }
+    }
+
+    override suspend fun variantUsage(variantId: String): VariantUsage = runStorageOperation {
+        database.withTransaction {
+            VariantUsage(
+                usedInPrograms = programs.isVariantUsedInPrograms(variantId),
                 usedInActiveWorkout = workouts.isVariantUsedInActiveWorkout(variantId),
                 usedInHistory = workouts.isVariantUsedInHistory(variantId),
             )
@@ -567,9 +586,20 @@ internal class RoomExerciseCatalogRepository(
             }
         }
         if (existing.name != updated.name) {
-            programs.renameCatalogExercise(updated.id, updated.name)
+            programs.renameCatalogExerciseBase(updated.id, updated.baseVariant.id, updated.name)
+            updated.namedVariants.forEach { variant ->
+                programs.renameCatalogVariant(
+                    variantId = variant.id,
+                    name = "${updated.name} — ${variant.name}",
+                )
+            }
         }
     }
+
+    private suspend fun isVariantPerSideLocked(variantId: String): Boolean =
+        programs.isVariantUsedInPrograms(variantId) ||
+            workouts.isVariantUsedInActiveWorkout(variantId) ||
+            workouts.isVariantUsedInHistory(variantId)
 
     private fun hasVariantNameConflict(
         exercise: Exercise,

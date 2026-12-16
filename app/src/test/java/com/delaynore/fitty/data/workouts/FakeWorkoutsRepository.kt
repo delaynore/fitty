@@ -5,6 +5,7 @@ import com.delaynore.fitty.data.programs.FakeProgramsRepository
 import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
+import com.delaynore.fitty.domain.VariantReferenceHint
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.calculateHistoryWorkoutTonnage
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
@@ -12,6 +13,7 @@ import com.delaynore.fitty.domain.resolveEffectiveLightTarget
 import com.delaynore.fitty.domain.resolveExercisesWithNormalHistory
 import com.delaynore.fitty.domain.resolveFirstSetSuggestions
 import com.delaynore.fitty.domain.resolveProgressionPrompts
+import com.delaynore.fitty.domain.resolveVariantReferenceHints
 import com.delaynore.fitty.domain.selectComparableNormalSessions
 import com.delaynore.fitty.domain.toWeekVariant
 import com.delaynore.fitty.domain.transferWorkoutGoal
@@ -71,6 +73,11 @@ internal class FakeWorkoutsRepository(
     override suspend fun firstSetSuggestions(sessionId: Long): Map<Long, SetResult> {
         val current = sessions.value[sessionId] ?: return emptyMap()
         return resolveFirstSetSuggestions(current, completedNormalSessions())
+    }
+
+    override suspend fun variantReferenceHints(sessionId: Long): Map<Long, VariantReferenceHint> {
+        val current = sessions.value[sessionId] ?: return emptyMap()
+        return resolveVariantReferenceHints(current, completedNormalSessions())
     }
 
     override suspend fun exercisesWithNormalHistory(sessionId: Long): Set<Long> {
@@ -151,6 +158,7 @@ internal class FakeWorkoutsRepository(
                 recommendedSets = sets,
                 goal = goal,
                 catalogExerciseId = exercise.catalogExerciseId,
+                catalogVariantId = exercise.catalogVariantId,
                 type = exercise.type,
                 progressionEnabled = exercise.progressionEnabled,
             )

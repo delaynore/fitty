@@ -1,10 +1,22 @@
 package com.delaynore.fitty.ui.exercises
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
+import com.delaynore.fitty.data.exercises.CreateCustomVariantDraft
 import com.delaynore.fitty.data.exercises.ExerciseProgramUsage
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.ExerciseUsage
 import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
+import com.delaynore.fitty.data.exercises.TechniqueDifficulty
+import com.delaynore.fitty.data.exercises.VariantUsage
+import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExercisePersonalOverrides
+import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.PersonalPropertyOverride
+import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.VariantPersonalOverrides
+import com.delaynore.fitty.domain.VariantPropertyOverride
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import kotlinx.coroutines.Dispatchers
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -141,6 +153,129 @@ class ExerciseCardViewModelTest {
 
         assertEquals(ExerciseDeleteSheet.Blocked(usages), viewModel.uiState.value.deleteSheet)
         assertNull(viewModel.uiState.value.pendingEvent)
+        collector.cancel()
+    }
+
+    @Test
+    fun createVariantBlocksDuplicateNameIgnoringCaseSpacesAndYo() = runTest(mainDispatcher) {
+        val repo = FakeExerciseCatalogRepository()
+        val builtIn = Exercise.BuiltIn(
+            id = "bench-press",
+            name = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            baseVariant = ExerciseVariant.Base(id = "bench-press:base", isBuiltIn = true),
+            namedVariants = listOf(
+                ExerciseVariant.Named.BuiltIn(id = "bench-press:var:incline", name = "Подъём 30°"),
+            ),
+        )
+        repo.builtInDomainExercises.value = listOf(builtIn)
+
+        val viewModel = ExerciseCardViewModel(builtIn.id, repo)
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        viewModel.openCreateVariant()
+        viewModel.changeVariantName("  подъем 30°  ")
+        viewModel.saveVariant()
+        advanceUntilIdle()
+
+        assertEquals("Вариант с таким названием уже существует", viewModel.uiState.value.variantEditor?.error)
+        assertNull(viewModel.uiState.value.pendingEvent)
+
+        viewModel.changeVariantName("Узким хватом")
+        viewModel.toggleVariantPerSide(true)
+        viewModel.saveVariant()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.variantEditor)
+        val savedEvent = viewModel.uiState.value.pendingEvent as? ExerciseCardEvent.VariantSaved
+        assertTrue(savedEvent != null)
+        collector.cancel()
+    }
+
+    @Test
+    fun editVariantLocksPerSideWhenUsedInProgramOrHistory() = runTest(mainDispatcher) {
+        val repo = FakeExerciseCatalogRepository()
+        val custom = repo.create("Тяга гантели", ExerciseType.WEIGHT_AND_REPS)
+        val saved = repo.createCustomVariant(
+            custom.id,
+            CreateCustomVariantDraft(name = "Одной рукой", isPerSideSet = true),
+        ) as com.delaynore.fitty.data.exercises.SaveCustomVariantResult.Saved
+        repo.usageByVariantId[saved.variant.id] = VariantUsage(usedInPrograms = true)
+
+        val viewModel = ExerciseCardViewModel(custom.id, repo)
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        viewModel.openEditVariant(saved.variant.id)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.variantEditor?.perSideLocked == true)
+        viewModel.toggleVariantPerSide(false)
+        assertTrue(viewModel.uiState.value.variantEditor?.isPerSideSet == true)
+        collector.cancel()
+    }
+
+    @Test
+    fun builtInPersonalOverridesCanBeResetIndividuallyOrAllAtOnce() = runTest(mainDispatcher) {
+        val repo = FakeExerciseCatalogRepository()
+        val variantId = "bench-press:var:wide"
+        val builtIn = Exercise.BuiltIn(
+            id = "bench-press",
+            name = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            baseVariant = ExerciseVariant.Base(id = "bench-press:base", isBuiltIn = true),
+            personalOverrides = ExercisePersonalOverrides(
+                difficulty = PersonalPropertyOverride.Overridden(TechniqueDifficulty.ADVANCED),
+                technique = PersonalPropertyOverride.Overridden("Своя техника"),
+            ),
+            namedVariants = listOf(
+                ExerciseVariant.Named.BuiltIn(
+                    id = variantId,
+                    name = "Широким хватом",
+                    personalOverrides = VariantPersonalOverrides(
+                        technique = VariantPropertyOverride.Overridden("Шире плеч"),
+                    ),
+                ),
+            ),
+        )
+        repo.builtInDomainExercises.value = listOf(builtIn)
+
+        val viewModel = ExerciseCardViewModel(builtIn.id, repo)
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val initial = viewModel.uiState.value.domainExercise as Exercise.BuiltIn
+        assertEquals(PropertyOrigin.PERSONAL, initial.propertyOrigin(builtIn.baseVariant.id, OverridableProperty.DIFFICULTY))
+        assertEquals(PropertyOrigin.PERSONAL, initial.propertyOrigin(builtIn.baseVariant.id, OverridableProperty.TECHNIQUE))
+        assertEquals(PropertyOrigin.INHERITED, initial.propertyOrigin(variantId, OverridableProperty.DIFFICULTY))
+        assertEquals(PropertyOrigin.PERSONAL, initial.propertyOrigin(variantId, OverridableProperty.TECHNIQUE))
+
+        // Reset single property
+        viewModel.resetBuiltInProperty(builtIn.baseVariant.id, OverridableProperty.DIFFICULTY)
+        advanceUntilIdle()
+
+        val afterSingle = viewModel.uiState.value.domainExercise as Exercise.BuiltIn
+        assertEquals(PropertyOrigin.DEFAULT, afterSingle.propertyOrigin(builtIn.baseVariant.id, OverridableProperty.DIFFICULTY))
+        assertEquals(PropertyOrigin.PERSONAL, afterSingle.propertyOrigin(builtIn.baseVariant.id, OverridableProperty.TECHNIQUE))
+        assertTrue(afterSingle.hasAnyPersonalOverrides())
+
+        // Reset all overrides
+        viewModel.resetAllBuiltInOverrides()
+        advanceUntilIdle()
+
+        val afterAll = viewModel.uiState.value.domainExercise as Exercise.BuiltIn
+        assertFalse(afterAll.hasAnyPersonalOverrides())
         collector.cancel()
     }
 }

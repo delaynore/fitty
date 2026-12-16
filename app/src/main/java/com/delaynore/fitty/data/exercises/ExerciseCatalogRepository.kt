@@ -31,6 +31,15 @@ internal data class ExerciseUsage(
         get() = usedInPrograms || usedInActiveWorkout || usedInHistory
 }
 
+internal data class VariantUsage(
+    val usedInPrograms: Boolean = false,
+    val usedInActiveWorkout: Boolean = false,
+    val usedInHistory: Boolean = false,
+) {
+    val isPerSideLocked: Boolean
+        get() = usedInPrograms || usedInActiveWorkout || usedInHistory
+}
+
 internal sealed interface DeleteCustomExerciseResult {
     data object Deleted : DeleteCustomExerciseResult
     data class BlockedByPrograms(val usages: List<ExerciseProgramUsage>) : DeleteCustomExerciseResult
@@ -94,6 +103,7 @@ internal sealed interface SaveCustomVariantResult {
     data object ExerciseNotFound : SaveCustomVariantResult
     data object VariantNotFound : SaveCustomVariantResult
     data object DuplicateName : SaveCustomVariantResult
+    data object PerSideLocked : SaveCustomVariantResult
 }
 
 internal sealed interface DeleteCustomVariantResult {
@@ -148,6 +158,7 @@ internal interface ExerciseCatalogRepository {
     suspend fun resetAllBuiltInOverrides(exerciseId: String): BuiltInOverrideResult
     suspend fun usage(exerciseId: String): ExerciseUsage
     suspend fun variantUsage(exerciseId: String, variantId: String): ExerciseUsage
+    suspend fun variantUsage(variantId: String): VariantUsage
     suspend fun deleteCustom(exerciseId: String): DeleteCustomExerciseResult
     suspend fun archiveExercise(exerciseId: String): ArchiveExerciseResult
     suspend fun restoreExercise(exerciseId: String): RestoreExerciseResult
