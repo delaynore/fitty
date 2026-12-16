@@ -32,7 +32,6 @@ import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.domain.LightWeekRule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
@@ -44,13 +43,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = CatalogNavigationTestApplication::class)
 class CatalogNavigationTest {
-    @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0)
+    val database = FittyDatabaseRule()
 
-    @After
-    fun closeDatabase() {
-        ApplicationProvider.getApplicationContext<FittyApplication>().deleteDatabase()
-    }
+    @get:Rule(order = 1)
+    val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
     fun returningFromAnIncompleteDayShowsItsErrorAndKeepsTheDraft() {

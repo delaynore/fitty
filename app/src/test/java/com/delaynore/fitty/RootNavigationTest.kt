@@ -52,7 +52,6 @@ import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -65,13 +64,11 @@ import org.robolectric.shadows.ShadowDialog
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = RootNavigationTestApplication::class)
 class RootNavigationTest {
-    @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0)
+    val database = FittyDatabaseRule()
 
-    @After
-    fun closeDatabase() {
-        ApplicationProvider.getApplicationContext<FittyApplication>().deleteDatabase()
-    }
+    @get:Rule(order = 1)
+    val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
     fun bottomBarIs64DpOnRootTabsHiddenOnChildrenAndBackReturnsToHome() {
