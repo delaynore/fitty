@@ -14,9 +14,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import kotlinx.serialization.Serializable
 import com.delaynore.fitty.data.exercises.BuiltInExercises
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.Equipment
@@ -225,29 +229,36 @@ class ExerciseCatalogScreenTest {
 
         compose.setContent {
             FittyTheme {
-                val nav = rememberNavController()
-                NavHost(navController = nav, startDestination = "settings") {
-                    composable("settings") {
-                        Button(onClick = { nav.navigate("catalog") }) { Text("Открыть каталог") }
-                    }
-                    composable("catalog") {
-                        val vm = viewModel { ExerciseCatalogViewModel(catalog) }
-                        ExerciseCatalogScreen(
-                            viewModel = vm,
-                            onBack = { nav.popBackStack() },
-                            onOpenExercise = { id -> nav.navigate("card/$id") },
-                        )
-                    }
-                    composable("card/{id}") { entry ->
-                        val id = entry.arguments?.getString("id")
-                        val exercise = exercises.first { it.id == id }
-                        ExerciseCardContent(
-                            exercise = exercise,
-                            mode = ExerciseCardMode.SettingsBrowse,
-                            onBack = { nav.popBackStack() },
-                        )
-                    }
-                }
+                val backStack = rememberNavBackStack(TestSettingsRoute)
+                NavDisplay(
+                    backStack = backStack,
+                    onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                    entryDecorators = listOf(
+                        rememberSaveableStateHolderNavEntryDecorator(),
+                        rememberViewModelStoreNavEntryDecorator(),
+                    ),
+                    entryProvider = entryProvider {
+                        entry<TestSettingsRoute> {
+                            Button(onClick = { backStack.add(TestCatalogRoute) }) { Text("Открыть каталог") }
+                        }
+                        entry<TestCatalogRoute> {
+                            val vm = viewModel { ExerciseCatalogViewModel(catalog) }
+                            ExerciseCatalogScreen(
+                                viewModel = vm,
+                                onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                                onOpenExercise = { id -> backStack.add(TestCardRoute(id)) },
+                            )
+                        }
+                        entry<TestCardRoute> { route ->
+                            val exercise = exercises.first { it.id == route.id }
+                            ExerciseCardContent(
+                                exercise = exercise,
+                                mode = ExerciseCardMode.SettingsBrowse,
+                                onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                            )
+                        }
+                    },
+                )
             }
         }
 
@@ -273,3 +284,7 @@ class ExerciseCatalogScreenTest {
         compose.onNodeWithContentDescription("Фильтры").assertIsDisplayed()
     }
 }
+
+@Serializable internal data object TestSettingsRoute : NavKey
+@Serializable internal data object TestCatalogRoute : NavKey
+@Serializable internal data class TestCardRoute(val id: String) : NavKey

@@ -680,6 +680,7 @@ class SettingsTest {
     }
 
     private fun assertInstallerOpened(updates: FakeUpdates) {
+        compose.waitForIdle()
         compose.waitUntil(timeoutMillis = 5_000) { updates.installerOpened.isCompleted }
         assertEquals(updates.apk, runBlocking { updates.installerOpened.await() })
     }

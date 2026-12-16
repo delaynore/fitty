@@ -20,7 +20,7 @@
     public static ** valueOf(java.lang.String);
 }
 
-# Navigation Compose reflects on the generated serializers and route arguments.
+# Navigation 3 SavedState serialization reflects on the generated serializers and NavKey instances.
 -keepclassmembers,allowoptimization @kotlinx.serialization.Serializable class com.delaynore.fitty.navigation.** {
     public static ** INSTANCE;
     public static ** Companion;
