@@ -54,6 +54,8 @@ import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.defaultProgressionEnabled
 import com.delaynore.fitty.domain.isCompatibleForDayReplacement
 import com.delaynore.fitty.ui.AnchoredMenuAction
@@ -172,6 +174,19 @@ internal fun ExerciseCardScreen(
         onRestoreVariant = viewModel::restoreVariant,
         onConfirmDelete = viewModel::confirmDelete,
         onDismissDeleteSheet = viewModel::dismissDeleteSheet,
+        mergeSheet = state.mergeSheet,
+        onRequestMergeExercise = viewModel::requestMergeExercise,
+        onRequestMergeVariant = viewModel::requestMergeVariant,
+        onDismissMergeSheet = viewModel::dismissMergeSheet,
+        onBackMergeWizard = viewModel::stepBackMergeWizard,
+        onSelectMergeTargetExercise = viewModel::selectMergeTargetExercise,
+        onUpdateVariantMergeAction = viewModel::updateVariantMergeAction,
+        onProceedToMergeConfirm = viewModel::proceedToMergeConfirm,
+        onSelectMergeConfirmedEquipment = viewModel::selectMergeConfirmedEquipment,
+        onToggleMergeEquipmentConfirmed = viewModel::toggleMergeEquipmentConfirmed,
+        onConfirmMergeExercise = viewModel::confirmMergeExercise,
+        onSelectMergeTargetVariant = viewModel::selectMergeTargetVariant,
+        onConfirmMergeVariant = viewModel::confirmMergeVariant,
     )
 }
 
@@ -204,6 +219,19 @@ internal fun ExerciseCardContent(
     onRestoreVariant: (String) -> Unit = {},
     onConfirmDelete: () -> Unit = {},
     onDismissDeleteSheet: () -> Unit = {},
+    mergeSheet: ExerciseMergeSheetState? = null,
+    onRequestMergeExercise: () -> Unit = {},
+    onRequestMergeVariant: (String) -> Unit = {},
+    onDismissMergeSheet: () -> Unit = {},
+    onBackMergeWizard: () -> Unit = {},
+    onSelectMergeTargetExercise: (String) -> Unit = {},
+    onUpdateVariantMergeAction: (String, VariantMergeAction) -> Unit = { _, _ -> },
+    onProceedToMergeConfirm: () -> Unit = {},
+    onSelectMergeConfirmedEquipment: (PrimaryEquipment) -> Unit = {},
+    onToggleMergeEquipmentConfirmed: (Boolean) -> Unit = {},
+    onConfirmMergeExercise: () -> Unit = {},
+    onSelectMergeTargetVariant: (String) -> Unit = {},
+    onConfirmMergeVariant: () -> Unit = {},
 ) {
     val showBrowseActions = mode is ExerciseCardMode.SettingsBrowse && !isExerciseArchived
     val showCustomEdit = showBrowseActions && exercise.isCustom
@@ -278,6 +306,10 @@ internal fun ExerciseCardContent(
                                             AnchoredMenuAction(
                                                 label = "Редактировать",
                                                 onClick = { onEdit?.invoke() },
+                                            ),
+                                            AnchoredMenuAction(
+                                                label = "Объединить",
+                                                onClick = onRequestMergeExercise,
                                             ),
                                             AnchoredMenuAction(
                                                 label = "Удалить",
@@ -407,6 +439,17 @@ internal fun ExerciseCardContent(
                             Text("Восстановить вариант")
                         }
                     } else {
+                        if (!selectedVariant.isBuiltInVariant) {
+                            TextButton(
+                                onClick = { onRequestMergeVariant(selectedVariant.variantId) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
+                                    .testTag("exercise-variant-merge"),
+                            ) {
+                                Text("Объединить вариант")
+                            }
+                        }
                         Button(
                             onClick = { onRequestRemoveVariant(selectedVariant.variantId) },
                             modifier = Modifier
@@ -521,6 +564,23 @@ internal fun ExerciseCardContent(
             onDismiss = onDismissDeleteSheet,
         )
         null -> Unit
+    }
+
+    if (mergeSheet != null && domainExercise != null) {
+        ExerciseMergeModalSheet(
+            sourceExercise = domainExercise,
+            sheet = mergeSheet,
+            onDismiss = onDismissMergeSheet,
+            onBack = onBackMergeWizard,
+            onSelectTargetExercise = onSelectMergeTargetExercise,
+            onUpdateVariantMapping = onUpdateVariantMergeAction,
+            onProceedToConfirm = onProceedToMergeConfirm,
+            onSelectConfirmedEquipment = onSelectMergeConfirmedEquipment,
+            onToggleEquipmentConfirmed = onToggleMergeEquipmentConfirmed,
+            onConfirmMergeExercise = onConfirmMergeExercise,
+            onSelectTargetVariant = onSelectMergeTargetVariant,
+            onConfirmMergeVariant = onConfirmMergeVariant,
+        )
     }
 
     if (variantEditor != null) {

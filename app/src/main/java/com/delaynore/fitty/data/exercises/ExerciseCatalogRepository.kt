@@ -6,6 +6,7 @@ import com.delaynore.fitty.domain.ExercisePersonalOverrides
 import com.delaynore.fitty.domain.ExerciseVariant
 import com.delaynore.fitty.domain.MovementSelection
 import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.VariantOverrides
 import com.delaynore.fitty.domain.VariantPersonalOverrides
 import com.delaynore.fitty.domain.WeightRecordingMethod
@@ -118,6 +119,21 @@ internal sealed interface BuiltInOverrideResult {
     data object NotFound : BuiltInOverrideResult
 }
 
+internal sealed interface MergeExerciseResult {
+    data class Merged(val targetExerciseId: String) : MergeExerciseResult
+    data object BlockedByActiveWorkout : MergeExerciseResult
+    data object Incompatible : MergeExerciseResult
+    data object InvalidMapping : MergeExerciseResult
+    data object NotFound : MergeExerciseResult
+}
+
+internal sealed interface MergeVariantResult {
+    data class Merged(val exercise: Exercise) : MergeVariantResult
+    data object BlockedByActiveWorkout : MergeVariantResult
+    data object Incompatible : MergeVariantResult
+    data object NotFound : MergeVariantResult
+}
+
 internal interface ExerciseCatalogRepository {
     val allExercises: Flow<List<CatalogExercise>>
     val exercises: Flow<List<Exercise>>
@@ -164,4 +180,15 @@ internal interface ExerciseCatalogRepository {
     suspend fun restoreExercise(exerciseId: String): RestoreExerciseResult
     suspend fun archiveVariant(exerciseId: String, variantId: String): ArchiveVariantResult
     suspend fun restoreVariant(exerciseId: String, variantId: String): RestoreVariantResult
+    suspend fun mergeExercise(
+        sourceExerciseId: String,
+        targetExerciseId: String,
+        variantMappings: Map<String, VariantMergeAction>,
+        confirmedTargetPrimaryEquipment: PrimaryEquipment? = null,
+    ): MergeExerciseResult
+    suspend fun mergeVariant(
+        exerciseId: String,
+        sourceVariantId: String,
+        targetVariantId: String,
+    ): MergeVariantResult
 }

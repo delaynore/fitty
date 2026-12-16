@@ -242,4 +242,37 @@ internal interface ProgramDao {
         """,
     )
     suspend fun variantProgramUsages(variantId: String): List<StoredExerciseProgramUsage>
+
+    @Query(
+        """
+        UPDATE training_exercises
+        SET catalogExerciseId = :targetExerciseId,
+            catalogVariantId = :targetVariantId,
+            name = :targetDisplayName
+        WHERE catalogVariantId = :sourceVariantId
+        """,
+    )
+    suspend fun rebindProgramVariant(
+        sourceVariantId: String,
+        targetExerciseId: String,
+        targetVariantId: String,
+        targetDisplayName: String,
+    )
+
+    @Query(
+        """
+        UPDATE training_exercises
+        SET catalogExerciseId = :targetExerciseId,
+            catalogVariantId = :targetVariantId,
+            name = :targetDisplayName
+        WHERE catalogExerciseId = :sourceExerciseId
+          AND catalogVariantId IS NULL
+        """,
+    )
+    suspend fun rebindProgramExerciseLegacyBase(
+        sourceExerciseId: String,
+        targetExerciseId: String,
+        targetVariantId: String,
+        targetDisplayName: String,
+    )
 }

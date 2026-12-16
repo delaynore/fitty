@@ -3,13 +3,20 @@ package com.delaynore.fitty.data.exercises
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExercisePersonalOverrides
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.ExerciseMergeCompatibility
+import com.delaynore.fitty.domain.MergeMappingValidationResult
 import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.VariantMergeAction
+import com.delaynore.fitty.domain.VariantOverrides
 import com.delaynore.fitty.domain.VariantPersonalOverrides
 import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.catalogExerciseComparator
+import com.delaynore.fitty.domain.compatibleTargetVariantsForSameExercise
+import com.delaynore.fitty.domain.evaluateExerciseMergeCompatibility
 import com.delaynore.fitty.domain.exerciseComparator
 import com.delaynore.fitty.domain.normalizeEquipmentSelection
 import com.delaynore.fitty.domain.normalizeExerciseName
+import com.delaynore.fitty.domain.validateExerciseMergeMappings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -61,8 +68,24 @@ internal class FakeExerciseCatalogRepository : ExerciseCatalogRepository {
     val exerciseUsageByVariantId = mutableMapOf<String, ExerciseUsage>()
     var failUsage: Boolean = false
     var failDelete: Boolean = false
+    var failMerge: Boolean = false
+    var mergeExerciseCalls: MutableList<MergeExerciseCall> = mutableListOf()
+    var mergeVariantCalls: MutableList<MergeVariantCall> = mutableListOf()
     private var nextId = 1
     private var nextVariantId = 1
+
+    data class MergeExerciseCall(
+        val sourceExerciseId: String,
+        val targetExerciseId: String,
+        val variantMappings: Map<String, VariantMergeAction>,
+        val confirmedTargetPrimaryEquipment: PrimaryEquipment?,
+    )
+
+    data class MergeVariantCall(
+        val exerciseId: String,
+        val sourceVariantId: String,
+        val targetVariantId: String,
+    )
 
     override fun observeExercise(exerciseId: String): Flow<Exercise?> =
         allDomainExercises.map { list -> list.firstOrNull { it.id == exerciseId } }
@@ -451,5 +474,111 @@ internal class FakeExerciseCatalogRepository : ExerciseCatalogRepository {
             return RestoreVariantResult.Restored(updated)
         }
         return RestoreVariantResult.NotFound
+    }
+
+    override suspend fun mergeExercise(
+        sourceExerciseId: String,
+        targetExerciseId: String,
+        variantMappings: Map<String, VariantMergeAction>,
+        confirmedTargetPrimaryEquipment: PrimaryEquipment?,
+    ): MergeExerciseResult {
+        if (failMerge) throw com.delaynore.fitty.domain.StorageException(RuntimeException("merge failed"))
+        mergeExerciseCalls += MergeExerciseCall(
+            sourceExerciseId = sourceExerciseId,
+            targetExerciseId = targetExerciseId,
+            variantMappings = variantMappings,
+            confirmedTargetPrimaryEquipment = confirmedTargetPrimaryEquipment,
+        )
+        val source = customDomainExercises.value.find { it.id == sourceExerciseId }
+            ?: return MergeExerciseResult.NotFound
+        val target = findExercise(targetExerciseId)
+            ?: return MergeExerciseResult.NotFound
+        val compatibility = evaluateExerciseMergeCompatibility(source, target)
+        if (compatibility == ExerciseMergeCompatibility.Incompatible) return MergeExerciseResult.Incompatible
+        if (compatibility is ExerciseMergeCompatibility.RequiresEquipmentConfirmation) {
+            if (confirmedTargetPrimaryEquipment == null || confirmedTargetPrimaryEquipment !in compatibility.options) {
+                return MergeExerciseResult.Incompatible
+            }
+        }
+        if (validateExerciseMergeMappings(source, target, variantMappings) != MergeMappingValidationResult.Valid) {
+            return MergeExerciseResult.InvalidMapping
+        }
+        if (usageByExerciseId[sourceExerciseId]?.usedInActiveWorkout == true) {
+            return MergeExerciseResult.BlockedByActiveWorkout
+        }
+        val transferredVariants = buildList {
+            val allSourceVariants = listOf(source.baseVariant) + source.namedVariants
+            for (sourceVariant in allSourceVariants) {
+                val action = variantMappings[sourceVariant.id]
+                if (action is VariantMergeAction.TransferAsNew) {
+                    add(
+                        ExerciseVariant.Named.Custom(
+                            id = "${target.id}:variant:${nextVariantId++}",
+                            name = action.name.trim(),
+                            isPerSideSet = sourceVariant.isPerSideSet,
+                            overrides = (sourceVariant as? ExerciseVariant.Named.Custom)?.overrides
+                                ?: VariantOverrides.ALL_INHERITED,
+                        ),
+                    )
+                }
+            }
+        }
+        when (target) {
+            is Exercise.Custom -> {
+                val updatedTarget = target.copy(
+                    primaryEquipment = confirmedTargetPrimaryEquipment ?: target.primaryEquipment,
+                    namedVariants = target.namedVariants + transferredVariants,
+                )
+                customDomainExercises.value = customDomainExercises.value
+                    .filterNot { it.id == sourceExerciseId }
+                    .map { if (it.id == targetExerciseId) updatedTarget else it }
+            }
+            is Exercise.BuiltIn -> {
+                val updatedTarget = target.copy(
+                    namedVariants = target.namedVariants + transferredVariants,
+                )
+                builtInDomainExercises.value = builtInDomainExercises.value
+                    .map { if (it.id == targetExerciseId) updatedTarget else it }
+                customDomainExercises.value = customDomainExercises.value.filterNot { it.id == sourceExerciseId }
+            }
+        }
+        allExercises.value = allExercises.value.filterNot { it.id == sourceExerciseId }
+        return MergeExerciseResult.Merged(targetExerciseId)
+    }
+
+    override suspend fun mergeVariant(
+        exerciseId: String,
+        sourceVariantId: String,
+        targetVariantId: String,
+    ): MergeVariantResult {
+        if (failMerge) throw com.delaynore.fitty.domain.StorageException(RuntimeException("merge failed"))
+        mergeVariantCalls += MergeVariantCall(
+            exerciseId = exerciseId,
+            sourceVariantId = sourceVariantId,
+            targetVariantId = targetVariantId,
+        )
+        val exercise = findExercise(exerciseId) ?: return MergeVariantResult.NotFound
+        val sourceVariant = exercise.namedVariants.find { it.id == sourceVariantId }
+            ?: return MergeVariantResult.NotFound
+        val compatibleTargets = compatibleTargetVariantsForSameExercise(sourceVariant, exercise)
+        if (compatibleTargets.none { it.id == targetVariantId }) return MergeVariantResult.Incompatible
+        if (usageByVariantId[sourceVariantId]?.usedInActiveWorkout == true ||
+            exerciseUsageByVariantId[sourceVariantId]?.usedInActiveWorkout == true
+        ) {
+            return MergeVariantResult.BlockedByActiveWorkout
+        }
+        val updated: Exercise = when (exercise) {
+            is Exercise.Custom -> {
+                val next = exercise.copy(namedVariants = exercise.namedVariants.filterNot { it.id == sourceVariantId })
+                customDomainExercises.value = customDomainExercises.value.map { if (it.id == exerciseId) next else it }
+                next
+            }
+            is Exercise.BuiltIn -> {
+                val next = exercise.copy(namedVariants = exercise.namedVariants.filterNot { it.id == sourceVariantId })
+                builtInDomainExercises.value = builtInDomainExercises.value.map { if (it.id == exerciseId) next else it }
+                next
+            }
+        }
+        return MergeVariantResult.Merged(updated)
     }
 }

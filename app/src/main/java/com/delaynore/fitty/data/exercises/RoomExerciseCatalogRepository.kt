@@ -8,18 +8,24 @@ import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.local.StoredExerciseProgramUsage
 import com.delaynore.fitty.data.local.runStorageOperation
 import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseMergeCompatibility
 import com.delaynore.fitty.domain.ExerciseOverridableProperties
 import com.delaynore.fitty.domain.ExercisePersonalOverrides
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.MergeMappingValidationResult
 import com.delaynore.fitty.domain.PersonalPropertyOverride
 import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.VariantOverrides
 import com.delaynore.fitty.domain.VariantPersonalOverrides
 import com.delaynore.fitty.domain.VariantPropertyOverride
 import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.catalogExerciseComparator
+import com.delaynore.fitty.domain.compatibleTargetVariantsForSameExercise
+import com.delaynore.fitty.domain.evaluateExerciseMergeCompatibility
 import com.delaynore.fitty.domain.exerciseComparator
 import com.delaynore.fitty.domain.normalizeExerciseName
+import com.delaynore.fitty.domain.validateExerciseMergeMappings
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -513,6 +519,173 @@ internal class RoomExerciseCatalogRepository(
                 RestoreVariantResult.Restored(updated)
             }
         }
+
+    override suspend fun mergeExercise(
+        sourceExerciseId: String,
+        targetExerciseId: String,
+        variantMappings: Map<String, VariantMergeAction>,
+        confirmedTargetPrimaryEquipment: PrimaryEquipment?,
+    ): MergeExerciseResult = runStorageOperation {
+        database.withTransaction {
+            val source = custom.findCustomExercise(sourceExerciseId)?.toDomain()
+                ?: return@withTransaction MergeExerciseResult.NotFound
+            val target = loadExercise(targetExerciseId)
+                ?: return@withTransaction MergeExerciseResult.NotFound
+
+            val compatibility = evaluateExerciseMergeCompatibility(source, target)
+            if (compatibility == ExerciseMergeCompatibility.Incompatible) {
+                return@withTransaction MergeExerciseResult.Incompatible
+            }
+            if (compatibility is ExerciseMergeCompatibility.RequiresEquipmentConfirmation) {
+                if (confirmedTargetPrimaryEquipment == null || confirmedTargetPrimaryEquipment !in compatibility.options) {
+                    return@withTransaction MergeExerciseResult.Incompatible
+                }
+            }
+
+            if (validateExerciseMergeMappings(source, target, variantMappings) != MergeMappingValidationResult.Valid) {
+                return@withTransaction MergeExerciseResult.InvalidMapping
+            }
+
+            if (workouts.isExerciseUsedInActiveWorkout(source.id)) {
+                return@withTransaction MergeExerciseResult.BlockedByActiveWorkout
+            }
+
+            if (target is Exercise.Custom &&
+                confirmedTargetPrimaryEquipment != null &&
+                confirmedTargetPrimaryEquipment != target.primaryEquipment
+            ) {
+                val storedTarget = custom.findById(target.id)
+                    ?: return@withTransaction MergeExerciseResult.NotFound
+                val updatedTarget = target.copy(
+                    primaryEquipment = confirmedTargetPrimaryEquipment,
+                    isArchived = storedTarget.isArchived,
+                )
+                custom.update(updatedTarget.toEntity())
+            }
+
+            val sourceVariants = buildList<ExerciseVariant> {
+                add(source.baseVariant)
+                addAll(source.namedVariants)
+            }
+            var nextPosition = custom.nextVariantPosition(target.id)
+            val resolvedTargets = mutableListOf<Triple<ExerciseVariant, String, String>>()
+            for (sourceVariant in sourceVariants) {
+                when (val action = variantMappings.getValue(sourceVariant.id)) {
+                    is VariantMergeAction.MergeInto -> {
+                        val targetDisplayName = target.resolveVariant(action.targetVariantId)?.displayName
+                            ?: target.name
+                        resolvedTargets += Triple(sourceVariant, action.targetVariantId, targetDisplayName)
+                    }
+                    is VariantMergeAction.TransferAsNew -> {
+                        val trimmedName = action.name.trim()
+                        val newVariantId = "${target.id}:variant:${UUID.randomUUID()}"
+                        val overrides = when (sourceVariant) {
+                            is ExerciseVariant.Base -> VariantOverrides.ALL_INHERITED
+                            is ExerciseVariant.Named.Custom -> sourceVariant.overrides
+                            is ExerciseVariant.Named.BuiltIn -> VariantOverrides.ALL_INHERITED
+                        }
+                        val newVariant = ExerciseVariant.Named.Custom(
+                            id = newVariantId,
+                            name = trimmedName,
+                            isPerSideSet = sourceVariant.isPerSideSet,
+                            overrides = overrides,
+                        )
+                        custom.insertVariant(
+                            newVariant.toEntity(
+                                exerciseId = target.id,
+                                position = nextPosition++,
+                            ),
+                        )
+                        val displayName = "${target.name} ($trimmedName)"
+                        resolvedTargets += Triple(sourceVariant, newVariantId, displayName)
+                    }
+                }
+            }
+
+            for ((sourceVariant, targetVariantId, targetDisplayName) in resolvedTargets) {
+                programs.rebindProgramVariant(
+                    sourceVariantId = sourceVariant.id,
+                    targetExerciseId = target.id,
+                    targetVariantId = targetVariantId,
+                    targetDisplayName = targetDisplayName,
+                )
+                workouts.rebindHistoryVariant(
+                    sourceVariantId = sourceVariant.id,
+                    targetExerciseId = target.id,
+                    targetVariantId = targetVariantId,
+                )
+                workouts.rebindHistoryOriginalVariant(
+                    sourceVariantId = sourceVariant.id,
+                    targetExerciseId = target.id,
+                    targetVariantId = targetVariantId,
+                )
+                if (sourceVariant is ExerciseVariant.Base) {
+                    programs.rebindProgramExerciseLegacyBase(
+                        sourceExerciseId = source.id,
+                        targetExerciseId = target.id,
+                        targetVariantId = targetVariantId,
+                        targetDisplayName = targetDisplayName,
+                    )
+                    workouts.rebindHistoryExerciseLegacyBase(
+                        sourceExerciseId = source.id,
+                        targetExerciseId = target.id,
+                        targetVariantId = targetVariantId,
+                    )
+                    workouts.rebindHistoryOriginalExerciseLegacyBase(
+                        sourceExerciseId = source.id,
+                        targetExerciseId = target.id,
+                        targetVariantId = targetVariantId,
+                    )
+                }
+            }
+
+            custom.deleteCustomExerciseWithVariants(source.id)
+            MergeExerciseResult.Merged(targetExerciseId = target.id)
+        }
+    }
+
+    override suspend fun mergeVariant(
+        exerciseId: String,
+        sourceVariantId: String,
+        targetVariantId: String,
+    ): MergeVariantResult = runStorageOperation {
+        database.withTransaction {
+            val exercise = loadExercise(exerciseId)
+                ?: return@withTransaction MergeVariantResult.NotFound
+            val sourceVariant = exercise.namedVariants.find { it.id == sourceVariantId }
+                ?: return@withTransaction MergeVariantResult.NotFound
+            val compatibleTargets = compatibleTargetVariantsForSameExercise(sourceVariant, exercise)
+            val targetVariant = compatibleTargets.find { it.id == targetVariantId }
+                ?: return@withTransaction MergeVariantResult.Incompatible
+
+            if (workouts.isVariantUsedInActiveWorkout(sourceVariantId)) {
+                return@withTransaction MergeVariantResult.BlockedByActiveWorkout
+            }
+
+            val targetDisplayName = exercise.resolveVariant(targetVariant.id)?.displayName
+                ?: exercise.name
+            programs.rebindProgramVariant(
+                sourceVariantId = sourceVariantId,
+                targetExerciseId = exercise.id,
+                targetVariantId = targetVariant.id,
+                targetDisplayName = targetDisplayName,
+            )
+            workouts.rebindHistoryVariant(
+                sourceVariantId = sourceVariantId,
+                targetExerciseId = exercise.id,
+                targetVariantId = targetVariant.id,
+            )
+            workouts.rebindHistoryOriginalVariant(
+                sourceVariantId = sourceVariantId,
+                targetExerciseId = exercise.id,
+                targetVariantId = targetVariant.id,
+            )
+            custom.deleteVariantById(sourceVariantId)
+            val updated = loadExercise(exerciseId)
+                ?: return@withTransaction MergeVariantResult.NotFound
+            MergeVariantResult.Merged(updated)
+        }
+    }
 
     private suspend fun loadExercise(exerciseId: String): Exercise? =
         loadBuiltInExercise(exerciseId) ?: custom.findCustomExercise(exerciseId)?.toDomain()

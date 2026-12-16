@@ -10,21 +10,33 @@ import com.delaynore.fitty.data.exercises.DeleteCustomExerciseResult
 import com.delaynore.fitty.data.exercises.DeleteCustomVariantResult
 import com.delaynore.fitty.data.exercises.ExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.ExerciseProgramUsage
+import com.delaynore.fitty.data.exercises.MergeExerciseResult
+import com.delaynore.fitty.data.exercises.MergeVariantResult
 import com.delaynore.fitty.data.exercises.SaveCustomVariantResult
 import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseMergeCompatibility
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.MergeMappingValidationResult
 import com.delaynore.fitty.domain.PersonalPropertyOverride
+import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.StorageException
+import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.VariantPropertyOverride
+import com.delaynore.fitty.domain.compatibleMergeTargets
+import com.delaynore.fitty.domain.compatibleTargetVariantsForSameExercise
+import com.delaynore.fitty.domain.defaultExerciseMergeMappings
+import com.delaynore.fitty.domain.evaluateExerciseMergeCompatibility
 import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.domain.resolveExerciseRemovalAction
+import com.delaynore.fitty.domain.validateExerciseMergeMappings
 import com.delaynore.fitty.ui.consumePendingEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -123,6 +135,42 @@ internal sealed interface ExerciseDeleteSheet {
     ) : ExerciseDeleteSheet
 }
 
+internal enum class ExerciseMergeStep {
+    SELECT_TARGET,
+    MAP_VARIANTS,
+    CONFIRM,
+}
+
+internal sealed interface ExerciseMergeSheetState {
+    data class BlockedByActiveWorkout(val variantName: String? = null) : ExerciseMergeSheetState
+
+    data class ExerciseWizard(
+        val step: ExerciseMergeStep,
+        val compatibleTargets: List<Exercise>,
+        val selectedTarget: Exercise? = null,
+        val equipmentOptions: List<PrimaryEquipment> = emptyList(),
+        val confirmedEquipment: PrimaryEquipment? = null,
+        val equipmentConfirmed: Boolean = false,
+        val variantMappings: Map<String, VariantMergeAction> = emptyMap(),
+        val mappingError: String? = null,
+        val merging: Boolean = false,
+        val failed: Boolean = false,
+    ) : ExerciseMergeSheetState {
+        val requiresEquipmentConfirmation: Boolean
+            get() = equipmentOptions.isNotEmpty()
+    }
+
+    data class VariantWizard(
+        val sourceVariantId: String,
+        val sourceVariantName: String,
+        val compatibleTargets: List<ExerciseVariant>,
+        val selectedTargetVariantId: String? = null,
+        val confirming: Boolean = false,
+        val merging: Boolean = false,
+        val failed: Boolean = false,
+    ) : ExerciseMergeSheetState
+}
+
 internal sealed interface ExerciseCardEvent {
     data object Deleted : ExerciseCardEvent
     data class VariantSaved(val variantId: String) : ExerciseCardEvent
@@ -134,6 +182,7 @@ internal data class ExerciseCardUiState(
     val domainExercise: Exercise? = null,
     val checkingUsage: Boolean = false,
     val deleteSheet: ExerciseDeleteSheet? = null,
+    val mergeSheet: ExerciseMergeSheetState? = null,
     val variantEditor: VariantEditorDraft? = null,
     val usageError: Boolean = false,
     val pendingEvent: ExerciseCardEvent? = null,
@@ -158,6 +207,7 @@ internal class ExerciseCardViewModel(
             domainExercise = domainExercise,
             checkingUsage = local.checkingUsage,
             deleteSheet = local.deleteSheet,
+            mergeSheet = local.mergeSheet,
             variantEditor = local.variantEditor,
             usageError = local.usageError,
             pendingEvent = local.pendingEvent,
@@ -529,6 +579,302 @@ internal class ExerciseCardViewModel(
         }
     }
 
+    fun requestMergeExercise() {
+        val source = uiState.value.domainExercise as? Exercise.Custom ?: return
+        if (source.isArchived) return
+        if (localState.value.checkingUsage || localState.value.mergeSheet != null) return
+        localState.update { it.copy(checkingUsage = true, usageError = false) }
+        viewModelScope.launch {
+            try {
+                val usage = catalog.usage(source.id)
+                if (usage.usedInActiveWorkout) {
+                    localState.update {
+                        it.copy(
+                            checkingUsage = false,
+                            mergeSheet = ExerciseMergeSheetState.BlockedByActiveWorkout(),
+                        )
+                    }
+                    return@launch
+                }
+                val targets = compatibleMergeTargets(source, catalog.exercises.first())
+                localState.update {
+                    it.copy(
+                        checkingUsage = false,
+                        mergeSheet = ExerciseMergeSheetState.ExerciseWizard(
+                            step = ExerciseMergeStep.SELECT_TARGET,
+                            compatibleTargets = targets,
+                        ),
+                    )
+                }
+            } catch (_: StorageException) {
+                localState.update { it.copy(checkingUsage = false, usageError = true) }
+            }
+        }
+    }
+
+    fun selectMergeTargetExercise(targetId: String) {
+        val source = uiState.value.domainExercise as? Exercise.Custom ?: return
+        localState.update { current ->
+            val wizard = current.mergeSheet as? ExerciseMergeSheetState.ExerciseWizard ?: return@update current
+            val target = wizard.compatibleTargets.find { it.id == targetId } ?: return@update current
+            val compatibility = evaluateExerciseMergeCompatibility(source, target)
+            val (options, defaultEquipment) = when (compatibility) {
+                is ExerciseMergeCompatibility.RequiresEquipmentConfirmation -> {
+                    compatibility.options to compatibility.defaultEquipment
+                }
+                else -> emptyList<PrimaryEquipment>() to null
+            }
+            current.copy(
+                mergeSheet = wizard.copy(
+                    step = ExerciseMergeStep.MAP_VARIANTS,
+                    selectedTarget = target,
+                    equipmentOptions = options,
+                    confirmedEquipment = defaultEquipment,
+                    equipmentConfirmed = options.isEmpty(),
+                    variantMappings = defaultExerciseMergeMappings(source, target),
+                    mappingError = null,
+                    failed = false,
+                ),
+            )
+        }
+    }
+
+    fun updateVariantMergeAction(sourceVariantId: String, action: VariantMergeAction) {
+        localState.update { current ->
+            val wizard = current.mergeSheet as? ExerciseMergeSheetState.ExerciseWizard ?: return@update current
+            val updatedAction = when (action) {
+                is VariantMergeAction.MergeInto -> action
+                is VariantMergeAction.TransferAsNew -> VariantMergeAction.TransferAsNew(action.name.normalizeSingleLineInput())
+            }
+            current.copy(
+                mergeSheet = wizard.copy(
+                    variantMappings = wizard.variantMappings + (sourceVariantId to updatedAction),
+                    mappingError = null,
+                    failed = false,
+                ),
+            )
+        }
+    }
+
+    fun proceedToMergeConfirm() {
+        val source = uiState.value.domainExercise as? Exercise.Custom ?: return
+        localState.update { current ->
+            val wizard = current.mergeSheet as? ExerciseMergeSheetState.ExerciseWizard ?: return@update current
+            val target = wizard.selectedTarget ?: return@update current
+            when (val validation = validateExerciseMergeMappings(source, target, wizard.variantMappings)) {
+                MergeMappingValidationResult.Valid -> current.copy(
+                    mergeSheet = wizard.copy(
+                        step = ExerciseMergeStep.CONFIRM,
+                        mappingError = null,
+                        failed = false,
+                    ),
+                )
+                is MergeMappingValidationResult.BlankTransferName -> current.copy(
+                    mergeSheet = wizard.copy(mappingError = "Введите название для переносимого варианта"),
+                )
+                is MergeMappingValidationResult.DuplicateTransferName -> current.copy(
+                    mergeSheet = wizard.copy(mappingError = "Вариант «${validation.name}» уже существует в целевом упражнении"),
+                )
+                is MergeMappingValidationResult.IncompatibleTargetVariant,
+                is MergeMappingValidationResult.MissingMapping,
+                -> current.copy(
+                    mergeSheet = wizard.copy(mappingError = "Проверьте сопоставление вариантов"),
+                )
+            }
+        }
+    }
+
+    fun selectMergeConfirmedEquipment(equipment: PrimaryEquipment) {
+        localState.update { current ->
+            val wizard = current.mergeSheet as? ExerciseMergeSheetState.ExerciseWizard ?: return@update current
+            if (equipment !in wizard.equipmentOptions) return@update current
+            current.copy(mergeSheet = wizard.copy(confirmedEquipment = equipment, failed = false))
+        }
+    }
+
+    fun toggleMergeEquipmentConfirmed(confirmed: Boolean) {
+        localState.update { current ->
+            val wizard = current.mergeSheet as? ExerciseMergeSheetState.ExerciseWizard ?: return@update current
+            current.copy(mergeSheet = wizard.copy(equipmentConfirmed = confirmed, failed = false))
+        }
+    }
+
+    fun confirmMergeExercise() {
+        val source = uiState.value.domainExercise as? Exercise.Custom ?: return
+        val wizard = localState.value.mergeSheet as? ExerciseMergeSheetState.ExerciseWizard ?: return
+        val target = wizard.selectedTarget ?: return
+        if (wizard.merging) return
+        if (wizard.requiresEquipmentConfirmation && (!wizard.equipmentConfirmed || wizard.confirmedEquipment == null)) return
+        localState.update { it.copy(mergeSheet = wizard.copy(merging = true, failed = false)) }
+        viewModelScope.launch {
+            try {
+                when (
+                    catalog.mergeExercise(
+                        sourceExerciseId = source.id,
+                        targetExerciseId = target.id,
+                        variantMappings = wizard.variantMappings,
+                        confirmedTargetPrimaryEquipment = if (wizard.requiresEquipmentConfirmation) {
+                            wizard.confirmedEquipment
+                        } else {
+                            null
+                        },
+                    )
+                ) {
+                    is MergeExerciseResult.Merged -> localState.update {
+                        it.copy(mergeSheet = null, pendingEvent = ExerciseCardEvent.Deleted)
+                    }
+                    MergeExerciseResult.BlockedByActiveWorkout -> localState.update {
+                        it.copy(mergeSheet = ExerciseMergeSheetState.BlockedByActiveWorkout())
+                    }
+                    MergeExerciseResult.Incompatible,
+                    MergeExerciseResult.InvalidMapping,
+                    MergeExerciseResult.NotFound,
+                    -> localState.update { current ->
+                        val sheet = current.mergeSheet as? ExerciseMergeSheetState.ExerciseWizard
+                        if (sheet != null) current.copy(mergeSheet = sheet.copy(merging = false, failed = true))
+                        else current
+                    }
+                }
+            } catch (_: StorageException) {
+                localState.update { current ->
+                    val sheet = current.mergeSheet as? ExerciseMergeSheetState.ExerciseWizard
+                    if (sheet != null) current.copy(mergeSheet = sheet.copy(merging = false, failed = true))
+                    else current
+                }
+            }
+        }
+    }
+
+    fun requestMergeVariant(sourceVariantId: String) {
+        val domainExercise = uiState.value.domainExercise ?: return
+        val sourceVariant = domainExercise.namedVariants
+            .filterIsInstance<ExerciseVariant.Named.Custom>()
+            .find { it.id == sourceVariantId }
+            ?: return
+        if (sourceVariant.isArchived || domainExercise.isArchived) return
+        if (localState.value.checkingUsage || localState.value.mergeSheet != null) return
+        localState.update { it.copy(checkingUsage = true, usageError = false) }
+        viewModelScope.launch {
+            try {
+                val usage = catalog.variantUsage(domainExercise.id, sourceVariant.id)
+                if (usage.usedInActiveWorkout) {
+                    localState.update {
+                        it.copy(
+                            checkingUsage = false,
+                            mergeSheet = ExerciseMergeSheetState.BlockedByActiveWorkout(
+                                variantName = sourceVariant.name,
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+                val targets = compatibleTargetVariantsForSameExercise(sourceVariant, domainExercise)
+                localState.update {
+                    it.copy(
+                        checkingUsage = false,
+                        mergeSheet = ExerciseMergeSheetState.VariantWizard(
+                            sourceVariantId = sourceVariant.id,
+                            sourceVariantName = sourceVariant.name,
+                            compatibleTargets = targets,
+                            selectedTargetVariantId = targets.firstOrNull()?.id,
+                        ),
+                    )
+                }
+            } catch (_: StorageException) {
+                localState.update { it.copy(checkingUsage = false, usageError = true) }
+            }
+        }
+    }
+
+    fun selectMergeTargetVariant(targetVariantId: String) {
+        localState.update { current ->
+            val wizard = current.mergeSheet as? ExerciseMergeSheetState.VariantWizard ?: return@update current
+            if (wizard.compatibleTargets.none { it.id == targetVariantId }) return@update current
+            current.copy(
+                mergeSheet = wizard.copy(
+                    selectedTargetVariantId = targetVariantId,
+                    confirming = true,
+                    failed = false,
+                ),
+            )
+        }
+    }
+
+    fun confirmMergeVariant() {
+        val wizard = localState.value.mergeSheet as? ExerciseMergeSheetState.VariantWizard ?: return
+        val targetVariantId = wizard.selectedTargetVariantId ?: return
+        if (wizard.merging) return
+        localState.update { it.copy(mergeSheet = wizard.copy(merging = true, failed = false)) }
+        viewModelScope.launch {
+            try {
+                when (catalog.mergeVariant(exerciseId, wizard.sourceVariantId, targetVariantId)) {
+                    is MergeVariantResult.Merged -> localState.update {
+                        it.copy(
+                            mergeSheet = null,
+                            pendingEvent = ExerciseCardEvent.VariantSaved(targetVariantId),
+                        )
+                    }
+                    MergeVariantResult.BlockedByActiveWorkout -> localState.update {
+                        it.copy(
+                            mergeSheet = ExerciseMergeSheetState.BlockedByActiveWorkout(
+                                variantName = wizard.sourceVariantName,
+                            ),
+                        )
+                    }
+                    MergeVariantResult.Incompatible,
+                    MergeVariantResult.NotFound,
+                    -> localState.update { current ->
+                        val sheet = current.mergeSheet as? ExerciseMergeSheetState.VariantWizard
+                        if (sheet != null) current.copy(mergeSheet = sheet.copy(merging = false, failed = true))
+                        else current
+                    }
+                }
+            } catch (_: StorageException) {
+                localState.update { current ->
+                    val sheet = current.mergeSheet as? ExerciseMergeSheetState.VariantWizard
+                    if (sheet != null) current.copy(mergeSheet = sheet.copy(merging = false, failed = true))
+                    else current
+                }
+            }
+        }
+    }
+
+    fun stepBackMergeWizard() {
+        localState.update { current ->
+            when (val sheet = current.mergeSheet) {
+                is ExerciseMergeSheetState.ExerciseWizard -> {
+                    if (sheet.merging) current
+                    else when (sheet.step) {
+                        ExerciseMergeStep.SELECT_TARGET -> current.copy(mergeSheet = null)
+                        ExerciseMergeStep.MAP_VARIANTS -> current.copy(
+                            mergeSheet = sheet.copy(step = ExerciseMergeStep.SELECT_TARGET, mappingError = null, failed = false),
+                        )
+                        ExerciseMergeStep.CONFIRM -> current.copy(
+                            mergeSheet = sheet.copy(step = ExerciseMergeStep.MAP_VARIANTS, failed = false),
+                        )
+                    }
+                }
+                is ExerciseMergeSheetState.VariantWizard -> {
+                    if (sheet.merging) current
+                    else if (sheet.confirming) current.copy(mergeSheet = sheet.copy(confirming = false, failed = false))
+                    else current.copy(mergeSheet = null)
+                }
+                else -> current.copy(mergeSheet = null)
+            }
+        }
+    }
+
+    fun dismissMergeSheet() {
+        localState.update { current ->
+            val merging = when (val sheet = current.mergeSheet) {
+                is ExerciseMergeSheetState.ExerciseWizard -> sheet.merging
+                is ExerciseMergeSheetState.VariantWizard -> sheet.merging
+                else -> false
+            }
+            if (merging) current else current.copy(mergeSheet = null)
+        }
+    }
+
     fun consumeEvent(event: ExerciseCardEvent) {
         localState.consumePendingEvent(event, { it.pendingEvent }, { it.copy(pendingEvent = null) })
     }
@@ -536,6 +882,7 @@ internal class ExerciseCardViewModel(
     private data class LocalState(
         val checkingUsage: Boolean = false,
         val deleteSheet: ExerciseDeleteSheet? = null,
+        val mergeSheet: ExerciseMergeSheetState? = null,
         val variantEditor: VariantEditorDraft? = null,
         val usageError: Boolean = false,
         val pendingEvent: ExerciseCardEvent? = null,
