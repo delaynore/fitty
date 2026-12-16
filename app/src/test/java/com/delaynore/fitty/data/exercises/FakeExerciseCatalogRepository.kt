@@ -27,6 +27,7 @@ internal class FakeExerciseCatalogRepository : ExerciseCatalogRepository {
     }
 
     val usageByExerciseId = mutableMapOf<String, ExerciseUsage>()
+    val usageByVariantId = mutableMapOf<String, VariantUsage>()
     var failUsage: Boolean = false
     var failDelete: Boolean = false
     private var nextId = 1
@@ -142,7 +143,8 @@ internal class FakeExerciseCatalogRepository : ExerciseCatalogRepository {
         exerciseId: String,
         draft: CreateCustomVariantDraft,
     ): SaveCustomVariantResult {
-        val existing = customDomainExercises.value.find { it.id == exerciseId }
+        val existing: Exercise = builtInDomainExercises.value.find { it.id == exerciseId }
+            ?: customDomainExercises.value.find { it.id == exerciseId }
             ?: return SaveCustomVariantResult.ExerciseNotFound
         val trimmedName = draft.name.trim()
         if (existing.namedVariants.any { normalizeExerciseName(it.name) == normalizeExerciseName(trimmedName) }) {
@@ -154,8 +156,18 @@ internal class FakeExerciseCatalogRepository : ExerciseCatalogRepository {
             isPerSideSet = draft.isPerSideSet,
             overrides = draft.overrides,
         )
-        val updated = existing.copy(namedVariants = existing.namedVariants + variant)
-        customDomainExercises.value = customDomainExercises.value.map { if (it.id == exerciseId) updated else it }
+        val updated = when (existing) {
+            is Exercise.BuiltIn -> {
+                val next = existing.copy(namedVariants = existing.namedVariants + variant)
+                builtInDomainExercises.value = builtInDomainExercises.value.map { if (it.id == exerciseId) next else it }
+                next
+            }
+            is Exercise.Custom -> {
+                val next = existing.copy(namedVariants = existing.namedVariants + variant)
+                customDomainExercises.value = customDomainExercises.value.map { if (it.id == exerciseId) next else it }
+                next
+            }
+        }
         return SaveCustomVariantResult.Saved(updated, variant)
     }
 
@@ -163,30 +175,56 @@ internal class FakeExerciseCatalogRepository : ExerciseCatalogRepository {
         exerciseId: String,
         variant: ExerciseVariant.Named.Custom,
     ): SaveCustomVariantResult {
-        val existing = customDomainExercises.value.find { it.id == exerciseId }
+        val existing: Exercise = builtInDomainExercises.value.find { it.id == exerciseId }
+            ?: customDomainExercises.value.find { it.id == exerciseId }
             ?: return SaveCustomVariantResult.ExerciseNotFound
-        if (existing.namedVariants.none { it.id == variant.id }) {
-            return SaveCustomVariantResult.VariantNotFound
-        }
+        val previous = existing.namedVariants.find { it.id == variant.id }
+            ?: return SaveCustomVariantResult.VariantNotFound
         if (existing.namedVariants.any {
                 it.id != variant.id && normalizeExerciseName(it.name) == normalizeExerciseName(variant.name)
             }
         ) {
             return SaveCustomVariantResult.DuplicateName
         }
-        val updated = existing.copy(
-            namedVariants = existing.namedVariants.map { if (it.id == variant.id) variant else it },
-        )
-        customDomainExercises.value = customDomainExercises.value.map { if (it.id == exerciseId) updated else it }
+        if (previous.isPerSideSet != variant.isPerSideSet && usageByVariantId[variant.id]?.isPerSideLocked == true) {
+            return SaveCustomVariantResult.PerSideLocked
+        }
+        val updated = when (existing) {
+            is Exercise.BuiltIn -> {
+                val next = existing.copy(
+                    namedVariants = existing.namedVariants.map { if (it.id == variant.id) variant else it },
+                )
+                builtInDomainExercises.value = builtInDomainExercises.value.map { if (it.id == exerciseId) next else it }
+                next
+            }
+            is Exercise.Custom -> {
+                val next = existing.copy(
+                    namedVariants = existing.namedVariants.map { if (it.id == variant.id) variant else it },
+                )
+                customDomainExercises.value = customDomainExercises.value.map { if (it.id == exerciseId) next else it }
+                next
+            }
+        }
         return SaveCustomVariantResult.Saved(updated, variant)
     }
 
     override suspend fun deleteCustomVariant(exerciseId: String, variantId: String): DeleteCustomVariantResult {
-        val existing = customDomainExercises.value.find { it.id == exerciseId }
+        val existing: Exercise = builtInDomainExercises.value.find { it.id == exerciseId }
+            ?: customDomainExercises.value.find { it.id == exerciseId }
             ?: return DeleteCustomVariantResult.NotFound
         if (existing.namedVariants.none { it.id == variantId }) return DeleteCustomVariantResult.NotFound
-        val updated = existing.copy(namedVariants = existing.namedVariants.filterNot { it.id == variantId })
-        customDomainExercises.value = customDomainExercises.value.map { if (it.id == exerciseId) updated else it }
+        val updated = when (existing) {
+            is Exercise.BuiltIn -> {
+                val next = existing.copy(namedVariants = existing.namedVariants.filterNot { it.id == variantId })
+                builtInDomainExercises.value = builtInDomainExercises.value.map { if (it.id == exerciseId) next else it }
+                next
+            }
+            is Exercise.Custom -> {
+                val next = existing.copy(namedVariants = existing.namedVariants.filterNot { it.id == variantId })
+                customDomainExercises.value = customDomainExercises.value.map { if (it.id == exerciseId) next else it }
+                next
+            }
+        }
         return DeleteCustomVariantResult.Deleted(updated)
     }
 
@@ -235,6 +273,11 @@ internal class FakeExerciseCatalogRepository : ExerciseCatalogRepository {
     override suspend fun usage(exerciseId: String): ExerciseUsage {
         if (failUsage) throw com.delaynore.fitty.domain.StorageException(RuntimeException("Simulated usage failure"))
         return usageByExerciseId[exerciseId] ?: ExerciseUsage()
+    }
+
+    override suspend fun variantUsage(variantId: String): VariantUsage {
+        if (failUsage) throw com.delaynore.fitty.domain.StorageException(RuntimeException("Simulated usage failure"))
+        return usageByVariantId[variantId] ?: VariantUsage()
     }
 
     override suspend fun deleteCustom(exerciseId: String): DeleteCustomExerciseResult {

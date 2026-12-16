@@ -9,10 +9,14 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.exercises.UpdateCustomExerciseResult
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.StorageException
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.normalizeEquipmentSelection
 import com.delaynore.fitty.domain.normalizeExerciseName
 import com.delaynore.fitty.domain.normalizeSingleLineInput
+import com.delaynore.fitty.domain.recommendedWeightRecordingMethod
 import com.delaynore.fitty.domain.toggleEquipmentSelection
 import com.delaynore.fitty.domain.validateExerciseName
 import com.delaynore.fitty.domain.validateTechnique
@@ -22,6 +26,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+internal sealed interface CreateBasedOnChange {
+    data class Type(val newType: ExerciseType) : CreateBasedOnChange
+    data class PrimaryEquipmentChange(val newEquipment: PrimaryEquipment) : CreateBasedOnChange
+    data class WeightRecordingMethodChange(val newMethod: WeightRecordingMethod?) : CreateBasedOnChange
+    data class PrimaryMovementChange(val newMovement: MovementSelection?) : CreateBasedOnChange
+}
 
 internal data class ExerciseEditorSnapshot(
     val name: String,
@@ -42,7 +53,11 @@ internal data class ExerciseEditorState(
     val equipment: Set<Equipment> = emptySet(),
     val difficulty: TechniqueDifficulty? = null,
     val technique: String = "",
+    val primaryEquipment: PrimaryEquipment = PrimaryEquipment.Unspecified,
+    val weightRecordingMethod: WeightRecordingMethod? = null,
+    val primaryMovement: MovementSelection? = null,
     val typeLocked: Boolean = false,
+    val createBasedOnPrompt: CreateBasedOnChange? = null,
     val duplicateName: String? = null,
     val initialSnapshot: ExerciseEditorSnapshot = ExerciseEditorSnapshot(
         name = name,
@@ -181,8 +196,110 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
     fun selectType(type: ExerciseType) {
         state.update { current ->
             val draft = current.draft ?: return@update current
-            if (draft.typeLocked) return@update current
-            current.copy(draft = draft.copy(type = type, error = null))
+            if (draft.typeLocked) {
+                if (draft.isEditing && type != draft.type) {
+                    return@update current.copy(
+                        draft = draft.copy(createBasedOnPrompt = CreateBasedOnChange.Type(type)),
+                    )
+                }
+                return@update current
+            }
+            current.copy(
+                draft = draft.copy(
+                    type = type,
+                    weightRecordingMethod = recommendedWeightRecordingMethod(type, draft.primaryEquipment),
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun selectPrimaryEquipment(equipment: PrimaryEquipment) {
+        state.update { current ->
+            val draft = current.draft ?: return@update current
+            if (draft.isEditing && equipment != draft.primaryEquipment) {
+                return@update current.copy(
+                    draft = draft.copy(createBasedOnPrompt = CreateBasedOnChange.PrimaryEquipmentChange(equipment)),
+                )
+            }
+            current.copy(
+                draft = draft.copy(
+                    primaryEquipment = equipment,
+                    weightRecordingMethod = draft.type?.let { recommendedWeightRecordingMethod(it, equipment) },
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun selectWeightRecordingMethod(method: WeightRecordingMethod?) {
+        state.update { current ->
+            val draft = current.draft ?: return@update current
+            if (draft.isEditing && method != draft.weightRecordingMethod) {
+                return@update current.copy(
+                    draft = draft.copy(createBasedOnPrompt = CreateBasedOnChange.WeightRecordingMethodChange(method)),
+                )
+            }
+            current.copy(draft = draft.copy(weightRecordingMethod = method, error = null))
+        }
+    }
+
+    fun selectPrimaryMovement(movement: MovementSelection?) {
+        state.update { current ->
+            val draft = current.draft ?: return@update current
+            if (draft.isEditing && movement != draft.primaryMovement) {
+                return@update current.copy(
+                    draft = draft.copy(createBasedOnPrompt = CreateBasedOnChange.PrimaryMovementChange(movement)),
+                )
+            }
+            current.copy(draft = draft.copy(primaryMovement = movement, error = null))
+        }
+    }
+
+    fun dismissCreateBasedOn() {
+        state.update { current ->
+            val draft = current.draft ?: return@update current
+            current.copy(draft = draft.copy(createBasedOnPrompt = null))
+        }
+    }
+
+    fun confirmCreateBasedOn() {
+        state.update { current ->
+            val draft = current.draft ?: return@update current
+            val prompt = draft.createBasedOnPrompt ?: return@update current
+            val nextType = when (prompt) {
+                is CreateBasedOnChange.Type -> prompt.newType
+                else -> draft.type
+            }
+            val nextPrimaryEquipment = when (prompt) {
+                is CreateBasedOnChange.PrimaryEquipmentChange -> prompt.newEquipment
+                else -> draft.primaryEquipment
+            }
+            val nextWeightMethod = when (prompt) {
+                is CreateBasedOnChange.WeightRecordingMethodChange -> prompt.newMethod
+                is CreateBasedOnChange.Type -> recommendedWeightRecordingMethod(prompt.newType, nextPrimaryEquipment)
+                is CreateBasedOnChange.PrimaryEquipmentChange -> nextType?.let {
+                    recommendedWeightRecordingMethod(it, prompt.newEquipment)
+                }
+                is CreateBasedOnChange.PrimaryMovementChange -> draft.weightRecordingMethod
+            }
+            val nextPrimaryMovement = when (prompt) {
+                is CreateBasedOnChange.PrimaryMovementChange -> prompt.newMovement
+                else -> draft.primaryMovement
+            }
+            current.copy(
+                draft = draft.copy(
+                    editingId = null,
+                    type = nextType,
+                    primaryEquipment = nextPrimaryEquipment,
+                    weightRecordingMethod = nextWeightMethod,
+                    primaryMovement = nextPrimaryMovement,
+                    typeLocked = false,
+                    createBasedOnPrompt = null,
+                    duplicateName = findDuplicateName(catalogExercises, draft.name, editingId = null),
+                    error = null,
+                ),
+            )
         }
     }
 
