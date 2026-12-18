@@ -76,7 +76,7 @@ class ExerciseCardViewModelTest {
         val usages = listOf(ExerciseProgramUsage(1, "Силовая", 10, "Спина"))
         repo.usageByExerciseId[custom.id] = ExerciseUsage(programDays = usages)
 
-        val viewModel = ExerciseCardViewModel(custom.id, repo)
+        val viewModel = ExerciseCardViewModel(custom.id, repo, FakeWorkoutsRepository())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -104,7 +104,7 @@ class ExerciseCardViewModelTest {
             usedInHistory = false,
         )
 
-        val viewModel = ExerciseCardViewModel(custom.id, repo)
+        val viewModel = ExerciseCardViewModel(custom.id, repo, FakeWorkoutsRepository())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -140,7 +140,7 @@ class ExerciseCardViewModelTest {
         )
         repo.builtInDomainExercises.value = listOf(builtIn)
 
-        val viewModel = ExerciseCardViewModel(builtIn.id, repo)
+        val viewModel = ExerciseCardViewModel(builtIn.id, repo, FakeWorkoutsRepository())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -161,7 +161,7 @@ class ExerciseCardViewModelTest {
     fun confirmDeleteSwitchesToBlockedIfExerciseWasAddedToProgramConcurrently() = runTest(mainDispatcher) {
         val repo = FakeExerciseCatalogRepository()
         val custom = repo.create("Своя тяга", ExerciseType.WEIGHT_AND_REPS)
-        val viewModel = ExerciseCardViewModel(custom.id, repo)
+        val viewModel = ExerciseCardViewModel(custom.id, repo, FakeWorkoutsRepository())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -198,7 +198,7 @@ class ExerciseCardViewModelTest {
         )
         repo.builtInDomainExercises.value = listOf(builtIn)
 
-        val viewModel = ExerciseCardViewModel(builtIn.id, repo)
+        val viewModel = ExerciseCardViewModel(builtIn.id, repo, FakeWorkoutsRepository())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -233,7 +233,7 @@ class ExerciseCardViewModelTest {
         ) as com.delaynore.fitty.data.exercises.SaveCustomVariantResult.Saved
         repo.usageByVariantId[saved.variant.id] = VariantUsage(usedInPrograms = true)
 
-        val viewModel = ExerciseCardViewModel(custom.id, repo)
+        val viewModel = ExerciseCardViewModel(custom.id, repo, FakeWorkoutsRepository())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -275,7 +275,7 @@ class ExerciseCardViewModelTest {
         )
         repo.builtInDomainExercises.value = listOf(builtIn)
 
-        val viewModel = ExerciseCardViewModel(builtIn.id, repo)
+        val viewModel = ExerciseCardViewModel(builtIn.id, repo, FakeWorkoutsRepository())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -328,7 +328,7 @@ class ExerciseCardViewModelTest {
         )
         repo.builtInDomainExercises.value = listOf(builtIn)
 
-        val viewModel = ExerciseCardViewModel(builtIn.id, repo)
+        val viewModel = ExerciseCardViewModel(builtIn.id, repo, FakeWorkoutsRepository())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -357,7 +357,7 @@ class ExerciseCardViewModelTest {
             ),
         )
 
-        val viewModel = ExerciseCardViewModel(created.id, repo)
+        val viewModel = ExerciseCardViewModel(created.id, repo, FakeWorkoutsRepository())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -444,7 +444,7 @@ class ExerciseCardViewModelTest {
         viewModel.confirmHistoryMarkupRefresh()
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.historyMarkupRefreshSheet)
-        assertEquals(ExerciseCardEvent.HistoryMarkupRefreshed(1), viewModel.uiState.value.pendingEvent)
+        assertNull(viewModel.uiState.value.historyMarkupRefreshSheet)
 
         val updated1 = requireNotNull(workouts.observeWorkout(session1).first()?.exercises?.single()?.snapshot)
         val untouched2 = requireNotNull(workouts.observeWorkout(session2).first()?.exercises?.single()?.snapshot)

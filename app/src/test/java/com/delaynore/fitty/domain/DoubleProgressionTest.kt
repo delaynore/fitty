@@ -828,6 +828,91 @@ class DoubleProgressionTest {
         assertEquals(ProgressionDirection.INCREASE, prompt?.direction)
     }
 
+    @Test
+    fun newerIncompatiblePlatesOnlySessionDoesNotHideOlderCompatibleSessions() {
+        val fullWeight = WorkoutExerciseSnapshot(
+            exerciseName = "Жим ногами",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+            machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+        )
+        val platesOnly = fullWeight.copy(
+            machineStartingResistanceMode = MachineStartingResistanceMode.PLATES_ONLY,
+        )
+        val current = session(
+            id = 40,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(
+                    id = 1,
+                    name = "Жим ногами",
+                    catalogId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    recommendedSets = 2,
+                    goal = ExerciseGoal.Repetitions(8, 12),
+                    snapshot = fullWeight,
+                ),
+            ),
+        )
+        val newerIncompatible = session(
+            id = 39,
+            finishedAtMillis = 39_000L,
+            exercises = listOf(
+                exercise(
+                    id = 10,
+                    name = "Жим ногами",
+                    catalogId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(100.0, 12)),
+                        LoggedSet(2, SetResult.WeightAndReps(100.0, 12)),
+                    ),
+                    snapshot = platesOnly,
+                ),
+            ),
+        )
+        val olderCompatible2 = session(
+            id = 38,
+            finishedAtMillis = 38_000L,
+            exercises = listOf(
+                exercise(
+                    id = 11,
+                    name = "Жим ногами",
+                    catalogId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(140.0, 6)),
+                        LoggedSet(2, SetResult.WeightAndReps(140.0, 6)),
+                    ),
+                    snapshot = fullWeight,
+                ),
+            ),
+        )
+        val olderCompatible1 = session(
+            id = 37,
+            finishedAtMillis = 37_000L,
+            exercises = listOf(
+                exercise(
+                    id = 12,
+                    name = "Жим ногами",
+                    catalogId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(140.0, 6)),
+                        LoggedSet(2, SetResult.WeightAndReps(140.0, 6)),
+                    ),
+                    snapshot = fullWeight,
+                ),
+            ),
+        )
+
+        val prompt = resolveProgressionPrompts(
+            current = current,
+            completed = listOf(newerIncompatible, olderCompatible2, olderCompatible1),
+        )[1]
+        assertEquals(ProgressionDirection.DECREASE, prompt?.direction)
+    }
+
     private fun session(
         id: Long,
         finishedAtMillis: Long?,

@@ -43,6 +43,7 @@ import com.delaynore.fitty.domain.convertDistanceDraft
 import com.delaynore.fitty.domain.evaluateRepMaxCalibration
 import com.delaynore.fitty.domain.formatDecimal
 import com.delaynore.fitty.domain.isExerciseEligibleForProgressionPrompt
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.parseCalibrationTrial
 import com.delaynore.fitty.domain.parseSymmetricLoadDraft
 import com.delaynore.fitty.domain.restoreSetTimer
@@ -133,6 +134,7 @@ internal enum class CalibrationFeelFeedback {
 
 internal data class WeightCalibrationSheetState(
     val exerciseId: Long,
+    val weightRecordingMethod: WeightRecordingMethod? = null,
     val mode: CalibrationMode = CalibrationMode.FEEL,
     val feelWeight: String = "",
     val feelReps: String = "",
@@ -1173,6 +1175,7 @@ internal class ActiveWorkoutState(
             it.copy(
                 calibration = WeightCalibrationSheetState(
                     exerciseId = exercise.id,
+                    weightRecordingMethod = exercise.snapshot?.weightRecordingMethod,
                     draftResetVersion = nextEditVersion++,
                 ),
                 calibrationSnackbar = null,
@@ -1393,7 +1396,7 @@ internal class ActiveWorkoutState(
         state.update { current ->
             val cal = current.calibration ?: return@update current
             val nextErrors = if (cal.feelErrors != null) {
-                (parseCalibrationTrial(text, cal.feelReps) as? CalibrationTrialParseResult.Invalid)?.errors
+                (parseCalibrationTrial(text, cal.feelReps, cal.weightRecordingMethod) as? CalibrationTrialParseResult.Invalid)?.errors
             } else {
                 null
             }
@@ -1413,7 +1416,7 @@ internal class ActiveWorkoutState(
         state.update { current ->
             val cal = current.calibration ?: return@update current
             val nextErrors = if (cal.feelErrors != null) {
-                (parseCalibrationTrial(cal.feelWeight, text) as? CalibrationTrialParseResult.Invalid)?.errors
+                (parseCalibrationTrial(cal.feelWeight, text, cal.weightRecordingMethod) as? CalibrationTrialParseResult.Invalid)?.errors
             } else {
                 null
             }
@@ -1460,7 +1463,7 @@ internal class ActiveWorkoutState(
         val current = state.value
         if (sessionId != current.sessionId || current.saving) return
         val cal = current.calibration?.takeIf { it.exerciseId == exercise.id } ?: return
-        when (val parsed = parseCalibrationTrial(cal.feelWeight, cal.feelReps)) {
+        when (val parsed = parseCalibrationTrial(cal.feelWeight, cal.feelReps, cal.weightRecordingMethod)) {
             is CalibrationTrialParseResult.Invalid -> {
                 state.update { stateNow ->
                     val latest = stateNow.calibration?.takeIf { it.exerciseId == exercise.id } ?: return@update stateNow
@@ -1646,6 +1649,32 @@ internal class ActiveWorkoutState(
         }
     }
 
+    fun openWeightCalculatorForSetEdit(exercise: WorkoutExercise) {
+        val current = state.value
+        val edit = current.editingSet ?: return
+        if (current.saving || exercise.type != ExerciseType.WEIGHT_AND_REPS || edit.exerciseId != exercise.id) return
+        val supportsPlatesOnly = supportsPlatesOnlyMode(
+            exerciseType = exercise.type,
+            weightRecordingMethod = exercise.snapshot?.weightRecordingMethod,
+            primaryEquipment = exercise.snapshot?.primaryEquipment ?: PrimaryEquipment.Unspecified,
+        )
+        val platesOnly = supportsPlatesOnly &&
+            exercise.snapshot?.machineStartingResistanceMode == MachineStartingResistanceMode.PLATES_ONLY
+        val variantKey = exercise.catalogVariantId ?: exercise.catalogExerciseId
+        val initialBase = edit.calculatorBaseKg ?: variantKey?.let(cachedVariantCalculatorBases::get)
+        val sheetState = WeightCalculatorSheetState(
+            exerciseId = exercise.id,
+            position = edit.position,
+            isSetEdit = true,
+            baseText = initialBase?.let(::formatDecimal).orEmpty(),
+            perSideText = edit.calculatorPerSideKg?.let(::formatDecimal).orEmpty(),
+            platesOnly = platesOnly,
+            supportsPlatesOnly = supportsPlatesOnly,
+            catalogVariantId = variantKey,
+        )
+        state.update { it.copy(weightCalculator = sheetState, error = null) }
+    }
+
     fun openWeightCalculator(exercise: WorkoutExercise, position: Int) {
         val current = state.value
         if (current.saving || exercise.type != ExerciseType.WEIGHT_AND_REPS) return
@@ -1751,24 +1780,41 @@ internal class ActiveWorkoutState(
             cachedVariantCalculatorBases[calc.catalogVariantId] = parsed.baseKg
         }
         state.update { s ->
-            val rows = s.rows(calc.exerciseId)
-            val existing = rows.inputs[calc.position] ?: SetInput(ExerciseType.WEIGHT_AND_REPS)
-            val updatedInput = existing.change(SetInputField.Weight, weightText)
-            s.copy(
-                weightCalculator = null,
-                rowsByExercise = s.rowsByExercise + (
-                    calc.exerciseId to rows.copy(
-                        inputs = rows.inputs + (calc.position to updatedInput),
-                        resetVersions = rows.resetVersions + (calc.position to ((rows.resetVersions[calc.position] ?: 0L) + 1L)),
-                        calculatorParams = rows.calculatorParams + (
-                            calc.position to SymmetricLoadDraftParams(
-                                baseKg = parsed.baseKg,
-                                perSideKg = parsed.perSideKg,
-                            )
+            if (calc.isSetEdit) {
+                val edit = s.editingSet
+                if (edit != null && edit.exerciseId == calc.exerciseId && edit.position == calc.position) {
+                    s.copy(
+                        weightCalculator = null,
+                        editingSet = edit.copy(
+                            input = edit.input.change(SetInputField.Weight, weightText),
+                            version = nextEditVersion++,
+                            calculatorBaseKg = if (calc.platesOnly) null else parsed.baseKg,
+                            calculatorPerSideKg = parsed.perSideKg,
                         ),
                     )
-                ),
-            )
+                } else {
+                    s.copy(weightCalculator = null)
+                }
+            } else {
+                val rows = s.rows(calc.exerciseId)
+                val existing = rows.inputs[calc.position] ?: SetInput(ExerciseType.WEIGHT_AND_REPS)
+                val updatedInput = existing.change(SetInputField.Weight, weightText)
+                s.copy(
+                    weightCalculator = null,
+                    rowsByExercise = s.rowsByExercise + (
+                        calc.exerciseId to rows.copy(
+                            inputs = rows.inputs + (calc.position to updatedInput),
+                            resetVersions = rows.resetVersions + (calc.position to ((rows.resetVersions[calc.position] ?: 0L) + 1L)),
+                            calculatorParams = rows.calculatorParams + (
+                                calc.position to SymmetricLoadDraftParams(
+                                    baseKg = parsed.baseKg,
+                                    perSideKg = parsed.perSideKg,
+                                )
+                            ),
+                        )
+                    ),
+                )
+            }
         }
         scope.launch {
             if (!calc.platesOnly && calc.catalogVariantId != null) {

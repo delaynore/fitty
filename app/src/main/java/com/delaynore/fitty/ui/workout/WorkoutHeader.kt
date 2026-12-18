@@ -181,7 +181,12 @@ internal fun WorkoutHeader(
             }
         }
         val isEased = activeLighteningMode != null
-        val plan = formatLightenedSessionTarget(effectiveTarget, includeHint = isEased)
+        val rawPlan = formatLightenedSessionTarget(effectiveTarget, includeHint = isEased)
+        val plan = if (rawPlan != null && exercise.snapshot?.isPerSideSet == true) {
+            "$rawPlan · на сторону"
+        } else {
+            rawPlan
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()

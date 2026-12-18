@@ -778,6 +778,58 @@ class WorkoutSuggestionsTest {
         )
     }
 
+    @Test
+    fun migratedNullSnapshotWeightAndRepsIsCompatibleWithTotalWeightSnapshot() {
+        val totalWeightSnapshot = WorkoutExerciseSnapshot(
+            exerciseName = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+        )
+        val current = session(
+            id = 40,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "Грудь",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(
+                    id = 1,
+                    name = "Жим штанги лёжа",
+                    catalogExerciseId = "bench",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    catalogVariantId = "bench:base",
+                    snapshot = totalWeightSnapshot,
+                ),
+            ),
+        )
+        val legacyPreV16Session = session(
+            id = 39,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "Грудь",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = 10_000L,
+            exercises = listOf(
+                exercise(
+                    id = 10,
+                    name = "Жим штанги лёжа",
+                    catalogExerciseId = "bench",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    LoggedSet(1, SetResult.WeightAndReps(80.0, 8)),
+                    catalogVariantId = null,
+                    snapshot = null,
+                ),
+            ),
+        )
+
+        assertEquals(
+            mapOf(1L to SetResult.WeightAndReps(80.0, 8)),
+            resolveFirstSetSuggestions(current, listOf(legacyPreV16Session)),
+        )
+        assertEquals(setOf(1L), resolveExercisesWithNormalHistory(current, listOf(legacyPreV16Session)))
+    }
+
     private fun session(
         id: Long,
         programId: Long?,

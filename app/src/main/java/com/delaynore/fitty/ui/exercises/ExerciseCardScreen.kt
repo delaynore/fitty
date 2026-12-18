@@ -125,7 +125,6 @@ internal fun ExerciseCardScreen(
         when (event) {
             ExerciseCardEvent.Deleted -> exitOnce()
             is ExerciseCardEvent.VariantSaved -> selectedVariantId = event.variantId
-            is ExerciseCardEvent.HistoryMarkupRefreshed -> Unit
         }
     }
 

@@ -67,11 +67,8 @@ internal fun resolveProgressionPrompts(
     if (!isSessionEligibleForProgressionPrompts(current.summary, loadPromptsEnabled)) return emptyMap()
     if (completed.isEmpty() || current.exercises.isEmpty()) return emptyMap()
 
-    val comparable = selectComparableNormalSessions(current, completed, limit = 2)
+    val comparable = selectComparableNormalSessions(current, completed, limit = Int.MAX_VALUE)
     if (comparable.isEmpty()) return emptyMap()
-
-    val lastSession = comparable[0]
-    val prevSession = comparable.getOrNull(1)
 
     return buildMap {
         current.exercises.forEach { exercise ->
@@ -79,12 +76,16 @@ internal fun resolveProgressionPrompts(
                 return@forEach
             }
             val normalizedName = exercise.normalizedNameForMatch()
-            val lastMatch = lastSession.exercises.lastOrNull { candidate ->
-                candidate.matchesExerciseHistoryFor(exercise, normalizedName)
-            } ?: return@forEach
-            val prevMatch = prevSession?.exercises?.lastOrNull { candidate ->
-                candidate.matchesExerciseHistoryFor(exercise, normalizedName)
-            }
+            val compatibleMatches = comparable.asSequence()
+                .mapNotNull { past ->
+                    past.exercises.lastOrNull { candidate ->
+                        candidate.matchesExerciseHistoryFor(exercise, normalizedName)
+                    }
+                }
+                .take(2)
+                .toList()
+            val lastMatch = compatibleMatches.firstOrNull() ?: return@forEach
+            val prevMatch = compatibleMatches.getOrNull(1)
 
             evaluateProgressionPrompt(exercise, lastMatch, prevMatch)?.let { prompt ->
                 put(exercise.id, prompt)

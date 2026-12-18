@@ -95,10 +95,17 @@ internal fun resolveCalibrationTargetReps(goal: ExerciseGoal?): CalibrationTarge
     )
 }
 
-internal fun parseCalibrationWeightKg(text: String): Double? {
+internal fun parseCalibrationWeightKg(
+    text: String,
+    weightRecordingMethod: WeightRecordingMethod? = null,
+): Double? {
     val trimmed = text.trim()
     if (!calibrationWeightPattern.matches(trimmed)) return null
-    return trimmed.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+    val requiresPositive = weightRecordingMethod == WeightRecordingMethod.ADDED_WEIGHT ||
+        weightRecordingMethod == WeightRecordingMethod.ASSISTANCE
+    return trimmed.replace(',', '.').toDoubleOrNull()?.takeIf { value ->
+        value.isFinite() && if (requiresPositive) value > 0.0 else value >= 0.0
+    }
 }
 
 internal fun parseCalibrationRepetitions(text: String): Int? =
@@ -107,15 +114,22 @@ internal fun parseCalibrationRepetitions(text: String): Int? =
 internal fun parseCalibrationTrial(
     weightText: String,
     repetitionsText: String,
+    weightRecordingMethod: WeightRecordingMethod? = null,
 ): CalibrationTrialParseResult {
-    val weight = parseCalibrationWeightKg(weightText)
+    val weight = parseCalibrationWeightKg(weightText, weightRecordingMethod)
     val reps = parseCalibrationRepetitions(repetitionsText)
     if (weight != null && reps != null) {
         return CalibrationTrialParseResult.Valid(CalibrationTrialValues(weight, reps))
     }
+    val requiresPositive = weightRecordingMethod == WeightRecordingMethod.ADDED_WEIGHT ||
+        weightRecordingMethod == WeightRecordingMethod.ASSISTANCE
     return CalibrationTrialParseResult.Invalid(
         CalibrationTrialErrors(
-            weight = if (weight == null) "Введи вес, например 20" else null,
+            weight = if (weight == null) {
+                if (requiresPositive) "Введи положительный вес больше 0" else "Введи вес, например 20"
+            } else {
+                null
+            },
             repetitions = if (reps == null) "Целое число от 1" else null,
         ),
     )

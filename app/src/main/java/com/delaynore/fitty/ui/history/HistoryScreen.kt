@@ -583,71 +583,82 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
         onUndo = viewModel::restoreSet,
     )
 
-    val exercise = workout?.exercises?.find { item -> item.sets.any { it.id == state.editingSetId } }
-    val set = exercise?.sets?.find { it.id == state.editingSetId }
-    if (workout != null && exercise != null && set != null) {
-        key(set.id) {
-            HistorySetEditor(
-                exercise = exercise,
-                set = set,
-                lastSet = workout.exercises.sumOf { it.sets.size } == 1,
-                saving = state.saving,
-                error = state.error,
-                onDismiss = viewModel::closeSetEditor,
-                onClearError = viewModel::clearError,
-                onSave = { draft -> viewModel.saveSet(set, draft) },
-                onDeleteSet = { viewModel.deleteSet(set.id, exercise.name) },
-                onDeleteWorkout = viewModel::openDeleteWorkoutConfirmation,
-            )
+    val activeSheet = state.activeSheet
+    if (workout != null && activeSheet is WorkoutDetailsSheet.EditSet) {
+        val exercise = workout.exercises.find { item -> item.sets.any { it.id == activeSheet.setId } }
+        val set = exercise?.sets?.find { it.id == activeSheet.setId }
+        if (exercise != null && set != null) {
+            key(set.id) {
+                HistorySetEditor(
+                    exercise = exercise,
+                    set = set,
+                    lastSet = workout.exercises.sumOf { it.sets.size } == 1,
+                    saving = state.saving,
+                    error = state.error,
+                    onDismiss = viewModel::closeSetEditor,
+                    onClearError = viewModel::clearError,
+                    onSave = { draft, calcBase, calcPerSide ->
+                        viewModel.saveSet(set, draft, calcBase, calcPerSide)
+                    },
+                    onDeleteSet = { viewModel.deleteSet(set.id, exercise.name) },
+                    onDeleteWorkout = viewModel::openDeleteWorkoutConfirmation,
+                )
+            }
         }
     }
 
-    val snapshotExercise = workout?.exercises?.find { it.id == state.editingSnapshotExerciseId }
-    if (workout != null && snapshotExercise != null) {
-        key(snapshotExercise.id) {
-            HistorySnapshotEditorSheet(
-                exercise = snapshotExercise,
-                saving = state.saving,
-                error = state.error,
-                onDismiss = viewModel::closeSnapshotEditor,
-                onSave = { edit -> viewModel.saveSnapshotEdit(snapshotExercise.id, edit) },
-            )
+    if (workout != null && activeSheet is WorkoutDetailsSheet.EditSnapshot) {
+        val snapshotExercise = workout.exercises.find { it.id == activeSheet.exerciseId }
+        if (snapshotExercise != null) {
+            key(snapshotExercise.id) {
+                HistorySnapshotEditorSheet(
+                    exercise = snapshotExercise,
+                    saving = state.saving,
+                    error = state.error,
+                    onDismiss = viewModel::closeSnapshotEditor,
+                    onSave = { edit -> viewModel.saveSnapshotEdit(snapshotExercise.id, edit) },
+                )
+            }
         }
     }
 
-    val variantExercise = workout?.exercises?.find { it.id == state.changingVariantExerciseId }
-    if (workout != null && variantExercise != null) {
-        key(variantExercise.id) {
-            HistoryVariantChangeSheet(
-                exercise = variantExercise,
-                catalogExercises = state.catalogExercises,
-                saving = state.saving,
-                error = state.error,
-                onDismiss = viewModel::closeVariantChange,
-                onConfirm = { replacement, updatedSets ->
-                    viewModel.changeExerciseVariant(variantExercise.id, replacement, updatedSets)
-                },
-            )
+    if (workout != null && activeSheet is WorkoutDetailsSheet.ChangeVariant) {
+        val variantExercise = workout.exercises.find { it.id == activeSheet.exerciseId }
+        if (variantExercise != null) {
+            key(variantExercise.id) {
+                HistoryVariantChangeSheet(
+                    exercise = variantExercise,
+                    catalogVariants = state.catalogVariants,
+                    saving = state.saving,
+                    error = state.error,
+                    onDismiss = viewModel::closeVariantChange,
+                    onConfirm = { replacement, updatedSets ->
+                        viewModel.changeExerciseVariant(variantExercise.id, replacement, updatedSets)
+                    },
+                )
+            }
         }
     }
 
-    val platesExercise = workout?.exercises?.find { it.id == state.convertingPlatesOnlyExerciseId }
-    if (workout != null && platesExercise != null) {
-        key(platesExercise.id) {
-            HistoryPlatesOnlyConversionSheet(
-                currentExerciseId = platesExercise.id,
-                entries = state.platesOnlyEntries,
-                saving = state.saving,
-                error = state.error,
-                onDismiss = viewModel::closePlatesOnlyConversion,
-                onConvert = { ids, resistanceKg ->
-                    viewModel.convertPlatesOnlyEntries(ids, resistanceKg)
-                },
-            )
+    if (workout != null && activeSheet is WorkoutDetailsSheet.ConvertPlatesOnly) {
+        val platesExercise = workout.exercises.find { it.id == activeSheet.exerciseId }
+        if (platesExercise != null) {
+            key(platesExercise.id) {
+                HistoryPlatesOnlyConversionSheet(
+                    currentExerciseId = platesExercise.id,
+                    entries = activeSheet.entries,
+                    saving = state.saving,
+                    error = state.error,
+                    onDismiss = viewModel::closePlatesOnlyConversion,
+                    onConvert = { ids, resistanceKg ->
+                        viewModel.convertPlatesOnlyEntries(ids, resistanceKg)
+                    },
+                )
+            }
         }
     }
 
-    if (state.confirmingDeleteWorkout && workout != null) {
+    if (activeSheet is WorkoutDetailsSheet.DeleteWorkout && workout != null) {
         val stamp = formatHistoryDetailsStamp(
             startedAtMillis = workout.summary.startedAtMillis,
             finishedAtMillis = workout.summary.finishedAtMillis,
@@ -688,7 +699,7 @@ private fun WorkoutDetailsContent(
             onBack = onBack,
             enabled = !state.saving,
         )
-        if (state.editingSetId == null && !state.confirmingDeleteWorkout) {
+        if (state.activeSheet !is WorkoutDetailsSheet.EditSet && state.activeSheet !is WorkoutDetailsSheet.DeleteWorkout) {
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
         if (workout == null) {
@@ -721,7 +732,7 @@ private fun WorkoutDetailsContent(
                 WorkoutDetailsExerciseCard(
                     exercise = exercise,
                     enabled = !state.saving,
-                    canChangeVariant = state.catalogExercises.isNotEmpty(),
+                    canChangeVariant = state.catalogVariants.isNotEmpty(),
                     onEditSet = onEditSet,
                     onEditSnapshot = { onEditSnapshot(exercise.id) },
                     onChangeVariant = { onChangeVariant(exercise.id) },

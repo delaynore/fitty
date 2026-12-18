@@ -35,11 +35,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.data.workouts.CompletedExerciseSnapshotEdit
 import com.delaynore.fitty.data.workouts.CompletedPlatesOnlyEntry
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.domain.AdditionalEquipment
+import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.EquipmentRequirement
 import com.delaynore.fitty.domain.HistorySetDraft
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.PrimaryEquipment
@@ -62,6 +66,9 @@ internal fun HistorySnapshotEditorSheet(
     var technique by remember(exercise.id) { mutableStateOf(snapshot?.technique.orEmpty()) }
     var primaryEquipment by remember(exercise.id) {
         mutableStateOf(snapshot?.primaryEquipment ?: PrimaryEquipment.Unspecified)
+    }
+    var additionalEquipment by remember(exercise.id) {
+        mutableStateOf(snapshot?.additionalEquipment ?: emptySet())
     }
     var weightRecordingMethod by remember(exercise.id) {
         mutableStateOf(
@@ -135,11 +142,40 @@ internal fun HistorySnapshotEditorSheet(
                     val target = PrimaryEquipment.Specific(kind)
                     FilterChip(
                         selected = primaryEquipment == target,
-                        onClick = { primaryEquipment = target },
+                        onClick = {
+                            primaryEquipment = target
+                            additionalEquipment = additionalEquipment.filterNot { it.equipment == kind }.toSet()
+                        },
                         enabled = !saving,
                         label = { Text(kind.label) },
                     )
                 }
+            }
+
+            Text("Дополнительный инвентарь", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val primaryKind = (primaryEquipment as? PrimaryEquipment.Specific)?.equipment
+                EquipmentKind.entries
+                    .filter { it != primaryKind }
+                    .forEach { kind ->
+                        val selected = additionalEquipment.any { it.equipment == kind }
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                additionalEquipment = if (selected) {
+                                    additionalEquipment.filterNot { it.equipment == kind }.toSet()
+                                } else {
+                                    additionalEquipment + AdditionalEquipment(kind, EquipmentRequirement.OPTIONAL)
+                                }
+                            },
+                            enabled = !saving,
+                            label = { Text(kind.label) },
+                            modifier = Modifier.testTag("history-snapshot-add-equip-${kind.name}"),
+                        )
+                    }
             }
 
             if (exercise.type == ExerciseType.WEIGHT_AND_REPS) {
@@ -196,7 +232,7 @@ internal fun HistorySnapshotEditorSheet(
                                 exerciseName = exerciseName,
                                 variantName = variantName.ifBlank { null },
                                 primaryEquipment = primaryEquipment,
-                                additionalEquipment = snapshot?.additionalEquipment ?: emptySet(),
+                                additionalEquipment = additionalEquipment,
                                 weightRecordingMethod = weightRecordingMethod,
                                 technique = technique.ifBlank { null },
                                 machineStartingResistanceMode = startingResistanceMode,
@@ -216,29 +252,45 @@ internal fun HistorySnapshotEditorSheet(
 @Composable
 internal fun HistoryVariantChangeSheet(
     exercise: WorkoutExercise,
-    catalogExercises: List<CatalogExercise>,
+    catalogVariants: List<EffectiveExerciseVariant>,
     saving: Boolean,
     error: String?,
     onDismiss: () -> Unit,
     onConfirm: (CatalogExercise, Map<Long, SetResult>) -> Unit,
 ) {
     var query by remember(exercise.id) { mutableStateOf("") }
-    var selectedReplacement by remember(exercise.id) { mutableStateOf<CatalogExercise?>(null) }
-    val manualDrafts = remember(exercise.id, selectedReplacement?.id, selectedReplacement?.variantId) {
+    var selectedReplacement by remember(exercise.id) { mutableStateOf<EffectiveExerciseVariant?>(null) }
+    val currentMethod = exercise.snapshot?.weightRecordingMethod
+        ?: if (exercise.type == ExerciseType.WEIGHT_AND_REPS) WeightRecordingMethod.TOTAL_WEIGHT else null
+    val currentPerSide = exercise.snapshot?.isPerSideSet == true
+    val manualDrafts = remember(exercise.id, selectedReplacement?.exerciseId, selectedReplacement?.variantId) {
         mutableStateMapOf<Long, HistorySetDraft>().apply {
-            val targetType = selectedReplacement?.type
-            if (targetType != null && targetType != exercise.type) {
+            val replacement = selectedReplacement ?: return@apply
+            val targetMethod = replacement.weightRecordingMethod
+                ?: if (replacement.type == ExerciseType.WEIGHT_AND_REPS) WeightRecordingMethod.TOTAL_WEIGHT else null
+            val needsManual = replacement.type != exercise.type ||
+                targetMethod != currentMethod ||
+                replacement.isPerSideSet != currentPerSide
+            if (needsManual) {
                 exercise.sets.forEach { set ->
-                    put(set.id, defaultDraftForType(targetType))
+                    val draft = if (replacement.type == exercise.type) {
+                        HistorySetDraft.from(set.result, targetMethod)
+                    } else {
+                        defaultDraftForType(replacement.type, targetMethod)
+                    }
+                    put(set.id, draft)
                 }
             }
         }
     }
 
-    val filteredCatalog = remember(catalogExercises, query) {
+    val filteredCatalog = remember(catalogVariants, query) {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) catalogExercises
-        else catalogExercises.filter { it.name.contains(trimmed, ignoreCase = true) }
+        if (trimmed.isEmpty()) catalogVariants
+        else catalogVariants.filter {
+            it.displayName.contains(trimmed, ignoreCase = true) ||
+                it.exerciseName.contains(trimmed, ignoreCase = true)
+        }
     }
 
     FittyModalSheet(onDismissRequest = onDismiss, dismissible = !saving) {
@@ -272,18 +324,19 @@ internal fun HistoryVariantChangeSheet(
                 )
                 filteredCatalog.take(30).forEach { candidate ->
                     Surface(
+                        onClick = { selectedReplacement = candidate },
+                        enabled = !saving,
                         color = MaterialTheme.colorScheme.surface,
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !saving) { selectedReplacement = candidate }
-                            .testTag("history-variant-option-${candidate.variantId ?: candidate.id}"),
+                            .testTag("history-variant-option-${candidate.variantId}"),
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Text(candidate.name, style = MaterialTheme.typography.titleSmall)
+                            Text(candidate.displayName, style = MaterialTheme.typography.titleSmall)
                             Text(
                                 text = candidate.type.label,
                                 style = MaterialTheme.typography.bodySmall,
@@ -294,18 +347,22 @@ internal fun HistoryVariantChangeSheet(
                 }
             } else {
                 Text(
-                    text = "Новый вариант: ${replacement.name}",
+                    text = "Новый вариант: ${replacement.displayName}",
                     style = MaterialTheme.typography.titleMedium,
                 )
-                val needsManualSets = replacement.type != exercise.type
+                val targetMethod = replacement.weightRecordingMethod
+                    ?: if (replacement.type == ExerciseType.WEIGHT_AND_REPS) WeightRecordingMethod.TOTAL_WEIGHT else null
+                val needsManualSets = replacement.type != exercise.type ||
+                    targetMethod != currentMethod ||
+                    replacement.isPerSideSet != currentPerSide
                 if (needsManualSets) {
                     Text(
-                        text = "Тип упражнения изменился — укажите значения подходов вручную:",
+                        text = "Параметры учёта нагрузки изменились — проверьте или исправьте значения подходов вручную:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     exercise.sets.sortedBy { it.position }.forEachIndexed { index, set ->
-                        val draft = manualDrafts[set.id] ?: defaultDraftForType(replacement.type)
+                        val draft = manualDrafts[set.id] ?: defaultDraftForType(replacement.type, targetMethod)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Подход ${index + 1}", style = MaterialTheme.typography.labelLarge)
                             if (replacement.type == ExerciseType.WEIGHT_AND_REPS) {
@@ -364,7 +421,7 @@ internal fun HistoryVariantChangeSheet(
                         Text("Назад")
                     }
                     Button(
-                        onClick = { onConfirm(replacement, resolvedSets) },
+                        onClick = { onConfirm(replacement.toLegacyCatalogExercise(), resolvedSets) },
                         enabled = !saving && canConfirm,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("history-variant-confirm"),
                     ) {
@@ -477,8 +534,11 @@ internal fun HistoryPlatesOnlyConversionSheet(
     }
 }
 
-private fun defaultDraftForType(type: ExerciseType): HistorySetDraft = when (type) {
-    ExerciseType.WEIGHT_AND_REPS -> HistorySetDraft.from(SetResult.WeightAndReps(20.0, 10))
+private fun defaultDraftForType(
+    type: ExerciseType,
+    weightRecordingMethod: WeightRecordingMethod? = null,
+): HistorySetDraft = when (type) {
+    ExerciseType.WEIGHT_AND_REPS -> HistorySetDraft.from(SetResult.WeightAndReps(20.0, 10), weightRecordingMethod)
     ExerciseType.REPS -> HistorySetDraft.from(SetResult.Reps(10))
     ExerciseType.DURATION -> HistorySetDraft.from(SetResult.Duration(30))
     ExerciseType.DISTANCE -> HistorySetDraft.from(SetResult.Distance(100.0))

@@ -254,6 +254,17 @@ internal fun WorkoutSetList(
     if (exercise.type == ExerciseType.DURATION && durationMode == DurationEntryMode.Auto) {
         val durationActivePosition = activePosition
             ?: if (exercise.sets.isEmpty() && lastPosition < Int.MAX_VALUE) lastPosition + 1 else null
+        if (exercise.snapshot?.isPerSideSet == true) {
+            Text(
+                text = "Результат на сторону",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 2.dp)
+                    .testTag("workout-per-side-hint"),
+            )
+        }
         DurationExerciseWorkspace(
             exercise = exercise,
             plannedGoal = effectiveTarget.goal,
@@ -281,78 +292,6 @@ internal fun WorkoutSetList(
     val isPerSideSet = exercise.snapshot?.isPerSideSet == true
     val isBandExercise = exercise.type == ExerciseType.WEIGHT_AND_REPS &&
         isBandPrimaryEquipment(exercise.snapshot?.primaryEquipment)
-    if (exercise.type == ExerciseType.WEIGHT_AND_REPS) {
-        val effectiveMethod = snapshotMethod ?: WeightRecordingMethod.TOTAL_WEIGHT
-        Text(
-            text = weightMeaningLabel(effectiveMethod, isPerSideSet),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 2.dp)
-                .testTag("workout-weight-meaning"),
-        )
-        val supportsPlatesOnly = supportsPlatesOnlyMode(
-            exerciseType = exercise.type,
-            weightRecordingMethod = snapshotMethod,
-            primaryEquipment = exercise.snapshot?.primaryEquipment ?: PrimaryEquipment.Unspecified,
-        )
-        val platesOnly = supportsPlatesOnly &&
-            exercise.snapshot?.machineStartingResistanceMode == MachineStartingResistanceMode.PLATES_ONLY
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilterChip(
-                selected = activePosition != null && rows.calculatorParams[activePosition] != null,
-                onClick = {
-                    if (activePosition != null) {
-                        focus.clearFocus()
-                        onOpenWeightCalculator(activePosition)
-                    }
-                },
-                enabled = !saving && activePosition != null,
-                label = { Text("Калькулятор") },
-                modifier = Modifier.testTag("workout-weight-calculator-button"),
-            )
-            if (supportsPlatesOnly) {
-                FilterChip(
-                    selected = platesOnly,
-                    onClick = {
-                        focus.clearFocus()
-                        onTogglePlatesOnly(!platesOnly)
-                    },
-                    enabled = !saving,
-                    label = { Text("Только блины") },
-                    modifier = Modifier.testTag("workout-plates-only-toggle"),
-                )
-            }
-        }
-    } else if (isPerSideSet) {
-        Text(
-            text = "Результат на сторону",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 2.dp)
-                .testTag("workout-per-side-hint"),
-        )
-    }
-    if (isBandExercise) {
-        Text(
-            text = BAND_LOAD_WARNING,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 2.dp)
-                .testTag("workout-band-warning"),
-        )
-    }
     SetHeadings(
         type = exercise.type,
         distanceUnit = distanceUnit,
@@ -368,6 +307,82 @@ internal fun WorkoutSetList(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (exercise.type == ExerciseType.WEIGHT_AND_REPS || isPerSideSet || isBandExercise) {
+            item(key = "load-accounting-controls") {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (exercise.type == ExerciseType.WEIGHT_AND_REPS) {
+                        val effectiveMethod = snapshotMethod ?: WeightRecordingMethod.TOTAL_WEIGHT
+                        Text(
+                            text = weightMeaningLabel(effectiveMethod, isPerSideSet),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("workout-weight-meaning"),
+                        )
+                        val supportsPlatesOnly = supportsPlatesOnlyMode(
+                            exerciseType = exercise.type,
+                            weightRecordingMethod = snapshotMethod,
+                            primaryEquipment = exercise.snapshot?.primaryEquipment ?: PrimaryEquipment.Unspecified,
+                        )
+                        val platesOnly = supportsPlatesOnly &&
+                            exercise.snapshot?.machineStartingResistanceMode == MachineStartingResistanceMode.PLATES_ONLY
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FilterChip(
+                                selected = activePosition != null && rows.calculatorParams[activePosition] != null,
+                                onClick = {
+                                    if (activePosition != null) {
+                                        focus.clearFocus()
+                                        onOpenWeightCalculator(activePosition)
+                                    }
+                                },
+                                enabled = !saving && activePosition != null,
+                                label = { Text("Калькулятор") },
+                                modifier = Modifier.testTag("workout-weight-calculator-button"),
+                            )
+                            if (supportsPlatesOnly) {
+                                FilterChip(
+                                    selected = platesOnly,
+                                    onClick = {
+                                        focus.clearFocus()
+                                        onTogglePlatesOnly(!platesOnly)
+                                    },
+                                    enabled = !saving,
+                                    label = { Text("Только блины") },
+                                    modifier = Modifier.testTag("workout-plates-only-toggle"),
+                                )
+                            }
+                        }
+                    } else if (isPerSideSet) {
+                        Text(
+                            text = "Результат на сторону",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("workout-per-side-hint"),
+                        )
+                    }
+                    if (isBandExercise) {
+                        Text(
+                            text = BAND_LOAD_WARNING,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("workout-band-warning"),
+                        )
+                    }
+                }
+            }
+        }
         items(rowCount, key = { rowPosition(it, removedPositions) }) { index ->
             val position = rowPosition(index, removedPositions)
             val number = index + 1

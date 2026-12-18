@@ -179,48 +179,54 @@ internal interface WorkoutsRepository {
     suspend fun restoreSetPosition(sessionId: Long, exerciseId: Long, position: Int, set: LoggedSet?): Boolean
     suspend fun finishWorkout(sessionId: Long): Boolean
     suspend fun cancelWorkout(sessionId: Long): Boolean
-    suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult): Boolean
+    suspend fun updateCompletedSet(
+        sessionId: Long,
+        setId: Long,
+        result: SetResult,
+        calculatorBaseKg: Double? = null,
+        calculatorPerSideKg: Double? = null,
+    ): Boolean
     suspend fun deleteCompletedSet(sessionId: Long, setId: Long): Boolean =
         deleteCompletedSetWithUndo(sessionId, setId) != null
     suspend fun deleteCompletedSetWithUndo(sessionId: Long, setId: Long): CompletedSetDeletion?
     suspend fun restoreCompletedSet(deletion: CompletedSetDeletion): Boolean
     suspend fun deleteCompletedWorkout(sessionId: Long): Boolean
-    suspend fun variantCalculatorBaseKg(catalogVariantId: String): Double? = null
-    suspend fun saveVariantCalculatorBaseKg(catalogVariantId: String, baseKg: Double) {}
+    suspend fun variantCalculatorBaseKg(catalogVariantId: String): Double?
+    suspend fun saveVariantCalculatorBaseKg(catalogVariantId: String, baseKg: Double)
     suspend fun completedWorkoutsForVariant(
         catalogExerciseId: String,
         catalogVariantId: String,
         includeLegacyBaseWithoutVariantId: Boolean = false,
-    ): List<WorkoutSummary> = emptyList()
+    ): List<WorkoutSummary>
     suspend fun refreshHistoryMarkupForVariant(
         catalogExerciseId: String,
         catalogVariantId: String,
         includeLegacyBaseWithoutVariantId: Boolean = false,
         markup: VariantMarkupUpdate,
         sessionIds: Set<Long>? = null,
-    ): Int = 0
+    ): Int
     suspend fun updateExerciseStartingResistanceMode(
         sessionId: Long,
         exerciseId: Long,
         mode: MachineStartingResistanceMode,
-    ): Boolean = false
+    ): Boolean
     suspend fun updateCompletedExerciseSnapshot(
         sessionId: Long,
         exerciseId: Long,
         edit: CompletedExerciseSnapshotEdit,
-    ): Boolean = false
+    ): Boolean
     suspend fun changeCompletedExerciseVariant(
         sessionId: Long,
         exerciseId: Long,
         replacement: CatalogExercise,
         updatedSets: Map<Long, SetResult> = emptyMap(),
-    ): Boolean = false
+    ): Boolean
     suspend fun completedPlatesOnlyEntriesForVariant(
         catalogExerciseId: String?,
         catalogVariantId: String?,
-    ): List<CompletedPlatesOnlyEntry> = emptyList()
+    ): List<CompletedPlatesOnlyEntry>
     suspend fun convertPlatesOnlyExercisesToFullWeight(
         exerciseIds: Set<Long>,
         startingResistanceKg: Double,
-    ): Int = 0
+    ): Int
 }

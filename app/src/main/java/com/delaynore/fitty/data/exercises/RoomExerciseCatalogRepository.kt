@@ -736,47 +736,10 @@ internal class RoomExerciseCatalogRepository(
     }
 
     private suspend fun loadExercise(exerciseId: String): Exercise? =
-        loadBuiltInExercise(exerciseId) ?: custom.findCustomExercise(exerciseId)?.toDomain()
+        loadCatalogExercise(builtInById = builtInById, customExercises = custom, exerciseId = exerciseId)
 
-    private suspend fun loadBuiltInExercise(exerciseId: String): Exercise.BuiltIn? {
-        val template = builtInById[exerciseId] ?: return null
-        return assembleBuiltInExercise(
-            template = template,
-            exerciseOverride = custom.findBuiltInExerciseOverride(exerciseId),
-            variantOverrides = custom.builtInVariantOverridesForExercise(exerciseId),
-            customVariants = custom.variantsForExercise(exerciseId),
-        )
-    }
-
-    private fun assembleBuiltInExercise(
-        template: Exercise.BuiltIn,
-        exerciseOverride: BuiltInExerciseOverrideEntity?,
-        variantOverrides: List<BuiltInVariantOverrideEntity>,
-        customVariants: List<CustomExerciseVariantEntity>,
-    ): Exercise.BuiltIn {
-        val variantOverridesById = variantOverrides.associateBy { it.variantId }
-        val builtInNamed = template.namedVariants.map { variant ->
-            when (variant) {
-                is ExerciseVariant.Named.BuiltIn -> {
-                    val overrideEntity = variantOverridesById[variant.id]
-                    if (overrideEntity != null) {
-                        variant.copy(
-                            personalOverrides = overrideEntity.toDomain(),
-                            isArchived = overrideEntity.isArchived,
-                        )
-                    } else {
-                        variant
-                    }
-                }
-                is ExerciseVariant.Named.Custom -> variant
-            }
-        }
-        return template.copy(
-            personalOverrides = exerciseOverride?.toDomain() ?: template.personalOverrides,
-            namedVariants = builtInNamed + customVariants.map(CustomExerciseVariantEntity::toDomain),
-            isArchived = exerciseOverride?.isArchived == true,
-        )
-    }
+    private suspend fun loadBuiltInExercise(exerciseId: String): Exercise.BuiltIn? =
+        loadCatalogExercise(builtInById = builtInById, customExercises = custom, exerciseId = exerciseId) as? Exercise.BuiltIn
 
     private fun Exercise.withOnlyActiveVariants(): Exercise = when (this) {
         is Exercise.Custom -> copy(namedVariants = namedVariants.filterNot(ExerciseVariant.Named::isArchived))

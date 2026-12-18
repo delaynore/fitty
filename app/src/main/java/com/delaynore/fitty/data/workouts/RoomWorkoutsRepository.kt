@@ -428,12 +428,24 @@ internal class RoomWorkoutsRepository(
 
     override suspend fun cancelWorkout(sessionId: Long): Boolean = runStorageOperation { workouts.cancelWorkout(sessionId) == 1 }
 
-    override suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult): Boolean {
+    override suspend fun updateCompletedSet(
+        sessionId: Long,
+        setId: Long,
+        result: SetResult,
+        calculatorBaseKg: Double?,
+        calculatorPerSideKg: Double?,
+    ): Boolean {
         if (!result.isValid()) return false
         return changeCompletedHistory { database.withTransaction {
             val stored = workouts.completedSet(sessionId, setId) ?: return@withTransaction false
             if (stored.type != result.type) return@withTransaction false
-            val updated = LoggedSet(stored.set.position, result, stored.set.id)
+            val updated = LoggedSet(
+                position = stored.set.position,
+                result = result,
+                id = stored.set.id,
+                calculatorBaseKg = calculatorBaseKg,
+                calculatorPerSideKg = calculatorPerSideKg,
+            )
             workouts.updateSet(updated.toEntity(stored.set.exerciseId)) == 1
         } }
     }
@@ -881,48 +893,12 @@ internal class RoomWorkoutsRepository(
         return resolved.toStoredSnapshot()
     }
 
-    private suspend fun loadCatalogExercise(exerciseId: String): Exercise? {
-        val template = builtInById[exerciseId]
-        if (template != null) {
-            return assembleBuiltInExercise(
-                template = template,
-                exerciseOverride = customExercises.findBuiltInExerciseOverride(exerciseId),
-                variantOverrides = customExercises.builtInVariantOverridesForExercise(exerciseId),
-                customVariants = customExercises.variantsForExercise(exerciseId),
-            )
-        }
-        return customExercises.findCustomExercise(exerciseId)?.toDomain()
-    }
-
-    private fun assembleBuiltInExercise(
-        template: Exercise.BuiltIn,
-        exerciseOverride: BuiltInExerciseOverrideEntity?,
-        variantOverrides: List<BuiltInVariantOverrideEntity>,
-        customVariants: List<CustomExerciseVariantEntity>,
-    ): Exercise.BuiltIn {
-        val variantOverridesById = variantOverrides.associateBy { it.variantId }
-        val builtInNamed = template.namedVariants.map { variant ->
-            when (variant) {
-                is ExerciseVariant.Named.BuiltIn -> {
-                    val overrideEntity = variantOverridesById[variant.id]
-                    if (overrideEntity != null) {
-                        variant.copy(
-                            personalOverrides = overrideEntity.toDomain(),
-                            isArchived = overrideEntity.isArchived,
-                        )
-                    } else {
-                        variant
-                    }
-                }
-                is ExerciseVariant.Named.Custom -> variant
-            }
-        }
-        return template.copy(
-            personalOverrides = exerciseOverride?.toDomain() ?: template.personalOverrides,
-            namedVariants = builtInNamed + customVariants.map(CustomExerciseVariantEntity::toDomain),
-            isArchived = exerciseOverride?.isArchived == true,
+    private suspend fun loadCatalogExercise(exerciseId: String): Exercise? =
+        com.delaynore.fitty.data.exercises.loadCatalogExercise(
+            builtInById = builtInById,
+            customExercises = customExercises,
+            exerciseId = exerciseId,
         )
-    }
 
     private fun EffectiveExerciseVariant.toStoredSnapshot(): StoredWorkoutExerciseSnapshot =
         StoredWorkoutExerciseSnapshot(

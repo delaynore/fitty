@@ -6,15 +6,21 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -24,6 +30,7 @@ import com.delaynore.fitty.domain.BARBELL_BASE_PRESETS_KG
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.formatDecimal
 import com.delaynore.fitty.domain.parseSymmetricLoadDraft
+import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyModalSheet
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -38,6 +45,7 @@ internal fun WeightCalculatorSheet(
     onTogglePlatesOnly: (Boolean) -> Unit,
     onApply: () -> Unit,
 ) {
+    var baseResetVersion by remember(state.exerciseId, state.position) { mutableIntStateOf(0) }
     val mode = if (state.platesOnly) {
         MachineStartingResistanceMode.PLATES_ONLY
     } else {
@@ -50,11 +58,14 @@ internal fun WeightCalculatorSheet(
     )
     FittyModalSheet(
         onDismissRequest = onDismiss,
+        dismissible = !saving,
         modifier = Modifier.testTag("weight-calculator-sheet"),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -103,16 +114,20 @@ internal fun WeightCalculatorSheet(
                         val selected = state.baseText.trim().replace(',', '.').toDoubleOrNull() == preset
                         FilterChip(
                             selected = selected,
-                            onClick = { onSelectBasePreset(preset) },
+                            onClick = {
+                                baseResetVersion++
+                                onSelectBasePreset(preset)
+                            },
                             enabled = !saving,
                             label = { Text("$label кг") },
                             modifier = Modifier.testTag("calc-preset-$label"),
                         )
                     }
                 }
-                OutlinedTextField(
+                DraftTextField(
                     value = state.baseText,
                     onValueChange = onBaseChange,
+                    resetKey = Triple(state.exerciseId, state.position, baseResetVersion),
                     enabled = !saving,
                     singleLine = true,
                     label = { Text("База / гриф, кг") },
@@ -123,9 +138,10 @@ internal fun WeightCalculatorSheet(
                 )
             }
 
-            OutlinedTextField(
+            DraftTextField(
                 value = state.perSideText,
                 onValueChange = onPerSideChange,
+                resetKey = state.exerciseId to state.position,
                 enabled = !saving,
                 singleLine = true,
                 label = { Text("Блины на сторону, кг") },

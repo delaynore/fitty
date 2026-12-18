@@ -1,5 +1,6 @@
 package com.delaynore.fitty.domain
 
+import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
@@ -137,9 +138,13 @@ internal fun WorkoutExercise.isBaseVariant(): Boolean {
 internal fun WorkoutExercise.normalizedNameForMatch(): String? =
     if (catalogExerciseId == null) normalizeExerciseName(name) else null
 
+internal fun WorkoutExercise.effectiveWeightRecordingMethod(): WeightRecordingMethod? =
+    snapshot?.weightRecordingMethod
+        ?: if (type == ExerciseType.WEIGHT_AND_REPS) WeightRecordingMethod.TOTAL_WEIGHT else null
+
 internal fun WorkoutExercise.isSnapshotCompatibleWith(target: WorkoutExercise): Boolean =
     type == target.type &&
-        snapshot?.weightRecordingMethod == target.snapshot?.weightRecordingMethod &&
+        effectiveWeightRecordingMethod() == target.effectiveWeightRecordingMethod() &&
         (snapshot?.isPerSideSet ?: false) == (target.snapshot?.isPerSideSet ?: false) &&
         (snapshot?.machineStartingResistanceMode ?: MachineStartingResistanceMode.FULL_WEIGHT) ==
             (target.snapshot?.machineStartingResistanceMode ?: MachineStartingResistanceMode.FULL_WEIGHT)

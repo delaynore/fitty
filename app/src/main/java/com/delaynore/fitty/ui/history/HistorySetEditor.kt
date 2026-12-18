@@ -45,10 +45,15 @@ import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.HistorySetDraft
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
+import com.delaynore.fitty.domain.formatDecimal
 import com.delaynore.fitty.domain.formatHistoryExerciseTotal
 import com.delaynore.fitty.domain.formatQuickAdjustLabel
+import com.delaynore.fitty.domain.parseSymmetricLoadDraft
+import com.delaynore.fitty.ui.workout.WeightCalculatorSheet
+import com.delaynore.fitty.ui.workout.WeightCalculatorSheetState
 import com.delaynore.fitty.ui.DistanceUnitToggle
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -71,23 +76,34 @@ internal fun HistorySetEditor(
     error: String?,
     onDismiss: () -> Unit,
     onClearError: () -> Unit,
-    onSave: (HistorySetDraft) -> Unit,
+    onSave: (HistorySetDraft, Double?, Double?) -> Unit,
     onDeleteSet: () -> Unit,
     onDeleteWorkout: () -> Unit,
 ) {
-    val initial = remember(set.id) { HistorySetDraft.from(set.result) }
+    val weightRecordingMethod = exercise.snapshot?.weightRecordingMethod
+    val isPerSideSet = exercise.snapshot?.isPerSideSet == true
+    val initial = remember(set.id, weightRecordingMethod) {
+        HistorySetDraft.from(set.result, weightRecordingMethod)
+    }
     var draft by rememberSaveable(set.id, stateSaver = listSaver(
         save = { listOf(it.weight, it.measure, it.minutes, it.distanceUnit.name) },
         restore = { initial.copy(weight = it[0], measure = it[1], minutes = it[2], distanceUnit = DistanceUnit.valueOf(it[3])) },
     )) { mutableStateOf(initial) }
+    var calculatorBaseKg by rememberSaveable(set.id) { mutableStateOf(set.calculatorBaseKg) }
+    var calculatorPerSideKg by rememberSaveable(set.id) { mutableStateOf(set.calculatorPerSideKg) }
+    var calculatorSheet by remember(set.id) { mutableStateOf<WeightCalculatorSheetState?>(null) }
     var weightResetVersion by remember(set.id) { mutableIntStateOf(0) }
     var measureResetVersion by remember(set.id) { mutableIntStateOf(0) }
     val result = draft.result()
     val sets = exercise.sets.sortedBy { it.position }
     val setNumber = sets.indexOfFirst { it.id == set.id } + 1
-    val projectedTotal = formatHistoryExerciseTotal(exercise.type, sets.map {
-        if (it.id == set.id && result != null) result else it.result
-    })
+    val projectedTotal = formatHistoryExerciseTotal(
+        type = exercise.type,
+        results = sets.map { if (it.id == set.id && result != null) result else it.result },
+        weightRecordingMethod = weightRecordingMethod,
+        isPerSideSet = isPerSideSet,
+    )
+    val canOpenCalculator = exercise.type == ExerciseType.WEIGHT_AND_REPS
 
     FittyModalSheet(onDismissRequest = onDismiss, dismissible = !saving) {
         Column(
@@ -114,11 +130,18 @@ internal fun HistorySetEditor(
                 weightResetKey = set.id to weightResetVersion,
                 measureResetKey = set.id to measureResetVersion,
                 onChange = { transform ->
-                    draft = transform(draft)
+                    val next = transform(draft)
+                    if (next.weight != draft.weight) {
+                        calculatorBaseKg = null
+                        calculatorPerSideKg = null
+                    }
+                    draft = next
                     if (error != null) onClearError()
                 },
                 onProgrammaticWeightChange = { transform ->
                     draft = transform(draft)
+                    calculatorBaseKg = null
+                    calculatorPerSideKg = null
                     weightResetVersion++
                     if (error != null) onClearError()
                 },
@@ -128,16 +151,78 @@ internal fun HistorySetEditor(
                     if (error != null) onClearError()
                 },
             )
+            if (canOpenCalculator) {
+                OutlinedButton(
+                    onClick = {
+                        val isPlatesOnly = exercise.snapshot?.machineStartingResistanceMode ==
+                            MachineStartingResistanceMode.PLATES_ONLY
+                        calculatorSheet = WeightCalculatorSheetState(
+                            exerciseId = exercise.id,
+                            position = set.position,
+                            catalogVariantId = exercise.catalogVariantId,
+                            baseText = calculatorBaseKg?.let(::formatDecimal) ?: "20",
+                            perSideText = calculatorPerSideKg?.let(::formatDecimal).orEmpty(),
+                            platesOnly = isPlatesOnly,
+                            supportsPlatesOnly = false,
+                            isSetEdit = true,
+                        )
+                    },
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth().testTag("history-set-calculator-button"),
+                ) {
+                    Text(
+                        if (calculatorPerSideKg != null) {
+                            "Калькулятор веса (${formatDecimal(calculatorPerSideKg ?: 0.0)} кг/ст.)"
+                        } else {
+                            "Калькулятор веса"
+                        },
+                    )
+                }
+            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             HistorySetActions(
                 lastSet = lastSet,
                 enabled = !saving,
                 saveEnabled = result != null,
-                onSave = { onSave(draft) },
+                onSave = { onSave(draft, calculatorBaseKg, calculatorPerSideKg) },
                 onDeleteSet = onDeleteSet,
                 onDeleteWorkout = onDeleteWorkout,
             )
         }
+    }
+
+    calculatorSheet?.let { calc ->
+        WeightCalculatorSheet(
+            state = calc,
+            saving = saving,
+            onDismiss = { calculatorSheet = null },
+            onSelectBasePreset = { preset ->
+                calculatorSheet = calc.copy(baseText = formatDecimal(preset))
+            },
+            onBaseChange = { text ->
+                calculatorSheet = calc.copy(baseText = text)
+            },
+            onPerSideChange = { text ->
+                calculatorSheet = calc.copy(perSideText = text)
+            },
+            onTogglePlatesOnly = { enabled ->
+                calculatorSheet = calc.copy(platesOnly = enabled)
+            },
+            onApply = {
+                val mode = if (calc.platesOnly) {
+                    MachineStartingResistanceMode.PLATES_ONLY
+                } else {
+                    MachineStartingResistanceMode.FULL_WEIGHT
+                }
+                val parsed = parseSymmetricLoadDraft(calc.baseText, calc.perSideText, mode) ?: return@WeightCalculatorSheet
+                draft = draft.copy(weight = formatDecimal(parsed.totalWeightKg))
+                calculatorBaseKg = if (calc.platesOnly) null else parsed.baseKg
+                calculatorPerSideKg = parsed.perSideKg
+                weightResetVersion++
+                calculatorSheet = null
+                if (error != null) onClearError()
+            },
+        )
     }
 }
 

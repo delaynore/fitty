@@ -69,7 +69,10 @@ internal data class HistorySetDraft(
     }
 
     companion object {
-        fun from(result: SetResult): HistorySetDraft = when (result) {
+        fun from(
+            result: SetResult,
+            weightRecordingMethod: WeightRecordingMethod? = null,
+        ): HistorySetDraft = when (result) {
             is SetResult.Distance -> {
                 val kilometers = result.meters >= 1_000.0
                 val unit = if (kilometers) DistanceUnit.KILOMETERS else DistanceUnit.METERS
@@ -79,7 +82,7 @@ internal data class HistorySetDraft(
                 val seconds = result.seconds.toLong().coerceAtLeast(1)
                 HistorySetDraft(SetInput(result.type), measure = durationSecondsText(seconds), minutes = (seconds / 60).toString())
             }
-            else -> HistorySetDraft(result.toInput())
+            else -> HistorySetDraft(result.toInput().copy(weightRecordingMethod = weightRecordingMethod))
         }
     }
 }

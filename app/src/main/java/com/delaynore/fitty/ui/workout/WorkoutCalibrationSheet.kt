@@ -60,6 +60,8 @@ import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.evaluateRepMaxCalibration
 import com.delaynore.fitty.domain.isOneRmCalibrationAllowed
 import com.delaynore.fitty.domain.parseCalibrationRepetitions
+import com.delaynore.fitty.domain.weightColumnLabel
+import com.delaynore.fitty.domain.weightMeaningLabel
 import com.delaynore.fitty.domain.parseCalibrationWeightKg
 import com.delaynore.fitty.domain.resolveCalibrationTargetReps
 import com.delaynore.fitty.ui.DraftTextField
@@ -153,6 +155,22 @@ internal fun WorkoutCalibrationSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .semantics { heading() },
+                )
+                val effectiveMethod = weightRecordingMethod ?: WeightRecordingMethod.TOTAL_WEIGHT
+                val isPerSideSet = exercise.snapshot?.isPerSideSet == true
+                val meaningNote = if (effectiveMethod == WeightRecordingMethod.WEIGHT_PER_IMPLEMENT) {
+                    val base = "Расчёт на один снаряд"
+                    if (isPerSideSet) "$base · на сторону" else base
+                } else {
+                    weightMeaningLabel(effectiveMethod, isPerSideSet)
+                }
+                Text(
+                    text = meaningNote,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("calibration-weight-meaning"),
                 )
                 if (oneRmAllowed) {
                     CalibrationModeSwitch(
@@ -372,7 +390,7 @@ private fun CalibrationRepMaxContent(
             enabled = !saving,
             label = {
                 Text(
-                    text = "Вес, кг",
+                    text = weightColumnLabel(state.weightRecordingMethod),
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center,
                 )
@@ -707,7 +725,7 @@ private fun CalibrationFeelContent(
             enabled = !saving,
             label = {
                 Text(
-                    text = "Вес пробы, кг",
+                    text = weightColumnLabel(state.weightRecordingMethod),
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center,
                 )

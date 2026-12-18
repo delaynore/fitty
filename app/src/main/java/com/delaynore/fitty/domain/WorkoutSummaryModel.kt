@@ -354,15 +354,21 @@ private fun compareWeightAndRepsExercise(
         return ExerciseComparisonOutcome(card = buildUncomparedExerciseCard(current, firstTime = true))
     }
     val isPerSideSet = current.snapshot?.isPerSideSet == true
-    val sideMultiplier = if (isPerSideSet) 2 else 1
-    val isAssistance = current.snapshot?.weightRecordingMethod == WeightRecordingMethod.ASSISTANCE
+    val method = current.effectiveWeightRecordingMethod() ?: WeightRecordingMethod.TOTAL_WEIGHT
+    val isAssistance = method == WeightRecordingMethod.ASSISTANCE
     val weightDelta = if (isAssistance) {
         currentSets.minOf { it.weightKg } - prevSets.minOf { it.weightKg }
     } else {
         currentSets.maxOf { it.weightKg } - prevSets.maxOf { it.weightKg }
     }
     val weightCmp = compareWithEpsilon(weightDelta)
-    val repsDelta = (currentSets.sumOf { it.repetitions } - prevSets.sumOf { it.repetitions }) * sideMultiplier
+    val currentReps = currentSets.sumOf {
+        calculateSetVolume(it, weightRecordingMethod = method, isPerSideSet = isPerSideSet).repetitions
+    }
+    val prevReps = prevSets.sumOf {
+        calculateSetVolume(it, weightRecordingMethod = method, isPerSideSet = isPerSideSet).repetitions
+    }
+    val repsDelta = currentReps - prevReps
 
     val isProgress = if (isAssistance) {
         (weightCmp < 0 && repsDelta >= 0) || (weightCmp == 0 && repsDelta > 0)
@@ -451,9 +457,13 @@ private fun <T> compareScalarExercise(
     if (currentSets.isEmpty() || prevSets.isEmpty()) {
         return ExerciseComparisonOutcome(card = buildUncomparedExerciseCard(current, firstTime = true))
     }
-    val sideMultiplier = if (current.snapshot?.isPerSideSet == true && current.type != ExerciseType.DISTANCE) 2.0 else 1.0
-    val currentTotal = currentSets.sumOf(valueOf) * sideMultiplier
-    val prevTotal = prevSets.sumOf(valueOf) * sideMultiplier
+    val isPerSideSet = current.snapshot?.isPerSideSet == true && isPerSideSetAllowed(current.type)
+    val currentTotal = currentSets.sumOf { set ->
+        scalarVolumeValue(set, valueOf, isPerSideSet)
+    }
+    val prevTotal = prevSets.sumOf { set ->
+        scalarVolumeValue(set, valueOf, isPerSideSet)
+    }
     val delta = currentTotal - prevTotal
     val totalCmp = compareWithEpsilon(delta, epsilon)
     val isProgress = totalCmp > 0
@@ -478,6 +488,17 @@ private fun <T> compareScalarExercise(
         isProgress = isProgress,
     )
     return toOutcome(card, if (isProgress) delta else 0.0)
+}
+
+private fun <T> scalarVolumeValue(
+    set: T,
+    valueOf: (T) -> Double,
+    isPerSideSet: Boolean,
+): Double = when (set) {
+    is SetResult.Reps -> calculateSetVolume(set, isPerSideSet = isPerSideSet).repetitions.toDouble()
+    is SetResult.Duration -> calculateSetVolume(set, isPerSideSet = isPerSideSet).durationSeconds.toDouble()
+    is SetResult.Distance -> calculateSetVolume(set, isPerSideSet = false).distanceMeters
+    else -> valueOf(set)
 }
 
 private fun compareWithEpsilon(diff: Double, epsilon: Double = COMPARISON_EPSILON): Int = when {
@@ -552,8 +573,9 @@ private fun buildUncomparedExerciseCard(
 
         ExerciseType.REPS -> {
             val repsSets = sortedSets.mapNotNull { it.result as? SetResult.Reps }
-            val sideMultiplier = if (exercise.snapshot?.isPerSideSet == true) 2 else 1
-            totalLine = "Всего: ${repsSets.sumOf { it.repetitions } * sideMultiplier} повт."
+            val isPerSideSet = exercise.snapshot?.isPerSideSet == true
+            val totalReps = repsSets.sumOf { calculateSetVolume(it, isPerSideSet = isPerSideSet).repetitions }
+            totalLine = "Всего: $totalReps повт."
             repsSets.map { SummarySetCapsule(value = it.repetitions.toString(), tone = SummarySetTone.NEUTRAL) }
         }
 
@@ -565,8 +587,9 @@ private fun buildUncomparedExerciseCard(
 
         ExerciseType.DURATION -> {
             val durationSets = sortedSets.mapNotNull { it.result as? SetResult.Duration }
-            val sideMultiplier = if (exercise.snapshot?.isPerSideSet == true) 2 else 1
-            totalLine = "Всего: ${formatMinSec(durationSets.sumOf { it.seconds } * sideMultiplier)}"
+            val isPerSideSet = exercise.snapshot?.isPerSideSet == true
+            val totalSeconds = durationSets.sumOf { calculateSetVolume(it, isPerSideSet = isPerSideSet).durationSeconds }
+            totalLine = "Всего: ${formatMinSec(totalSeconds)}"
             durationSets.map { SummarySetCapsule(value = formatMinSec(it.seconds), tone = SummarySetTone.NEUTRAL) }
         }
     }

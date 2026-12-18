@@ -11,6 +11,7 @@ import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.HistorySetDraft
 import com.delaynore.fitty.ui.UNDO_SNACKBAR_DURATION_MS
 import com.delaynore.fitty.ui.launchPersistenceSave
@@ -18,7 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -27,35 +28,45 @@ internal data class WorkoutDetails(val workout: WorkoutSession?)
 
 internal class PendingHistorySetUndo(val exerciseName: String, val deletion: CompletedSetDeletion)
 
+internal sealed interface WorkoutDetailsSheet {
+    data class EditSet(val setId: Long) : WorkoutDetailsSheet
+    data class EditSnapshot(val exerciseId: Long) : WorkoutDetailsSheet
+    data class ChangeVariant(val exerciseId: Long) : WorkoutDetailsSheet
+    data class ConvertPlatesOnly(
+        val exerciseId: Long,
+        val entries: List<CompletedPlatesOnlyEntry> = emptyList(),
+    ) : WorkoutDetailsSheet
+    data object DeleteWorkout : WorkoutDetailsSheet
+}
+
 internal data class WorkoutDetailsUiState(
     val workoutId: Long? = null,
     val details: WorkoutDetails? = null,
     val saving: Boolean = false,
     val error: String? = null,
-    val editingSetId: Long? = null,
-    val editingSnapshotExerciseId: Long? = null,
-    val changingVariantExerciseId: Long? = null,
-    val convertingPlatesOnlyExerciseId: Long? = null,
-    val platesOnlyEntries: List<CompletedPlatesOnlyEntry> = emptyList(),
-    val catalogExercises: List<CatalogExercise> = emptyList(),
-    val confirmingDeleteWorkout: Boolean = false,
+    val activeSheet: WorkoutDetailsSheet? = null,
+    val catalogVariants: List<EffectiveExerciseVariant> = emptyList(),
     val pendingSetUndo: PendingHistorySetUndo? = null,
 )
 
 internal class WorkoutDetailsViewModel(
     private val workoutId: Long,
     private val workouts: WorkoutsRepository,
-    private val exerciseCatalog: ExerciseCatalogRepository? = null,
+    private val exerciseCatalog: ExerciseCatalogRepository,
 ) : ViewModel() {
     private val localState = MutableStateFlow(WorkoutDetailsUiState(workoutId = workoutId))
+    private val catalogVariants = exerciseCatalog.exercises.map { exercises ->
+        exercises.flatMap { it.resolveActiveVariants() }
+    }
+
     val uiState = combine(
         workouts.observeWorkout(workoutId),
-        exerciseCatalog?.allExercises ?: flowOf(emptyList()),
+        catalogVariants,
         localState,
     ) { session, catalog, local ->
         local.copy(
             details = WorkoutDetails(session?.takeIf { it.summary.finishedAtMillis != null }),
-            catalogExercises = catalog,
+            catalogVariants = catalog,
         )
     }.stateIn(
         viewModelScope,
@@ -68,39 +79,19 @@ internal class WorkoutDetailsViewModel(
     }
 
     fun openSetEditor(id: Long) {
-        localState.update {
-            it.copy(
-                editingSetId = id,
-                editingSnapshotExerciseId = null,
-                changingVariantExerciseId = null,
-                convertingPlatesOnlyExerciseId = null,
-                confirmingDeleteWorkout = false,
-                error = null,
-                pendingSetUndo = null,
-            )
-        }
+        openSheet(WorkoutDetailsSheet.EditSet(id))
     }
 
     fun closeSetEditor() {
-        localState.update { it.copy(editingSetId = null, error = null) }
+        closeSheet<WorkoutDetailsSheet.EditSet>()
     }
 
     fun openSnapshotEditor(exerciseId: Long) {
-        localState.update {
-            it.copy(
-                editingSetId = null,
-                editingSnapshotExerciseId = exerciseId,
-                changingVariantExerciseId = null,
-                convertingPlatesOnlyExerciseId = null,
-                confirmingDeleteWorkout = false,
-                error = null,
-                pendingSetUndo = null,
-            )
-        }
+        openSheet(WorkoutDetailsSheet.EditSnapshot(exerciseId))
     }
 
     fun closeSnapshotEditor() {
-        localState.update { it.copy(editingSnapshotExerciseId = null, error = null) }
+        closeSheet<WorkoutDetailsSheet.EditSnapshot>()
     }
 
     fun saveSnapshotEdit(exerciseId: Long, edit: CompletedExerciseSnapshotEdit) {
@@ -110,21 +101,11 @@ internal class WorkoutDetailsViewModel(
     }
 
     fun openVariantChange(exerciseId: Long) {
-        localState.update {
-            it.copy(
-                editingSetId = null,
-                editingSnapshotExerciseId = null,
-                changingVariantExerciseId = exerciseId,
-                convertingPlatesOnlyExerciseId = null,
-                confirmingDeleteWorkout = false,
-                error = null,
-                pendingSetUndo = null,
-            )
-        }
+        openSheet(WorkoutDetailsSheet.ChangeVariant(exerciseId))
     }
 
     fun closeVariantChange() {
-        localState.update { it.copy(changingVariantExerciseId = null, error = null) }
+        closeSheet<WorkoutDetailsSheet.ChangeVariant>()
     }
 
     fun changeExerciseVariant(
@@ -139,26 +120,16 @@ internal class WorkoutDetailsViewModel(
 
     fun openPlatesOnlyConversion(exerciseId: Long) {
         val exercise = uiState.value.details?.workout?.exercises?.find { it.id == exerciseId } ?: return
-        localState.update {
-            it.copy(
-                editingSetId = null,
-                editingSnapshotExerciseId = null,
-                changingVariantExerciseId = null,
-                convertingPlatesOnlyExerciseId = exerciseId,
-                platesOnlyEntries = emptyList(),
-                confirmingDeleteWorkout = false,
-                error = null,
-                pendingSetUndo = null,
-            )
-        }
+        openSheet(WorkoutDetailsSheet.ConvertPlatesOnly(exerciseId))
         viewModelScope.launch {
             val entries = workouts.completedPlatesOnlyEntriesForVariant(
                 catalogExerciseId = exercise.catalogExerciseId,
                 catalogVariantId = exercise.catalogVariantId,
             )
             localState.update { state ->
-                if (state.convertingPlatesOnlyExerciseId == exerciseId) {
-                    state.copy(platesOnlyEntries = entries)
+                val active = state.activeSheet as? WorkoutDetailsSheet.ConvertPlatesOnly
+                if (active?.exerciseId == exerciseId) {
+                    state.copy(activeSheet = active.copy(entries = entries))
                 } else {
                     state
                 }
@@ -167,9 +138,7 @@ internal class WorkoutDetailsViewModel(
     }
 
     fun closePlatesOnlyConversion() {
-        localState.update {
-            it.copy(convertingPlatesOnlyExerciseId = null, platesOnlyEntries = emptyList(), error = null)
-        }
+        closeSheet<WorkoutDetailsSheet.ConvertPlatesOnly>()
     }
 
     fun convertPlatesOnlyEntries(exerciseIds: Set<Long>, startingResistanceKg: Double) {
@@ -179,36 +148,41 @@ internal class WorkoutDetailsViewModel(
     }
 
     fun openDeleteWorkoutConfirmation() {
-        localState.update {
-            it.copy(
-                editingSetId = null,
-                editingSnapshotExerciseId = null,
-                changingVariantExerciseId = null,
-                convertingPlatesOnlyExerciseId = null,
-                confirmingDeleteWorkout = true,
-                error = null,
-                pendingSetUndo = null,
-            )
-        }
+        openSheet(WorkoutDetailsSheet.DeleteWorkout)
     }
 
     fun closeDeleteWorkoutConfirmation() {
         localState.update { state ->
-            if (state.saving) state else state.copy(confirmingDeleteWorkout = false, error = null)
+            if (state.saving || state.activeSheet !is WorkoutDetailsSheet.DeleteWorkout) {
+                state
+            } else {
+                state.copy(activeSheet = null, error = null)
+            }
         }
     }
 
-    fun saveSet(set: LoggedSet, draft: HistorySetDraft) {
+    fun saveSet(
+        set: LoggedSet,
+        draft: HistorySetDraft,
+        calculatorBaseKg: Double? = null,
+        calculatorPerSideKg: Double? = null,
+    ) {
         val result = draft.result() ?: return
         changeHistory("Не удалось сохранить подход") {
-            workouts.updateCompletedSet(workoutId, set.id, result)
+            workouts.updateCompletedSet(
+                sessionId = workoutId,
+                setId = set.id,
+                result = result,
+                calculatorBaseKg = calculatorBaseKg,
+                calculatorPerSideKg = calculatorPerSideKg,
+            )
         }
     }
 
     fun deleteSet(setId: Long, exerciseName: String) {
         changeHistory(
             failureMessage = "Не удалось удалить подход",
-            onStart = { it.copy(editingSetId = null) },
+            onStart = { it.copy(activeSheet = null) },
         ) {
             val deletion = workouts.deleteCompletedSetWithUndo(workoutId, setId) ?: return@changeHistory false
             val undo = PendingHistorySetUndo(exerciseName, deletion)
@@ -234,6 +208,22 @@ internal class WorkoutDetailsViewModel(
         changeHistory("Не удалось удалить тренировку") { workouts.deleteCompletedWorkout(workoutId) }
     }
 
+    private fun openSheet(sheet: WorkoutDetailsSheet) {
+        localState.update {
+            it.copy(
+                activeSheet = sheet,
+                error = null,
+                pendingSetUndo = null,
+            )
+        }
+    }
+
+    private inline fun <reified T : WorkoutDetailsSheet> closeSheet() {
+        localState.update { state ->
+            if (state.activeSheet is T) state.copy(activeSheet = null, error = null) else state
+        }
+    }
+
     private fun changeHistory(
         failureMessage: String,
         onStart: (WorkoutDetailsUiState) -> WorkoutDetailsUiState = { it },
@@ -248,16 +238,7 @@ internal class WorkoutDetailsViewModel(
         ) {
             change().also { success ->
                 if (success) {
-                    localState.update {
-                        it.copy(
-                            editingSetId = null,
-                            editingSnapshotExerciseId = null,
-                            changingVariantExerciseId = null,
-                            convertingPlatesOnlyExerciseId = null,
-                            platesOnlyEntries = emptyList(),
-                            confirmingDeleteWorkout = false,
-                        )
-                    }
+                    localState.update { it.copy(activeSheet = null) }
                 }
             }
         }

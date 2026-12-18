@@ -139,7 +139,6 @@ internal data class HistoryMarkupRefreshSheetState(
 internal sealed interface ExerciseCardEvent {
     data object Deleted : ExerciseCardEvent
     data class VariantSaved(val variantId: String) : ExerciseCardEvent
-    data class HistoryMarkupRefreshed(val updatedWorkoutCount: Int) : ExerciseCardEvent
 }
 
 internal data class ExerciseCardUiState(
@@ -158,7 +157,7 @@ internal data class ExerciseCardUiState(
 internal class ExerciseCardViewModel(
     private val exerciseId: String,
     private val catalog: ExerciseCatalogRepository,
-    private val workouts: WorkoutsRepository? = null,
+    private val workouts: WorkoutsRepository,
 ) : ViewModel() {
     private val localState = MutableStateFlow(LocalState())
 
@@ -867,7 +866,7 @@ internal class ExerciseCardViewModel(
     }
 
     fun requestHistoryMarkupRefresh(variantId: String) {
-        val workoutsRepo = workouts ?: return
+        val workoutsRepo = workouts
         val domainExercise = uiState.value.domainExercise ?: return
         val effective = domainExercise.resolveVariant(variantId) ?: return
         if (localState.value.checkingUsage || localState.value.historyMarkupRefreshSheet != null) return
@@ -925,7 +924,7 @@ internal class ExerciseCardViewModel(
     }
 
     fun confirmHistoryMarkupRefresh() {
-        val workoutsRepo = workouts ?: return
+        val workoutsRepo = workouts
         val sheet = localState.value.historyMarkupRefreshSheet ?: return
         if (!sheet.canConfirm) return
         val domainExercise = uiState.value.domainExercise ?: return
@@ -939,7 +938,7 @@ internal class ExerciseCardViewModel(
                     HistoryMarkupRefreshScope.ALL_HISTORY -> null
                     HistoryMarkupRefreshScope.SELECTED_WORKOUTS -> sheet.selectedSessionIds
                 }
-                val updatedCount = workoutsRepo.refreshHistoryMarkupForVariant(
+                workoutsRepo.refreshHistoryMarkupForVariant(
                     catalogExerciseId = domainExercise.id,
                     catalogVariantId = effective.variantId,
                     includeLegacyBaseWithoutVariantId = effective.isBaseVariant,
@@ -953,7 +952,6 @@ internal class ExerciseCardViewModel(
                 localState.update {
                     it.copy(
                         historyMarkupRefreshSheet = null,
-                        pendingEvent = ExerciseCardEvent.HistoryMarkupRefreshed(updatedCount),
                     )
                 }
             } catch (_: StorageException) {
