@@ -21,3 +21,8 @@ test('editing old notes does not replace a new note or a justified exemption', (
   for (const pr of [{ ...internal, labels: [] }, { ...internal, body: 'No changelog:  \n' }])
     assert.throws(() => check([['M', 'changelog/old.yaml']], pr, () => note), /no-changelog/)
 })
+
+test('dependabot PRs with no-changelog label pass without a body reason', () => {
+  check([], { labels: [{ name: 'no-changelog' }], user: { login: 'dependabot[bot]' }, body: 'Bumps gradle' })
+  assert.throws(() => check([], { labels: [], user: { login: 'dependabot[bot]' }, body: 'Bumps gradle' }), /no-changelog/)
+})
