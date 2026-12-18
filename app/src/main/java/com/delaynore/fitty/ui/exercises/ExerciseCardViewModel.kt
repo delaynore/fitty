@@ -14,6 +14,9 @@ import com.delaynore.fitty.data.exercises.MergeExerciseResult
 import com.delaynore.fitty.data.exercises.MergeVariantResult
 import com.delaynore.fitty.data.exercises.SaveCustomVariantResult
 import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
+import com.delaynore.fitty.data.workouts.VariantMarkupUpdate
+import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseMergeCompatibility
 import com.delaynore.fitty.domain.ExerciseRemovalAction
@@ -108,6 +111,31 @@ internal sealed interface ExerciseMergeSheetState {
     ) : ExerciseMergeSheetState
 }
 
+internal enum class HistoryMarkupRefreshScope {
+    ALL_HISTORY,
+    SELECTED_WORKOUTS,
+}
+
+internal data class HistoryMarkupRefreshSheetState(
+    val variantId: String,
+    val variantName: String?,
+    val isBaseVariant: Boolean,
+    val affectedWorkouts: List<WorkoutSummary>,
+    val scope: HistoryMarkupRefreshScope = HistoryMarkupRefreshScope.ALL_HISTORY,
+    val selectedSessionIds: Set<Long> = emptySet(),
+    val applying: Boolean = false,
+    val failed: Boolean = false,
+) {
+    val selectedCount: Int
+        get() = when (scope) {
+            HistoryMarkupRefreshScope.ALL_HISTORY -> affectedWorkouts.size
+            HistoryMarkupRefreshScope.SELECTED_WORKOUTS -> selectedSessionIds.size
+        }
+
+    val canConfirm: Boolean
+        get() = !applying && selectedCount > 0
+}
+
 internal sealed interface ExerciseCardEvent {
     data object Deleted : ExerciseCardEvent
     data class VariantSaved(val variantId: String) : ExerciseCardEvent
@@ -120,6 +148,7 @@ internal data class ExerciseCardUiState(
     val checkingUsage: Boolean = false,
     val deleteSheet: ExerciseDeleteSheet? = null,
     val mergeSheet: ExerciseMergeSheetState? = null,
+    val historyMarkupRefreshSheet: HistoryMarkupRefreshSheetState? = null,
     val variantEditor: VariantEditorDraft? = null,
     val usageError: Boolean = false,
     val pendingEvent: ExerciseCardEvent? = null,
@@ -128,6 +157,7 @@ internal data class ExerciseCardUiState(
 internal class ExerciseCardViewModel(
     private val exerciseId: String,
     private val catalog: ExerciseCatalogRepository,
+    private val workouts: WorkoutsRepository,
 ) : ViewModel() {
     private val localState = MutableStateFlow(LocalState())
 
@@ -145,6 +175,7 @@ internal class ExerciseCardViewModel(
             checkingUsage = local.checkingUsage,
             deleteSheet = local.deleteSheet,
             mergeSheet = local.mergeSheet,
+            historyMarkupRefreshSheet = local.historyMarkupRefreshSheet,
             variantEditor = local.variantEditor,
             usageError = local.usageError,
             pendingEvent = local.pendingEvent,
@@ -834,6 +865,115 @@ internal class ExerciseCardViewModel(
         }
     }
 
+    fun requestHistoryMarkupRefresh(variantId: String) {
+        val workoutsRepo = workouts
+        val domainExercise = uiState.value.domainExercise ?: return
+        val effective = domainExercise.resolveVariant(variantId) ?: return
+        if (localState.value.checkingUsage || localState.value.historyMarkupRefreshSheet != null) return
+        localState.update { it.copy(checkingUsage = true, usageError = false) }
+        viewModelScope.launch {
+            try {
+                val affected = workoutsRepo.completedWorkoutsForVariant(
+                    catalogExerciseId = domainExercise.id,
+                    catalogVariantId = effective.variantId,
+                    includeLegacyBaseWithoutVariantId = effective.isBaseVariant,
+                )
+                localState.update {
+                    it.copy(
+                        checkingUsage = false,
+                        historyMarkupRefreshSheet = HistoryMarkupRefreshSheetState(
+                            variantId = effective.variantId,
+                            variantName = effective.variantName,
+                            isBaseVariant = effective.isBaseVariant,
+                            affectedWorkouts = affected,
+                        ),
+                    )
+                }
+            } catch (_: StorageException) {
+                localState.update { it.copy(checkingUsage = false, usageError = true) }
+            }
+        }
+    }
+
+    fun selectHistoryMarkupRefreshScope(scope: HistoryMarkupRefreshScope) {
+        localState.update { current ->
+            val sheet = current.historyMarkupRefreshSheet ?: return@update current
+            if (sheet.applying) current
+            else current.copy(historyMarkupRefreshSheet = sheet.copy(scope = scope, failed = false))
+        }
+    }
+
+    fun toggleHistoryMarkupRefreshSession(sessionId: Long) {
+        localState.update { current ->
+            val sheet = current.historyMarkupRefreshSheet ?: return@update current
+            if (sheet.applying) return@update current
+            if (sheet.affectedWorkouts.none { it.id == sessionId }) return@update current
+            val next = if (sessionId in sheet.selectedSessionIds) {
+                sheet.selectedSessionIds - sessionId
+            } else {
+                sheet.selectedSessionIds + sessionId
+            }
+            current.copy(
+                historyMarkupRefreshSheet = sheet.copy(
+                    scope = HistoryMarkupRefreshScope.SELECTED_WORKOUTS,
+                    selectedSessionIds = next,
+                    failed = false,
+                ),
+            )
+        }
+    }
+
+    fun confirmHistoryMarkupRefresh() {
+        val workoutsRepo = workouts
+        val sheet = localState.value.historyMarkupRefreshSheet ?: return
+        if (!sheet.canConfirm) return
+        val domainExercise = uiState.value.domainExercise ?: return
+        val effective = domainExercise.resolveVariant(sheet.variantId) ?: return
+        localState.update {
+            it.copy(historyMarkupRefreshSheet = sheet.copy(applying = true, failed = false))
+        }
+        viewModelScope.launch {
+            try {
+                val sessionIds = when (sheet.scope) {
+                    HistoryMarkupRefreshScope.ALL_HISTORY -> null
+                    HistoryMarkupRefreshScope.SELECTED_WORKOUTS -> sheet.selectedSessionIds
+                }
+                workoutsRepo.refreshHistoryMarkupForVariant(
+                    catalogExerciseId = domainExercise.id,
+                    catalogVariantId = effective.variantId,
+                    includeLegacyBaseWithoutVariantId = effective.isBaseVariant,
+                    markup = VariantMarkupUpdate(
+                        primaryMovement = effective.movementClassification.primary,
+                        additionalMovements = effective.movementClassification.additional,
+                        muscles = effective.muscles,
+                    ),
+                    sessionIds = sessionIds,
+                )
+                localState.update {
+                    it.copy(
+                        historyMarkupRefreshSheet = null,
+                    )
+                }
+            } catch (_: StorageException) {
+                localState.update { current ->
+                    val active = current.historyMarkupRefreshSheet
+                    if (active != null) {
+                        current.copy(historyMarkupRefreshSheet = active.copy(applying = false, failed = true))
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissHistoryMarkupRefreshSheet() {
+        localState.update { current ->
+            if (current.historyMarkupRefreshSheet?.applying == true) current
+            else current.copy(historyMarkupRefreshSheet = null)
+        }
+    }
+
     fun consumeEvent(event: ExerciseCardEvent) {
         localState.consumePendingEvent(event, { it.pendingEvent }, { it.copy(pendingEvent = null) })
     }
@@ -842,6 +982,7 @@ internal class ExerciseCardViewModel(
         val checkingUsage: Boolean = false,
         val deleteSheet: ExerciseDeleteSheet? = null,
         val mergeSheet: ExerciseMergeSheetState? = null,
+        val historyMarkupRefreshSheet: HistoryMarkupRefreshSheetState? = null,
         val variantEditor: VariantEditorDraft? = null,
         val usageError: Boolean = false,
         val pendingEvent: ExerciseCardEvent? = null,

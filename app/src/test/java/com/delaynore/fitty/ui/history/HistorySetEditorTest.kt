@@ -55,7 +55,7 @@ class HistorySetEditorTest {
                     error = null,
                     onDismiss = {},
                     onClearError = {},
-                    onSave = { saved = it },
+                    onSave = { draft, _, _ -> saved = draft },
                     onDeleteSet = {},
                     onDeleteWorkout = {},
                 )
@@ -102,7 +102,7 @@ class HistorySetEditorTest {
                     error = null,
                     onDismiss = {},
                     onClearError = {},
-                    onSave = { saved = it },
+                    onSave = { draft, _, _ -> saved = draft },
                     onDeleteSet = {},
                     onDeleteWorkout = {},
                 )
@@ -147,7 +147,7 @@ class HistorySetEditorTest {
                     error = null,
                     onDismiss = {},
                     onClearError = {},
-                    onSave = { saved = it },
+                    onSave = { draft, _, _ -> saved = draft },
                     onDeleteSet = {},
                     onDeleteWorkout = {},
                 )
@@ -200,7 +200,7 @@ class HistorySetEditorTest {
                     error = errorMessage,
                     onDismiss = {},
                     onClearError = { errorMessage = null },
-                    onSave = {
+                    onSave = { _, _, _ ->
                         saveCalls++
                         if (saveCalls == 1) errorMessage = "Не удалось сохранить"
                     },

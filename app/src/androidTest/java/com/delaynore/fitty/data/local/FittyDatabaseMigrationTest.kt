@@ -343,6 +343,62 @@ class FittyDatabaseMigrationTest {
         }
     }
 
+    @MigrationTest
+    @Test
+    fun migrate15To16PreservesProgramsInProgressAndHistoryAndSupportsCalculatorStorage() = runBlocking {
+        helper.createDatabase(databaseName, 15).apply {
+            execSQL("INSERT INTO training_programs (name, id) VALUES ('Силовая', 1)")
+            execSQL("INSERT INTO training_days (programId, name, id, position) VALUES (1, 'День А', 10, 0)")
+            execSQL(
+                "INSERT INTO training_exercises (dayId, name, catalogExerciseId, catalogVariantId, type, id, position) " +
+                    "VALUES (10, 'Жим штанги лёжа', 'barbell-bench-press', 'barbell-bench-press:base', 'WEIGHT_AND_REPS', 100, 0)",
+            )
+            execSQL("INSERT INTO home_program (programId, id) VALUES (1, 0)")
+            execSQL(
+                "INSERT INTO workout_sessions (programName, dayName, startedAtMillis, finishedAtMillis, id, programId, trainingDayId) " +
+                    "VALUES ('Силовая', 'День А', 1000, 2000, 200, 1, 10)",
+            )
+            execSQL(
+                "INSERT INTO workout_sessions (programName, dayName, startedAtMillis, finishedAtMillis, id, programId, trainingDayId) " +
+                    "VALUES ('Силовая', 'День А', 3000, NULL, 201, 1, 10)",
+            )
+            execSQL(
+                "INSERT INTO workout_exercises (sessionId, position, name, catalogExerciseId, catalogVariantId, type, hasEverLoggedSet, id) " +
+                    "VALUES (200, 0, 'Жим штанги лёжа', 'barbell-bench-press', 'barbell-bench-press:base', 'WEIGHT_AND_REPS', 1, 300)",
+            )
+            execSQL(
+                "INSERT INTO workout_exercises (sessionId, position, name, catalogExerciseId, catalogVariantId, type, hasEverLoggedSet, id) " +
+                    "VALUES (201, 0, 'Жим штанги лёжа', 'barbell-bench-press', 'barbell-bench-press:base', 'WEIGHT_AND_REPS', 0, 301)",
+            )
+            execSQL("INSERT INTO logged_sets (exerciseId, position, weightKg, repetitions, id) VALUES (300, 1, 80, 5, 400)")
+            close()
+        }
+
+        helper.runMigrationsAndValidate(databaseName, 16, true, FittyDatabase.MIGRATION_15_16).close()
+
+        withOpenDatabase { database ->
+            val programs = RoomProgramsRepository(database)
+            val workouts = RoomWorkoutsRepository(database)
+
+            val homeProgram = requireNotNull(programs.homeProgram.first())
+            assertEquals("Силовая", homeProgram.name)
+            assertEquals(1, homeProgram.days.single().exercises.size)
+
+            val completed = requireNotNull(workouts.observeWorkout(200).first())
+            assertEquals(1, completed.exercises.single().sets.size)
+            assertNull(completed.exercises.single().snapshot)
+            assertNull(completed.exercises.single().sets.single().calculatorBaseKg)
+            assertNull(completed.exercises.single().sets.single().calculatorPerSideKg)
+
+            val inProgress = requireNotNull(workouts.observeWorkout(201).first())
+            assertEquals("Жим штанги лёжа", inProgress.exercises.single().name)
+            assertNull(inProgress.exercises.single().snapshot)
+
+            workouts.saveVariantCalculatorBaseKg("barbell-bench-press:base", 20.0)
+            assertEquals(20.0, workouts.variantCalculatorBaseKg("barbell-bench-press:base"))
+        }
+    }
+
     private val migrations: Array<Migration>
         get() = (
             FittyDatabase_Impl().createAutoMigrations(
@@ -351,7 +407,7 @@ class FittyDatabaseMigrationTest {
                     PreserveWorkoutReplacementLocks::class to PreserveWorkoutReplacementLocks(),
                     SetDefaultProgressionByExerciseType::class to SetDefaultProgressionByExerciseType(),
                 ),
-            ) + FittyDatabase.MIGRATION_13_14 + FittyDatabase.MIGRATION_14_15
+            ) + FittyDatabase.MIGRATION_13_14 + FittyDatabase.MIGRATION_14_15 + FittyDatabase.MIGRATION_15_16
             ).toTypedArray()
 
     private fun openDatabase(): FittyDatabase = FittyDatabase.configureBuilder(

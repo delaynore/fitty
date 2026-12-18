@@ -64,7 +64,7 @@ class ExerciseMergeWizardTest {
         val catalog = FakeExerciseCatalogRepository().apply {
             customDomainExercises.value = listOf(source, target)
         }
-        val viewModel = ExerciseCardViewModel(source.id, catalog)
+        val viewModel = ExerciseCardViewModel(source.id, catalog, com.delaynore.fitty.data.workouts.FakeWorkoutsRepository())
         val collectJob = backgroundScope.launch { viewModel.uiState.collect() }
         advanceUntilIdle()
 
@@ -112,7 +112,7 @@ class ExerciseMergeWizardTest {
             customDomainExercises.value = listOf(source, target)
             usageByExerciseId[source.id] = ExerciseUsage(usedInActiveWorkout = true)
         }
-        val viewModel = ExerciseCardViewModel(source.id, catalog)
+        val viewModel = ExerciseCardViewModel(source.id, catalog, com.delaynore.fitty.data.workouts.FakeWorkoutsRepository())
         val collectJob = backgroundScope.launch { viewModel.uiState.collect() }
         advanceUntilIdle()
 
@@ -130,7 +130,7 @@ class ExerciseMergeWizardTest {
         val catalog = FakeExerciseCatalogRepository().apply {
             customDomainExercises.value = listOf(exercise)
         }
-        val viewModel = ExerciseCardViewModel(exercise.id, catalog)
+        val viewModel = ExerciseCardViewModel(exercise.id, catalog, com.delaynore.fitty.data.workouts.FakeWorkoutsRepository())
         val collectJob = backgroundScope.launch { viewModel.uiState.collect() }
         advanceUntilIdle()
 

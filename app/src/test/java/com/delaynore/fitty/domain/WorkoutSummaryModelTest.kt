@@ -4,6 +4,7 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import org.junit.Assert.assertEquals
@@ -636,5 +637,146 @@ class WorkoutSummaryModelTest {
         val dippedWeightCard = regularDisplay.sections.single().exercises.single()
         assertEquals(SummaryPill("−2,5 кг", SummaryPillKind.DOWN), dippedWeightCard.badge)
         assertEquals(listOf(SummarySetTone.DIPPED), dippedWeightCard.setCapsules.map { it.tone })
+    }
+
+    @Test
+    fun hidesExternalTonnageForAssistanceOnlyWorkoutAndDoublesPerSideTotals() {
+        val assistanceSession = WorkoutSession(
+            summary = WorkoutSummary(5L, "Силовая", "День А", finishedAtMillis = 30_000L),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 1L,
+                    name = "Подтягивания в гравитроне",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(LoggedSet(1, SetResult.WeightAndReps(30.0, 10))),
+                    snapshot = WorkoutExerciseSnapshot(
+                        exerciseName = "Подтягивания",
+                        weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+                    ),
+                ),
+            ),
+        )
+        val assistanceDisplay = buildWorkoutSummaryDisplay(assistanceSession)
+        assertNull(assistanceDisplay.externalTonnageLabel)
+        assertEquals("1", assistanceDisplay.hero.primaryMetricValue)
+
+        val mixedPerSideSession = WorkoutSession(
+            summary = WorkoutSummary(6L, "Силовая", "День Б", finishedAtMillis = 40_000L),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 1L,
+                    name = "Жим гантелей",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(LoggedSet(1, SetResult.WeightAndReps(20.0, 10))),
+                    snapshot = WorkoutExerciseSnapshot(
+                        exerciseName = "Жим гантелей",
+                        weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+                    ),
+                ),
+                WorkoutExercise(
+                    id = 2L,
+                    name = "Выпады",
+                    type = ExerciseType.REPS,
+                    sets = listOf(LoggedSet(1, SetResult.Reps(12))),
+                    snapshot = WorkoutExerciseSnapshot(
+                        exerciseName = "Выпады",
+                        type = ExerciseType.REPS,
+                        isPerSideSet = true,
+                    ),
+                ),
+                WorkoutExercise(
+                    id = 3L,
+                    name = "Боковая планка",
+                    type = ExerciseType.DURATION,
+                    sets = listOf(LoggedSet(1, SetResult.Duration(30))),
+                    snapshot = WorkoutExerciseSnapshot(
+                        exerciseName = "Боковая планка",
+                        type = ExerciseType.DURATION,
+                        isPerSideSet = true,
+                    ),
+                ),
+            ),
+        )
+        val mixedDisplay = buildWorkoutSummaryDisplay(mixedPerSideSession)
+        assertEquals("400 кг", mixedDisplay.externalTonnageLabel)
+        assertEquals("3", mixedDisplay.hero.primaryMetricValue)
+        val cards = mixedDisplay.sections.single().exercises.associateBy { it.name }
+        assertEquals("Всего: 24 повт.", cards.getValue("Выпады").totalLine)
+        assertEquals("Всего: 1:00", cards.getValue("Боковая планка").totalLine)
+    }
+
+    @Test
+    fun assistanceProgressEvaluatesLessAssistanceAtSameOrHigherRepsAsProgress() {
+        val assistanceSnapshot = WorkoutExerciseSnapshot(
+            exerciseName = "Подтягивания в гравитроне",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+        )
+        val prev = WorkoutSession(
+            summary = WorkoutSummary(1L, "Силовая", "Спина", finishedAtMillis = 10_000L, weekVariant = WeekVariant.REGULAR),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 1L,
+                    name = "Подтягивания в гравитроне",
+                    catalogExerciseId = "pull-up",
+                    catalogVariantId = "pull-up:gravitron",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(35.0, 10)),
+                        LoggedSet(2, SetResult.WeightAndReps(35.0, 10)),
+                    ),
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+        val currLessAssistanceSameReps = WorkoutSession(
+            summary = WorkoutSummary(2L, "Силовая", "Спина", finishedAtMillis = 20_000L, weekVariant = WeekVariant.REGULAR),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 2L,
+                    name = "Подтягивания в гравитроне",
+                    catalogExerciseId = "pull-up",
+                    catalogVariantId = "pull-up:gravitron",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(30.0, 10)),
+                        LoggedSet(2, SetResult.WeightAndReps(30.0, 10)),
+                    ),
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+
+        val progressDisplay = buildWorkoutSummaryDisplay(currLessAssistanceSameReps, previousComparable = prev)
+        assertEquals(listOf("Есть прогресс"), progressDisplay.sections.map { it.title })
+        val progressCard = progressDisplay.sections.single().exercises.single()
+        assertTrue(progressCard.isProgress)
+        assertEquals(SummaryPill("−5 кг", SummaryPillKind.UP), progressCard.badge)
+        assertEquals(SummarySetTone.GREW, progressCard.weightLabel?.tone)
+        assertEquals(listOf(SummarySetTone.GREW, SummarySetTone.GREW), progressCard.setCapsules.map { it.tone })
+
+        val currMoreAssistance = WorkoutSession(
+            summary = WorkoutSummary(3L, "Силовая", "Спина", finishedAtMillis = 30_000L, weekVariant = WeekVariant.REGULAR),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 3L,
+                    name = "Подтягивания в гравитроне",
+                    catalogExerciseId = "pull-up",
+                    catalogVariantId = "pull-up:gravitron",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(40.0, 10)),
+                        LoggedSet(2, SetResult.WeightAndReps(40.0, 10)),
+                    ),
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+        val regressDisplay = buildWorkoutSummaryDisplay(currMoreAssistance, previousComparable = prev)
+        assertEquals(listOf("Выполнено сегодня"), regressDisplay.sections.map { it.title })
+        val regressCard = regressDisplay.sections.single().exercises.single()
+        assertFalse(regressCard.isProgress)
+        assertEquals(SummaryPill("+5 кг", SummaryPillKind.DOWN), regressCard.badge)
+        assertEquals(listOf(SummarySetTone.DIPPED, SummarySetTone.DIPPED), regressCard.setCapsules.map { it.tone })
     }
 }

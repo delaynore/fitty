@@ -15,8 +15,11 @@ import androidx.room.Relation
 import androidx.room.Transaction
 import androidx.room.Update
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.exercises.TechniqueDifficulty
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "workout_sessions")
@@ -31,6 +34,23 @@ internal data class WorkoutSessionEntity(
     @ColumnInfo(defaultValue = "'REGULAR'") val weekVariant: WeekVariant = WeekVariant.REGULAR,
     @ColumnInfo(defaultValue = "0") val isLightened: Boolean = false,
     val activeLighteningMode: SessionLighteningMode? = null,
+)
+
+internal data class StoredWorkoutExerciseSnapshot(
+    val exerciseName: String,
+    val variantName: String? = null,
+    val primaryEquipment: String,
+    val additionalEquipment: String = "",
+    val weightRecordingMethod: WeightRecordingMethod? = null,
+    val primaryMovement: String? = null,
+    val additionalMovements: String = "",
+    val primaryMuscles: String = "",
+    val assistingMuscles: String = "",
+    val chestAccents: String = "",
+    val difficulty: TechniqueDifficulty? = null,
+    val technique: String? = null,
+    val isPerSideSet: Boolean = false,
+    val machineStartingResistanceMode: MachineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
 )
 
 @Entity(
@@ -67,6 +87,8 @@ internal data class WorkoutExerciseEntity(
     val originalRecommendedDurationSeconds: Int? = null,
     val originalRecommendedDistanceMeters: Double? = null,
     @ColumnInfo(defaultValue = "1") val progressionEnabled: Boolean = true,
+    @Embedded(prefix = "snapshot_") val snapshot: StoredWorkoutExerciseSnapshot? = null,
+    @Embedded(prefix = "originalSnapshot_") val originalSnapshot: StoredWorkoutExerciseSnapshot? = null,
 )
 
 @Entity(
@@ -87,6 +109,14 @@ internal data class LoggedSetEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val durationSeconds: Int? = null,
     val distanceMeters: Double? = null,
+    val calculatorBaseKg: Double? = null,
+    val calculatorPerSideKg: Double? = null,
+)
+
+@Entity(tableName = "variant_calculator_bases")
+internal data class VariantCalculatorBaseEntity(
+    @PrimaryKey val catalogVariantId: String,
+    val baseKg: Double,
 )
 
 @Entity(
@@ -128,11 +158,6 @@ internal data class StoredInProgressWorkout(
 
 internal data class StoredCompletedSet(@Embedded val set: LoggedSetEntity, val type: ExerciseType)
 
-internal data class StoredHistorySummary(
-    @Embedded val session: WorkoutSessionEntity,
-    val tonnageKg: Double?,
-)
-
 @Dao
 internal interface WorkoutDao {
     @Query("""
@@ -152,36 +177,16 @@ internal interface WorkoutDao {
     @Query("SELECT id FROM workout_sessions WHERE finishedAtMillis IS NULL LIMIT 1")
     suspend fun inProgressWorkoutId(): Long?
 
-    @Query(
-        """
-        SELECT workout_sessions.*,
-            (
-                SELECT SUM(logged_sets.weightKg * logged_sets.repetitions)
-                FROM logged_sets
-                JOIN workout_exercises ON workout_exercises.id = logged_sets.exerciseId
-                WHERE workout_exercises.sessionId = workout_sessions.id
-                  AND workout_exercises.type = 'WEIGHT_AND_REPS'
-                  AND logged_sets.weightKg IS NOT NULL
-                  AND logged_sets.repetitions IS NOT NULL
-            ) AS tonnageKg
-        FROM workout_sessions
-        WHERE finishedAtMillis IS NOT NULL
-        ORDER BY finishedAtMillis DESC, id DESC
-        """,
-    )
-    fun observeHistory(): Flow<List<StoredHistorySummary>>
+    @Transaction
+    @Query("SELECT * FROM workout_sessions WHERE finishedAtMillis IS NOT NULL ORDER BY finishedAtMillis DESC, id DESC")
+    fun observeCompletedWorkouts(): Flow<List<StoredWorkout>>
 
+    @Transaction
     @Query(
-        """
-        SELECT logged_sets.*
-        FROM logged_sets
-        JOIN workout_exercises ON workout_exercises.id = logged_sets.exerciseId
-        JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
-        WHERE workout_sessions.finishedAtMillis IS NOT NULL AND workout_sessions.isLightened = 0
-        ORDER BY logged_sets.id
-        """,
+        "SELECT * FROM workout_sessions WHERE finishedAtMillis IS NOT NULL AND isLightened = 0 " +
+            "ORDER BY finishedAtMillis DESC, id DESC",
     )
-    fun observeCompletedNormalSets(): Flow<List<LoggedSetEntity>>
+    fun observeCompletedNormalWorkouts(): Flow<List<StoredWorkout>>
 
     @Transaction
     @Query("SELECT * FROM workout_sessions WHERE id = :id")
@@ -251,6 +256,17 @@ internal interface WorkoutDao {
     @Transaction
     @Query("SELECT * FROM workout_exercises WHERE id = :exerciseId AND sessionId = :sessionId")
     suspend fun workoutExerciseSnapshot(exerciseId: Long, sessionId: Long): StoredWorkoutExercise?
+
+    @Transaction
+    @Query(
+        """
+        SELECT workout_exercises.* FROM workout_exercises
+        JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
+        WHERE workout_exercises.id = :exerciseId
+          AND workout_sessions.finishedAtMillis IS NOT NULL
+        """,
+    )
+    suspend fun completedWorkoutExerciseSnapshot(exerciseId: Long): StoredWorkoutExercise?
 
     @Delete
     suspend fun deleteExercise(exercise: WorkoutExerciseEntity)
@@ -427,4 +443,51 @@ internal interface WorkoutDao {
         targetExerciseId: String,
         targetVariantId: String,
     )
+
+    @Query("SELECT baseKg FROM variant_calculator_bases WHERE catalogVariantId = :catalogVariantId")
+    suspend fun variantCalculatorBaseKg(catalogVariantId: String): Double?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertVariantCalculatorBase(entry: VariantCalculatorBaseEntity)
+
+    @Query(
+        """
+        SELECT DISTINCT workout_sessions.*
+        FROM workout_sessions
+        JOIN workout_exercises ON workout_exercises.sessionId = workout_sessions.id
+        WHERE workout_sessions.finishedAtMillis IS NOT NULL
+          AND (
+              workout_exercises.catalogVariantId = :variantId
+              OR (:includeLegacyBase = 1
+                  AND workout_exercises.catalogExerciseId = :exerciseId
+                  AND workout_exercises.catalogVariantId IS NULL)
+          )
+        ORDER BY workout_sessions.finishedAtMillis DESC, workout_sessions.id DESC
+        """,
+    )
+    suspend fun completedSessionsForVariant(
+        exerciseId: String,
+        variantId: String,
+        includeLegacyBase: Boolean,
+    ): List<WorkoutSessionEntity>
+
+    @Query(
+        """
+        SELECT workout_exercises.*
+        FROM workout_exercises
+        JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
+        WHERE workout_sessions.finishedAtMillis IS NOT NULL
+          AND (
+              workout_exercises.catalogVariantId = :variantId
+              OR (:includeLegacyBase = 1
+                  AND workout_exercises.catalogExerciseId = :exerciseId
+                  AND workout_exercises.catalogVariantId IS NULL)
+          )
+        """,
+    )
+    suspend fun completedExercisesForVariant(
+        exerciseId: String,
+        variantId: String,
+        includeLegacyBase: Boolean,
+    ): List<WorkoutExerciseEntity>
 }

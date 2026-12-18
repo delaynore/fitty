@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
@@ -134,6 +135,8 @@ class WorkoutCancelInputUiTest {
             assertTrue(afterCancel.removedPositions.isEmpty())
 
             // Open editor for set #3, open more actions menu, and tap "Удалить подход" -> row is removed
+            compose.onNodeWithTag("workout-sets")
+                .performScrollToNode(androidx.compose.ui.test.hasContentDescription("Изменить подход 3"))
             compose.onNodeWithContentDescription("Изменить подход 3").performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("workout-edit-more-actions").assertIsDisplayed().performClick()

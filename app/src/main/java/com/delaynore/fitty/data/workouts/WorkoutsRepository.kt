@@ -3,11 +3,18 @@ package com.delaynore.fitty.data.workouts
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.exercises.TechniqueDifficulty
+import com.delaynore.fitty.domain.AdditionalEquipment
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.MuscleMarkup
+import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.VariantReferenceHint
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -28,7 +35,29 @@ internal data class WorkoutSummary(
         matchesProgramIdentity(this.programId, this.programName, programId, programName)
 }
 
-internal data class LoggedSet(val position: Int, val result: SetResult, val id: Long = 0)
+internal data class LoggedSet(
+    val position: Int,
+    val result: SetResult,
+    val id: Long = 0,
+    val calculatorBaseKg: Double? = null,
+    val calculatorPerSideKg: Double? = null,
+)
+
+internal data class WorkoutExerciseSnapshot(
+    val exerciseName: String,
+    val variantName: String? = null,
+    val type: ExerciseType = ExerciseType.WEIGHT_AND_REPS,
+    val primaryEquipment: PrimaryEquipment = PrimaryEquipment.Unspecified,
+    val additionalEquipment: Set<AdditionalEquipment> = emptySet(),
+    val weightRecordingMethod: WeightRecordingMethod? = null,
+    val primaryMovement: MovementSelection? = null,
+    val additionalMovements: Set<MovementSelection> = emptySet(),
+    val muscles: MuscleMarkup = MuscleMarkup.EMPTY,
+    val difficulty: TechniqueDifficulty? = null,
+    val technique: String? = null,
+    val isPerSideSet: Boolean = false,
+    val machineStartingResistanceMode: MachineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+)
 
 internal data class OriginalWorkoutExercise(
     val catalogExerciseId: String?,
@@ -37,6 +66,7 @@ internal data class OriginalWorkoutExercise(
     val recommendedSets: Int? = null,
     val goal: ExerciseGoal? = null,
     val catalogVariantId: String? = null,
+    val snapshot: WorkoutExerciseSnapshot? = null,
 )
 
 internal data class WorkoutExercise(
@@ -52,9 +82,30 @@ internal data class WorkoutExercise(
     val originalExercise: OriginalWorkoutExercise? = null,
     val progressionEnabled: Boolean = true,
     val catalogVariantId: String? = null,
+    val snapshot: WorkoutExerciseSnapshot? = null,
 )
 
 internal data class RemovedWorkoutSet(val set: LoggedSet?)
+
+internal data class CompletedExerciseSnapshotEdit(
+    val exerciseName: String,
+    val variantName: String? = null,
+    val primaryEquipment: PrimaryEquipment,
+    val additionalEquipment: Set<AdditionalEquipment> = emptySet(),
+    val weightRecordingMethod: WeightRecordingMethod?,
+    val technique: String? = null,
+    val machineStartingResistanceMode: MachineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+)
+
+internal data class CompletedPlatesOnlyEntry(
+    val sessionId: Long,
+    val exerciseId: Long,
+    val dayName: String,
+    val programName: String,
+    val finishedAtMillis: Long,
+    val exerciseName: String,
+    val setCount: Int,
+)
 
 internal interface CompletedSetDeletion
 
@@ -81,6 +132,12 @@ private fun matchesProgramIdentity(
     programId: Long,
     programName: String,
 ): Boolean = if (recordedProgramId != null) recordedProgramId == programId else recordedProgramName == programName
+
+internal data class VariantMarkupUpdate(
+    val primaryMovement: MovementSelection?,
+    val additionalMovements: Set<MovementSelection>,
+    val muscles: MuscleMarkup,
+)
 
 internal interface WorkoutsRepository {
     val inProgressWorkout: Flow<InProgressWorkout?>
@@ -122,10 +179,54 @@ internal interface WorkoutsRepository {
     suspend fun restoreSetPosition(sessionId: Long, exerciseId: Long, position: Int, set: LoggedSet?): Boolean
     suspend fun finishWorkout(sessionId: Long): Boolean
     suspend fun cancelWorkout(sessionId: Long): Boolean
-    suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult): Boolean
+    suspend fun updateCompletedSet(
+        sessionId: Long,
+        setId: Long,
+        result: SetResult,
+        calculatorBaseKg: Double? = null,
+        calculatorPerSideKg: Double? = null,
+    ): Boolean
     suspend fun deleteCompletedSet(sessionId: Long, setId: Long): Boolean =
         deleteCompletedSetWithUndo(sessionId, setId) != null
     suspend fun deleteCompletedSetWithUndo(sessionId: Long, setId: Long): CompletedSetDeletion?
     suspend fun restoreCompletedSet(deletion: CompletedSetDeletion): Boolean
     suspend fun deleteCompletedWorkout(sessionId: Long): Boolean
+    suspend fun variantCalculatorBaseKg(catalogVariantId: String): Double?
+    suspend fun saveVariantCalculatorBaseKg(catalogVariantId: String, baseKg: Double)
+    suspend fun completedWorkoutsForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean = false,
+    ): List<WorkoutSummary>
+    suspend fun refreshHistoryMarkupForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean = false,
+        markup: VariantMarkupUpdate,
+        sessionIds: Set<Long>? = null,
+    ): Int
+    suspend fun updateExerciseStartingResistanceMode(
+        sessionId: Long,
+        exerciseId: Long,
+        mode: MachineStartingResistanceMode,
+    ): Boolean
+    suspend fun updateCompletedExerciseSnapshot(
+        sessionId: Long,
+        exerciseId: Long,
+        edit: CompletedExerciseSnapshotEdit,
+    ): Boolean
+    suspend fun changeCompletedExerciseVariant(
+        sessionId: Long,
+        exerciseId: Long,
+        replacement: CatalogExercise,
+        updatedSets: Map<Long, SetResult> = emptyMap(),
+    ): Boolean
+    suspend fun completedPlatesOnlyEntriesForVariant(
+        catalogExerciseId: String?,
+        catalogVariantId: String?,
+    ): List<CompletedPlatesOnlyEntry>
+    suspend fun convertPlatesOnlyExercisesToFullWeight(
+        exerciseIds: Set<Long>,
+        startingResistanceKg: Double,
+    ): Int
 }

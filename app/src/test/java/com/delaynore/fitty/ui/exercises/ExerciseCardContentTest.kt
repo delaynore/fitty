@@ -17,6 +17,7 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
+import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseVariant
@@ -239,5 +240,70 @@ class ExerciseCardContentTest {
         assertEquals("barbell-bench-press", selectedResult?.id)
         assertEquals("barbell-bench-press:close-grip", selectedResult?.variantId)
         assertEquals("Жим штанги лёжа — Узким хватом", selectedResult?.name)
+    }
+
+    @Test
+    fun historyMarkupRefreshSheetShowsPreviewCountScopeSelectionAndConfirms() {
+        val domainExercise = Exercise.Custom(
+            id = "custom:1",
+            name = "Жим гантелей",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Unspecified,
+            weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+            baseVariant = ExerciseVariant.Base(id = "custom:1:base", isBuiltIn = false),
+        )
+        val workouts = listOf(
+            WorkoutSummary(id = 10L, programName = "Силовая", dayName = "День А", finishedAtMillis = 1_700_000_000_000L),
+            WorkoutSummary(id = 20L, programName = "Силовая", dayName = "День Б", finishedAtMillis = 1_700_086_400_000L),
+        )
+        var refreshRequested = false
+        var selectedScope: HistoryMarkupRefreshScope? = null
+        var toggledSessionId: Long? = null
+        var confirmed = false
+        var sheetState by mutableStateOf<HistoryMarkupRefreshSheetState?>(null)
+
+        compose.setContent {
+            FittyTheme {
+                ExerciseCardContent(
+                    exercise = domainExercise.resolveBaseVariant().toLegacyCatalogExercise(),
+                    mode = ExerciseCardMode.SettingsBrowse,
+                    domainExercise = domainExercise,
+                    historyMarkupRefreshSheet = sheetState,
+                    onRequestHistoryMarkupRefresh = {
+                        refreshRequested = true
+                        sheetState = HistoryMarkupRefreshSheetState(
+                            variantId = "custom:1:base",
+                            variantName = null,
+                            isBaseVariant = true,
+                            affectedWorkouts = workouts,
+                        )
+                    },
+                    onSelectHistoryMarkupRefreshScope = { scope ->
+                        selectedScope = scope
+                        sheetState = sheetState?.copy(scope = scope)
+                    },
+                    onToggleHistoryMarkupRefreshSession = { sessionId ->
+                        toggledSessionId = sessionId
+                        sheetState = sheetState?.copy(selectedSessionIds = setOf(sessionId))
+                    },
+                    onConfirmHistoryMarkupRefresh = { confirmed = true },
+                    onBack = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("exercise-card-refresh-history-markup").performScrollTo().performClick()
+        assertTrue(refreshRequested)
+        compose.onNodeWithTag("history-markup-preview-count").assertIsDisplayed()
+        compose.onNodeWithText("Вся история варианта (2)").assertIsDisplayed()
+
+        compose.onNodeWithTag("history-markup-scope-selected").performClick()
+        assertEquals(HistoryMarkupRefreshScope.SELECTED_WORKOUTS, selectedScope)
+
+        compose.onNodeWithTag("history-markup-session-10").performClick()
+        assertEquals(10L, toggledSessionId)
+
+        compose.onNodeWithTag("history-markup-confirm").performClick()
+        assertTrue(confirmed)
     }
 }

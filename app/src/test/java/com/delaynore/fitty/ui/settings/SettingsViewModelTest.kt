@@ -368,8 +368,52 @@ private class StubWorkoutsRepository : WorkoutsRepository {
     ) = false
     override suspend fun finishWorkout(sessionId: Long) = false
     override suspend fun cancelWorkout(sessionId: Long) = false
-    override suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult) = false
+    override suspend fun updateCompletedSet(
+        sessionId: Long,
+        setId: Long,
+        result: SetResult,
+        calculatorBaseKg: Double?,
+        calculatorPerSideKg: Double?,
+    ) = false
     override suspend fun deleteCompletedSetWithUndo(sessionId: Long, setId: Long): CompletedSetDeletion? = null
     override suspend fun restoreCompletedSet(deletion: CompletedSetDeletion) = false
     override suspend fun deleteCompletedWorkout(sessionId: Long) = false
+    override suspend fun variantCalculatorBaseKg(catalogVariantId: String): Double? = null
+    override suspend fun saveVariantCalculatorBaseKg(catalogVariantId: String, baseKg: Double) = Unit
+    override suspend fun completedWorkoutsForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean,
+    ): List<WorkoutSummary> = emptyList()
+    override suspend fun refreshHistoryMarkupForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean,
+        markup: com.delaynore.fitty.data.workouts.VariantMarkupUpdate,
+        sessionIds: Set<Long>?,
+    ): Int = 0
+    override suspend fun updateExerciseStartingResistanceMode(
+        sessionId: Long,
+        exerciseId: Long,
+        mode: com.delaynore.fitty.domain.MachineStartingResistanceMode,
+    ): Boolean = false
+    override suspend fun updateCompletedExerciseSnapshot(
+        sessionId: Long,
+        exerciseId: Long,
+        edit: com.delaynore.fitty.data.workouts.CompletedExerciseSnapshotEdit,
+    ): Boolean = false
+    override suspend fun changeCompletedExerciseVariant(
+        sessionId: Long,
+        exerciseId: Long,
+        replacement: CatalogExercise,
+        updatedSets: Map<Long, SetResult>,
+    ): Boolean = false
+    override suspend fun completedPlatesOnlyEntriesForVariant(
+        catalogExerciseId: String?,
+        catalogVariantId: String?,
+    ): List<com.delaynore.fitty.data.workouts.CompletedPlatesOnlyEntry> = emptyList()
+    override suspend fun convertPlatesOnlyExercisesToFullWeight(
+        exerciseIds: Set<Long>,
+        startingResistanceKg: Double,
+    ): Int = 0
 }

@@ -137,17 +137,43 @@ internal fun formatHistorySetResult(result: SetResult): String = when (result) {
 }
 
 internal fun formatHistoryExerciseTotal(exercise: WorkoutExercise): String =
-    formatHistoryExerciseTotal(exercise.type, exercise.sets.map { it.result })
+    formatHistoryExerciseTotal(
+        type = exercise.type,
+        results = exercise.sets.map { it.result },
+        weightRecordingMethod = exercise.snapshot?.weightRecordingMethod,
+        isPerSideSet = exercise.snapshot?.isPerSideSet == true,
+    )
 
-internal fun formatHistoryExerciseTotal(type: ExerciseType, results: List<SetResult>): String = when (type) {
+internal fun formatHistoryExerciseTotal(
+    type: ExerciseType,
+    results: List<SetResult>,
+    weightRecordingMethod: WeightRecordingMethod? = null,
+    isPerSideSet: Boolean = false,
+): String = when (type) {
     ExerciseType.WEIGHT_AND_REPS -> {
-        val tonnage = results.sumOf { result ->
-            (result as? SetResult.WeightAndReps)?.let { it.weightKg * it.repetitions } ?: 0.0
+        val effectiveMethod = weightRecordingMethod ?: WeightRecordingMethod.TOTAL_WEIGHT
+        if (effectiveMethod == WeightRecordingMethod.ASSISTANCE) {
+            val reps = results.sumOf { result ->
+                val weighted = result as? SetResult.WeightAndReps ?: return@sumOf 0
+                if (!weighted.isValid()) return@sumOf 0
+                calculateSetVolume(weighted, effectiveMethod, isPerSideSet).repetitions
+            }
+            "${formatHistoryGroupedNumber(reps.toDouble())} повт."
+        } else {
+            val tonnage = results.sumOf { result ->
+                val weighted = result as? SetResult.WeightAndReps ?: return@sumOf 0.0
+                if (!weighted.isValid()) return@sumOf 0.0
+                calculateExternalTonnageKg(weighted, effectiveMethod, isPerSideSet)
+            }
+            "${formatHistoryGroupedNumber(tonnage)} кг"
         }
-        "${formatHistoryGroupedNumber(tonnage)} кг"
     }
     ExerciseType.REPS -> {
-        val reps = results.sumOf { result -> (result as? SetResult.Reps)?.repetitions ?: 0 }
+        val reps = results.sumOf { result ->
+            val repSet = result as? SetResult.Reps ?: return@sumOf 0
+            if (!repSet.isValid()) return@sumOf 0
+            calculateSetVolume(repSet, isPerSideSet = isPerSideSet).repetitions
+        }
         "${formatHistoryGroupedNumber(reps.toDouble())} повт."
     }
     ExerciseType.DISTANCE -> {
@@ -155,24 +181,17 @@ internal fun formatHistoryExerciseTotal(type: ExerciseType, results: List<SetRes
         formatHistoryDistance(meters)
     }
     ExerciseType.DURATION -> {
-        val seconds = results.sumOf { result -> (result as? SetResult.Duration)?.seconds ?: 0 }
+        val seconds = results.sumOf { result ->
+            val durSet = result as? SetResult.Duration ?: return@sumOf 0
+            if (!durSet.isValid()) return@sumOf 0
+            calculateSetVolume(durSet, isPerSideSet = isPerSideSet).durationSeconds
+        }
         formatMinSec(seconds)
     }
 }
 
-internal fun calculateHistoryWorkoutTonnage(exercises: List<WorkoutExercise>): Double? {
-    var hasWeightedSet = false
-    var total = 0.0
-    for (exercise in exercises) {
-        if (exercise.type != ExerciseType.WEIGHT_AND_REPS || exercise.sets.isEmpty()) continue
-        for (set in exercise.sets) {
-            val weighted = set.result as? SetResult.WeightAndReps ?: continue
-            hasWeightedSet = true
-            total += weighted.weightKg * weighted.repetitions
-        }
-    }
-    return if (hasWeightedSet) total else null
-}
+internal fun calculateHistoryWorkoutTonnage(exercises: List<WorkoutExercise>): Double? =
+    calculateWorkoutExternalTonnageKg(exercises)
 
 private fun formatHistoryDistance(meters: Double): String =
     if (meters >= 1000.0) {

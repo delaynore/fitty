@@ -243,6 +243,7 @@ class InProgressWorkoutRoomTest {
                 type = ExerciseType.WEIGHT_AND_REPS,
                 recommendedSets = 4,
                 goal = rangeGoal,
+                snapshot = original.snapshot,
             ),
             twiceReplaced.originalExercise,
         )
