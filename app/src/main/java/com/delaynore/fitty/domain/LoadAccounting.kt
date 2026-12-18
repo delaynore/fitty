@@ -11,6 +11,11 @@ internal enum class WeightRecordingMethod(val label: String) {
     ASSISTANCE("Вес помощи"),
 }
 
+internal enum class MachineStartingResistanceMode {
+    FULL_WEIGHT,
+    PLATES_ONLY,
+}
+
 internal fun recommendedWeightRecordingMethod(
     exerciseType: ExerciseType,
     primary: PrimaryEquipment,

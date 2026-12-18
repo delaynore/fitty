@@ -1,15 +1,32 @@
 package com.delaynore.fitty.data.workouts
 
 import androidx.room.withTransaction
+import com.delaynore.fitty.data.exercises.BuiltInExercises
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.exercises.decodeAdditionalEquipmentSet
+import com.delaynore.fitty.data.exercises.decodeMovementSelection
+import com.delaynore.fitty.data.exercises.decodeMovementSet
+import com.delaynore.fitty.data.exercises.decodeMuscleMarkup
+import com.delaynore.fitty.data.exercises.decodePrimaryEquipment
+import com.delaynore.fitty.data.exercises.encode
+import com.delaynore.fitty.data.exercises.encodeEnumSet
+import com.delaynore.fitty.data.exercises.encodeEquipmentSet
+import com.delaynore.fitty.data.exercises.encodeMovementSet
 import com.delaynore.fitty.data.exercises.restoreGoal
+import com.delaynore.fitty.data.exercises.toDomain
+import com.delaynore.fitty.data.exercises.toDomainCustomExercise
+import com.delaynore.fitty.data.local.BuiltInExerciseOverrideEntity
+import com.delaynore.fitty.data.local.BuiltInVariantOverrideEntity
+import com.delaynore.fitty.data.local.CustomExerciseVariantEntity
 import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.local.LoggedSetEntity
 import com.delaynore.fitty.data.local.RemovedSetPositionEntity
 import com.delaynore.fitty.data.local.StoredWorkout
 import com.delaynore.fitty.data.local.StoredWorkoutExercise
+import com.delaynore.fitty.data.local.StoredWorkoutExerciseSnapshot
+import com.delaynore.fitty.data.local.VariantCalculatorBaseEntity
 import com.delaynore.fitty.data.local.WorkoutExerciseEntity
 import com.delaynore.fitty.data.local.WorkoutSessionEntity
 import com.delaynore.fitty.data.local.goal
@@ -19,11 +36,17 @@ import com.delaynore.fitty.data.local.orderedExercises
 import com.delaynore.fitty.data.local.runStorageOperation
 import com.delaynore.fitty.data.local.saveDomainPass
 import com.delaynore.fitty.data.local.toDomain
+import com.delaynore.fitty.domain.EffectiveExerciseVariant
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
+import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.VariantReferenceHint
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
 import com.delaynore.fitty.domain.resolveEffectiveLightTarget
 import com.delaynore.fitty.domain.resolveExercisesWithNormalHistory
@@ -45,7 +68,9 @@ internal class RoomWorkoutsRepository(
 ) : WorkoutsRepository {
     private val workouts = database.workouts()
     private val programs = database.programs()
+    private val customExercises = database.customExercises()
     private val trainingWeeks = database.trainingWeeks()
+    private val builtInById = BuiltInExercises.exercises.associateBy(Exercise.BuiltIn::id)
     private val completedHistoryEdits = Mutex()
     private var pendingSetDeletion: StoredCompletedSetDeletion? = null
 
@@ -182,6 +207,12 @@ internal class RoomWorkoutsRepository(
                 } else {
                     exercise.recommendedSets to exercise.goal
                 }
+                val snapshot = resolveSnapshot(
+                    catalogExerciseId = exercise.catalogExerciseId,
+                    catalogVariantId = exercise.catalogVariantId,
+                    fallbackName = exercise.name,
+                    fallbackType = exercise.type,
+                )
                 WorkoutExerciseEntity(
                     sessionId = sessionId,
                     position = position,
@@ -191,6 +222,7 @@ internal class RoomWorkoutsRepository(
                     catalogVariantId = exercise.catalogVariantId,
                     type = exercise.type,
                     progressionEnabled = exercise.progressionEnabled,
+                    snapshot = snapshot,
                 ).withGoal(goal)
             })
             sessionId
@@ -228,16 +260,20 @@ internal class RoomWorkoutsRepository(
                 originalRecommendedRepetitionsMax = exercise.recommendedRepetitionsMax,
                 originalRecommendedDurationSeconds = exercise.recommendedDurationSeconds,
                 originalRecommendedDistanceMeters = exercise.recommendedDistanceMeters,
+                originalSnapshot = exercise.snapshot,
             )
         } else {
             exercise
         }
         val goal = transferWorkoutGoal(exercise.goal, exercise.type, replacement.type)
+        val replacementVariantId = replacement.variantId ?: "${replacement.id}:base"
+        val replacementSnapshot = resolveSnapshotForReplacement(replacement, replacementVariantId)
         val updated = withOriginal.copy(
             name = replacement.name,
             catalogExerciseId = replacement.id,
-            catalogVariantId = replacement.variantId ?: "${replacement.id}:base",
+            catalogVariantId = replacementVariantId,
             type = replacement.type,
+            snapshot = replacementSnapshot,
         ).withGoal(goal)
         if (workouts.updateExercise(updated) != 1) return@withTransaction false
         workouts.clearRemovedSetPositions(exerciseId)
@@ -261,6 +297,7 @@ internal class RoomWorkoutsRepository(
                 recommendedRepetitionsMax = exercise.originalRecommendedRepetitionsMax,
                 recommendedDurationSeconds = exercise.originalRecommendedDurationSeconds,
                 recommendedDistanceMeters = exercise.originalRecommendedDistanceMeters,
+                snapshot = exercise.originalSnapshot,
                 originalCatalogExerciseId = null,
                 originalCatalogVariantId = null,
                 originalName = null,
@@ -270,6 +307,7 @@ internal class RoomWorkoutsRepository(
                 originalRecommendedRepetitionsMax = null,
                 originalRecommendedDurationSeconds = null,
                 originalRecommendedDistanceMeters = null,
+                originalSnapshot = null,
             )
             if (workouts.updateExercise(restored) != 1) return@withTransaction false
             workouts.clearRemovedSetPositions(exerciseId)
@@ -438,6 +476,16 @@ internal class RoomWorkoutsRepository(
     override suspend fun deleteCompletedWorkout(sessionId: Long): Boolean =
         changeCompletedHistory { workouts.deleteCompletedWorkout(sessionId) == 1 }
 
+    override suspend fun variantCalculatorBaseKg(catalogVariantId: String): Double? = runStorageOperation {
+        workouts.variantCalculatorBaseKg(catalogVariantId)
+    }
+
+    override suspend fun saveVariantCalculatorBaseKg(catalogVariantId: String, baseKg: Double) {
+        runStorageOperation {
+            workouts.upsertVariantCalculatorBase(VariantCalculatorBaseEntity(catalogVariantId, baseKg))
+        }
+    }
+
     private suspend fun <T> changeCompletedHistory(change: suspend () -> T): T = completedHistoryEdits.withLock {
         pendingSetDeletion = null
         runStorageOperation { change() }
@@ -455,7 +503,15 @@ internal class RoomWorkoutsRepository(
     private fun LoggedSet.isValid() = position > 0 && result.isValid()
 
     private fun LoggedSet.toEntity(exerciseId: Long): LoggedSetEntity = when (val value = result) {
-        is SetResult.WeightAndReps -> LoggedSetEntity(exerciseId, position, value.weightKg, value.repetitions, id)
+        is SetResult.WeightAndReps -> LoggedSetEntity(
+            exerciseId = exerciseId,
+            position = position,
+            weightKg = value.weightKg,
+            repetitions = value.repetitions,
+            id = id,
+            calculatorBaseKg = calculatorBaseKg,
+            calculatorPerSideKg = calculatorPerSideKg,
+        )
         is SetResult.Reps -> LoggedSetEntity(exerciseId, position, repetitions = value.repetitions, id = id)
         is SetResult.Duration -> LoggedSetEntity(exerciseId, position, id = id, durationSeconds = value.seconds)
         is SetResult.Distance -> LoggedSetEntity(exerciseId, position, id = id, distanceMeters = value.meters)
@@ -468,7 +524,13 @@ internal class RoomWorkoutsRepository(
             ExerciseType.DURATION -> SetResult.Duration(checkNotNull(durationSeconds))
             ExerciseType.DISTANCE -> SetResult.Distance(checkNotNull(distanceMeters))
         }
-        return LoggedSet(position, result, id)
+        return LoggedSet(
+            position = position,
+            result = result,
+            id = id,
+            calculatorBaseKg = calculatorBaseKg,
+            calculatorPerSideKg = calculatorPerSideKg,
+        )
     }
 
     private val WorkoutExerciseEntity.goal: ExerciseGoal?
@@ -495,6 +557,7 @@ internal class RoomWorkoutsRepository(
                     meters = originalRecommendedDistanceMeters,
                     repetitionsMax = originalRecommendedRepetitionsMax,
                 ),
+                snapshot = originalSnapshot?.toDomain(savedType),
             )
         }
 
@@ -522,9 +585,125 @@ internal class RoomWorkoutsRepository(
                 hasEverLoggedSet = exercise.exercise.hasEverLoggedSet,
                 originalExercise = exercise.exercise.originalExercise,
                 progressionEnabled = exercise.exercise.progressionEnabled,
+                snapshot = exercise.exercise.snapshot?.toDomain(exercise.exercise.type),
             )
         },
     )
+
+    private suspend fun resolveSnapshot(
+        catalogExerciseId: String?,
+        catalogVariantId: String?,
+        fallbackName: String,
+        fallbackType: ExerciseType,
+    ): StoredWorkoutExerciseSnapshot {
+        val resolved = catalogExerciseId?.let { exerciseId ->
+            loadCatalogExercise(exerciseId)?.let { catalogExercise ->
+                catalogVariantId?.let(catalogExercise::resolveVariant) ?: catalogExercise.resolveBaseVariant()
+            }
+        }
+        return resolved?.toStoredSnapshot() ?: StoredWorkoutExerciseSnapshot(
+            exerciseName = fallbackName,
+            primaryEquipment = PrimaryEquipment.Unspecified.encode(),
+            weightRecordingMethod = if (fallbackType == ExerciseType.WEIGHT_AND_REPS) {
+                WeightRecordingMethod.TOTAL_WEIGHT
+            } else {
+                null
+            },
+            machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+        )
+    }
+
+    private suspend fun resolveSnapshotForReplacement(
+        replacement: CatalogExercise,
+        replacementVariantId: String,
+    ): StoredWorkoutExerciseSnapshot {
+        val resolved = loadCatalogExercise(replacement.id)?.let { catalogExercise ->
+            catalogExercise.resolveVariant(replacementVariantId) ?: catalogExercise.resolveBaseVariant()
+        } ?: replacement.toDomainCustomExercise().resolveBaseVariant()
+        return resolved.toStoredSnapshot()
+    }
+
+    private suspend fun loadCatalogExercise(exerciseId: String): Exercise? {
+        val template = builtInById[exerciseId]
+        if (template != null) {
+            return assembleBuiltInExercise(
+                template = template,
+                exerciseOverride = customExercises.findBuiltInExerciseOverride(exerciseId),
+                variantOverrides = customExercises.builtInVariantOverridesForExercise(exerciseId),
+                customVariants = customExercises.variantsForExercise(exerciseId),
+            )
+        }
+        return customExercises.findCustomExercise(exerciseId)?.toDomain()
+    }
+
+    private fun assembleBuiltInExercise(
+        template: Exercise.BuiltIn,
+        exerciseOverride: BuiltInExerciseOverrideEntity?,
+        variantOverrides: List<BuiltInVariantOverrideEntity>,
+        customVariants: List<CustomExerciseVariantEntity>,
+    ): Exercise.BuiltIn {
+        val variantOverridesById = variantOverrides.associateBy { it.variantId }
+        val builtInNamed = template.namedVariants.map { variant ->
+            when (variant) {
+                is ExerciseVariant.Named.BuiltIn -> {
+                    val overrideEntity = variantOverridesById[variant.id]
+                    if (overrideEntity != null) {
+                        variant.copy(
+                            personalOverrides = overrideEntity.toDomain(),
+                            isArchived = overrideEntity.isArchived,
+                        )
+                    } else {
+                        variant
+                    }
+                }
+                is ExerciseVariant.Named.Custom -> variant
+            }
+        }
+        return template.copy(
+            personalOverrides = exerciseOverride?.toDomain() ?: template.personalOverrides,
+            namedVariants = builtInNamed + customVariants.map(CustomExerciseVariantEntity::toDomain),
+            isArchived = exerciseOverride?.isArchived == true,
+        )
+    }
+
+    private fun EffectiveExerciseVariant.toStoredSnapshot(): StoredWorkoutExerciseSnapshot =
+        StoredWorkoutExerciseSnapshot(
+            exerciseName = exerciseName,
+            variantName = variantName,
+            primaryEquipment = primaryEquipment.encode(),
+            additionalEquipment = additionalEquipment.encodeEquipmentSet(),
+            weightRecordingMethod = weightRecordingMethod,
+            primaryMovement = movementClassification.primary?.encode(),
+            additionalMovements = movementClassification.additional.encodeMovementSet(),
+            primaryMuscles = muscles.primary.encodeEnumSet(),
+            assistingMuscles = muscles.assisting.encodeEnumSet(),
+            chestAccents = muscles.chestAccents.encodeEnumSet(),
+            difficulty = difficulty,
+            technique = technique,
+            isPerSideSet = isPerSideSet,
+            machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+        )
+
+    private fun StoredWorkoutExerciseSnapshot.toDomain(type: ExerciseType): WorkoutExerciseSnapshot =
+        WorkoutExerciseSnapshot(
+            exerciseName = exerciseName,
+            variantName = variantName,
+            type = type,
+            primaryEquipment = primaryEquipment.decodePrimaryEquipment(),
+            additionalEquipment = additionalEquipment.decodeAdditionalEquipmentSet(),
+            weightRecordingMethod = weightRecordingMethod,
+            primaryMovement = primaryMovement?.decodeMovementSelection(),
+            additionalMovements = additionalMovements.decodeMovementSet(),
+            muscles = decodeMuscleMarkup(
+                primary = primaryMuscles,
+                assisting = assistingMuscles,
+                chestAccents = chestAccents,
+            ),
+            difficulty = difficulty,
+            technique = technique,
+            isPerSideSet = isPerSideSet,
+            machineStartingResistanceMode = machineStartingResistanceMode,
+        )
 
     private fun WorkoutSessionEntity.toSummary(tonnageKg: Double? = null) = WorkoutSummary(
         id = id,

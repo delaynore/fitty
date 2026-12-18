@@ -340,13 +340,13 @@ internal fun Equipment.toEquipmentKind(): EquipmentKind? = when (this) {
     Equipment.WEIGHT_BELT -> EquipmentKind.WEIGHT_BELT
 }
 
-private fun PrimaryEquipment.encode(): String = when (this) {
+internal fun PrimaryEquipment.encode(): String = when (this) {
     PrimaryEquipment.EquipmentFree -> "EQUIPMENT_FREE"
     PrimaryEquipment.Unspecified -> "UNSPECIFIED"
     is PrimaryEquipment.Specific -> "SPECIFIC:${equipment.name}"
 }
 
-private fun String.decodePrimaryEquipment(): PrimaryEquipment = when {
+internal fun String.decodePrimaryEquipment(): PrimaryEquipment = when {
     this == "EQUIPMENT_FREE" -> PrimaryEquipment.EquipmentFree
     this == "UNSPECIFIED" -> PrimaryEquipment.Unspecified
     startsWith("SPECIFIC:") -> PrimaryEquipment.Specific(
@@ -355,27 +355,27 @@ private fun String.decodePrimaryEquipment(): PrimaryEquipment = when {
     else -> error("Unknown primaryEquipment encoding: $this")
 }
 
-private fun MovementSelection.encode(): String = when (this) {
+internal fun MovementSelection.encode(): String = when (this) {
     is MovementSelection.FamilyOnly -> "FAMILY:${family.name}"
     is MovementSelection.Specific -> "MOVEMENT:${movement.name}"
 }
 
-private fun String.decodeMovementSelection(): MovementSelection = when {
+internal fun String.decodeMovementSelection(): MovementSelection = when {
     startsWith("FAMILY:") -> MovementSelection.FamilyOnly(MovementFamily.valueOf(removePrefix("FAMILY:")))
     startsWith("MOVEMENT:") -> MovementSelection.Specific(Movement.valueOf(removePrefix("MOVEMENT:")))
     else -> error("Unknown movementSelection encoding: $this")
 }
 
-private fun Set<MovementSelection>.encodeMovementSet(): String =
+internal fun Set<MovementSelection>.encodeMovementSet(): String =
     joinToString(",") { it.encode() }
 
-private fun String.decodeMovementSet(): Set<MovementSelection> =
+internal fun String.decodeMovementSet(): Set<MovementSelection> =
     if (isEmpty()) emptySet() else split(',').mapTo(LinkedHashSet()) { it.decodeMovementSelection() }
 
-private fun Set<AdditionalEquipment>.encodeEquipmentSet(): String =
+internal fun Set<AdditionalEquipment>.encodeEquipmentSet(): String =
     joinToString(",") { "${it.equipment.name}:${it.requirement.name}" }
 
-private fun String.decodeAdditionalEquipmentSet(): Set<AdditionalEquipment> =
+internal fun String.decodeAdditionalEquipmentSet(): Set<AdditionalEquipment> =
     if (isEmpty()) {
         emptySet()
     } else {
@@ -389,13 +389,13 @@ private fun String.decodeAdditionalEquipmentSet(): Set<AdditionalEquipment> =
         }
     }
 
-private fun <E : Enum<E>> Set<E>.encodeEnumSet(): String =
+internal fun <E : Enum<E>> Set<E>.encodeEnumSet(): String =
     joinToString(",") { it.name }
 
-private inline fun <reified E : Enum<E>> String.decodeEnumSet(): Set<E> =
+internal inline fun <reified E : Enum<E>> String.decodeEnumSet(): Set<E> =
     if (isEmpty()) emptySet() else split(',').mapTo(LinkedHashSet()) { enumValueOf<E>(it) }
 
-private fun decodeMuscleMarkup(
+internal fun decodeMuscleMarkup(
     primary: String,
     assisting: String,
     chestAccents: String,

@@ -15,8 +15,11 @@ import androidx.room.Relation
 import androidx.room.Transaction
 import androidx.room.Update
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.exercises.TechniqueDifficulty
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "workout_sessions")
@@ -31,6 +34,23 @@ internal data class WorkoutSessionEntity(
     @ColumnInfo(defaultValue = "'REGULAR'") val weekVariant: WeekVariant = WeekVariant.REGULAR,
     @ColumnInfo(defaultValue = "0") val isLightened: Boolean = false,
     val activeLighteningMode: SessionLighteningMode? = null,
+)
+
+internal data class StoredWorkoutExerciseSnapshot(
+    val exerciseName: String,
+    val variantName: String? = null,
+    val primaryEquipment: String,
+    val additionalEquipment: String = "",
+    val weightRecordingMethod: WeightRecordingMethod? = null,
+    val primaryMovement: String? = null,
+    val additionalMovements: String = "",
+    val primaryMuscles: String = "",
+    val assistingMuscles: String = "",
+    val chestAccents: String = "",
+    val difficulty: TechniqueDifficulty? = null,
+    val technique: String? = null,
+    val isPerSideSet: Boolean = false,
+    val machineStartingResistanceMode: MachineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
 )
 
 @Entity(
@@ -67,6 +87,8 @@ internal data class WorkoutExerciseEntity(
     val originalRecommendedDurationSeconds: Int? = null,
     val originalRecommendedDistanceMeters: Double? = null,
     @ColumnInfo(defaultValue = "1") val progressionEnabled: Boolean = true,
+    @Embedded(prefix = "snapshot_") val snapshot: StoredWorkoutExerciseSnapshot? = null,
+    @Embedded(prefix = "originalSnapshot_") val originalSnapshot: StoredWorkoutExerciseSnapshot? = null,
 )
 
 @Entity(
@@ -87,6 +109,14 @@ internal data class LoggedSetEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val durationSeconds: Int? = null,
     val distanceMeters: Double? = null,
+    val calculatorBaseKg: Double? = null,
+    val calculatorPerSideKg: Double? = null,
+)
+
+@Entity(tableName = "variant_calculator_bases")
+internal data class VariantCalculatorBaseEntity(
+    @PrimaryKey val catalogVariantId: String,
+    val baseKg: Double,
 )
 
 @Entity(
@@ -427,4 +457,10 @@ internal interface WorkoutDao {
         targetExerciseId: String,
         targetVariantId: String,
     )
+
+    @Query("SELECT baseKg FROM variant_calculator_bases WHERE catalogVariantId = :catalogVariantId")
+    suspend fun variantCalculatorBaseKg(catalogVariantId: String): Double?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertVariantCalculatorBase(entry: VariantCalculatorBaseEntity)
 }
