@@ -704,4 +704,79 @@ class WorkoutSummaryModelTest {
         assertEquals("Всего: 24 повт.", cards.getValue("Выпады").totalLine)
         assertEquals("Всего: 1:00", cards.getValue("Боковая планка").totalLine)
     }
+
+    @Test
+    fun assistanceProgressEvaluatesLessAssistanceAtSameOrHigherRepsAsProgress() {
+        val assistanceSnapshot = WorkoutExerciseSnapshot(
+            exerciseName = "Подтягивания в гравитроне",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+        )
+        val prev = WorkoutSession(
+            summary = WorkoutSummary(1L, "Силовая", "Спина", finishedAtMillis = 10_000L, weekVariant = WeekVariant.REGULAR),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 1L,
+                    name = "Подтягивания в гравитроне",
+                    catalogExerciseId = "pull-up",
+                    catalogVariantId = "pull-up:gravitron",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(35.0, 10)),
+                        LoggedSet(2, SetResult.WeightAndReps(35.0, 10)),
+                    ),
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+        val currLessAssistanceSameReps = WorkoutSession(
+            summary = WorkoutSummary(2L, "Силовая", "Спина", finishedAtMillis = 20_000L, weekVariant = WeekVariant.REGULAR),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 2L,
+                    name = "Подтягивания в гравитроне",
+                    catalogExerciseId = "pull-up",
+                    catalogVariantId = "pull-up:gravitron",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(30.0, 10)),
+                        LoggedSet(2, SetResult.WeightAndReps(30.0, 10)),
+                    ),
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+
+        val progressDisplay = buildWorkoutSummaryDisplay(currLessAssistanceSameReps, previousComparable = prev)
+        assertEquals(listOf("Есть прогресс"), progressDisplay.sections.map { it.title })
+        val progressCard = progressDisplay.sections.single().exercises.single()
+        assertTrue(progressCard.isProgress)
+        assertEquals(SummaryPill("−5 кг", SummaryPillKind.UP), progressCard.badge)
+        assertEquals(SummarySetTone.GREW, progressCard.weightLabel?.tone)
+        assertEquals(listOf(SummarySetTone.GREW, SummarySetTone.GREW), progressCard.setCapsules.map { it.tone })
+
+        val currMoreAssistance = WorkoutSession(
+            summary = WorkoutSummary(3L, "Силовая", "Спина", finishedAtMillis = 30_000L, weekVariant = WeekVariant.REGULAR),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 3L,
+                    name = "Подтягивания в гравитроне",
+                    catalogExerciseId = "pull-up",
+                    catalogVariantId = "pull-up:gravitron",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(40.0, 10)),
+                        LoggedSet(2, SetResult.WeightAndReps(40.0, 10)),
+                    ),
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+        val regressDisplay = buildWorkoutSummaryDisplay(currMoreAssistance, previousComparable = prev)
+        assertEquals(listOf("Выполнено сегодня"), regressDisplay.sections.map { it.title })
+        val regressCard = regressDisplay.sections.single().exercises.single()
+        assertFalse(regressCard.isProgress)
+        assertEquals(SummaryPill("+5 кг", SummaryPillKind.DOWN), regressCard.badge)
+        assertEquals(listOf(SummarySetTone.DIPPED, SummarySetTone.DIPPED), regressCard.setCapsules.map { it.tone })
+    }
 }

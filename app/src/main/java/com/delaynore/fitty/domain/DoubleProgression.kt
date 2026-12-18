@@ -79,10 +79,10 @@ internal fun resolveProgressionPrompts(
                 return@forEach
             }
             val normalizedName = exercise.normalizedNameForMatch()
-            val lastMatch = lastSession.exercises.firstOrNull { candidate ->
+            val lastMatch = lastSession.exercises.lastOrNull { candidate ->
                 candidate.matchesExerciseHistoryFor(exercise, normalizedName)
             } ?: return@forEach
-            val prevMatch = prevSession?.exercises?.firstOrNull { candidate ->
+            val prevMatch = prevSession?.exercises?.lastOrNull { candidate ->
                 candidate.matchesExerciseHistoryFor(exercise, normalizedName)
             }
 
@@ -125,14 +125,20 @@ private fun evaluateTargetedIncrease(
             if (!results.all { it.repetitions >= upperBound }) return null
             val weightText = "${formatDecimal(weights.single())} кг"
             val setsText = formatRussianSetCount(results.size)
-            val reason = if (repGoal.maxRepetitions != null) {
-                "В прошлый раз все $setsText на $weightText закрыты по верху $upperBound повт."
-            } else {
-                "В прошлый раз все $setsText на $weightText закрыты на $upperBound повт."
+            val isAssistance = exercise.snapshot?.weightRecordingMethod == WeightRecordingMethod.ASSISTANCE
+            val reason = when {
+                isAssistance && repGoal.maxRepetitions != null ->
+                    "В прошлый раз все $setsText с помощью $weightText закрыты по верху $upperBound повт."
+                isAssistance ->
+                    "В прошлый раз все $setsText с помощью $weightText закрыты на $upperBound повт."
+                repGoal.maxRepetitions != null ->
+                    "В прошлый раз все $setsText на $weightText закрыты по верху $upperBound повт."
+                else ->
+                    "В прошлый раз все $setsText на $weightText закрыты на $upperBound повт."
             }
             ProgressionPrompt(
                 direction = ProgressionDirection.INCREASE,
-                title = "Можно попробовать вес потяжелее",
+                title = if (isAssistance) "Можно уменьшить помощь" else "Можно попробовать вес потяжелее",
                 reason = reason,
             )
         }
@@ -193,10 +199,16 @@ private fun evaluateUnsetGoalIncrease(
     val prevTotalReps = prevResults.sumOf(SetResult.WeightAndReps::repetitions)
     if (lastTotalReps <= prevTotalReps) return null
 
+    val isAssistance = exercise.snapshot?.weightRecordingMethod == WeightRecordingMethod.ASSISTANCE
+    val weightText = "${formatDecimal(lastWeights.single())} кг"
     return ProgressionPrompt(
         direction = ProgressionDirection.INCREASE,
-        title = "Можно попробовать вес потяжелее",
-        reason = "Сумма повторений на ${formatDecimal(lastWeights.single())} кг выросла с $prevTotalReps до $lastTotalReps.",
+        title = if (isAssistance) "Можно уменьшить помощь" else "Можно попробовать вес потяжелее",
+        reason = if (isAssistance) {
+            "Сумма повторений с помощью $weightText выросла с $prevTotalReps до $lastTotalReps."
+        } else {
+            "Сумма повторений на $weightText выросла с $prevTotalReps до $lastTotalReps."
+        },
     )
 }
 
@@ -219,10 +231,11 @@ private fun evaluateRangeDecrease(
     if (!lastReps.all { it < lowerBound } || !prevReps.all { it < lowerBound }) return null
     if (lastReps.sum() > prevReps.sum()) return null
 
-    val title = if (exercise.type == ExerciseType.WEIGHT_AND_REPS) {
-        "Возможно, вес сейчас тяжеловат"
-    } else {
-        "Возможно, нагрузка сейчас высоковата"
+    val isAssistance = exercise.snapshot?.weightRecordingMethod == WeightRecordingMethod.ASSISTANCE
+    val title = when {
+        isAssistance -> "Возможно, стоит увеличить помощь"
+        exercise.type == ExerciseType.WEIGHT_AND_REPS -> "Возможно, вес сейчас тяжеловат"
+        else -> "Возможно, нагрузка сейчас высоковата"
     }
     return ProgressionPrompt(
         direction = ProgressionDirection.DECREASE,
