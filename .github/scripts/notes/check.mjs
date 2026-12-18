@@ -30,8 +30,9 @@ export function check(changes, pr, read) {
     if (status === 'A') added = true
   }
   if (added) return
-  if (!pr.labels.some(label => label.name === 'no-changelog') ||
-      !/^No changelog:[ \t]*\S/im.test(pr.body ?? ''))
+  const hasNoChangelog = pr.labels.some(label => label.name === 'no-changelog')
+  const hasReason = pr.user?.login === 'dependabot[bot]' || /^No changelog:[ \t]*\S/im.test(pr.body ?? '')
+  if (!hasNoChangelog || !hasReason)
     throw Error('Add a changelog/*.yaml file or use the no-changelog label and a No changelog: reason in the PR body')
 }
 
