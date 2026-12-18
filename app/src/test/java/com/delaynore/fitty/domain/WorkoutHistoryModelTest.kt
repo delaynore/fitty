@@ -4,6 +4,7 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import java.time.Month
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -237,5 +238,61 @@ class WorkoutHistoryModelTest {
         assertEquals("19:42", overEightHours?.timeAndDuration)
 
         assertNull(formatHistoryDetailsStamp(finishedAt - 60_000L, null, utc))
+    }
+
+    @Test
+    fun formatsPerSideAndAssistanceExerciseTotalsAndWorkoutTonnage() {
+        val assistanceOnly = WorkoutExercise(
+            id = 1L,
+            name = "Гравитрон",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            sets = listOf(LoggedSet(1, SetResult.WeightAndReps(30.0, 10))),
+            snapshot = WorkoutExerciseSnapshot(
+                exerciseName = "Гравитрон",
+                weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+            ),
+        )
+        assertEquals("10 повт.", formatHistoryExerciseTotal(assistanceOnly))
+        assertNull(calculateHistoryWorkoutTonnage(listOf(assistanceOnly)))
+
+        val perSideDumbbellRow = WorkoutExercise(
+            id = 2L,
+            name = "Тяга гантели одной рукой",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            sets = listOf(LoggedSet(1, SetResult.WeightAndReps(20.0, 10))),
+            snapshot = WorkoutExerciseSnapshot(
+                exerciseName = "Тяга гантели одной рукой",
+                weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                isPerSideSet = true,
+            ),
+        )
+        assertEquals("400 кг", formatHistoryExerciseTotal(perSideDumbbellRow))
+
+        val perSidePlank = WorkoutExercise(
+            id = 3L,
+            name = "Боковая планка",
+            type = ExerciseType.DURATION,
+            sets = listOf(LoggedSet(1, SetResult.Duration(30))),
+            snapshot = WorkoutExerciseSnapshot(
+                exerciseName = "Боковая планка",
+                type = ExerciseType.DURATION,
+                isPerSideSet = true,
+            ),
+        )
+        assertEquals("1:00", formatHistoryExerciseTotal(perSidePlank))
+
+        val perSideLunges = WorkoutExercise(
+            id = 4L,
+            name = "Выпады",
+            type = ExerciseType.REPS,
+            sets = listOf(LoggedSet(1, SetResult.Reps(12))),
+            snapshot = WorkoutExerciseSnapshot(
+                exerciseName = "Выпады",
+                type = ExerciseType.REPS,
+                isPerSideSet = true,
+            ),
+        )
+        assertEquals("24 повт.", formatHistoryExerciseTotal(perSideLunges))
+        assertEquals(400.0, calculateHistoryWorkoutTonnage(listOf(assistanceOnly, perSideDumbbellRow))!!, 1e-6)
     }
 }

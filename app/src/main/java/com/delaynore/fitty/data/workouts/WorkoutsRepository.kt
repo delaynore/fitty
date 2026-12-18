@@ -87,6 +87,26 @@ internal data class WorkoutExercise(
 
 internal data class RemovedWorkoutSet(val set: LoggedSet?)
 
+internal data class CompletedExerciseSnapshotEdit(
+    val exerciseName: String,
+    val variantName: String? = null,
+    val primaryEquipment: PrimaryEquipment,
+    val additionalEquipment: Set<AdditionalEquipment> = emptySet(),
+    val weightRecordingMethod: WeightRecordingMethod?,
+    val technique: String? = null,
+    val machineStartingResistanceMode: MachineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+)
+
+internal data class CompletedPlatesOnlyEntry(
+    val sessionId: Long,
+    val exerciseId: Long,
+    val dayName: String,
+    val programName: String,
+    val finishedAtMillis: Long,
+    val exerciseName: String,
+    val setCount: Int,
+)
+
 internal interface CompletedSetDeletion
 
 internal data class WorkoutSession(val summary: WorkoutSummary, val exercises: List<WorkoutExercise>)
@@ -184,4 +204,23 @@ internal interface WorkoutsRepository {
         exerciseId: Long,
         mode: MachineStartingResistanceMode,
     ): Boolean = false
+    suspend fun updateCompletedExerciseSnapshot(
+        sessionId: Long,
+        exerciseId: Long,
+        edit: CompletedExerciseSnapshotEdit,
+    ): Boolean = false
+    suspend fun changeCompletedExerciseVariant(
+        sessionId: Long,
+        exerciseId: Long,
+        replacement: CatalogExercise,
+        updatedSets: Map<Long, SetResult> = emptyMap(),
+    ): Boolean = false
+    suspend fun completedPlatesOnlyEntriesForVariant(
+        catalogExerciseId: String?,
+        catalogVariantId: String?,
+    ): List<CompletedPlatesOnlyEntry> = emptyList()
+    suspend fun convertPlatesOnlyExercisesToFullWeight(
+        exerciseIds: Set<Long>,
+        startingResistanceKg: Double,
+    ): Int = 0
 }

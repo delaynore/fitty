@@ -81,6 +81,7 @@ internal data class WorkoutSummaryDisplay(
     val durationLabel: String?,
     val hero: SummaryHero,
     val sections: List<SummarySection>,
+    val externalTonnageLabel: String? = null,
 )
 
 private data class ExerciseComparisonOutcome(
@@ -98,6 +99,8 @@ internal fun buildWorkoutSummaryDisplay(
     val summary = session.summary
     val performedExercises = session.exercises.filter { it.sets.isNotEmpty() }
     val totalSets = performedExercises.sumOf { it.sets.size }
+    val externalTonnageLabel = calculateWorkoutExternalTonnageKg(performedExercises)
+        ?.let { "${formatHistoryGroupedNumber(it)} кг" }
     val isLightened = summary.isLightened
     val effectivePrevious = if (isLightened) null else previousComparable
 
@@ -123,6 +126,7 @@ internal fun buildWorkoutSummaryDisplay(
                 note = "День засчитан в проход недели. Будущие подсказки веса остались прежними.",
             ),
             sections = sections,
+            externalTonnageLabel = externalTonnageLabel,
         )
     }
 
@@ -169,6 +173,7 @@ internal fun buildWorkoutSummaryDisplay(
         durationLabel = formatWorkoutDuration(summary.startedAtMillis, summary.finishedAtMillis),
         hero = hero,
         sections = sections,
+        externalTonnageLabel = externalTonnageLabel,
     )
 }
 
@@ -348,6 +353,8 @@ private fun compareWeightAndRepsExercise(
     if (currentSets.isEmpty() || prevSets.isEmpty()) {
         return ExerciseComparisonOutcome(card = buildUncomparedExerciseCard(current, firstTime = true))
     }
+    val isPerSideSet = current.snapshot?.isPerSideSet == true
+    val sideMultiplier = if (isPerSideSet) 2 else 1
     val isAssistance = current.snapshot?.weightRecordingMethod == WeightRecordingMethod.ASSISTANCE
     val weightDelta = if (isAssistance) {
         currentSets.minOf { it.weightKg } - prevSets.minOf { it.weightKg }
@@ -355,7 +362,7 @@ private fun compareWeightAndRepsExercise(
         currentSets.maxOf { it.weightKg } - prevSets.maxOf { it.weightKg }
     }
     val weightCmp = compareWithEpsilon(weightDelta)
-    val repsDelta = currentSets.sumOf { it.repetitions } - prevSets.sumOf { it.repetitions }
+    val repsDelta = (currentSets.sumOf { it.repetitions } - prevSets.sumOf { it.repetitions }) * sideMultiplier
 
     val isProgress = if (isAssistance) {
         (weightCmp < 0 && repsDelta >= 0) || (weightCmp == 0 && repsDelta > 0)
@@ -444,8 +451,9 @@ private fun <T> compareScalarExercise(
     if (currentSets.isEmpty() || prevSets.isEmpty()) {
         return ExerciseComparisonOutcome(card = buildUncomparedExerciseCard(current, firstTime = true))
     }
-    val currentTotal = currentSets.sumOf(valueOf)
-    val prevTotal = prevSets.sumOf(valueOf)
+    val sideMultiplier = if (current.snapshot?.isPerSideSet == true && current.type != ExerciseType.DISTANCE) 2.0 else 1.0
+    val currentTotal = currentSets.sumOf(valueOf) * sideMultiplier
+    val prevTotal = prevSets.sumOf(valueOf) * sideMultiplier
     val delta = currentTotal - prevTotal
     val totalCmp = compareWithEpsilon(delta, epsilon)
     val isProgress = totalCmp > 0
@@ -544,7 +552,8 @@ private fun buildUncomparedExerciseCard(
 
         ExerciseType.REPS -> {
             val repsSets = sortedSets.mapNotNull { it.result as? SetResult.Reps }
-            totalLine = "Всего: ${repsSets.sumOf { it.repetitions }} повт."
+            val sideMultiplier = if (exercise.snapshot?.isPerSideSet == true) 2 else 1
+            totalLine = "Всего: ${repsSets.sumOf { it.repetitions } * sideMultiplier} повт."
             repsSets.map { SummarySetCapsule(value = it.repetitions.toString(), tone = SummarySetTone.NEUTRAL) }
         }
 
@@ -556,7 +565,8 @@ private fun buildUncomparedExerciseCard(
 
         ExerciseType.DURATION -> {
             val durationSets = sortedSets.mapNotNull { it.result as? SetResult.Duration }
-            totalLine = "Всего: ${formatMinSec(durationSets.sumOf { it.seconds })}"
+            val sideMultiplier = if (exercise.snapshot?.isPerSideSet == true) 2 else 1
+            totalLine = "Всего: ${formatMinSec(durationSets.sumOf { it.seconds } * sideMultiplier)}"
             durationSets.map { SummarySetCapsule(value = formatMinSec(it.seconds), tone = SummarySetTone.NEUTRAL) }
         }
     }

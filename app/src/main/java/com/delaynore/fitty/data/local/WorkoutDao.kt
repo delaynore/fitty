@@ -201,6 +201,17 @@ internal interface WorkoutDao {
     )
     fun observeHistory(): Flow<List<StoredHistorySummary>>
 
+    @Transaction
+    @Query("SELECT * FROM workout_sessions WHERE finishedAtMillis IS NOT NULL ORDER BY finishedAtMillis DESC, id DESC")
+    fun observeCompletedWorkouts(): Flow<List<StoredWorkout>>
+
+    @Transaction
+    @Query(
+        "SELECT * FROM workout_sessions WHERE finishedAtMillis IS NOT NULL AND isLightened = 0 " +
+            "ORDER BY finishedAtMillis DESC, id DESC",
+    )
+    fun observeCompletedNormalWorkouts(): Flow<List<StoredWorkout>>
+
     @Query(
         """
         SELECT logged_sets.*
@@ -281,6 +292,17 @@ internal interface WorkoutDao {
     @Transaction
     @Query("SELECT * FROM workout_exercises WHERE id = :exerciseId AND sessionId = :sessionId")
     suspend fun workoutExerciseSnapshot(exerciseId: Long, sessionId: Long): StoredWorkoutExercise?
+
+    @Transaction
+    @Query(
+        """
+        SELECT workout_exercises.* FROM workout_exercises
+        JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
+        WHERE workout_exercises.id = :exerciseId
+          AND workout_sessions.finishedAtMillis IS NOT NULL
+        """,
+    )
+    suspend fun completedWorkoutExerciseSnapshot(exerciseId: Long): StoredWorkoutExercise?
 
     @Delete
     suspend fun deleteExercise(exercise: WorkoutExerciseEntity)

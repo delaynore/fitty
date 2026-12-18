@@ -3,6 +3,7 @@ package com.delaynore.fitty.data.workouts
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.local.FittyDatabase
@@ -10,11 +11,15 @@ import com.delaynore.fitty.data.programs.RoomProgramsRepository
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
+import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.NoopWorkoutTimerStore
+import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.ProgressionDirection
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState
 import kotlinx.coroutines.CoroutineScope
@@ -262,6 +267,266 @@ class HistoryReactivityRoomTest {
         assertEquals(500.0, requireNotNull(workouts.history.first().first { it.id == weightedId }.tonnageKg), 1e-6)
         assertTrue(workouts.restoreCompletedSet(undo))
         assertEquals(850.0, requireNotNull(workouts.history.first().first { it.id == weightedId }.tonnageKg), 1e-6)
+    }
+
+    @Test
+    fun editingCompletedExerciseSnapshotPreservesTargetsAndRecalculatesTonnageAndSuggestions() = runBlocking {
+        val day = saveTwoExerciseDay()
+
+        val completedId = requireNotNull(workouts.startWorkout(day.id))
+        val completedExercises = requireNotNull(workouts.observeWorkout(completedId).first()).exercises
+        repeat(3) { index ->
+            assertTrue(workouts.logSet(completedId, completedExercises[0], LoggedSet(index + 1, SetResult.WeightAndReps(50.0, 12))))
+        }
+        assertTrue(workouts.finishWorkout(completedId))
+        val finishedBench = requireNotNull(workouts.observeWorkout(completedId).first()).exercises.single()
+        assertEquals(1800.0, requireNotNull(workouts.history.first().first { it.id == completedId }.tonnageKg), 1e-6)
+
+        // Start active workout to verify reactive refresh on snapshot edit.
+        val activeId = requireNotNull(workouts.startWorkout(day.id))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val active = ActiveWorkoutState(
+                workouts = workouts,
+                bootCount = 1,
+                timerClock = { 1_000L },
+                setTimerSignals = NoTimerSignals,
+                scope = scope,
+                timerStore = NoopWorkoutTimerStore,
+                preferencesStore = InMemoryWorkoutPreferencesStore(WorkoutPreferences(loadPromptsEnabled = true)),
+            )
+            active.open(activeId)
+            val initialState = withTimeout(5_000) {
+                active.uiState.first { it.sessionLoaded && it.firstSetSuggestions.isNotEmpty() }
+            }
+            val activeBench = requireNotNull(initialState.session).exercises[0]
+            assertEquals(SetResult.WeightAndReps(50.0, 12), initialState.firstSetSuggestions[activeBench.id])
+            assertEquals(ProgressionDirection.INCREASE, initialState.progressionPrompts[activeBench.id]?.direction)
+
+            // Edit completed snapshot to WEIGHT_PER_IMPLEMENT -> tonnage doubles to 3600,
+            // and snapshot becomes incompatible with TOTAL_WEIGHT active bench -> suggestion & progression clear.
+            assertTrue(
+                workouts.updateCompletedExerciseSnapshot(
+                    sessionId = completedId,
+                    exerciseId = finishedBench.id,
+                    edit = CompletedExerciseSnapshotEdit(
+                        exerciseName = "Жим гантелей",
+                        primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.DUMBBELLS),
+                        weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+                        technique = "Лопатки сведены",
+                    ),
+                ),
+            )
+
+            val updatedBench = requireNotNull(workouts.observeWorkout(completedId).first()).exercises.single()
+            assertEquals("Жим гантелей", updatedBench.name)
+            assertEquals("Лопатки сведены", updatedBench.snapshot?.technique)
+            assertEquals(WeightRecordingMethod.WEIGHT_PER_IMPLEMENT, updatedBench.snapshot?.weightRecordingMethod)
+            // Planned targets preserved
+            assertEquals(3, updatedBench.recommendedSets)
+            assertEquals(ExerciseGoal.Repetitions(8, 12), updatedBench.goal)
+            // Tonnage recalculated immediately (50 * 2 * 12 * 3 = 3600)
+            assertEquals(3600.0, requireNotNull(workouts.history.first().first { it.id == completedId }.tonnageKg), 1e-6)
+
+            // ActiveWorkoutState reactively updated
+            val afterEdit = withTimeout(5_000) {
+                active.uiState.first { state ->
+                    activeBench.id !in state.firstSetSuggestions && activeBench.id !in state.progressionPrompts
+                }
+            }
+            assertNull(afterEdit.firstSetSuggestions[activeBench.id])
+            assertTrue(workouts.cancelWorkout(activeId))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun changingCompletedExerciseVariantRecalculatesForBothOldAndNewVariants() = runBlocking {
+        val day = saveTwoExerciseDay()
+
+        val completedId = requireNotNull(workouts.startWorkout(day.id))
+        val completedExercises = requireNotNull(workouts.observeWorkout(completedId).first()).exercises
+        repeat(3) { index ->
+            assertTrue(workouts.logSet(completedId, completedExercises[0], LoggedSet(index + 1, SetResult.WeightAndReps(60.0, 12))))
+        }
+        assertTrue(workouts.finishWorkout(completedId))
+        val finishedBench = requireNotNull(workouts.observeWorkout(completedId).first()).exercises.single()
+
+        // Change actual performed variant from barbell-bench to barbell-row (compatible type).
+        val rowReplacement = CatalogExercise(
+            id = "barbell-row",
+            name = "Тяга штанги",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        assertTrue(
+            workouts.changeCompletedExerciseVariant(
+                sessionId = completedId,
+                exerciseId = finishedBench.id,
+                replacement = rowReplacement,
+            ),
+        )
+
+        val changed = requireNotNull(workouts.observeWorkout(completedId).first()).exercises.single()
+        assertEquals("barbell-row", changed.catalogExerciseId)
+        assertEquals("barbell-row:base", changed.catalogVariantId)
+        assertEquals(3, changed.recommendedSets)
+        assertEquals(ExerciseGoal.Repetitions(8, 12), changed.goal)
+
+        // Start a new workout: bench (old variant) has NO suggestion/progression, row (new variant) HAS both!
+        val nextId = requireNotNull(workouts.startWorkout(day.id))
+        val nextExercises = requireNotNull(workouts.observeWorkout(nextId).first()).exercises
+        val nextBench = nextExercises[0]
+        val nextRow = nextExercises[1]
+
+        assertNull(workouts.firstSetSuggestions(nextId)[nextBench.id])
+        assertEquals(SetResult.WeightAndReps(60.0, 12), workouts.firstSetSuggestions(nextId)[nextRow.id])
+        assertNull(workouts.progressionPrompts(nextId)[nextBench.id])
+        assertEquals(ProgressionDirection.INCREASE, workouts.progressionPrompts(nextId)[nextRow.id]?.direction)
+        assertTrue(workouts.cancelWorkout(nextId))
+
+        // Incompatible variant change (WEIGHT_AND_REPS -> REPS) requires manual set updates.
+        val pushUpReplacement = CatalogExercise(
+            id = "push-up",
+            name = "Отжимания",
+            type = ExerciseType.REPS,
+        )
+        // Without updatedSets -> rejected
+        assertFalse(
+            workouts.changeCompletedExerciseVariant(
+                sessionId = completedId,
+                exerciseId = changed.id,
+                replacement = pushUpReplacement,
+            ),
+        )
+        // With manual updatedSets -> succeeds and preserves planned targets
+        val manualSets = changed.sets.associate { it.id to SetResult.Reps(15) }
+        assertTrue(
+            workouts.changeCompletedExerciseVariant(
+                sessionId = completedId,
+                exerciseId = changed.id,
+                replacement = pushUpReplacement,
+                updatedSets = manualSets,
+            ),
+        )
+        val afterIncompatible = requireNotNull(workouts.observeWorkout(completedId).first()).exercises.single()
+        assertEquals(ExerciseType.REPS, afterIncompatible.type)
+        assertEquals(listOf(SetResult.Reps(15), SetResult.Reps(15), SetResult.Reps(15)), afterIncompatible.sets.map { it.result })
+        assertEquals(3, afterIncompatible.recommendedSets)
+        assertEquals(ExerciseGoal.Repetitions(8, 12), afterIncompatible.goal)
+        assertNull(workouts.history.first().first { it.id == completedId }.tonnageKg)
+    }
+
+    @Test
+    fun convertingSelectedPlatesOnlyEntriesRecalculatesSelectedAndLeavesUnselectedUntouched() = runBlocking {
+        programs.saveProgram(
+            TrainingProgram(
+                id = 0,
+                name = "Ноги",
+                days = listOf(
+                    TrainingDay(
+                        id = 0,
+                        name = "Жим ногами",
+                        exercises = listOf(
+                            TrainingExercise(
+                                id = 0,
+                                name = "Жим ногами",
+                                recommendedSets = 2,
+                                goal = ExerciseGoal.Repetitions(8, 12),
+                                catalogExerciseId = "leg-press",
+                                type = ExerciseType.WEIGHT_AND_REPS,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val day = programs.allPrograms.first().single().toProgram().days.single()
+
+        // Complete 2 workouts in PLATES_ONLY mode.
+        val firstSessionId = requireNotNull(workouts.startWorkout(day.id))
+        val firstEx = requireNotNull(workouts.observeWorkout(firstSessionId).first()).exercises.single()
+        assertTrue(workouts.updateExerciseStartingResistanceMode(firstSessionId, firstEx.id, MachineStartingResistanceMode.PLATES_ONLY))
+        assertTrue(workouts.logSet(firstSessionId, firstEx, LoggedSet(1, SetResult.WeightAndReps(80.0, 10), calculatorBaseKg = 0.0, calculatorPerSideKg = 40.0)))
+        assertTrue(workouts.finishWorkout(firstSessionId))
+
+        val secondSessionId = requireNotNull(workouts.startWorkout(day.id))
+        val secondEx = requireNotNull(workouts.observeWorkout(secondSessionId).first()).exercises.single()
+        assertTrue(workouts.updateExerciseStartingResistanceMode(secondSessionId, secondEx.id, MachineStartingResistanceMode.PLATES_ONLY))
+        assertTrue(workouts.logSet(secondSessionId, secondEx, LoggedSet(1, SetResult.WeightAndReps(90.0, 10))))
+        assertTrue(workouts.finishWorkout(secondSessionId))
+
+        val entries = workouts.completedPlatesOnlyEntriesForVariant("leg-press", null)
+        assertEquals(2, entries.size)
+
+        // Convert only the first workout's exercise with startingResistanceKg = 25.0.
+        val converted = workouts.convertPlatesOnlyExercisesToFullWeight(
+            exerciseIds = setOf(firstEx.id),
+            startingResistanceKg = 25.0,
+        )
+        assertEquals(1, converted)
+
+        val updatedFirst = requireNotNull(workouts.observeWorkout(firstSessionId).first()).exercises.single()
+        assertEquals(MachineStartingResistanceMode.FULL_WEIGHT, updatedFirst.snapshot?.machineStartingResistanceMode)
+        assertEquals(SetResult.WeightAndReps(105.0, 10), updatedFirst.sets.single().result)
+        assertEquals(25.0, updatedFirst.sets.single().calculatorBaseKg)
+
+        // Second workout remains untouched in PLATES_ONLY mode.
+        val untouchedSecond = requireNotNull(workouts.observeWorkout(secondSessionId).first()).exercises.single()
+        assertEquals(MachineStartingResistanceMode.PLATES_ONLY, untouchedSecond.snapshot?.machineStartingResistanceMode)
+        assertEquals(SetResult.WeightAndReps(90.0, 10), untouchedSecond.sets.single().result)
+
+        // Remaining plates-only entries list only contains the second one.
+        assertEquals(listOf(secondEx.id), workouts.completedPlatesOnlyEntriesForVariant("leg-press", null).map { it.exerciseId })
+    }
+
+    @Test
+    fun deleteAndUndoSetWorksForAllFourExerciseTypesAndRecalculatesSuggestions() = runBlocking {
+        programs.saveProgram(
+            TrainingProgram(
+                id = 0,
+                name = "Все типы",
+                days = listOf(
+                    TrainingDay(
+                        id = 0,
+                        name = "Микс",
+                        exercises = listOf(
+                            TrainingExercise(0, "Жим", 2, ExerciseGoal.Repetitions(10), "ex-w", ExerciseType.WEIGHT_AND_REPS),
+                            TrainingExercise(0, "Отжимания", 2, ExerciseGoal.Repetitions(15), "ex-r", ExerciseType.REPS),
+                            TrainingExercise(0, "Планка", 2, ExerciseGoal.Duration(60), "ex-d", ExerciseType.DURATION),
+                            TrainingExercise(0, "Бег", 2, ExerciseGoal.Distance(500.0), "ex-dist", ExerciseType.DISTANCE),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val day = programs.allPrograms.first().single().toProgram().days.single()
+
+        val completedId = requireNotNull(workouts.startWorkout(day.id))
+        val exercises = requireNotNull(workouts.observeWorkout(completedId).first()).exercises
+        assertTrue(workouts.logSet(completedId, exercises[0], LoggedSet(1, SetResult.WeightAndReps(50.0, 10))))
+        assertTrue(workouts.logSet(completedId, exercises[1], LoggedSet(1, SetResult.Reps(15))))
+        assertTrue(workouts.logSet(completedId, exercises[2], LoggedSet(1, SetResult.Duration(60))))
+        assertTrue(workouts.logSet(completedId, exercises[3], LoggedSet(1, SetResult.Distance(500.0))))
+        assertTrue(workouts.finishWorkout(completedId))
+
+        val finished = requireNotNull(workouts.observeWorkout(completedId).first())
+        val nextId = requireNotNull(workouts.startWorkout(day.id))
+        val nextExercises = requireNotNull(workouts.observeWorkout(nextId).first()).exercises
+
+        // For each of the 4 ExerciseType values: delete its set -> suggestion disappears; undo -> suggestion returns.
+        finished.exercises.forEachIndexed { index, finishedEx ->
+            val setId = finishedEx.sets.single().id
+            val nextEx = nextExercises[index]
+            assertNotNull(workouts.firstSetSuggestions(nextId)[nextEx.id])
+
+            val deletion = requireNotNull(workouts.deleteCompletedSetWithUndo(completedId, setId))
+            assertNull(workouts.firstSetSuggestions(nextId)[nextEx.id])
+
+            assertTrue(workouts.restoreCompletedSet(deletion))
+            assertEquals(finishedEx.sets.single().result, workouts.firstSetSuggestions(nextId)[nextEx.id])
+        }
+        assertTrue(workouts.cancelWorkout(nextId))
     }
 
     private suspend fun saveTwoExerciseDay(): TrainingDay {
