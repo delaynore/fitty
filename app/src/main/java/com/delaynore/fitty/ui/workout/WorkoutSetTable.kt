@@ -308,7 +308,7 @@ internal fun WorkoutSetList(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (exercise.type == ExerciseType.WEIGHT_AND_REPS || isPerSideSet || isBandExercise) {
-            item(key = "load-accounting-controls") {
+            item(key = "load-accounting-hints") {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -323,43 +323,6 @@ internal fun WorkoutSetList(
                                 .fillMaxWidth()
                                 .testTag("workout-weight-meaning"),
                         )
-                        val supportsPlatesOnly = supportsPlatesOnlyMode(
-                            exerciseType = exercise.type,
-                            weightRecordingMethod = snapshotMethod,
-                            primaryEquipment = exercise.snapshot?.primaryEquipment ?: PrimaryEquipment.Unspecified,
-                        )
-                        val platesOnly = supportsPlatesOnly &&
-                            exercise.snapshot?.machineStartingResistanceMode == MachineStartingResistanceMode.PLATES_ONLY
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            FilterChip(
-                                selected = activePosition != null && rows.calculatorParams[activePosition] != null,
-                                onClick = {
-                                    if (activePosition != null) {
-                                        focus.clearFocus()
-                                        onOpenWeightCalculator(activePosition)
-                                    }
-                                },
-                                enabled = !saving && activePosition != null,
-                                label = { Text("Калькулятор") },
-                                modifier = Modifier.testTag("workout-weight-calculator-button"),
-                            )
-                            if (supportsPlatesOnly) {
-                                FilterChip(
-                                    selected = platesOnly,
-                                    onClick = {
-                                        focus.clearFocus()
-                                        onTogglePlatesOnly(!platesOnly)
-                                    },
-                                    enabled = !saving,
-                                    label = { Text("Только блины") },
-                                    modifier = Modifier.testTag("workout-plates-only-toggle"),
-                                )
-                            }
-                        }
                     } else if (isPerSideSet) {
                         Text(
                             text = "Результат на сторону",
@@ -496,6 +459,47 @@ internal fun WorkoutSetList(
                         shape = CircleShape,
                     ) {
                         Text("+ Подход")
+                    }
+                }
+            }
+        }
+        if (exercise.type == ExerciseType.WEIGHT_AND_REPS) {
+            item(key = "load-accounting-actions") {
+                val supportsPlatesOnly = supportsPlatesOnlyMode(
+                    exerciseType = exercise.type,
+                    weightRecordingMethod = snapshotMethod,
+                    primaryEquipment = exercise.snapshot?.primaryEquipment ?: PrimaryEquipment.Unspecified,
+                )
+                val platesOnly = supportsPlatesOnly &&
+                    exercise.snapshot?.machineStartingResistanceMode == MachineStartingResistanceMode.PLATES_ONLY
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = activePosition != null && rows.calculatorParams[activePosition] != null,
+                        onClick = {
+                            if (activePosition != null) {
+                                focus.clearFocus()
+                                onOpenWeightCalculator(activePosition)
+                            }
+                        },
+                        enabled = !saving && activePosition != null,
+                        label = { Text("Калькулятор") },
+                        modifier = Modifier.testTag("workout-weight-calculator-button"),
+                    )
+                    if (supportsPlatesOnly) {
+                        FilterChip(
+                            selected = platesOnly,
+                            onClick = {
+                                focus.clearFocus()
+                                onTogglePlatesOnly(!platesOnly)
+                            },
+                            enabled = !saving,
+                            label = { Text("Только блины") },
+                            modifier = Modifier.testTag("workout-plates-only-toggle"),
+                        )
                     }
                 }
             }

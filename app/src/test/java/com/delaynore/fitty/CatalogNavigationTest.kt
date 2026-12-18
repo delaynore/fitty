@@ -810,7 +810,7 @@ class CatalogNavigationTest {
         compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
         awaitText("Тренировка завершена")
         compose.onNodeWithText("Жим гантелей лёжа").assertIsDisplayed()
-        compose.onNodeWithText("24 кг").assertIsDisplayed()
+        compose.onNodeWithText("24 кг").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("summary-done-button").performClick()
         tapTab("История")
         compose.awaitNode(hasTestTag("history-calendar-list"))
