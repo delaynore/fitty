@@ -97,17 +97,22 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.domain.BAND_LOAD_WARNING
 import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.formatDistanceValue
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatQuickAdjustLabel
+import com.delaynore.fitty.domain.isBandPrimaryEquipment
 import com.delaynore.fitty.domain.parseDistanceMeters
 import com.delaynore.fitty.domain.quickAdjustSteps
 import com.delaynore.fitty.domain.toInput
+import com.delaynore.fitty.domain.weightColumnLabel
+import com.delaynore.fitty.domain.weightMeaningLabel
 import com.delaynore.fitty.ui.DistanceUnitToggle
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -266,11 +271,50 @@ internal fun WorkoutSetList(
         )
         return
     }
+    val snapshotMethod = exercise.snapshot?.weightRecordingMethod
+    val isPerSideSet = exercise.snapshot?.isPerSideSet == true
+    val isBandExercise = exercise.type == ExerciseType.WEIGHT_AND_REPS &&
+        isBandPrimaryEquipment(exercise.snapshot?.primaryEquipment)
+    if (exercise.type == ExerciseType.WEIGHT_AND_REPS) {
+        val effectiveMethod = snapshotMethod ?: WeightRecordingMethod.TOTAL_WEIGHT
+        Text(
+            text = weightMeaningLabel(effectiveMethod, isPerSideSet),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 2.dp)
+                .testTag("workout-weight-meaning"),
+        )
+    } else if (isPerSideSet) {
+        Text(
+            text = "Результат на сторону",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 2.dp)
+                .testTag("workout-per-side-hint"),
+        )
+    }
+    if (isBandExercise) {
+        Text(
+            text = BAND_LOAD_WARNING,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 2.dp)
+                .testTag("workout-band-warning"),
+        )
+    }
     SetHeadings(
         type = exercise.type,
         distanceUnit = distanceUnit,
         onSetDistanceUnit = onSetDistanceUnit,
         metrics = metrics,
+        weightRecordingMethod = snapshotMethod,
+        isPerSideSet = isPerSideSet,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
     )
     LazyColumn(
@@ -414,6 +458,8 @@ private fun SetHeadings(
     distanceUnit: DistanceUnit,
     onSetDistanceUnit: (DistanceUnit) -> Unit,
     metrics: SetTableMetrics,
+    weightRecordingMethod: WeightRecordingMethod? = null,
+    isPerSideSet: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     ProvideTextStyle(MaterialTheme.typography.labelMedium) {
@@ -438,18 +484,23 @@ private fun SetHeadings(
                 )
                 if (type.hasWeightField) {
                     Text(
-                        text = SET_WEIGHT_LABEL,
+                        text = weightColumnLabel(weightRecordingMethod),
                         modifier = Modifier.weight(1f),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
                 }
+                val baseMeasureHeading = when (type) {
+                    ExerciseType.DISTANCE -> "Дистанция"
+                    ExerciseType.REPS -> "Повторения"
+                    ExerciseType.DURATION -> "Время, с"
+                    else -> type.measureLabel
+                }
                 Text(
-                    text = when (type) {
-                        ExerciseType.DISTANCE -> "Дистанция"
-                        ExerciseType.REPS -> "Повторения"
-                        ExerciseType.DURATION -> "Время, с"
-                        else -> type.measureLabel
+                    text = if (isPerSideSet && type != ExerciseType.DISTANCE) {
+                        "$baseMeasureHeading (на сторону)"
+                    } else {
+                        baseMeasureHeading
                     },
                     modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

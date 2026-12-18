@@ -936,8 +936,10 @@ internal class ActiveWorkoutState(
         val active = current.session?.exercises?.getOrNull(current.exerciseIndex)
         if (current.saving || active?.id != exercise.id || active.catalogExerciseId != exercise.catalogExerciseId) return
         val unit = current.distanceUnitFor(exercise)
+        val method = exercise.snapshot?.weightRecordingMethod
         updateRows(exercise.id) { rows ->
-            val input = rows.inputs[position]?.copy(distanceUnit = unit) ?: SetInput(exercise.type, distanceUnit = unit)
+            val input = rows.inputs[position]?.copy(distanceUnit = unit, weightRecordingMethod = method)
+                ?: SetInput(exercise.type, distanceUnit = unit, weightRecordingMethod = method)
             rows.copy(inputs = rows.inputs + (position to input.change(field, text)))
         }
     }
@@ -1052,8 +1054,10 @@ internal class ActiveWorkoutState(
         if (sessionId != current.sessionId || current.saving) return
         if (current.setTimer?.let { it.matches(exercise) && it.position == position } == true) return
         val unit = current.distanceUnitFor(exercise)
-        val draft = (current.rows(exercise.id).inputs[position] ?: SetInput(exercise.type, distanceUnit = unit))
-            .copy(distanceUnit = unit)
+        val method = exercise.snapshot?.weightRecordingMethod
+        val draft = (current.rows(exercise.id).inputs[position]
+            ?: SetInput(exercise.type, distanceUnit = unit, weightRecordingMethod = method))
+            .copy(distanceUnit = unit, weightRecordingMethod = method)
         val suggestion = current.suggestionFor(exercise, position)
         val effective = if (suggestion != null) {
             SetInput(
@@ -1061,6 +1065,7 @@ internal class ActiveWorkoutState(
                 weight = draft.weight.ifBlank { suggestion.weight },
                 measure = draft.measure.ifBlank { suggestion.measure },
                 distanceUnit = unit,
+                weightRecordingMethod = method,
             )
         } else {
             draft
@@ -1518,7 +1523,14 @@ internal class ActiveWorkoutState(
     fun openSetEditor(exercise: WorkoutExercise, number: Int, set: LoggedSet) {
         if (state.value.saving) return
         val unit = state.value.distanceUnitFor(exercise)
-        val edit = WorkoutSetEdit(exercise.id, exercise.name, number, set.position, set.result.toInput(unit), nextEditVersion++)
+        val edit = WorkoutSetEdit(
+            exercise.id,
+            exercise.name,
+            number,
+            set.position,
+            set.result.toInput(unit, weightRecordingMethod = exercise.snapshot?.weightRecordingMethod),
+            nextEditVersion++,
+        )
         state.update {
             it.copy(error = null, editingSet = edit)
         }

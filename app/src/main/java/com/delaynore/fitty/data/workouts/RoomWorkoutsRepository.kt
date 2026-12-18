@@ -47,6 +47,7 @@ import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.VariantReferenceHint
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeightRecordingMethod
+import com.delaynore.fitty.domain.calculateWorkoutExternalTonnageKg
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
 import com.delaynore.fitty.domain.resolveEffectiveLightTarget
 import com.delaynore.fitty.domain.resolveExercisesWithNormalHistory
@@ -90,8 +91,11 @@ internal class RoomWorkoutsRepository(
         }
     }
 
-    override val history = workouts.observeHistory().map { history ->
-        history.map { it.session.toSummary(tonnageKg = it.tonnageKg) }
+    override val history = workouts.observeCompletedWorkouts().map { completed ->
+        completed.map { stored ->
+            val session = stored.toWorkoutSession()
+            stored.session.toSummary(tonnageKg = calculateWorkoutExternalTonnageKg(session.exercises))
+        }
     }
 
     override val completedHistoryChanges = workouts.observeCompletedNormalSets()

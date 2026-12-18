@@ -4,6 +4,7 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import org.junit.Assert.assertEquals
@@ -636,5 +637,71 @@ class WorkoutSummaryModelTest {
         val dippedWeightCard = regularDisplay.sections.single().exercises.single()
         assertEquals(SummaryPill("−2,5 кг", SummaryPillKind.DOWN), dippedWeightCard.badge)
         assertEquals(listOf(SummarySetTone.DIPPED), dippedWeightCard.setCapsules.map { it.tone })
+    }
+
+    @Test
+    fun hidesExternalTonnageForAssistanceOnlyWorkoutAndDoublesPerSideTotals() {
+        val assistanceSession = WorkoutSession(
+            summary = WorkoutSummary(5L, "Силовая", "День А", finishedAtMillis = 30_000L),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 1L,
+                    name = "Подтягивания в гравитроне",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(LoggedSet(1, SetResult.WeightAndReps(30.0, 10))),
+                    snapshot = WorkoutExerciseSnapshot(
+                        exerciseName = "Подтягивания",
+                        weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+                    ),
+                ),
+            ),
+        )
+        val assistanceDisplay = buildWorkoutSummaryDisplay(assistanceSession)
+        assertNull(assistanceDisplay.externalTonnageLabel)
+        assertEquals("1", assistanceDisplay.hero.primaryMetricValue)
+
+        val mixedPerSideSession = WorkoutSession(
+            summary = WorkoutSummary(6L, "Силовая", "День Б", finishedAtMillis = 40_000L),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 1L,
+                    name = "Жим гантелей",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(LoggedSet(1, SetResult.WeightAndReps(20.0, 10))),
+                    snapshot = WorkoutExerciseSnapshot(
+                        exerciseName = "Жим гантелей",
+                        weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+                    ),
+                ),
+                WorkoutExercise(
+                    id = 2L,
+                    name = "Выпады",
+                    type = ExerciseType.REPS,
+                    sets = listOf(LoggedSet(1, SetResult.Reps(12))),
+                    snapshot = WorkoutExerciseSnapshot(
+                        exerciseName = "Выпады",
+                        type = ExerciseType.REPS,
+                        isPerSideSet = true,
+                    ),
+                ),
+                WorkoutExercise(
+                    id = 3L,
+                    name = "Боковая планка",
+                    type = ExerciseType.DURATION,
+                    sets = listOf(LoggedSet(1, SetResult.Duration(30))),
+                    snapshot = WorkoutExerciseSnapshot(
+                        exerciseName = "Боковая планка",
+                        type = ExerciseType.DURATION,
+                        isPerSideSet = true,
+                    ),
+                ),
+            ),
+        )
+        val mixedDisplay = buildWorkoutSummaryDisplay(mixedPerSideSession)
+        assertEquals("400 кг", mixedDisplay.externalTonnageLabel)
+        assertEquals("3", mixedDisplay.hero.primaryMetricValue)
+        val cards = mixedDisplay.sections.single().exercises.associateBy { it.name }
+        assertEquals("Всего: 24 повт.", cards.getValue("Выпады").totalLine)
+        assertEquals("Всего: 1:00", cards.getValue("Боковая планка").totalLine)
     }
 }

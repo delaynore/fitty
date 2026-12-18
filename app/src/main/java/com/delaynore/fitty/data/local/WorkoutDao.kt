@@ -201,6 +201,10 @@ internal interface WorkoutDao {
     )
     fun observeHistory(): Flow<List<StoredHistorySummary>>
 
+    @Transaction
+    @Query("SELECT * FROM workout_sessions WHERE finishedAtMillis IS NOT NULL ORDER BY finishedAtMillis DESC, id DESC")
+    fun observeCompletedWorkouts(): Flow<List<StoredWorkout>>
+
     @Query(
         """
         SELECT logged_sets.*

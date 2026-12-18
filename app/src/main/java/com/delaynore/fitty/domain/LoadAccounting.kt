@@ -2,6 +2,10 @@ package com.delaynore.fitty.domain
 
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.data.workouts.WorkoutExercise
+
+internal const val BAND_LOAD_WARNING =
+    "Сопротивление резинки зависит от растяжения — сравнение со свободным весом условно."
 
 internal enum class WeightRecordingMethod(val label: String) {
     TOTAL_WEIGHT("Общий вес"),
@@ -118,4 +122,51 @@ internal fun calculateSetVolume(
             distanceMeters = result.meters,
         )
     }
+}
+
+internal fun weightMeaningLabel(
+    method: WeightRecordingMethod,
+    isPerSideSet: Boolean = false,
+): String {
+    val base = when (method) {
+        WeightRecordingMethod.TOTAL_WEIGHT -> "Общий вес с грифом"
+        WeightRecordingMethod.WEIGHT_PER_IMPLEMENT -> "Вес одного снаряда из пары"
+        WeightRecordingMethod.ADDED_WEIGHT -> "Дополнительный вес"
+        WeightRecordingMethod.MACHINE_LOAD -> "Вес тренажёра"
+        WeightRecordingMethod.ASSISTANCE -> "Вес помощи"
+    }
+    return if (isPerSideSet) "$base · на сторону" else base
+}
+
+internal fun weightColumnLabel(method: WeightRecordingMethod?): String = when (method) {
+    WeightRecordingMethod.TOTAL_WEIGHT, null -> "Вес, кг"
+    WeightRecordingMethod.WEIGHT_PER_IMPLEMENT -> "1 снаряд, кг"
+    WeightRecordingMethod.ADDED_WEIGHT -> "Доп. вес, кг"
+    WeightRecordingMethod.MACHINE_LOAD -> "Тренажёр, кг"
+    WeightRecordingMethod.ASSISTANCE -> "Помощь, кг"
+}
+
+internal fun isBandPrimaryEquipment(primaryEquipment: PrimaryEquipment?): Boolean =
+    (primaryEquipment as? PrimaryEquipment.Specific)?.equipment == EquipmentKind.BAND
+
+internal fun calculateWorkoutExternalTonnageKg(exercises: List<WorkoutExercise>): Double? {
+    var hasExternalTonnage = false
+    var total = 0.0
+    for (exercise in exercises) {
+        if (exercise.type != ExerciseType.WEIGHT_AND_REPS || exercise.sets.isEmpty()) continue
+        val method = exercise.snapshot?.weightRecordingMethod ?: WeightRecordingMethod.TOTAL_WEIGHT
+        if (method == WeightRecordingMethod.ASSISTANCE) continue
+        val isPerSideSet = exercise.snapshot?.isPerSideSet == true
+        for (set in exercise.sets) {
+            val weighted = set.result as? SetResult.WeightAndReps ?: continue
+            if (!weighted.isValid()) continue
+            hasExternalTonnage = true
+            total += calculateExternalTonnageKg(
+                result = weighted,
+                weightRecordingMethod = method,
+                isPerSideSet = isPerSideSet,
+            )
+        }
+    }
+    return if (hasExternalTonnage) total else null
 }
