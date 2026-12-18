@@ -36,6 +36,7 @@ import com.delaynore.fitty.domain.applyQuickAdjust
 import com.delaynore.fitty.domain.calculateLightenedFirstSetSuggestion
 import com.delaynore.fitty.domain.calculateLightenedSessionTarget
 import com.delaynore.fitty.domain.canCalibrateExercise
+import com.delaynore.fitty.domain.isOneRmCalibrationAllowed
 import com.delaynore.fitty.domain.convertDistanceDraft
 import com.delaynore.fitty.domain.evaluateRepMaxCalibration
 import com.delaynore.fitty.domain.formatDecimal
@@ -1145,6 +1146,12 @@ internal class ActiveWorkoutState(
         if (state.value.saving) return
         state.update { current ->
             val cal = current.calibration ?: return@update current
+            val exercise = current.session?.exercises?.firstOrNull { it.id == cal.exerciseId }
+            if (mode == CalibrationMode.REP_MAX &&
+                !isOneRmCalibrationAllowed(exercise?.snapshot?.weightRecordingMethod)
+            ) {
+                return@update current
+            }
             if (cal.mode == mode && !cal.formulaPickerOpen) return@update current
             current.copy(
                 calibration = cal.copy(

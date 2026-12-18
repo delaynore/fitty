@@ -56,7 +56,9 @@ import com.delaynore.fitty.domain.CalibrationTargetReps
 import com.delaynore.fitty.domain.MAX_CALIBRATION_REPS
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.RepMaxCalibrationResult
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.evaluateRepMaxCalibration
+import com.delaynore.fitty.domain.isOneRmCalibrationAllowed
 import com.delaynore.fitty.domain.parseCalibrationRepetitions
 import com.delaynore.fitty.domain.parseCalibrationWeightKg
 import com.delaynore.fitty.domain.resolveCalibrationTargetReps
@@ -112,6 +114,10 @@ internal fun WorkoutCalibrationSheet(
         scrollState.scrollTo(0)
     }
     val targetReps = remember(effectiveGoal) { resolveCalibrationTargetReps(effectiveGoal) }
+    val weightRecordingMethod = exercise.snapshot?.weightRecordingMethod
+    val oneRmAllowed = isOneRmCalibrationAllowed(weightRecordingMethod)
+    val isAssistance = weightRecordingMethod == WeightRecordingMethod.ASSISTANCE
+    val effectiveMode = if (oneRmAllowed) state.mode else CalibrationMode.FEEL
 
     FittyModalSheet(
         onDismissRequest = dismissSheet,
@@ -148,11 +154,13 @@ internal fun WorkoutCalibrationSheet(
                         .fillMaxWidth()
                         .semantics { heading() },
                 )
-                CalibrationModeSwitch(
-                                mode = state.mode,
-                                saving = saving,
-                                onSelectMode = callbacks.onSelectMode,
-                            )
+                if (oneRmAllowed) {
+                    CalibrationModeSwitch(
+                        mode = effectiveMode,
+                        saving = saving,
+                        onSelectMode = callbacks.onSelectMode,
+                    )
+                }
 
                             Surface(
                                 color = MaterialTheme.colorScheme.surface,
@@ -171,10 +179,11 @@ internal fun WorkoutCalibrationSheet(
                                 )
                             }
 
-                            when (state.mode) {
+                            when (effectiveMode) {
                                 CalibrationMode.FEEL -> {
                                     CalibrationFeelContent(
                                         state = state,
+                                        isAssistance = isAssistance,
                                         saving = saving,
                                         onWeightChange = callbacks.onFeelWeightChange,
                                         onRepsChange = callbacks.onFeelRepsChange,
@@ -671,6 +680,7 @@ internal fun CalibrationEstimateSnackbar(
 @Composable
 private fun CalibrationFeelContent(
     state: WeightCalibrationSheetState,
+    isAssistance: Boolean,
     saving: Boolean,
     onWeightChange: (String) -> Unit,
     onRepsChange: (String) -> Unit,
@@ -749,9 +759,13 @@ private fun CalibrationFeelContent(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CalibrationFeelCard(
-            glyph = "↑",
+            glyph = if (isAssistance) "↓" else "↑",
             title = "Слишком легко",
-            subtitle = "Отдохните и возьмите следующий комфортный вес тяжелее",
+            subtitle = if (isAssistance) {
+                "Отдохните и уменьшите вес помощи"
+            } else {
+                "Отдохните и возьмите следующий комфортный вес тяжелее"
+            },
             containerColor = if (isTooLight) FittyTheme.colors.amberContainer else MaterialTheme.colorScheme.background,
             borderColor = if (isTooLight) FittyTheme.colors.amberBorder else MaterialTheme.colorScheme.outlineVariant,
             glyphContainerColor = if (isTooLight) FittyTheme.colors.amber else MaterialTheme.colorScheme.surfaceVariant,
@@ -773,9 +787,13 @@ private fun CalibrationFeelContent(
             modifier = Modifier.testTag("calibration-feel-just-right"),
         )
         CalibrationFeelCard(
-            glyph = "↓",
+            glyph = if (isAssistance) "↑" else "↓",
             title = "Слишком тяжело",
-            subtitle = "Попробуйте легче · если вес минимальный — замените упражнение",
+            subtitle = if (isAssistance) {
+                "Увеличьте вес помощи · если помощь максимальная — замените упражнение"
+            } else {
+                "Попробуйте легче · если вес минимальный — замените упражнение"
+            },
             containerColor = if (isTooHeavy) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.background,
             borderColor = if (isTooHeavy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant,
             glyphContainerColor = if (isTooHeavy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surfaceVariant,
@@ -797,7 +815,11 @@ private fun CalibrationFeelContent(
                     .testTag("calibration-too-light-callout"),
             ) {
                 Text(
-                    text = "Отдохните и попробуйте следующий комфортный вес тяжелее. Проба не сохранена.",
+                    text = if (isAssistance) {
+                        "Отдохните и попробуйте уменьшить вес помощи. Проба не сохранена."
+                    } else {
+                        "Отдохните и попробуйте следующий комфортный вес тяжелее. Проба не сохранена."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = FittyTheme.colors.onAmberContainer,
                     modifier = Modifier.padding(12.dp),
@@ -820,7 +842,11 @@ private fun CalibrationFeelContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Возьмите вес легче или замените упражнение в каталоге. Проба не сохранена.",
+                        text = if (isAssistance) {
+                            "Увеличьте вес помощи или замените упражнение в каталоге. Проба не сохранена."
+                        } else {
+                            "Возьмите вес легче или замените упражнение в каталоге. Проба не сохранена."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = FittyTheme.colors.calibrationErrorCalloutText,
                     )

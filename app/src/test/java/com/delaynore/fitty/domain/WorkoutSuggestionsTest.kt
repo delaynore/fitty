@@ -5,6 +5,7 @@ import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.OriginalWorkoutExercise
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import org.junit.Assert.assertEquals
@@ -544,6 +545,239 @@ class WorkoutSuggestionsTest {
         )
     }
 
+    @Test
+    fun suggestionsIgnoreIncompatibleSnapshotsAndUseCompatiblePastSlot() {
+        val fullWeightMachine = WorkoutExerciseSnapshot(
+            exerciseName = "Жим ногами",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+            isPerSideSet = false,
+            machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+        )
+        val platesOnlyMachine = fullWeightMachine.copy(
+            machineStartingResistanceMode = MachineStartingResistanceMode.PLATES_ONLY,
+        )
+        val perSideMachine = fullWeightMachine.copy(isPerSideSet = true)
+        val totalWeightMethod = fullWeightMachine.copy(
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+        )
+
+        val current = session(
+            id = 20,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "Ноги",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(
+                    id = 1,
+                    name = "Жим ногами",
+                    catalogExerciseId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    catalogVariantId = "leg-press:base",
+                    snapshot = fullWeightMachine,
+                ),
+            ),
+        )
+        val incompatibleNewer = session(
+            id = 19,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "Ноги",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = 19_000L,
+            exercises = listOf(
+                exercise(
+                    id = 11,
+                    name = "Жим ногами",
+                    catalogExerciseId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    LoggedSet(1, SetResult.WeightAndReps(100.0, 10)),
+                    catalogVariantId = "leg-press:base",
+                    snapshot = platesOnlyMachine,
+                ),
+                exercise(
+                    id = 12,
+                    name = "Жим ногами",
+                    catalogExerciseId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    LoggedSet(1, SetResult.WeightAndReps(90.0, 10)),
+                    catalogVariantId = "leg-press:base",
+                    snapshot = perSideMachine,
+                ),
+                exercise(
+                    id = 13,
+                    name = "Жим ногами",
+                    catalogExerciseId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    LoggedSet(1, SetResult.WeightAndReps(110.0, 10)),
+                    catalogVariantId = "leg-press:base",
+                    snapshot = totalWeightMethod,
+                ),
+            ),
+        )
+        val compatibleOlder = session(
+            id = 18,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "Ноги",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = 18_000L,
+            exercises = listOf(
+                exercise(
+                    id = 21,
+                    name = "Жим ногами",
+                    catalogExerciseId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    LoggedSet(1, SetResult.WeightAndReps(140.0, 12)),
+                    catalogVariantId = "leg-press:base",
+                    snapshot = fullWeightMachine,
+                ),
+            ),
+        )
+
+        assertEquals(
+            mapOf(1L to SetResult.WeightAndReps(140.0, 12)),
+            resolveFirstSetSuggestions(current, listOf(incompatibleNewer, compatibleOlder)),
+        )
+        assertTrue(
+            resolveExercisesWithNormalHistory(current, listOf(incompatibleNewer)).isEmpty(),
+        )
+    }
+
+    @Test
+    fun overlappingSlotsUseLatestFinishedSessionAndLastSlotInOrder() {
+        val current = session(
+            id = 30,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "Верх",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(1, "Жим штанги", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, catalogVariantId = "barbell-bench:base"),
+            ),
+        )
+        val olderSession = session(
+            id = 25,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "Верх",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = 5_000L,
+            exercises = listOf(
+                exercise(10, "Жим штанги", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(60.0, 8)), catalogVariantId = "barbell-bench:base"),
+            ),
+        )
+        val newerSessionWithOverlappingSlots = session(
+            id = 26,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "Верх",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = 9_000L,
+            exercises = listOf(
+                exercise(20, "Жим штанги", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(70.0, 8)), catalogVariantId = "barbell-bench:base"),
+                exercise(21, "Жим штанги", "barbell-bench", ExerciseType.WEIGHT_AND_REPS, LoggedSet(1, SetResult.WeightAndReps(75.0, 10)), catalogVariantId = "barbell-bench:base"),
+            ),
+        )
+
+        // Pass older before newer to verify sorting by finishedAtMillis DESC, and verify last slot in newer session wins.
+        assertEquals(
+            mapOf(1L to SetResult.WeightAndReps(75.0, 10)),
+            resolveFirstSetSuggestions(current, listOf(olderSession, newerSessionWithOverlappingSlots)),
+        )
+    }
+
+    @Test
+    fun lightenedAssistanceSessionKeepsSuggestionAndDoesNotAffectFutureSuggestions() {
+        val assistanceSnapshot = WorkoutExerciseSnapshot(
+            exerciseName = "Подтягивания в гравитроне",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+        )
+        val normalPast = session(
+            id = 1,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "Спина",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = 1_000L,
+            exercises = listOf(
+                exercise(
+                    id = 10,
+                    name = "Подтягивания в гравитроне",
+                    catalogExerciseId = "pull-up",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    LoggedSet(1, SetResult.WeightAndReps(30.0, 10)),
+                    catalogVariantId = "pull-up:gravitron",
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+        val currentLightened = session(
+            id = 2,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "Спина",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = null,
+            isLightened = true,
+            exercises = listOf(
+                exercise(
+                    id = 20,
+                    name = "Подтягивания в гравитроне",
+                    catalogExerciseId = "pull-up",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    catalogVariantId = "pull-up:gravitron",
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+        val completedLightened = currentLightened.copy(
+            summary = currentLightened.summary.copy(finishedAtMillis = 2_000L),
+            exercises = listOf(
+                exercise(
+                    id = 20,
+                    name = "Подтягивания в гравитроне",
+                    catalogExerciseId = "pull-up",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    LoggedSet(1, SetResult.WeightAndReps(45.0, 8)),
+                    catalogVariantId = "pull-up:gravitron",
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+        val futureNormal = session(
+            id = 3,
+            programId = 1L,
+            trainingDayId = 100L,
+            dayName = "Спина",
+            weekVariant = WeekVariant.REGULAR,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(
+                    id = 30,
+                    name = "Подтягивания в гравитроне",
+                    catalogExerciseId = "pull-up",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    catalogVariantId = "pull-up:gravitron",
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+
+        assertEquals(
+            mapOf(20L to SetResult.WeightAndReps(30.0, 10)),
+            resolveFirstSetSuggestions(currentLightened, listOf(normalPast)),
+        )
+        assertEquals(
+            mapOf(30L to SetResult.WeightAndReps(30.0, 10)),
+            resolveFirstSetSuggestions(futureNormal, listOf(completedLightened, normalPast)),
+        )
+    }
+
     private fun session(
         id: Long,
         programId: Long?,
@@ -576,6 +810,7 @@ class WorkoutSuggestionsTest {
         vararg sets: LoggedSet,
         originalExercise: OriginalWorkoutExercise? = null,
         catalogVariantId: String? = null,
+        snapshot: WorkoutExerciseSnapshot? = null,
     ) = WorkoutExercise(
         id = id,
         name = name,
@@ -584,5 +819,6 @@ class WorkoutSuggestionsTest {
         type = type,
         originalExercise = originalExercise,
         catalogVariantId = catalogVariantId,
+        snapshot = snapshot,
     )
 }
