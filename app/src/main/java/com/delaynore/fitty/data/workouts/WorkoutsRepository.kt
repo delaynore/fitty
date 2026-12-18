@@ -161,4 +161,9 @@ internal interface WorkoutsRepository {
     suspend fun deleteCompletedWorkout(sessionId: Long): Boolean
     suspend fun variantCalculatorBaseKg(catalogVariantId: String): Double? = null
     suspend fun saveVariantCalculatorBaseKg(catalogVariantId: String, baseKg: Double) {}
+    suspend fun updateExerciseStartingResistanceMode(
+        sessionId: Long,
+        exerciseId: Long,
+        mode: MachineStartingResistanceMode,
+    ): Boolean = false
 }

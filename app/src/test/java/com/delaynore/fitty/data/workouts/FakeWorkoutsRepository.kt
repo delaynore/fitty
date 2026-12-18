@@ -2,6 +2,7 @@ package com.delaynore.fitty.data.workouts
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
@@ -29,6 +30,7 @@ internal class FakeWorkoutsRepository(
     private var nextSetId = 1L
     private var nextExerciseId = 1L
     private var pendingSetDeletion: PreviousWorkout? = null
+    private val calculatorBases = mutableMapOf<String, Double>()
 
     private fun activeSession() = sessions.value.values.firstOrNull { it.summary.finishedAtMillis == null }
 
@@ -381,6 +383,25 @@ internal class FakeWorkoutsRepository(
         if (completedSession(sessionId) == null) return false
         sessions.value -= sessionId
         return true
+    }
+
+    override suspend fun variantCalculatorBaseKg(catalogVariantId: String): Double? =
+        calculatorBases[catalogVariantId]
+
+    override suspend fun saveVariantCalculatorBaseKg(catalogVariantId: String, baseKg: Double) {
+        calculatorBases[catalogVariantId] = baseKg
+    }
+
+    override suspend fun updateExerciseStartingResistanceMode(
+        sessionId: Long,
+        exerciseId: Long,
+        mode: MachineStartingResistanceMode,
+    ): Boolean {
+        if (activeSession()?.summary?.id != sessionId) return false
+        return editExercise(sessionId, exerciseId) { exercise ->
+            val snapshot = exercise.snapshot ?: return@editExercise exercise
+            exercise.copy(snapshot = snapshot.copy(machineStartingResistanceMode = mode))
+        }
     }
 
     private fun completedSession(sessionId: Long) = sessions.value[sessionId]?.takeIf { it.summary.finishedAtMillis != null }
