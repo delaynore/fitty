@@ -179,4 +179,9 @@ internal interface WorkoutsRepository {
         markup: VariantMarkupUpdate,
         sessionIds: Set<Long>? = null,
     ): Int = 0
+    suspend fun updateExerciseStartingResistanceMode(
+        sessionId: Long,
+        exerciseId: Long,
+        mode: MachineStartingResistanceMode,
+    ): Boolean = false
 }

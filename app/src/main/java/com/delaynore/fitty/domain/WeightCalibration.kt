@@ -52,6 +52,18 @@ internal sealed interface RepMaxCalibrationResult {
 internal fun roundCalibrationWeightKg(weightKg: Double): Double =
     round(weightKg * 100.0) / 100.0
 
+internal fun isOneRmCalibrationAllowed(weightRecordingMethod: WeightRecordingMethod?): Boolean =
+    when (weightRecordingMethod) {
+        WeightRecordingMethod.ADDED_WEIGHT,
+        WeightRecordingMethod.ASSISTANCE,
+        -> false
+        WeightRecordingMethod.TOTAL_WEIGHT,
+        WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+        WeightRecordingMethod.MACHINE_LOAD,
+        null,
+        -> true
+    }
+
 internal fun canCalibrateExercise(
     exercise: WorkoutExercise,
     exercisesWithNormalHistory: Set<Long>,

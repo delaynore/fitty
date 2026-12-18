@@ -128,7 +128,7 @@ internal fun buildWorkoutSummaryDisplay(
 
     val outcomes = performedExercises.map { exercise ->
         val normalizedName = exercise.normalizedNameForMatch()
-        val previousExercise = effectivePrevious?.exercises?.firstOrNull { candidate ->
+        val previousExercise = effectivePrevious?.exercises?.lastOrNull { candidate ->
             candidate.matchesExerciseHistoryFor(exercise, normalizedName)
         }
         if (previousExercise == null) {
@@ -348,33 +348,60 @@ private fun compareWeightAndRepsExercise(
     if (currentSets.isEmpty() || prevSets.isEmpty()) {
         return ExerciseComparisonOutcome(card = buildUncomparedExerciseCard(current, firstTime = true))
     }
-    val weightDelta = currentSets.maxOf { it.weightKg } - prevSets.maxOf { it.weightKg }
+    val isAssistance = current.snapshot?.weightRecordingMethod == WeightRecordingMethod.ASSISTANCE
+    val weightDelta = if (isAssistance) {
+        currentSets.minOf { it.weightKg } - prevSets.minOf { it.weightKg }
+    } else {
+        currentSets.maxOf { it.weightKg } - prevSets.maxOf { it.weightKg }
+    }
     val weightCmp = compareWithEpsilon(weightDelta)
     val repsDelta = currentSets.sumOf { it.repetitions } - prevSets.sumOf { it.repetitions }
 
-    val isProgress = weightCmp > 0 || (weightCmp == 0 && repsDelta > 0)
+    val isProgress = if (isAssistance) {
+        (weightCmp < 0 && repsDelta >= 0) || (weightCmp == 0 && repsDelta > 0)
+    } else {
+        weightCmp > 0 || (weightCmp == 0 && repsDelta > 0)
+    }
     val badge = if (weightCmp != 0) {
-        deltaBadge(weightCmp) { "${formatDecimal(abs(weightDelta))} кг" }
+        if (isAssistance) {
+            when {
+                weightCmp < 0 -> SummaryPill(
+                    text = "$MINUS_SIGN${formatDecimal(abs(weightDelta))} кг",
+                    kind = if (repsDelta >= 0) SummaryPillKind.UP else SummaryPillKind.NEUTRAL,
+                )
+                else -> SummaryPill(
+                    text = "+${formatDecimal(abs(weightDelta))} кг",
+                    kind = SummaryPillKind.DOWN,
+                )
+            }
+        } else {
+            deltaBadge(weightCmp) { "${formatDecimal(abs(weightDelta))} кг" }
+        }
     } else {
         deltaBadge(repsDelta.compareTo(0)) { "${abs(repsDelta)} повт." }
     }
 
     val singleWeight = currentSets.map { it.weightKg }.distinct().singleOrNull()
+    val weightGrew = if (isAssistance) weightCmp < 0 && repsDelta >= 0 else weightCmp > 0
     val weightLabel = singleWeight?.let {
         SummaryWeightLabel(
             value = formatDecimal(it),
             unit = "кг",
-            tone = if (weightCmp > 0) SummarySetTone.GREW else SummarySetTone.NEUTRAL,
+            tone = if (weightGrew) SummarySetTone.GREW else SummarySetTone.NEUTRAL,
         )
     }
     val capsules = currentSets.mapIndexed { index, set ->
         val prevSet = prevSets.getOrNull(index)
         val tone = when {
             prevSet == null -> SummarySetTone.GREW
-            compareWithEpsilon(set.weightKg - prevSet.weightKg) > 0 -> {
+            isAssistance && compareWithEpsilon(set.weightKg - prevSet.weightKg) < 0 -> {
                 if (set.repetitions >= prevSet.repetitions) SummarySetTone.GREW else SummarySetTone.TONAL_UP
             }
-            compareWithEpsilon(set.weightKg - prevSet.weightKg) < 0 -> SummarySetTone.DIPPED
+            isAssistance && compareWithEpsilon(set.weightKg - prevSet.weightKg) > 0 -> SummarySetTone.DIPPED
+            !isAssistance && compareWithEpsilon(set.weightKg - prevSet.weightKg) > 0 -> {
+                if (set.repetitions >= prevSet.repetitions) SummarySetTone.GREW else SummarySetTone.TONAL_UP
+            }
+            !isAssistance && compareWithEpsilon(set.weightKg - prevSet.weightKg) < 0 -> SummarySetTone.DIPPED
             else -> singleMetricCapsuleTone(set.repetitions.compareTo(prevSet.repetitions), isProgress)
         }
         SummarySetCapsule(value = weightSetCapsuleValue(set, singleWeight), tone = tone)
@@ -398,7 +425,7 @@ private fun compareWeightAndRepsExercise(
             isProgress = isProgress,
         ),
         repsGain = if (weightCmp == 0 && repsDelta > 0) repsDelta else 0,
-        weightGainKg = if (weightCmp > 0) weightDelta else 0.0,
+        weightGainKg = if (!isAssistance && weightCmp > 0) weightDelta else 0.0,
     )
 }
 

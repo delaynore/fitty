@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -99,6 +100,8 @@ import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.LightenedSessionTarget
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
+import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
@@ -107,6 +110,7 @@ import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatQuickAdjustLabel
 import com.delaynore.fitty.domain.parseDistanceMeters
 import com.delaynore.fitty.domain.quickAdjustSteps
+import com.delaynore.fitty.domain.supportsPlatesOnlyMode
 import com.delaynore.fitty.domain.toInput
 import com.delaynore.fitty.ui.DistanceUnitToggle
 import com.delaynore.fitty.ui.FittyGlyph
@@ -180,6 +184,8 @@ internal fun WorkoutSetList(
     onLogSet: (Int) -> Unit,
     onOpenSetEditor: (Int, LoggedSet) -> Unit,
     onAddSetRow: (Int) -> Unit,
+    onOpenWeightCalculator: (Int) -> Unit = {},
+    onTogglePlatesOnly: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isSingleMeasureTable = !exercise.type.hasWeightField
@@ -265,6 +271,47 @@ internal fun WorkoutSetList(
             modifier = modifier,
         )
         return
+    }
+    if (exercise.type == ExerciseType.WEIGHT_AND_REPS) {
+        val supportsPlatesOnly = supportsPlatesOnlyMode(
+            exerciseType = exercise.type,
+            weightRecordingMethod = exercise.snapshot?.weightRecordingMethod,
+            primaryEquipment = exercise.snapshot?.primaryEquipment ?: PrimaryEquipment.Unspecified,
+        )
+        val platesOnly = supportsPlatesOnly &&
+            exercise.snapshot?.machineStartingResistanceMode == MachineStartingResistanceMode.PLATES_ONLY
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = activePosition != null && rows.calculatorParams[activePosition] != null,
+                onClick = {
+                    if (activePosition != null) {
+                        focus.clearFocus()
+                        onOpenWeightCalculator(activePosition)
+                    }
+                },
+                enabled = !saving && activePosition != null,
+                label = { Text("Калькулятор") },
+                modifier = Modifier.testTag("workout-weight-calculator-button"),
+            )
+            if (supportsPlatesOnly) {
+                FilterChip(
+                    selected = platesOnly,
+                    onClick = {
+                        focus.clearFocus()
+                        onTogglePlatesOnly(!platesOnly)
+                    },
+                    enabled = !saving,
+                    label = { Text("Только блины") },
+                    modifier = Modifier.testTag("workout-plates-only-toggle"),
+                )
+            }
+        }
     }
     SetHeadings(
         type = exercise.type,
