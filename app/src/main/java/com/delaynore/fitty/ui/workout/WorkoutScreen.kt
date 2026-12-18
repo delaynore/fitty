@@ -107,6 +107,14 @@ private class WorkoutCallbacks(
     val onSetLighteningMode: (SessionLighteningMode?) -> Unit,
     val onDismissProgressionPrompt: (Long) -> Unit,
     val onSetDurationManualMode: (Boolean) -> Unit = {},
+    val onOpenWeightCalculator: (WorkoutExercise, Int) -> Unit = { _, _ -> },
+    val onCloseWeightCalculator: () -> Unit = {},
+    val onSelectCalculatorBasePreset: (Double) -> Unit = {},
+    val onChangeCalculatorBase: (String) -> Unit = {},
+    val onChangeCalculatorPerSide: (String) -> Unit = {},
+    val onToggleCalculatorPlatesOnly: (Boolean) -> Unit = {},
+    val onApplyWeightCalculator: () -> Unit = {},
+    val onSetExercisePlatesOnlyMode: (WorkoutExercise, Boolean) -> Unit = { _, _ -> },
     val calibration: WorkoutCalibrationCallbacks,
 )
 
@@ -219,6 +227,16 @@ internal fun WorkoutScreen(
         onSetLighteningMode = { mode -> activeWorkout.setLighteningMode(id, mode) },
         onDismissProgressionPrompt = activeWorkout::dismissProgressionPrompt,
         onSetDurationManualMode = activeWorkout::setDurationManualMode,
+        onOpenWeightCalculator = activeWorkout::openWeightCalculator,
+        onCloseWeightCalculator = activeWorkout::closeWeightCalculator,
+        onSelectCalculatorBasePreset = activeWorkout::selectCalculatorBasePreset,
+        onChangeCalculatorBase = activeWorkout::changeCalculatorBase,
+        onChangeCalculatorPerSide = activeWorkout::changeCalculatorPerSide,
+        onToggleCalculatorPlatesOnly = activeWorkout::toggleCalculatorPlatesOnly,
+        onApplyWeightCalculator = { activeWorkout.applyWeightCalculator(id) },
+        onSetExercisePlatesOnlyMode = { currentExercise, platesOnly ->
+            activeWorkout.setExercisePlatesOnlyMode(id, currentExercise, platesOnly)
+        },
         calibration = WorkoutCalibrationCallbacks(
             onOpen = activeWorkout::openCalibration,
             onClose = activeWorkout::closeCalibration,
@@ -404,6 +422,8 @@ private fun WorkoutContent(
                             onLogSet = { callbacks.onLogSet(exercise, it) },
                             onOpenSetEditor = { number, set -> callbacks.onOpenSetEditor(exercise, number, set) },
                             onAddSetRow = { callbacks.onAddSetRow(exercise.id, it) },
+                            onOpenWeightCalculator = { position -> callbacks.onOpenWeightCalculator(exercise, position) },
+                            onTogglePlatesOnly = { platesOnly -> callbacks.onSetExercisePlatesOnlyMode(exercise, platesOnly) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -450,6 +470,18 @@ private fun WorkoutContent(
                 },
                 onHoldFinishComplete = triggerFinish,
             )
+            uiState.weightCalculator?.let { calcState ->
+                WeightCalculatorSheet(
+                    state = calcState,
+                    saving = uiState.saving,
+                    onDismiss = callbacks.onCloseWeightCalculator,
+                    onSelectBasePreset = callbacks.onSelectCalculatorBasePreset,
+                    onBaseChange = callbacks.onChangeCalculatorBase,
+                    onPerSideChange = callbacks.onChangeCalculatorPerSide,
+                    onTogglePlatesOnly = callbacks.onToggleCalculatorPlatesOnly,
+                    onApply = callbacks.onApplyWeightCalculator,
+                )
+            }
             if (activeCalibration != null) {
                 WorkoutCalibrationSheet(
                     exercise = exercise,

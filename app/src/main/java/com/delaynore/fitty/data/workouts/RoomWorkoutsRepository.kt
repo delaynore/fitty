@@ -490,6 +490,21 @@ internal class RoomWorkoutsRepository(
         }
     }
 
+    override suspend fun updateExerciseStartingResistanceMode(
+        sessionId: Long,
+        exerciseId: Long,
+        mode: MachineStartingResistanceMode,
+    ): Boolean = runStorageOperation {
+        database.withTransaction {
+            val exercise = inProgressExercise(sessionId, exerciseId) ?: return@withTransaction false
+            val snapshot = exercise.snapshot ?: return@withTransaction false
+            if (snapshot.machineStartingResistanceMode == mode) return@withTransaction true
+            workouts.updateExercise(
+                exercise.copy(snapshot = snapshot.copy(machineStartingResistanceMode = mode)),
+            ) == 1
+        }
+    }
+
     private suspend fun <T> changeCompletedHistory(change: suspend () -> T): T = completedHistoryEdits.withLock {
         pendingSetDeletion = null
         runStorageOperation { change() }
