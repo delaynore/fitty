@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -49,6 +52,7 @@ import com.delaynore.fitty.data.exercises.ExerciseProgramUsage
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
+import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.Exercise
@@ -72,6 +76,8 @@ import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.theme.FittyTheme
+import java.text.DateFormat
+import java.util.Date
 
 internal sealed interface ExerciseCardMode {
     data object SettingsBrowse : ExerciseCardMode
@@ -119,6 +125,7 @@ internal fun ExerciseCardScreen(
         when (event) {
             ExerciseCardEvent.Deleted -> exitOnce()
             is ExerciseCardEvent.VariantSaved -> selectedVariantId = event.variantId
+            is ExerciseCardEvent.HistoryMarkupRefreshed -> Unit
         }
     }
 
@@ -199,6 +206,14 @@ internal fun ExerciseCardScreen(
         onConfirmMergeExercise = viewModel::confirmMergeExercise,
         onSelectMergeTargetVariant = viewModel::selectMergeTargetVariant,
         onConfirmMergeVariant = viewModel::confirmMergeVariant,
+        historyMarkupRefreshSheet = state.historyMarkupRefreshSheet,
+        onRequestHistoryMarkupRefresh = {
+            viewModel.requestHistoryMarkupRefresh(activeVariant?.variantId ?: selectedVariantId)
+        },
+        onSelectHistoryMarkupRefreshScope = viewModel::selectHistoryMarkupRefreshScope,
+        onToggleHistoryMarkupRefreshSession = viewModel::toggleHistoryMarkupRefreshSession,
+        onConfirmHistoryMarkupRefresh = viewModel::confirmHistoryMarkupRefresh,
+        onDismissHistoryMarkupRefreshSheet = viewModel::dismissHistoryMarkupRefreshSheet,
     )
 }
 
@@ -244,6 +259,12 @@ internal fun ExerciseCardContent(
     onConfirmMergeExercise: () -> Unit = {},
     onSelectMergeTargetVariant: (String) -> Unit = {},
     onConfirmMergeVariant: () -> Unit = {},
+    historyMarkupRefreshSheet: HistoryMarkupRefreshSheetState? = null,
+    onRequestHistoryMarkupRefresh: () -> Unit = {},
+    onSelectHistoryMarkupRefreshScope: (HistoryMarkupRefreshScope) -> Unit = {},
+    onToggleHistoryMarkupRefreshSession: (Long) -> Unit = {},
+    onConfirmHistoryMarkupRefresh: () -> Unit = {},
+    onDismissHistoryMarkupRefreshSheet: () -> Unit = {},
 ) {
     val showBrowseActions = mode is ExerciseCardMode.SettingsBrowse && !isExerciseArchived
     val showCustomEdit = showBrowseActions && exercise.isCustom
@@ -477,6 +498,18 @@ internal fun ExerciseCardContent(
 
             ExercisePassportCard(exercise = exercise)
 
+            if (showBrowseActions && domainExercise != null) {
+                OutlinedButton(
+                    onClick = onRequestHistoryMarkupRefresh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("exercise-card-refresh-history-markup"),
+                ) {
+                    Text("Обновить разметку в истории")
+                }
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Техника выполнения",
@@ -602,6 +635,16 @@ internal fun ExerciseCardContent(
             onPerSideToggle = onVariantPerSideToggle,
             onSave = onSaveVariant,
             onDismiss = onDismissVariantEditor,
+        )
+    }
+
+    if (historyMarkupRefreshSheet != null) {
+        HistoryMarkupRefreshModalSheet(
+            sheet = historyMarkupRefreshSheet,
+            onSelectScope = onSelectHistoryMarkupRefreshScope,
+            onToggleSession = onToggleHistoryMarkupRefreshSession,
+            onConfirm = onConfirmHistoryMarkupRefresh,
+            onDismiss = onDismissHistoryMarkupRefreshSheet,
         )
     }
 }
@@ -1287,6 +1330,159 @@ private fun VariantEditorSheet(
                     .testTag("variant-editor-save"),
             ) {
                 Text("Сохранить")
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryMarkupRefreshModalSheet(
+    sheet: HistoryMarkupRefreshSheetState,
+    onSelectScope: (HistoryMarkupRefreshScope) -> Unit,
+    onToggleSession: (Long) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    FittyModalSheet(
+        onDismissRequest = onDismiss,
+        dismissible = !sheet.applying,
+    ) {
+        FittySheetContent(
+            title = "Обновить разметку в истории",
+        ) {
+            if (sheet.affectedWorkouts.isEmpty()) {
+                Text(
+                    text = "Нет завершённых тренировок с этим вариантом.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("history-markup-empty"),
+                )
+            } else {
+                Text(
+                    text = "Затронуто завершённых тренировок: ${sheet.affectedWorkouts.size}. " +
+                        "Обновятся только мышцы, роли, акценты и классификация движений.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("history-markup-preview-count"),
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(enabled = !sheet.applying) {
+                            onSelectScope(HistoryMarkupRefreshScope.ALL_HISTORY)
+                        }
+                        .padding(vertical = 6.dp)
+                        .testTag("history-markup-scope-all"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(
+                        selected = sheet.scope == HistoryMarkupRefreshScope.ALL_HISTORY,
+                        onClick = null,
+                        enabled = !sheet.applying,
+                    )
+                    Text(
+                        text = "Вся история варианта (${sheet.affectedWorkouts.size})",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(enabled = !sheet.applying) {
+                            onSelectScope(HistoryMarkupRefreshScope.SELECTED_WORKOUTS)
+                        }
+                        .padding(vertical = 6.dp)
+                        .testTag("history-markup-scope-selected"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(
+                        selected = sheet.scope == HistoryMarkupRefreshScope.SELECTED_WORKOUTS,
+                        onClick = null,
+                        enabled = !sheet.applying,
+                    )
+                    Text(
+                        text = "Выбранные тренировки",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                if (sheet.scope == HistoryMarkupRefreshScope.SELECTED_WORKOUTS) {
+                    val dateFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        sheet.affectedWorkouts.forEach { workout ->
+                            val selected = workout.id in sheet.selectedSessionIds
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable(enabled = !sheet.applying) {
+                                        onToggleSession(workout.id)
+                                    }
+                                    .padding(vertical = 6.dp, horizontal = 4.dp)
+                                    .testTag("history-markup-session-${workout.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Checkbox(
+                                    checked = selected,
+                                    onCheckedChange = null,
+                                    enabled = !sheet.applying,
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${workout.programName} · ${workout.dayName}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    workout.finishedAtMillis?.let { finishedAt ->
+                                        Text(
+                                            text = dateFormat.format(Date(finishedAt)),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (sheet.failed) {
+                Text(
+                    text = "Не удалось обновить разметку истории. Попробуйте ещё раз.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            if (sheet.affectedWorkouts.isNotEmpty()) {
+                Button(
+                    onClick = onConfirm,
+                    enabled = sheet.canConfirm,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("history-markup-confirm"),
+                ) {
+                    Text("Обновить (${sheet.selectedCount})")
+                }
+            }
+
+            TextButton(
+                onClick = onDismiss,
+                enabled = !sheet.applying,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Отмена")
             }
         }
     }

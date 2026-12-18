@@ -383,6 +383,69 @@ internal class FakeWorkoutsRepository(
         return true
     }
 
+    override suspend fun completedWorkoutsForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean,
+    ): List<WorkoutSummary> = sessions.value.values
+        .filter { session ->
+            session.summary.finishedAtMillis != null &&
+                session.exercises.any { exercise ->
+                    exercise.matchesVariant(catalogExerciseId, catalogVariantId, includeLegacyBaseWithoutVariantId)
+                }
+        }
+        .sortedWith(compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }.thenByDescending { it.summary.id })
+        .map { it.summary }
+
+    override suspend fun refreshHistoryMarkupForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean,
+        markup: VariantMarkupUpdate,
+        sessionIds: Set<Long>?,
+    ): Int {
+        if (sessionIds != null && sessionIds.isEmpty()) return 0
+        var updatedCount = 0
+        val updated = sessions.value.mapValues { (id, session) ->
+            if (session.summary.finishedAtMillis == null) return@mapValues session
+            if (sessionIds != null && id !in sessionIds) return@mapValues session
+            var matched = false
+            val newExercises = session.exercises.map { exercise ->
+                if (!exercise.matchesVariant(catalogExerciseId, catalogVariantId, includeLegacyBaseWithoutVariantId)) {
+                    exercise
+                } else {
+                    matched = true
+                    val baseSnapshot = exercise.snapshot ?: WorkoutExerciseSnapshot(
+                        exerciseName = exercise.name,
+                        type = exercise.type,
+                    )
+                    exercise.copy(
+                        snapshot = baseSnapshot.copy(
+                            primaryMovement = markup.primaryMovement,
+                            additionalMovements = markup.additionalMovements,
+                            muscles = markup.muscles,
+                        ),
+                    )
+                }
+            }
+            if (matched) {
+                updatedCount++
+                session.copy(exercises = newExercises)
+            } else {
+                session
+            }
+        }
+        sessions.value = updated
+        return updatedCount
+    }
+
+    private fun WorkoutExercise.matchesVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean,
+    ): Boolean = this.catalogVariantId == catalogVariantId ||
+        (includeLegacyBaseWithoutVariantId && this.catalogExerciseId == catalogExerciseId && this.catalogVariantId == null)
+
     private fun completedSession(sessionId: Long) = sessions.value[sessionId]?.takeIf { it.summary.finishedAtMillis != null }
 
     private class PreviousWorkout(val workout: WorkoutSession) : CompletedSetDeletion

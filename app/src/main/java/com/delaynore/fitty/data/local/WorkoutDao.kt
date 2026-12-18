@@ -463,4 +463,45 @@ internal interface WorkoutDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertVariantCalculatorBase(entry: VariantCalculatorBaseEntity)
+
+    @Query(
+        """
+        SELECT DISTINCT workout_sessions.*
+        FROM workout_sessions
+        JOIN workout_exercises ON workout_exercises.sessionId = workout_sessions.id
+        WHERE workout_sessions.finishedAtMillis IS NOT NULL
+          AND (
+              workout_exercises.catalogVariantId = :variantId
+              OR (:includeLegacyBase = 1
+                  AND workout_exercises.catalogExerciseId = :exerciseId
+                  AND workout_exercises.catalogVariantId IS NULL)
+          )
+        ORDER BY workout_sessions.finishedAtMillis DESC, workout_sessions.id DESC
+        """,
+    )
+    suspend fun completedSessionsForVariant(
+        exerciseId: String,
+        variantId: String,
+        includeLegacyBase: Boolean,
+    ): List<WorkoutSessionEntity>
+
+    @Query(
+        """
+        SELECT workout_exercises.*
+        FROM workout_exercises
+        JOIN workout_sessions ON workout_sessions.id = workout_exercises.sessionId
+        WHERE workout_sessions.finishedAtMillis IS NOT NULL
+          AND (
+              workout_exercises.catalogVariantId = :variantId
+              OR (:includeLegacyBase = 1
+                  AND workout_exercises.catalogExerciseId = :exerciseId
+                  AND workout_exercises.catalogVariantId IS NULL)
+          )
+        """,
+    )
+    suspend fun completedExercisesForVariant(
+        exerciseId: String,
+        variantId: String,
+        includeLegacyBase: Boolean,
+    ): List<WorkoutExerciseEntity>
 }

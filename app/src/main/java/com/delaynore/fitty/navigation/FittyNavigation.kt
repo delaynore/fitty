@@ -518,7 +518,7 @@ internal fun FittyNavigation(
                             ?.toSet()
                             .orEmpty()
                     }
-                    val card = viewModel { ExerciseCardViewModel(exerciseId, container.catalog) }
+                    val card = viewModel { ExerciseCardViewModel(exerciseId, container.catalog, container.workouts) }
                     val mode = if (replaceId != null) {
                         val preview = replaceSlot?.let { slot ->
                             DayReplacePreview(
@@ -691,7 +691,7 @@ internal fun FittyNavigation(
                     val slot = remember(session, exerciseId) {
                         session?.exercises?.find { it.id == exerciseId }
                     }
-                    val card = viewModel { ExerciseCardViewModel(catalogExerciseId, container.catalog) }
+                    val card = viewModel { ExerciseCardViewModel(catalogExerciseId, container.catalog, container.workouts) }
                     ExerciseCardScreen(
                         viewModel = card,
                         mode = ExerciseCardMode.WorkoutReplace(
@@ -794,7 +794,7 @@ internal fun FittyNavigation(
                     }
                 }
                 entry<ExerciseCardRoute> { route ->
-                    val card = viewModel { ExerciseCardViewModel(route.exerciseId, container.catalog) }
+                    val card = viewModel { ExerciseCardViewModel(route.exerciseId, container.catalog, container.workouts) }
                     ExerciseCardScreen(
                         viewModel = card,
                         mode = ExerciseCardMode.SettingsBrowse,

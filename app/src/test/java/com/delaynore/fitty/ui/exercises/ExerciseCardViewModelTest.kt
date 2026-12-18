@@ -9,10 +9,22 @@ import com.delaynore.fitty.data.exercises.ExerciseUsage
 import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.exercises.VariantUsage
+import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
+import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
+import com.delaynore.fitty.data.workouts.WorkoutSession
+import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.ChestAccent
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExercisePersonalOverrides
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.Movement
+import com.delaynore.fitty.domain.MovementSelection
+import com.delaynore.fitty.domain.MuscleId
+import com.delaynore.fitty.domain.MuscleMarkup
 import com.delaynore.fitty.domain.OverridableProperty
 import com.delaynore.fitty.domain.PersonalPropertyOverride
 import com.delaynore.fitty.domain.PrimaryEquipment
@@ -27,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -359,6 +372,84 @@ class ExerciseCardViewModelTest {
         viewModel.toggleVariantPerSide(true)
         advanceUntilIdle()
         assertFalse(requireNotNull(viewModel.uiState.value.variantEditor).isPerSideSet)
+        collector.cancel()
+    }
+
+    @Test
+    fun historyMarkupRefreshPreviewAndSelectedScopeUpdatesOnlySelectedWorkout() = runTest(mainDispatcher) {
+        val repo = FakeExerciseCatalogRepository()
+        val created = repo.createCustomExercise(
+            CreateCustomExerciseDraft(
+                name = "Жим гантелей",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                primaryEquipment = PrimaryEquipment.Unspecified,
+                weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+                primaryMovement = MovementSelection.Specific(Movement.ELBOW_EXTENSION),
+            ),
+        )
+        val baseVariantId = created.baseVariant.id
+        val initialSnapshot = WorkoutExerciseSnapshot(
+            exerciseName = created.name,
+            primaryEquipment = PrimaryEquipment.Unspecified,
+            weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+            primaryMovement = null,
+            muscles = MuscleMarkup(primary = setOf(MuscleId.CHEST)),
+        )
+        val workouts = FakeWorkoutsRepository(
+            trainingDays = mapOf(
+                1L to WorkoutSession(
+                    summary = WorkoutSummary(id = 0, programName = "Силовая", dayName = "День 1", finishedAtMillis = null),
+                    exercises = listOf(
+                        WorkoutExercise(
+                            id = 1,
+                            name = created.name,
+                            sets = emptyList(),
+                            catalogExerciseId = created.id,
+                            catalogVariantId = baseVariantId,
+                            snapshot = initialSnapshot,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val session1 = requireNotNull(workouts.startWorkout(1L))
+        workouts.logSet(session1, requireNotNull(workouts.observeWorkout(session1).first()).exercises.single(), LoggedSet(1, SetResult.WeightAndReps(20.0, 10)))
+        workouts.finishWorkout(session1)
+        val session2 = requireNotNull(workouts.startWorkout(1L))
+        workouts.logSet(session2, requireNotNull(workouts.observeWorkout(session2).first()).exercises.single(), LoggedSet(1, SetResult.WeightAndReps(22.0, 10)))
+        workouts.finishWorkout(session2)
+
+        val viewModel = ExerciseCardViewModel(created.id, repo, workouts)
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        viewModel.requestHistoryMarkupRefresh(baseVariantId)
+        advanceUntilIdle()
+        val sheet = requireNotNull(viewModel.uiState.value.historyMarkupRefreshSheet)
+        assertEquals(2, sheet.affectedWorkouts.size)
+        assertEquals(HistoryMarkupRefreshScope.ALL_HISTORY, sheet.scope)
+        assertEquals(2, sheet.selectedCount)
+
+        viewModel.selectHistoryMarkupRefreshScope(HistoryMarkupRefreshScope.SELECTED_WORKOUTS)
+        advanceUntilIdle()
+        assertFalse(requireNotNull(viewModel.uiState.value.historyMarkupRefreshSheet).canConfirm)
+
+        viewModel.toggleHistoryMarkupRefreshSession(session1)
+        advanceUntilIdle()
+        assertEquals(1, requireNotNull(viewModel.uiState.value.historyMarkupRefreshSheet).selectedCount)
+        assertTrue(requireNotNull(viewModel.uiState.value.historyMarkupRefreshSheet).canConfirm)
+
+        viewModel.confirmHistoryMarkupRefresh()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.historyMarkupRefreshSheet)
+        assertEquals(ExerciseCardEvent.HistoryMarkupRefreshed(1), viewModel.uiState.value.pendingEvent)
+
+        val updated1 = requireNotNull(workouts.observeWorkout(session1).first()?.exercises?.single()?.snapshot)
+        val untouched2 = requireNotNull(workouts.observeWorkout(session2).first()?.exercises?.single()?.snapshot)
+        assertEquals(MovementSelection.Specific(Movement.ELBOW_EXTENSION), updated1.primaryMovement)
+        assertNull(untouched2.primaryMovement)
         collector.cancel()
     }
 }

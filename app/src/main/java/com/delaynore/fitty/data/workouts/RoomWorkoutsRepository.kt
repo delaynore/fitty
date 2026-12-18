@@ -486,6 +486,64 @@ internal class RoomWorkoutsRepository(
         }
     }
 
+    override suspend fun completedWorkoutsForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean,
+    ): List<WorkoutSummary> = runStorageOperation {
+        workouts.completedSessionsForVariant(
+            exerciseId = catalogExerciseId,
+            variantId = catalogVariantId,
+            includeLegacyBase = includeLegacyBaseWithoutVariantId,
+        ).map { it.toSummary() }
+    }
+
+    override suspend fun refreshHistoryMarkupForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean,
+        markup: VariantMarkupUpdate,
+        sessionIds: Set<Long>?,
+    ): Int = runStorageOperation {
+        if (sessionIds != null && sessionIds.isEmpty()) return@runStorageOperation 0
+        database.withTransaction {
+            val matchingExercises = workouts.completedExercisesForVariant(
+                exerciseId = catalogExerciseId,
+                variantId = catalogVariantId,
+                includeLegacyBase = includeLegacyBaseWithoutVariantId,
+            ).let { rows ->
+                if (sessionIds == null) rows else rows.filter { it.sessionId in sessionIds }
+            }
+            if (matchingExercises.isEmpty()) return@withTransaction 0
+
+            val encodedPrimaryMovement = markup.primaryMovement?.encode()
+            val encodedAdditionalMovements = markup.additionalMovements.encodeMovementSet()
+            val encodedPrimaryMuscles = markup.muscles.primary.encodeEnumSet()
+            val encodedAssistingMuscles = markup.muscles.assisting.encodeEnumSet()
+            val encodedChestAccents = markup.muscles.chestAccents.encodeEnumSet()
+
+            val updatedSessionIds = LinkedHashSet<Long>()
+            for (exercise in matchingExercises) {
+                val baseSnapshot = exercise.snapshot ?: resolveSnapshot(
+                    catalogExerciseId = exercise.catalogExerciseId,
+                    catalogVariantId = exercise.catalogVariantId,
+                    fallbackName = exercise.name,
+                    fallbackType = exercise.type,
+                )
+                val updatedSnapshot = baseSnapshot.copy(
+                    primaryMovement = encodedPrimaryMovement,
+                    additionalMovements = encodedAdditionalMovements,
+                    primaryMuscles = encodedPrimaryMuscles,
+                    assistingMuscles = encodedAssistingMuscles,
+                    chestAccents = encodedChestAccents,
+                )
+                workouts.updateExercise(exercise.copy(snapshot = updatedSnapshot))
+                updatedSessionIds.add(exercise.sessionId)
+            }
+            updatedSessionIds.size
+        }
+    }
+
     private suspend fun <T> changeCompletedHistory(change: suspend () -> T): T = completedHistoryEdits.withLock {
         pendingSetDeletion = null
         runStorageOperation { change() }

@@ -113,6 +113,12 @@ private fun matchesProgramIdentity(
     programName: String,
 ): Boolean = if (recordedProgramId != null) recordedProgramId == programId else recordedProgramName == programName
 
+internal data class VariantMarkupUpdate(
+    val primaryMovement: MovementSelection?,
+    val additionalMovements: Set<MovementSelection>,
+    val muscles: MuscleMarkup,
+)
+
 internal interface WorkoutsRepository {
     val inProgressWorkout: Flow<InProgressWorkout?>
     val history: Flow<List<WorkoutSummary>>
@@ -161,4 +167,16 @@ internal interface WorkoutsRepository {
     suspend fun deleteCompletedWorkout(sessionId: Long): Boolean
     suspend fun variantCalculatorBaseKg(catalogVariantId: String): Double? = null
     suspend fun saveVariantCalculatorBaseKg(catalogVariantId: String, baseKg: Double) {}
+    suspend fun completedWorkoutsForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean = false,
+    ): List<WorkoutSummary> = emptyList()
+    suspend fun refreshHistoryMarkupForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean = false,
+        markup: VariantMarkupUpdate,
+        sessionIds: Set<Long>? = null,
+    ): Int = 0
 }
