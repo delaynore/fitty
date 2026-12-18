@@ -48,7 +48,9 @@ import com.delaynore.fitty.domain.VariantReferenceHint
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.calculateWorkoutExternalTonnageKg
+import com.delaynore.fitty.domain.convertPlatesOnlySetToFullWeight
 import com.delaynore.fitty.domain.isEligibleWorkoutReplacementFor
+import com.delaynore.fitty.domain.isWeightRecordingMethodValid
 import com.delaynore.fitty.domain.resolveEffectiveLightTarget
 import com.delaynore.fitty.domain.resolveExercisesWithNormalHistory
 import com.delaynore.fitty.domain.resolveFirstSetSuggestions
@@ -98,7 +100,7 @@ internal class RoomWorkoutsRepository(
         }
     }
 
-    override val completedHistoryChanges = workouts.observeCompletedNormalSets()
+    override val completedHistoryChanges = workouts.observeCompletedNormalWorkouts()
         .catch { failure -> runStorageOperation { throw failure } }
         .distinctUntilChanged()
         .map { }
@@ -502,6 +504,185 @@ internal class RoomWorkoutsRepository(
             workouts.updateExercise(
                 exercise.copy(snapshot = snapshot.copy(machineStartingResistanceMode = mode)),
             ) == 1
+        }
+    }
+
+    override suspend fun updateCompletedExerciseSnapshot(
+        sessionId: Long,
+        exerciseId: Long,
+        edit: CompletedExerciseSnapshotEdit,
+    ): Boolean {
+        val trimmedName = edit.exerciseName.trim()
+        if (trimmedName.isEmpty()) return false
+        return changeCompletedHistory {
+            database.withTransaction {
+                val session = workouts.session(sessionId) ?: return@withTransaction false
+                if (session.finishedAtMillis == null) return@withTransaction false
+                val exercise = workouts.workoutExercise(exerciseId, sessionId) ?: return@withTransaction false
+                if (!isWeightRecordingMethodValid(exercise.type, edit.weightRecordingMethod)) {
+                    return@withTransaction false
+                }
+                val trimmedVariantName = edit.variantName?.trim()?.ifEmpty { null }
+                val trimmedTechnique = edit.technique?.trim()?.ifEmpty { null }
+                val baseSnapshot = exercise.snapshot ?: StoredWorkoutExerciseSnapshot(
+                    exerciseName = exercise.name,
+                    primaryEquipment = PrimaryEquipment.Unspecified.encode(),
+                    weightRecordingMethod = if (exercise.type == ExerciseType.WEIGHT_AND_REPS) {
+                        WeightRecordingMethod.TOTAL_WEIGHT
+                    } else {
+                        null
+                    },
+                )
+                val updatedSnapshot = baseSnapshot.copy(
+                    exerciseName = trimmedName,
+                    variantName = trimmedVariantName,
+                    primaryEquipment = edit.primaryEquipment.encode(),
+                    additionalEquipment = edit.additionalEquipment.encodeEquipmentSet(),
+                    weightRecordingMethod = edit.weightRecordingMethod,
+                    technique = trimmedTechnique,
+                    machineStartingResistanceMode = edit.machineStartingResistanceMode,
+                )
+                val displayName = if (trimmedVariantName != null) {
+                    "$trimmedName ($trimmedVariantName)"
+                } else {
+                    trimmedName
+                }
+                workouts.updateExercise(
+                    exercise.copy(
+                        name = displayName,
+                        snapshot = updatedSnapshot,
+                    ),
+                ) == 1
+            }
+        }
+    }
+
+    override suspend fun changeCompletedExerciseVariant(
+        sessionId: Long,
+        exerciseId: Long,
+        replacement: CatalogExercise,
+        updatedSets: Map<Long, SetResult>,
+    ): Boolean = changeCompletedHistory {
+        database.withTransaction {
+            val session = workouts.session(sessionId) ?: return@withTransaction false
+            if (session.finishedAtMillis == null) return@withTransaction false
+            val stored = workouts.workoutExerciseSnapshot(exerciseId, sessionId) ?: return@withTransaction false
+            val exercise = stored.exercise
+            val typeChanged = replacement.type != exercise.type
+            if (typeChanged) {
+                if (stored.sets.any { set ->
+                        val next = updatedSets[set.id]
+                        next == null || next.type != replacement.type || !next.isValid()
+                    }
+                ) {
+                    return@withTransaction false
+                }
+            } else {
+                if (updatedSets.any { (setId, result) ->
+                        stored.sets.none { it.id == setId } ||
+                            result.type != replacement.type ||
+                            !result.isValid()
+                    }
+                ) {
+                    return@withTransaction false
+                }
+            }
+
+            val replacementVariantId = replacement.variantId ?: "${replacement.id}:base"
+            val replacementSnapshot = resolveSnapshotForReplacement(replacement, replacementVariantId)
+            val updatedExercise = exercise.copy(
+                name = replacement.name,
+                catalogExerciseId = replacement.id,
+                catalogVariantId = replacementVariantId,
+                type = replacement.type,
+                snapshot = replacementSnapshot,
+            )
+            if (workouts.updateExercise(updatedExercise) != 1) return@withTransaction false
+
+            for (set in stored.sets) {
+                val nextResult = updatedSets[set.id] ?: continue
+                val updatedLoggedSet = LoggedSet(
+                    position = set.position,
+                    result = nextResult,
+                    id = set.id,
+                    calculatorBaseKg = if (typeChanged) null else set.calculatorBaseKg,
+                    calculatorPerSideKg = if (typeChanged) null else set.calculatorPerSideKg,
+                )
+                if (workouts.updateSet(updatedLoggedSet.toEntity(exerciseId)) != 1) {
+                    return@withTransaction false
+                }
+            }
+            true
+        }
+    }
+
+    override suspend fun completedPlatesOnlyEntriesForVariant(
+        catalogExerciseId: String?,
+        catalogVariantId: String?,
+    ): List<CompletedPlatesOnlyEntry> = runStorageOperation {
+        val completed = workouts.completedWorkouts()
+        buildList {
+            for (storedWorkout in completed) {
+                val finishedAt = storedWorkout.session.finishedAtMillis ?: continue
+                for (storedExercise in storedWorkout.exercises) {
+                    val entity = storedExercise.exercise
+                    if (entity.type != ExerciseType.WEIGHT_AND_REPS) continue
+                    if (entity.snapshot?.machineStartingResistanceMode != MachineStartingResistanceMode.PLATES_ONLY) continue
+                    val matchesVariant = when {
+                        catalogVariantId != null -> entity.catalogVariantId == catalogVariantId
+                        catalogExerciseId != null -> entity.catalogExerciseId == catalogExerciseId
+                        else -> false
+                    }
+                    if (!matchesVariant) continue
+                    add(
+                        CompletedPlatesOnlyEntry(
+                            sessionId = storedWorkout.session.id,
+                            exerciseId = entity.id,
+                            dayName = storedWorkout.session.dayName,
+                            programName = storedWorkout.session.programName,
+                            finishedAtMillis = finishedAt,
+                            exerciseName = entity.name,
+                            setCount = storedExercise.sets.size,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    override suspend fun convertPlatesOnlyExercisesToFullWeight(
+        exerciseIds: Set<Long>,
+        startingResistanceKg: Double,
+    ): Int {
+        if (exerciseIds.isEmpty() || !startingResistanceKg.isFinite() || startingResistanceKg <= 0.0) {
+            return 0
+        }
+        return changeCompletedHistory {
+            database.withTransaction {
+                var convertedCount = 0
+                for (exerciseId in exerciseIds) {
+                    val stored = workouts.completedWorkoutExerciseSnapshot(exerciseId) ?: continue
+                    val entity = stored.exercise
+                    val snapshot = entity.snapshot ?: continue
+                    if (entity.type != ExerciseType.WEIGHT_AND_REPS) continue
+                    if (snapshot.machineStartingResistanceMode != MachineStartingResistanceMode.PLATES_ONLY) continue
+
+                    for (setEntity in stored.sets) {
+                        val loggedSet = setEntity.toLoggedSet(entity.type)
+                        val convertedSet = convertPlatesOnlySetToFullWeight(loggedSet, startingResistanceKg)
+                        workouts.updateSet(convertedSet.toEntity(entity.id))
+                    }
+                    workouts.updateExercise(
+                        entity.copy(
+                            snapshot = snapshot.copy(
+                                machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+                            ),
+                        ),
+                    )
+                    convertedCount++
+                }
+                convertedCount
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 package com.delaynore.fitty.domain
 
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 
@@ -169,4 +170,18 @@ internal fun calculateWorkoutExternalTonnageKg(exercises: List<WorkoutExercise>)
         }
     }
     return if (hasExternalTonnage) total else null
+}
+
+internal fun convertPlatesOnlySetToFullWeight(
+    set: LoggedSet,
+    startingResistanceKg: Double,
+): LoggedSet {
+    require(startingResistanceKg.isFinite() && startingResistanceKg > 0.0) {
+        "Starting resistance must be positive: $startingResistanceKg"
+    }
+    val weighted = set.result as? SetResult.WeightAndReps ?: return set
+    return set.copy(
+        result = weighted.copy(weightKg = weighted.weightKg + startingResistanceKg),
+        calculatorBaseKg = set.calculatorBaseKg?.let { it + startingResistanceKg },
+    )
 }

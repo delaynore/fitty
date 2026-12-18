@@ -343,4 +343,38 @@ class LoadAccountingTest {
         // 600 + 400 + 100 + 500 + 0 = 1600
         assertEquals(1600.0, calculateWorkoutExternalTonnageKg(exercises)!!, 1e-6)
     }
+
+    @Test
+    fun `convertPlatesOnlySetToFullWeight adds starting resistance and updates calculator base`() {
+        val plain = LoggedSet(1, SetResult.WeightAndReps(weightKg = 40.0, repetitions = 10), id = 7L)
+        assertEquals(
+            LoggedSet(1, SetResult.WeightAndReps(weightKg = 55.0, repetitions = 10), id = 7L),
+            convertPlatesOnlySetToFullWeight(plain, startingResistanceKg = 15.0),
+        )
+
+        val calculated = LoggedSet(
+            position = 2,
+            result = SetResult.WeightAndReps(weightKg = 40.0, repetitions = 10),
+            id = 8L,
+            calculatorBaseKg = 0.0,
+            calculatorPerSideKg = 20.0,
+        )
+        assertEquals(
+            LoggedSet(
+                position = 2,
+                result = SetResult.WeightAndReps(weightKg = 55.0, repetitions = 10),
+                id = 8L,
+                calculatorBaseKg = 15.0,
+                calculatorPerSideKg = 20.0,
+            ),
+            convertPlatesOnlySetToFullWeight(calculated, startingResistanceKg = 15.0),
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            convertPlatesOnlySetToFullWeight(plain, startingResistanceKg = 0.0)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            convertPlatesOnlySetToFullWeight(plain, startingResistanceKg = -5.0)
+        }
+    }
 }

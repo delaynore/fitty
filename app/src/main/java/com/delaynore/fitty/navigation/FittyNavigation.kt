@@ -710,7 +710,7 @@ internal fun FittyNavigation(
                 }
                 entry<WorkoutDetailsRoute> { route ->
                     val id = route.workoutId
-                    val details = viewModel { WorkoutDetailsViewModel(id, container.workouts) }
+                    val details = viewModel { WorkoutDetailsViewModel(id, container.workouts, container.catalog) }
                     WorkoutDetailsScreen(id, details, back)
                 }
                 entry<DataManagementRoute> {
