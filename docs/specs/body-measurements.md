@@ -33,5 +33,5 @@
 
 ## Privacy and storage
 
-- Stored locally in Room (`FittyDatabase` v17) across 5 tables: `body_metrics`, `body_measurement_entries`, `body_measurements`, `body_metric_presets`, and `body_metric_preset_items`.
+- Stored locally in Room (`FittyDatabase` v1) across 5 tables: `body_metrics`, `body_measurement_entries`, `body_measurements`, `body_metric_presets`, and `body_metric_preset_items`.
 - Not included in JSON export. Deleted by «Удалить все данные» and cleared with demo storage.

@@ -496,50 +496,6 @@ class RoomExerciseCatalogRepositoryTest {
     }
 
     @Test
-    fun legacyVersionTwelveDatabaseUpgradingToThirteenResetsLocalDataOnceAndPreservesSubsequentWrites() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val databaseName = "catalog-v12-reset-test.db"
-        context.deleteDatabase(databaseName)
-        try {
-            val helper = FrameworkSQLiteOpenHelperFactory().create(
-                SupportSQLiteOpenHelper.Configuration.builder(context)
-                    .name(databaseName)
-                    .callback(object : SupportSQLiteOpenHelper.Callback(12) {
-                        override fun onCreate(db: SupportSQLiteDatabase) {
-                            db.execSQL("CREATE TABLE IF NOT EXISTS `training_programs` (`name` TEXT NOT NULL, `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `alternatingWeeks` INTEGER NOT NULL DEFAULT 0, `lightWeekRule` TEXT NOT NULL DEFAULT 'EASIER_SETS')")
-                            db.execSQL("CREATE TABLE IF NOT EXISTS `custom_exercises` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `equipment` TEXT NOT NULL, `primaryMuscle` TEXT, `assistingMuscles` TEXT NOT NULL, `difficulty` TEXT, `technique` TEXT, PRIMARY KEY(`id`))")
-                            db.execSQL("INSERT INTO training_programs (id, name) VALUES (1, 'Legacy Program')")
-                            db.execSQL("INSERT INTO custom_exercises (id, name, type, equipment, assistingMuscles) VALUES ('custom:legacy', 'Старое упражнение', 'REPS', 'NONE', '')")
-                        }
-
-                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-                    })
-                    .build(),
-            )
-            helper.writableDatabase.close()
-            helper.close()
-
-            runBlocking {
-                withTimeout(10_000) {
-                    val createdId = withConfiguredDatabase(context, databaseName) { database ->
-                        assertTrue(RoomProgramsRepository(database).allPrograms.first().isEmpty())
-                        val catalog = RoomExerciseCatalogRepository(database)
-                        assertFalse(catalog.allExercises.first().any { it.id == "custom:legacy" })
-                        catalog.create("Новое упражнение", ExerciseType.REPS).id
-                    }
-
-                    withConfiguredDatabase(context, databaseName) { database ->
-                        val catalog = RoomExerciseCatalogRepository(database)
-                        assertTrue(catalog.allExercises.first().any { it.id == createdId })
-                    }
-                }
-            }
-        } finally {
-            context.deleteDatabase(databaseName)
-        }
-    }
-
-    @Test
     fun createUpdateAndDeleteCustomExercisePreservesAllDomainFieldsAndThreeStateVariantsInMemory() {
         runBlocking {
             withTimeout(10_000) {
