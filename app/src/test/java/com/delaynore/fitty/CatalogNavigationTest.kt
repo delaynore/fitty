@@ -85,6 +85,7 @@ class CatalogNavigationTest {
         tap("Время")
         tap("Создать и добавить в день")
 
+        compose.awaitNode(hasTestTag("day-name"))
         awaitText(exercise)
         compose.onNodeWithTag("day-name").assertTextContains("День А")
         compose.onNodeWithText("3 × 8").assertIsDisplayed()

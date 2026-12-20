@@ -308,27 +308,45 @@ internal interface BodyMeasurementsDao {
 
     companion object {
         fun seedBuiltInMetrics(db: SupportSQLiteDatabase) {
-            for (metric in BuiltInBodyMetrics.ALL) {
-                db.execSQL(
-                    """
-                    INSERT OR IGNORE INTO body_metrics
-                    (id, name, unit, kind, supportsSide, isBuiltIn, isPinned, pinnedOrder, defaultOrder, isArchived, createdAtMillis)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """.trimIndent(),
-                    arrayOf<Any?>(
-                        metric.id,
-                        metric.name,
-                        metric.unit,
-                        metric.kind.name,
-                        if (metric.supportsSide) 1 else 0,
-                        if (metric.isBuiltIn) 1 else 0,
-                        if (metric.isPinned) 1 else 0,
-                        metric.pinnedOrder,
-                        metric.defaultOrder,
-                        if (metric.isArchived) 1 else 0,
-                        metric.createdAtMillis,
-                    ),
-                )
+            val existingCount = db.query("SELECT COUNT(*) FROM body_metrics WHERE isBuiltIn = 1").use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+            if (existingCount >= BuiltInBodyMetrics.ALL.size) return
+
+            val startedTransaction = !db.inTransaction()
+            if (startedTransaction) {
+                db.beginTransaction()
+            }
+            try {
+                for (metric in BuiltInBodyMetrics.ALL) {
+                    db.execSQL(
+                        """
+                        INSERT OR IGNORE INTO body_metrics
+                        (id, name, unit, kind, supportsSide, isBuiltIn, isPinned, pinnedOrder, defaultOrder, isArchived, createdAtMillis)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """.trimIndent(),
+                        arrayOf<Any?>(
+                            metric.id,
+                            metric.name,
+                            metric.unit,
+                            metric.kind.name,
+                            if (metric.supportsSide) 1 else 0,
+                            if (metric.isBuiltIn) 1 else 0,
+                            if (metric.isPinned) 1 else 0,
+                            metric.pinnedOrder,
+                            metric.defaultOrder,
+                            if (metric.isArchived) 1 else 0,
+                            metric.createdAtMillis,
+                        ),
+                    )
+                }
+                if (startedTransaction) {
+                    db.setTransactionSuccessful()
+                }
+            } finally {
+                if (startedTransaction) {
+                    db.endTransaction()
+                }
             }
         }
     }
