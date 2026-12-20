@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -108,6 +110,7 @@ internal fun BodyMetricChartScreen(
             onDismissAddEntry = viewModel::dismissAddEntrySheet,
             onEntryDraftChange = viewModel::updateEntryDraft,
             onEntrySideDraftChange = viewModel::updateEntrySideDraft,
+            onUseCurrentTimeChange = viewModel::updateUseCurrentTimeOnSave,
             onEntryMinuteChange = viewModel::updateEntryMinute,
             onCurrentTimeMillis = viewModel::currentTimeMillis,
             onSubmitEntry = { viewModel.submitEntry() },
@@ -142,6 +145,7 @@ internal fun BodyMetricChartContent(
     onDismissAddEntry: () -> Unit,
     onEntryDraftChange: (String) -> Unit,
     onEntrySideDraftChange: (MeasurementSide, String) -> Unit,
+    onUseCurrentTimeChange: (Boolean) -> Unit = {},
     onEntryMinuteChange: (Long) -> Unit,
     onCurrentTimeMillis: () -> Long = System::currentTimeMillis,
     onSubmitEntry: () -> Unit,
@@ -312,6 +316,7 @@ internal fun BodyMetricChartContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 560.dp)
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -319,71 +324,81 @@ internal fun BodyMetricChartContent(
                     text = "Новый замер: ${metric.name}",
                     style = MaterialTheme.typography.titleMedium,
                 )
-                val keyboardType = if (metric.kind == BodyMetricKind.CUSTOM) {
-                    KeyboardType.Text
-                } else {
-                    KeyboardType.Decimal
-                }
-                if (metric.supportsSide) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val unitSuffix = if (metric.unit.isNotBlank()) " (${metric.unit})" else ""
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .consumeSheetVerticalNestedScroll()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val keyboardType = if (metric.kind == BodyMetricKind.CUSTOM) {
+                        KeyboardType.Text
+                    } else {
+                        KeyboardType.Decimal
+                    }
+                    if (metric.supportsSide) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val unitSuffix = if (metric.unit.isNotBlank()) " (${metric.unit})" else ""
+                            DraftTextField(
+                                value = state.entryLeftDraftText,
+                                onValueChange = { onEntrySideDraftChange(MeasurementSide.LEFT, it) },
+                                label = { Text("Слева$unitSuffix") },
+                                isError = state.entryLeftError != null,
+                                supportingText = state.entryLeftError?.let { { Text(it) } },
+                                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("chart-add-left-input"),
+                            )
+                            DraftTextField(
+                                value = state.entryRightDraftText,
+                                onValueChange = { onEntrySideDraftChange(MeasurementSide.RIGHT, it) },
+                                label = { Text("Справа$unitSuffix") },
+                                isError = state.entryRightError != null,
+                                supportingText = state.entryRightError?.let { { Text(it) } },
+                                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("chart-add-right-input"),
+                            )
+                        }
+                        if (state.entryError != null) {
+                            Text(
+                                text = state.entryError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    } else {
                         DraftTextField(
-                            value = state.entryLeftDraftText,
-                            onValueChange = { onEntrySideDraftChange(MeasurementSide.LEFT, it) },
-                            label = { Text("Слева$unitSuffix") },
-                            isError = state.entryLeftError != null,
-                            supportingText = state.entryLeftError?.let { { Text(it) } },
+                            value = state.entryDraftText,
+                            onValueChange = onEntryDraftChange,
+                            label = {
+                                Text(if (metric.unit.isNotBlank()) "Значение (${metric.unit})" else "Значение")
+                            },
+                            isError = state.entryError != null,
+                            supportingText = state.entryError?.let { { Text(it) } },
                             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                             singleLine = true,
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("chart-add-left-input"),
-                        )
-                        DraftTextField(
-                            value = state.entryRightDraftText,
-                            onValueChange = { onEntrySideDraftChange(MeasurementSide.RIGHT, it) },
-                            label = { Text("Справа$unitSuffix") },
-                            isError = state.entryRightError != null,
-                            supportingText = state.entryRightError?.let { { Text(it) } },
-                            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("chart-add-right-input"),
+                                .fillMaxWidth()
+                                .testTag("chart-add-value-input"),
                         )
                     }
-                    if (state.entryError != null) {
-                        Text(
-                            text = state.entryError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                } else {
-                    DraftTextField(
-                        value = state.entryDraftText,
-                        onValueChange = onEntryDraftChange,
-                        label = {
-                            Text(if (metric.unit.isNotBlank()) "Значение (${metric.unit})" else "Значение")
-                        },
-                        isError = state.entryError != null,
-                        supportingText = state.entryError?.let { { Text(it) } },
-                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("chart-add-value-input"),
+                    MeasurementDateTimePicker(
+                        minuteMillis = state.entryMinuteMillis,
+                        onMinuteChange = onEntryMinuteChange,
+                        onNowMillis = onCurrentTimeMillis,
+                        testTagPrefix = "chart-add-datetime",
+                        useCurrentTimeOnSave = state.useCurrentTimeOnSave,
+                        onUseCurrentTimeOnSaveChange = onUseCurrentTimeChange,
                     )
                 }
-                MeasurementDateTimePicker(
-                    minuteMillis = state.entryMinuteMillis,
-                    onMinuteChange = onEntryMinuteChange,
-                    onNowMillis = onCurrentTimeMillis,
-                    testTagPrefix = "chart-add-datetime",
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),

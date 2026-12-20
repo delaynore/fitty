@@ -84,11 +84,11 @@ internal fun BodyMeasurementsScreen(
             onAddEntryMetric = viewModel::addEntryMetric,
             onCurrentTimeMillis = viewModel::currentTimeMillis,
             onTogglePin = viewModel::togglePin,
-            onMovePinnedUp = viewModel::movePinnedMetricUp,
-            onMovePinnedDown = viewModel::movePinnedMetricDown,
+            onReorderPinned = viewModel::reorderPinnedMetric,
             onSavePreset = viewModel::savePreset,
             onDeletePreset = viewModel::deletePreset,
             onDraftChange = viewModel::updateDraft,
+            onUseCurrentTimeChange = viewModel::updateUseCurrentTimeOnSave,
             onMinuteChange = viewModel::updateEntryMinute,
             onSubmitEntry = { viewModel.submitEntry() },
             onConfirmReplace = viewModel::confirmReplaceConflicts,
@@ -131,11 +131,11 @@ internal fun BodyMeasurementsContent(
     onAddEntryMetric: (String) -> Unit = {},
     onCurrentTimeMillis: () -> Long = System::currentTimeMillis,
     onTogglePin: (String, Boolean) -> Unit = { _, _ -> },
-    onMovePinnedUp: (String) -> Unit = {},
-    onMovePinnedDown: (String) -> Unit = {},
+    onReorderPinned: (String, Int) -> Unit = { _, _ -> },
     onSavePreset: (String?, String, List<String>) -> Unit = { _, _, _ -> },
     onDeletePreset: (String) -> Unit = {},
     onDraftChange: (String, MeasurementSide, String) -> Unit,
+    onUseCurrentTimeChange: (Boolean) -> Unit = {},
     onMinuteChange: (Long) -> Unit,
     onSubmitEntry: () -> Unit,
     onConfirmReplace: () -> Unit,
@@ -262,8 +262,7 @@ internal fun BodyMeasurementsContent(
             presets = state.presets,
             onDismiss = onDismissPresets,
             onTogglePin = onTogglePin,
-            onMovePinnedUp = onMovePinnedUp,
-            onMovePinnedDown = onMovePinnedDown,
+            onReorderPinned = onReorderPinned,
             onSavePreset = onSavePreset,
             onDeletePreset = onDeletePreset,
         )
@@ -277,6 +276,7 @@ internal fun BodyMeasurementsContent(
             onAddMetric = onAddEntryMetric,
             onCurrentTimeMillis = onCurrentTimeMillis,
             onDraftChange = onDraftChange,
+            onUseCurrentTimeChange = onUseCurrentTimeChange,
             onMinuteChange = onMinuteChange,
             onSubmit = onSubmitEntry,
         )
@@ -434,6 +434,7 @@ private fun BodyMeasurementEntrySheet(
     onAddMetric: (String) -> Unit,
     onCurrentTimeMillis: () -> Long,
     onDraftChange: (String, MeasurementSide, String) -> Unit,
+    onUseCurrentTimeChange: (Boolean) -> Unit,
     onMinuteChange: (Long) -> Unit,
     onSubmit: () -> Unit,
 ) {
@@ -485,6 +486,8 @@ private fun BodyMeasurementEntrySheet(
                 onNowMillis = onCurrentTimeMillis,
                 error = state.timeError,
                 testTagPrefix = "entry-datetime",
+                useCurrentTimeOnSave = state.useCurrentTimeOnSave,
+                onUseCurrentTimeOnSaveChange = onUseCurrentTimeChange,
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)

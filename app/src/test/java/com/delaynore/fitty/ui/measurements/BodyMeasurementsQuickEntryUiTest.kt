@@ -13,7 +13,9 @@ import androidx.compose.ui.test.performTextInput
 import com.delaynore.fitty.data.measurements.FakeBodyMeasurementsRepository
 import com.delaynore.fitty.domain.BodyMeasurementInput
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
+import com.delaynore.fitty.domain.MILLIS_PER_MINUTE
 import com.delaynore.fitty.domain.SaveEntryResult
+import com.delaynore.fitty.domain.normalizeToMinuteMillis
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -93,5 +95,49 @@ class BodyMeasurementsQuickEntryUiTest {
         val entries = repository.entries.first()
         assertEquals(2, entries.size)
         assertEquals(100.0, entries.first().measurements.first().value, 0.0)
+    }
+
+    @Test
+    fun useCurrentTimeToggleCapturesTimeAtSaveAndRevealsManualPickersWhenOff() = runBlocking {
+        var currentMillis = normalizeToMinuteMillis(1_765_000_000_000L)
+        val repository = FakeBodyMeasurementsRepository()
+        val viewModel = BodyMeasurementsViewModel(
+            repository = repository,
+            nowMillis = { currentMillis },
+        )
+
+        composeRule.setContent {
+            FittyTheme {
+                BodyMeasurementsScreen(
+                    viewModel = viewModel,
+                    onBack = {},
+                )
+            }
+        }
+
+        // Open sheet at t0: manual pickers hidden while «Текущее время» is ON
+        composeRule.onNodeWithTag("body-measurements-add-button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("entry-datetime-use-current-switch").assertIsDisplayed()
+        composeRule.onNodeWithTag("entry-datetime-date-button").assertDoesNotExist()
+
+        // Turn switch OFF -> manual date & time stepper controls appear
+        composeRule.onNodeWithTag("entry-datetime-use-current-switch").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("entry-datetime-date-button").assertIsDisplayed()
+        composeRule.onNodeWithTag("entry-datetime-time-button").assertIsDisplayed()
+
+        // Turn switch back ON, advance clock by 4 minutes, then save -> uses time at Save click
+        composeRule.onNodeWithTag("entry-datetime-use-current-switch").performClick()
+        composeRule.waitForIdle()
+        currentMillis += 4 * MILLIS_PER_MINUTE
+        composeRule.onNodeWithTag("measurement-input-${BuiltInBodyMetrics.BODY_WEIGHT_ID}")
+            .performScrollTo()
+            .performTextInput("81,2")
+        composeRule.onNodeWithTag("body-measurements-save-button").performClick()
+        composeRule.waitForIdle()
+
+        val savedEntry = repository.entries.first().single()
+        assertEquals(currentMillis, savedEntry.recordedAtMinuteMillis)
     }
 }

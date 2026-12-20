@@ -36,6 +36,7 @@ internal data class BodyMeasurementsUiState(
     val extraEntryMetricIds: Set<String> = emptySet(),
     val isPresetsSheetOpen: Boolean = false,
     val isEntrySheetOpen: Boolean = false,
+    val useCurrentTimeOnSave: Boolean = true,
     val entryMinuteMillis: Long = 0L,
     val draftValues: Map<MeasurementFieldKey, String> = emptyMap(),
     val fieldErrors: Map<MeasurementFieldKey, String> = emptyMap(),
@@ -115,6 +116,21 @@ internal class BodyMeasurementsViewModel(
         }
     }
 
+    fun reorderPinnedMetric(metricId: String, targetIndex: Int) {
+        val pinnedIds = uiState.value.summaries
+            .filter { it.metric.isPinned }
+            .map { it.metric.id }
+            .distinct()
+            .toMutableList()
+        val currentIndex = pinnedIds.indexOf(metricId)
+        if (currentIndex < 0 || targetIndex !in pinnedIds.indices || targetIndex == currentIndex) return
+        val item = pinnedIds.removeAt(currentIndex)
+        pinnedIds.add(targetIndex, item)
+        viewModelScope.launch {
+            repository.reorderPinnedMetrics(pinnedIds)
+        }
+    }
+
     fun movePinnedMetricUp(metricId: String) {
         movePinnedMetric(metricId, delta = -1)
     }
@@ -162,6 +178,7 @@ internal class BodyMeasurementsViewModel(
         localState.update {
             it.copy(
                 isEntrySheetOpen = true,
+                useCurrentTimeOnSave = true,
                 entryMinuteMillis = currentMinute,
                 extraEntryMetricIds = emptySet(),
                 draftValues = emptyMap(),
@@ -170,6 +187,27 @@ internal class BodyMeasurementsViewModel(
                 pendingConflicts = emptyList(),
                 pendingDeviationWarnings = emptyList(),
             )
+        }
+    }
+
+    fun updateUseCurrentTimeOnSave(enabled: Boolean) {
+        localState.update {
+            if (enabled) {
+                it.copy(
+                    useCurrentTimeOnSave = true,
+                    timeError = null,
+                    pendingConflicts = emptyList(),
+                    pendingDeviationWarnings = emptyList(),
+                )
+            } else {
+                it.copy(
+                    useCurrentTimeOnSave = false,
+                    entryMinuteMillis = normalizeToMinuteMillis(nowMillis()),
+                    timeError = null,
+                    pendingConflicts = emptyList(),
+                    pendingDeviationWarnings = emptyList(),
+                )
+            }
         }
     }
 
@@ -207,6 +245,7 @@ internal class BodyMeasurementsViewModel(
         }
         localState.update {
             it.copy(
+                useCurrentTimeOnSave = false,
                 entryMinuteMillis = normalized,
                 timeError = futureError,
                 pendingConflicts = emptyList(),
@@ -216,7 +255,12 @@ internal class BodyMeasurementsViewModel(
     }
 
     fun dismissConflicts() {
-        localState.update { it.copy(pendingConflicts = emptyList()) }
+        localState.update {
+            it.copy(
+                pendingConflicts = emptyList(),
+                useCurrentTimeOnSave = false,
+            )
+        }
     }
 
     fun confirmReplaceConflicts() {
@@ -371,10 +415,18 @@ internal class BodyMeasurementsViewModel(
         ignoreDeviationWarning: Boolean = false,
     ) {
         val state = uiState.value
-        val minuteMillis = normalizeToMinuteMillis(state.entryMinuteMillis)
-        if (isFutureMinute(minuteMillis, nowMillis())) {
+        val currentNow = nowMillis()
+        val minuteMillis = if (state.useCurrentTimeOnSave && !replaceExisting && !ignoreDeviationWarning) {
+            normalizeToMinuteMillis(currentNow)
+        } else {
+            normalizeToMinuteMillis(state.entryMinuteMillis)
+        }
+        if (isFutureMinute(minuteMillis, currentNow)) {
             localState.update { it.copy(timeError = "Нельзя сохранить замер в будущем") }
             return
+        }
+        if (state.useCurrentTimeOnSave) {
+            localState.update { it.copy(entryMinuteMillis = minuteMillis) }
         }
 
         val metricsById = state.summaries.associate { it.metric.id to it.metric }

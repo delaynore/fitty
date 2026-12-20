@@ -54,6 +54,7 @@ private data class ChartLocalState(
     val selectedPointIndex: Int? = null,
     val showCustomRangeDialog: Boolean = false,
     val showAddEntrySheet: Boolean = false,
+    val useCurrentTimeOnSave: Boolean = true,
     val entryDraftText: String = "",
     val entryLeftDraftText: String = "",
     val entryRightDraftText: String = "",
@@ -89,6 +90,7 @@ internal data class BodyMetricChartUiState(
     val selectedPointSideComparison: SameEntrySideComparison? = null,
     val showCustomRangeDialog: Boolean = false,
     val showAddEntrySheet: Boolean = false,
+    val useCurrentTimeOnSave: Boolean = true,
     val entryDraftText: String = "",
     val entryLeftDraftText: String = "",
     val entryRightDraftText: String = "",
@@ -242,6 +244,7 @@ internal class BodyMetricChartViewModel(
         localState.update {
             it.copy(
                 showAddEntrySheet = true,
+                useCurrentTimeOnSave = true,
                 entryDraftText = "",
                 entryLeftDraftText = "",
                 entryRightDraftText = "",
@@ -252,6 +255,27 @@ internal class BodyMetricChartViewModel(
                 pendingConflicts = emptyList(),
                 pendingDeviations = emptyList(),
             )
+        }
+    }
+
+    fun updateUseCurrentTimeOnSave(enabled: Boolean) {
+        localState.update {
+            if (enabled) {
+                it.copy(
+                    useCurrentTimeOnSave = true,
+                    entryError = null,
+                    pendingConflicts = emptyList(),
+                    pendingDeviations = emptyList(),
+                )
+            } else {
+                it.copy(
+                    useCurrentTimeOnSave = false,
+                    entryMinuteMillis = normalizeToMinuteMillis(clock()),
+                    entryError = null,
+                    pendingConflicts = emptyList(),
+                    pendingDeviations = emptyList(),
+                )
+            }
         }
     }
 
@@ -293,6 +317,7 @@ internal class BodyMetricChartViewModel(
         }
         localState.update {
             it.copy(
+                useCurrentTimeOnSave = false,
                 entryMinuteMillis = normalized,
                 entryError = futureError,
                 pendingConflicts = emptyList(),
@@ -304,10 +329,18 @@ internal class BodyMetricChartViewModel(
     fun submitEntry(skipDeviationCheck: Boolean = false, replaceExisting: Boolean = false) {
         val metric = uiState.value.metric ?: return
         val state = localState.value
-        val minuteMillis = normalizeToMinuteMillis(state.entryMinuteMillis)
-        if (isFutureMinute(minuteMillis, clock())) {
+        val currentNow = clock()
+        val minuteMillis = if (state.useCurrentTimeOnSave && !skipDeviationCheck && !replaceExisting) {
+            normalizeToMinuteMillis(currentNow)
+        } else {
+            normalizeToMinuteMillis(state.entryMinuteMillis)
+        }
+        if (isFutureMinute(minuteMillis, currentNow)) {
             localState.update { it.copy(entryError = "Нельзя указать будущее время") }
             return
+        }
+        if (state.useCurrentTimeOnSave) {
+            localState.update { it.copy(entryMinuteMillis = minuteMillis) }
         }
 
         val inputs = mutableListOf<BodyMeasurementInput>()
@@ -392,7 +425,12 @@ internal class BodyMetricChartViewModel(
     fun dismissConflicts() {
         pendingInputs = emptyList()
         pendingMinuteMillis = null
-        localState.update { it.copy(pendingConflicts = emptyList()) }
+        localState.update {
+            it.copy(
+                pendingConflicts = emptyList(),
+                useCurrentTimeOnSave = false,
+            )
+        }
     }
 
     private suspend fun persistEntry(
@@ -468,6 +506,7 @@ internal class BodyMetricChartViewModel(
                 showMovingAverage = local.showMovingAverage,
                 showCustomRangeDialog = local.showCustomRangeDialog,
                 showAddEntrySheet = local.showAddEntrySheet,
+                useCurrentTimeOnSave = local.useCurrentTimeOnSave,
                 entryDraftText = local.entryDraftText,
                 entryLeftDraftText = local.entryLeftDraftText,
                 entryRightDraftText = local.entryRightDraftText,
@@ -546,6 +585,7 @@ internal class BodyMetricChartViewModel(
             selectedPointSideComparison = comparison,
             showCustomRangeDialog = local.showCustomRangeDialog,
             showAddEntrySheet = local.showAddEntrySheet,
+            useCurrentTimeOnSave = local.useCurrentTimeOnSave,
             entryDraftText = local.entryDraftText,
             entryLeftDraftText = local.entryLeftDraftText,
             entryRightDraftText = local.entryRightDraftText,

@@ -1,17 +1,28 @@
 package com.delaynore.fitty.ui.measurements
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -24,15 +35,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.delaynore.fitty.domain.MILLIS_PER_MINUTE
 import com.delaynore.fitty.domain.normalizeToMinuteMillis
+import com.delaynore.fitty.ui.theme.FittyTheme
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -47,7 +64,8 @@ private val PICKER_DATE_FORMAT =
 private val PICKER_TIME_FORMAT =
     DateTimeFormatter.ofPattern("HH:mm", Locale.forLanguageTag("ru"))
 
-private val CompactPickerButtonPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+private val StepperControlHeight = 44.dp
+private val StepperButtonWidth = 48.dp
 
 private val ConsumeVerticalPostScrollConnection = object : NestedScrollConnection {
     override fun onPostScroll(
@@ -78,6 +96,8 @@ internal fun MeasurementDateTimePicker(
     modifier: Modifier = Modifier,
     error: String? = null,
     testTagPrefix: String = "measurement-datetime",
+    useCurrentTimeOnSave: Boolean? = null,
+    onUseCurrentTimeOnSaveChange: ((Boolean) -> Unit)? = null,
 ) {
     val zoneId = remember { ZoneId.systemDefault() }
     val zoned = remember(minuteMillis, zoneId) {
@@ -85,85 +105,177 @@ internal fun MeasurementDateTimePicker(
     }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+    val hasAutoToggle = useCurrentTimeOnSave != null && onUseCurrentTimeOnSaveChange != null
+    val showManualPickers = !hasAutoToggle || !useCurrentTimeOnSave
 
-    Column(
+    Surface(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = "Дата",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(52.dp),
-            )
-            OutlinedButton(
-                onClick = { showDatePicker = true },
-                contentPadding = CompactPickerButtonPadding,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("$testTagPrefix-date-button"),
+            if (hasAutoToggle) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Текущее время",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (useCurrentTimeOnSave) {
+                                "Дата и время запишутся при сохранении"
+                            } else {
+                                "Укажите нужные дату и время вручную"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = useCurrentTimeOnSave,
+                        onCheckedChange = onUseCurrentTimeOnSaveChange,
+                        modifier = Modifier.testTag("$testTagPrefix-use-current-switch"),
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showManualPickers,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
             ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (hasAutoToggle) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+
+                    // Date stepper row
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Дата",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DateTimeStepButton(
+                                label = "−1д",
+                                description = "Предыдущий день",
+                                tag = "$testTagPrefix-minus-day",
+                                onClick = {
+                                    val updated = combineDateAndTime(
+                                        zoned.toLocalDate().minusDays(1),
+                                        zoned.toLocalTime(),
+                                        zoneId,
+                                    )
+                                    onMinuteChange(updated)
+                                },
+                            )
+                            DateTimeValueCapsule(
+                                text = zoned.toLocalDate().format(PICKER_DATE_FORMAT),
+                                isMetricFont = false,
+                                tag = "$testTagPrefix-date-button",
+                                modifier = Modifier.weight(1f),
+                                onClick = { showDatePicker = true },
+                            )
+                            DateTimeStepButton(
+                                label = "+1д",
+                                description = "Следующий день",
+                                tag = "$testTagPrefix-plus-day",
+                                onClick = {
+                                    val updated = combineDateAndTime(
+                                        zoned.toLocalDate().plusDays(1),
+                                        zoned.toLocalTime(),
+                                        zoneId,
+                                    )
+                                    onMinuteChange(updated)
+                                },
+                            )
+                        }
+                    }
+
+                    // Time stepper row
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Время",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "Сейчас",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable(role = Role.Button) {
+                                        onMinuteChange(normalizeToMinuteMillis(onNowMillis()))
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .testTag("$testTagPrefix-now"),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DateTimeStepButton(
+                                label = "−1",
+                                description = "Уменьшить время на 1 минуту",
+                                tag = "$testTagPrefix-minus-min",
+                                onClick = { onMinuteChange(minuteMillis - MILLIS_PER_MINUTE) },
+                            )
+                            DateTimeValueCapsule(
+                                text = zoned.toLocalTime().format(PICKER_TIME_FORMAT),
+                                isMetricFont = true,
+                                tag = "$testTagPrefix-time-button",
+                                modifier = Modifier.weight(1f),
+                                onClick = { showTimePicker = true },
+                            )
+                            DateTimeStepButton(
+                                label = "+1",
+                                description = "Увеличить время на 1 минуту",
+                                tag = "$testTagPrefix-plus-min",
+                                onClick = { onMinuteChange(minuteMillis + MILLIS_PER_MINUTE) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (error != null) {
                 Text(
-                    text = zoned.toLocalDate().format(PICKER_DATE_FORMAT),
-                    maxLines = 1,
-                    softWrap = false,
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("$testTagPrefix-error"),
                 )
             }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedButton(
-                onClick = { showTimePicker = true },
-                contentPadding = CompactPickerButtonPadding,
-                modifier = Modifier.testTag("$testTagPrefix-time-button"),
-            ) {
-                Text(
-                    text = zoned.toLocalTime().format(PICKER_TIME_FORMAT),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            OutlinedButton(
-                onClick = { onMinuteChange(minuteMillis - MILLIS_PER_MINUTE) },
-                contentPadding = CompactPickerButtonPadding,
-                modifier = Modifier.testTag("$testTagPrefix-minus-min"),
-            ) {
-                Text("−1 м", maxLines = 1, softWrap = false)
-            }
-            OutlinedButton(
-                onClick = { onMinuteChange(minuteMillis + MILLIS_PER_MINUTE) },
-                contentPadding = CompactPickerButtonPadding,
-                modifier = Modifier.testTag("$testTagPrefix-plus-min"),
-            ) {
-                Text("+1 м", maxLines = 1, softWrap = false)
-            }
-            OutlinedButton(
-                onClick = { onMinuteChange(normalizeToMinuteMillis(onNowMillis())) },
-                contentPadding = CompactPickerButtonPadding,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("$testTagPrefix-now"),
-            ) {
-                Text("Сейчас", maxLines = 1, softWrap = false)
-            }
-        }
-
-        if (error != null) {
-            Text(
-                text = error,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.testTag("$testTagPrefix-error"),
-            )
         }
     }
 
@@ -232,6 +344,72 @@ internal fun MeasurementDateTimePicker(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun DateTimeStepButton(
+    label: String,
+    description: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, FittyTheme.colors.quickChipBorder),
+        modifier = Modifier
+            .height(StepperControlHeight)
+            .width(StepperButtonWidth)
+            .testTag(tag)
+            .semantics { contentDescription = description },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = FittyTheme.typography.metric.copy(fontSize = 15.sp, lineHeight = 16.sp),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DateTimeValueCapsule(
+    text: String,
+    isMetricFont: Boolean,
+    tag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+            .height(StepperControlHeight)
+            .testTag(tag),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = if (isMetricFont) {
+                    FittyTheme.typography.metric.copy(fontSize = 20.sp, lineHeight = 22.sp)
+                } else {
+                    MaterialTheme.typography.bodyLarge
+                },
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

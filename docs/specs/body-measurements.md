@@ -13,10 +13,10 @@
 
 ## Quick entry and editing
 
-- Quick entry saves one **Body measurement entry** normalized to the selected whole minute.
+- Quick entry saves one **Body measurement entry** normalized to the selected whole minute. By default «Текущее время» is enabled and captures the live current minute at the moment Save is tapped; toggling it off reveals Fitty-style stepper and picker controls for arbitrary past dates and times.
 - Displays previous-value hints per metric (and per side for paired metrics).
 - Users can add any active unpinned metric into the current quick entry form via «Добавить показатель».
-- Arbitrary past dates and minute-level times can be selected using the shared date and time picker controls.
+- Pinned metrics and named preset order are reordered via left-side drag handles (`DragReorderColumn`).
 - If a value differs from the previous value by more than 20%, Fitty shows a confirmation warning before saving.
 - Same-minute collisions show a conflict dialog offering to replace the existing value or change the time.
 - Editing an existing entry in `MeasurementEntryEditorScreen` keeps draft deletions in memory until Save, supports adding active metrics with side selection for paired metrics, preserves archived metrics, and counts affected completed bodyweight workouts across the old and new affected ranges.
