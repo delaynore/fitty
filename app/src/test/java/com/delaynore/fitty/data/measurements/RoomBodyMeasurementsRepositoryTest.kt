@@ -5,6 +5,7 @@ import com.delaynore.fitty.FittyApplication
 import com.delaynore.fitty.FittyDatabaseRule
 import com.delaynore.fitty.domain.BodyMeasurementInput
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
+import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.domain.SaveEntryResult
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -154,5 +155,60 @@ class RoomBodyMeasurementsRepositoryTest {
 
         // Recorded measurements must remain untouched
         assertEquals(82.5, repository.getLatestBodyWeightAtOrBefore(minute)!!.value, 0.0)
+    }
+
+    @Test
+    fun pairedMetricKeepsThreeIndependentSideHistoriesAndMergesLeftAndRightInSameMinute() = runBlocking {
+        val t1 = 1_700_000_040_000L
+        val t2 = t1 + 60_000L * 60L
+
+        val unspecifiedSaved = repository.saveEntry(
+            recordedAtMinuteMillis = t1,
+            inputs = listOf(BodyMeasurementInput(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.UNSPECIFIED, 35.0)),
+        )
+        assertTrue(unspecifiedSaved is SaveEntryResult.Saved)
+
+        val leftSaved = repository.saveEntry(
+            recordedAtMinuteMillis = t2,
+            inputs = listOf(BodyMeasurementInput(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.LEFT, 36.0)),
+        )
+        val rightSaved = repository.saveEntry(
+            recordedAtMinuteMillis = t2,
+            inputs = listOf(BodyMeasurementInput(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.RIGHT, 37.5)),
+        )
+        assertTrue(leftSaved is SaveEntryResult.Saved)
+        assertTrue(rightSaved is SaveEntryResult.Saved)
+        assertEquals(
+            (leftSaved as SaveEntryResult.Saved).entryId,
+            (rightSaved as SaveEntryResult.Saved).entryId,
+        )
+
+        val conflict = repository.saveEntry(
+            recordedAtMinuteMillis = t2,
+            inputs = listOf(BodyMeasurementInput(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.LEFT, 36.5)),
+            replaceExisting = false,
+        )
+        assertTrue(conflict is SaveEntryResult.Conflict)
+        assertEquals(MeasurementSide.LEFT, (conflict as SaveEntryResult.Conflict).conflicts.single().side)
+
+        val replaced = repository.saveEntry(
+            recordedAtMinuteMillis = t2,
+            inputs = listOf(BodyMeasurementInput(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.LEFT, 36.5)),
+            replaceExisting = true,
+        )
+        assertTrue(replaced is SaveEntryResult.Saved)
+
+        val bicepSummaries = repository.summaries.first()
+            .filter { it.metric.id == BuiltInBodyMetrics.BICEP_ID }
+            .associateBy { it.side }
+
+        assertEquals(3, bicepSummaries.size)
+        assertEquals(35.0, bicepSummaries.getValue(MeasurementSide.UNSPECIFIED).latest!!.value, 0.0)
+        assertEquals(36.5, bicepSummaries.getValue(MeasurementSide.LEFT).latest!!.value, 0.0)
+        assertEquals(37.5, bicepSummaries.getValue(MeasurementSide.RIGHT).latest!!.value, 0.0)
+
+        assertEquals(35.0, repository.getLatestValueBefore(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.UNSPECIFIED, t2 + 60_000L)!!, 0.0)
+        assertEquals(36.5, repository.getLatestValueBefore(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.LEFT, t2 + 60_000L)!!, 0.0)
+        assertEquals(37.5, repository.getLatestValueBefore(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.RIGHT, t2 + 60_000L)!!, 0.0)
     }
 }

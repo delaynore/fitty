@@ -195,6 +195,7 @@ data class DeviationWarning(
     val previousValue: Double,
     val newValue: Double,
     val percentChange: Double,
+    val side: MeasurementSide = MeasurementSide.UNSPECIFIED,
 )
 
 private const val DEVIATION_THRESHOLD = 0.20
@@ -204,6 +205,7 @@ fun checkBodyMeasurementDeviation(
     metric: BodyMetric,
     newValue: Double,
     previousValue: Double?,
+    side: MeasurementSide = MeasurementSide.UNSPECIFIED,
 ): DeviationWarning? {
     if (previousValue == null || previousValue == 0.0) return null
     val ratio = (newValue - previousValue) / abs(previousValue)
@@ -215,5 +217,54 @@ fun checkBodyMeasurementDeviation(
         previousValue = previousValue,
         newValue = newValue,
         percentChange = ratio * 100.0,
+        side = side,
+    )
+}
+
+data class TimedBodyMeasurement(
+    val measurement: BodyMeasurement,
+    val recordedAtMinuteMillis: Long,
+)
+
+fun buildBodyMetricSummaries(
+    metrics: List<BodyMetric>,
+    measurements: List<TimedBodyMeasurement>,
+): List<BodyMetricSummary> {
+    val grouped = measurements
+        .sortedWith(
+            compareByDescending<TimedBodyMeasurement> { it.recordedAtMinuteMillis }
+                .thenByDescending { it.measurement.id },
+        )
+        .groupBy { it.measurement.metricId to it.measurement.side }
+
+    return metrics.flatMap { metric ->
+        if (!metric.supportsSide) {
+            val history = grouped[metric.id to MeasurementSide.UNSPECIFIED].orEmpty()
+            listOf(summaryForHistory(metric, MeasurementSide.UNSPECIFIED, history))
+        } else {
+            val sideSummaries = MeasurementSide.entries.mapNotNull { side ->
+                val history = grouped[metric.id to side].orEmpty()
+                if (history.isEmpty()) null else summaryForHistory(metric, side, history)
+            }
+            sideSummaries.ifEmpty {
+                listOf(summaryForHistory(metric, MeasurementSide.UNSPECIFIED, emptyList()))
+            }
+        }
+    }
+}
+
+private fun summaryForHistory(
+    metric: BodyMetric,
+    side: MeasurementSide,
+    history: List<TimedBodyMeasurement>,
+): BodyMetricSummary {
+    val latest = history.firstOrNull()
+    val previous = history.getOrNull(1)
+    return BodyMetricSummary(
+        metric = metric,
+        side = side,
+        latest = latest?.measurement,
+        latestRecordedAtMinuteMillis = latest?.recordedAtMinuteMillis,
+        previousValue = previous?.measurement?.value,
     )
 }

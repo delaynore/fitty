@@ -11,6 +11,8 @@ import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.domain.SaveEntryResult
+import com.delaynore.fitty.domain.TimedBodyMeasurement
+import com.delaynore.fitty.domain.buildBodyMetricSummaries
 import com.delaynore.fitty.domain.normalizeToMinuteMillis
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
@@ -36,26 +38,14 @@ class FakeBodyMeasurementsRepository(
         metricsFlow,
         entriesFlow,
     ) { metrics, entries ->
-        val flattened = entries
-            .sortedByDescending { it.recordedAtMinuteMillis }
-            .flatMap { entry ->
-                entry.measurements
-                    .filter { it.side == MeasurementSide.UNSPECIFIED }
-                    .map { entry.recordedAtMinuteMillis to it }
-            }
-            .groupBy { it.second.metricId }
-        metrics.filterNot { it.isArchived }.map { metric ->
-            val history = flattened[metric.id].orEmpty()
-            val latest = history.firstOrNull()
-            val previous = history.getOrNull(1)
-            BodyMetricSummary(
-                metric = metric,
-                side = MeasurementSide.UNSPECIFIED,
-                latest = latest?.second,
-                latestRecordedAtMinuteMillis = latest?.first,
-                previousValue = previous?.second?.value,
-            )
-        }
+        buildBodyMetricSummaries(
+            metrics = metrics.filterNot { it.isArchived },
+            measurements = entries.flatMap { entry ->
+                entry.measurements.map { measurement ->
+                    TimedBodyMeasurement(measurement, entry.recordedAtMinuteMillis)
+                }
+            },
+        )
     }
 
     override suspend fun getLatestBodyWeightAtOrBefore(timestampMillis: Long): BodyMeasurement? {
