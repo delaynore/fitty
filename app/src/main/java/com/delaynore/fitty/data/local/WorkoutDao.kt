@@ -490,4 +490,20 @@ internal interface WorkoutDao {
         variantId: String,
         includeLegacyBase: Boolean,
     ): List<WorkoutExerciseEntity>
+
+    @Query(
+        """
+        SELECT COUNT(DISTINCT workout_sessions.id)
+        FROM workout_sessions
+        INNER JOIN workout_exercises ON workout_exercises.sessionId = workout_sessions.id
+        WHERE workout_sessions.finishedAtMillis IS NOT NULL
+          AND workout_sessions.startedAtMillis >= :fromMillisInclusive
+          AND workout_sessions.startedAtMillis < :toMillisExclusive
+          AND workout_exercises.snapshot_weightRecordingMethod IN ('BODYWEIGHT_FULL', 'BODYWEIGHT_WITH_EXTRA', 'BODYWEIGHT_ASSISTED')
+        """,
+    )
+    suspend fun countCompletedBodyweightWorkoutsInRange(
+        fromMillisInclusive: Long,
+        toMillisExclusive: Long,
+    ): Int
 }

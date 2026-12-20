@@ -24,6 +24,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TrainingWeekPassEntity::class,
         TrainingWeekPassDayEntity::class,
         VariantCalculatorBaseEntity::class,
+        BodyMetricEntity::class,
+        BodyMeasurementEntryEntity::class,
+        BodyMeasurementEntity::class,
+        BodyMetricPresetEntity::class,
+        BodyMetricPresetItemEntity::class,
     ],
     version = FittyDatabase.VERSION,
     autoMigrations = [
@@ -45,9 +50,10 @@ internal abstract class FittyDatabase : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
     abstract fun customExercises(): CustomExerciseDao
     abstract fun trainingWeeks(): TrainingWeekDao
+    abstract fun bodyMeasurements(): BodyMeasurementsDao
 
     companion object {
-        const val VERSION = 16
+        const val VERSION = 17
 
         // One-time reset from pre-exercise-model versions per decision #262; versions 13+ must migrate explicitly.
         private val PRE_MODEL_RESET_VERSIONS = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
@@ -132,10 +138,99 @@ internal abstract class FittyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `body_metrics` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `unit` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `supportsSide` INTEGER NOT NULL,
+                        `isBuiltIn` INTEGER NOT NULL,
+                        `isPinned` INTEGER NOT NULL,
+                        `pinnedOrder` INTEGER,
+                        `defaultOrder` INTEGER NOT NULL,
+                        `isArchived` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `body_measurement_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `recordedAtMinuteMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_body_measurement_entries_recordedAtMinuteMillis` ON `body_measurement_entries` (`recordedAtMinuteMillis`)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `body_measurements` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `entryId` INTEGER NOT NULL,
+                        `metricId` TEXT NOT NULL,
+                        `side` TEXT NOT NULL,
+                        `value` REAL NOT NULL,
+                        FOREIGN KEY(`entryId`) REFERENCES `body_measurement_entries`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`metricId`) REFERENCES `body_metrics`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_body_measurements_entryId` ON `body_measurements` (`entryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_body_measurements_metricId` ON `body_measurements` (`metricId`)")
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_body_measurements_entryId_metricId_side` ON `body_measurements` (`entryId`, `metricId`, `side`)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `body_metric_presets` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `body_metric_preset_items` (
+                        `presetId` TEXT NOT NULL,
+                        `metricId` TEXT NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        PRIMARY KEY(`presetId`, `metricId`),
+                        FOREIGN KEY(`presetId`) REFERENCES `body_metric_presets`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`metricId`) REFERENCES `body_metrics`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_body_metric_preset_items_metricId` ON `body_metric_preset_items` (`metricId`)",
+                )
+                BodyMeasurementsDao.seedBuiltInMetrics(db)
+            }
+        }
+
+        private val BUILT_IN_METRICS_CALLBACK = object : Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                BodyMeasurementsDao.seedBuiltInMetrics(db)
+            }
+
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                BodyMeasurementsDao.seedBuiltInMetrics(db)
+            }
+        }
+
         fun configureBuilder(builder: Builder<FittyDatabase>): Builder<FittyDatabase> =
             builder
                 .fallbackToDestructiveMigrationFrom(dropAllTables = true, *PRE_MODEL_RESET_VERSIONS)
-                .addMigrations(MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+                .addMigrations(MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
+                .addCallback(BUILT_IN_METRICS_CALLBACK)
     }
 }
 

@@ -89,6 +89,8 @@ import com.delaynore.fitty.ui.history.WorkoutDetailsScreen
 import com.delaynore.fitty.ui.history.WorkoutDetailsViewModel
 import com.delaynore.fitty.ui.home.HomeScreen
 import com.delaynore.fitty.ui.home.HomeViewModel
+import com.delaynore.fitty.ui.measurements.BodyMeasurementsScreen
+import com.delaynore.fitty.ui.measurements.BodyMeasurementsViewModel
 import com.delaynore.fitty.ui.programs.ProgramEditorScreen
 import com.delaynore.fitty.ui.programs.ProgramEditorViewModel
 import com.delaynore.fitty.ui.programs.ProgramsScreen
@@ -141,6 +143,7 @@ private object ProgramEditorTransitionKey : NavMetadataKey<Boolean>
 ) : NavKey
 @Serializable internal data class WorkoutDetailsRoute(val workoutId: Long) : NavKey
 @Serializable internal data object BrowseCatalogRoute : NavKey
+@Serializable internal data object BodyMeasurementsRoute : NavKey
 @Serializable internal data object DataManagementRoute : NavKey
 @Serializable internal data object AboutAppRoute : NavKey
 @Serializable internal data class ReleaseHistoryRoute(val refreshOnOpen: Boolean = false) : NavKey
@@ -345,6 +348,11 @@ internal fun FittyNavigation(
                                         viewModel = settings,
                                         onBrowseExercises = {
                                             if (selectedTab == tab) backStack.add(BrowseCatalogRoute)
+                                        },
+                                        onOpenBodyMeasurements = {
+                                            if (selectedTab == tab) {
+                                                backStack.navigateSingleTop(BodyMeasurementsRoute)
+                                            }
                                         },
                                         onOpenData = {
                                             if (selectedTab == tab) {
@@ -712,6 +720,15 @@ internal fun FittyNavigation(
                     val id = route.workoutId
                     val details = viewModel { WorkoutDetailsViewModel(id, container.workouts, container.catalog) }
                     WorkoutDetailsScreen(id, details, back)
+                }
+                entry<BodyMeasurementsRoute> {
+                    val bodyMeasurements = viewModel {
+                        BodyMeasurementsViewModel(container.bodyMeasurements)
+                    }
+                    BodyMeasurementsScreen(
+                        viewModel = bodyMeasurements,
+                        onBack = back,
+                    )
                 }
                 entry<DataManagementRoute> {
                     DataManagementScreen(

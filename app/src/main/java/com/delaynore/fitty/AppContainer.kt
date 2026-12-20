@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.core.content.pm.PackageInfoCompat
 import com.delaynore.fitty.data.exercises.RoomExerciseCatalogRepository
+import com.delaynore.fitty.data.measurements.RoomBodyMeasurementsRepository
 import com.delaynore.fitty.data.programs.RoomProgramsRepository
 import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
 import com.delaynore.fitty.ui.settings.InstalledApp
@@ -26,6 +27,7 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
     val programs = RoomProgramsRepository(application.database)
     val workouts = RoomWorkoutsRepository(application.database)
     val catalog = RoomExerciseCatalogRepository(application.database)
+    val bodyMeasurements = RoomBodyMeasurementsRepository(application.database)
     val workoutPreferences: WorkoutPreferencesStore =
         SharedPreferencesWorkoutPreferencesStore(application, application.activeDatabaseName)
     val timerSignalPlayer: TimerSignalPlayer = application.createTimerSignalPlayer(scope)
