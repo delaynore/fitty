@@ -15,6 +15,8 @@ import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.domain.SaveEntryResult
+import com.delaynore.fitty.domain.TimedBodyMeasurement
+import com.delaynore.fitty.domain.buildBodyMetricSummaries
 import com.delaynore.fitty.domain.normalizeToMinuteMillis
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -33,22 +35,15 @@ internal class RoomBodyMeasurementsRepository(
         dao.observeActiveMetrics(),
         dao.observeAllMeasurementsWithTime(),
     ) { metricEntities, allMeasurements ->
-        val byMetric = allMeasurements
-            .filter { it.side == MeasurementSide.UNSPECIFIED }
-            .groupBy { it.metricId }
-        metricEntities.map { entity ->
-            val metric = entity.toDomain()
-            val history = byMetric[metric.id].orEmpty()
-            val latest = history.firstOrNull()
-            val previous = history.getOrNull(1)
-            BodyMetricSummary(
-                metric = metric,
-                side = MeasurementSide.UNSPECIFIED,
-                latest = latest?.let { BodyMeasurement(it.id, it.entryId, it.metricId, it.side, it.value) },
-                latestRecordedAtMinuteMillis = latest?.recordedAtMinuteMillis,
-                previousValue = previous?.value,
-            )
-        }
+        buildBodyMetricSummaries(
+            metrics = metricEntities.map { it.toDomain() },
+            measurements = allMeasurements.map {
+                TimedBodyMeasurement(
+                    measurement = BodyMeasurement(it.id, it.entryId, it.metricId, it.side, it.value),
+                    recordedAtMinuteMillis = it.recordedAtMinuteMillis,
+                )
+            },
+        )
     }
 
     override suspend fun getLatestBodyWeightAtOrBefore(timestampMillis: Long): BodyMeasurement? =

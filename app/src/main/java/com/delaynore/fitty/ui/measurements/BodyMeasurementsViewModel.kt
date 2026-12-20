@@ -30,8 +30,8 @@ internal data class BodyMeasurementsUiState(
     val summaries: List<BodyMetricSummary> = emptyList(),
     val isEntrySheetOpen: Boolean = false,
     val entryMinuteMillis: Long = 0L,
-    val draftValues: Map<String, String> = emptyMap(),
-    val fieldErrors: Map<String, String> = emptyMap(),
+    val draftValues: Map<MeasurementFieldKey, String> = emptyMap(),
+    val fieldErrors: Map<MeasurementFieldKey, String> = emptyMap(),
     val timeError: String? = null,
     val isSaving: Boolean = false,
     val pendingConflicts: List<BodyMetricConflict> = emptyList(),
@@ -84,10 +84,15 @@ internal class BodyMeasurementsViewModel(
     }
 
     fun updateDraft(metricId: String, raw: String) {
+        updateDraft(metricId, MeasurementSide.UNSPECIFIED, raw)
+    }
+
+    fun updateDraft(metricId: String, side: MeasurementSide, raw: String) {
+        val key = MeasurementFieldKey(metricId, side)
         _uiState.update { state ->
             state.copy(
-                draftValues = state.draftValues + (metricId to raw),
-                fieldErrors = state.fieldErrors - metricId,
+                draftValues = state.draftValues + (key to raw),
+                fieldErrors = state.fieldErrors - key,
             )
         }
     }
@@ -136,25 +141,25 @@ internal class BodyMeasurementsViewModel(
             return
         }
 
-        val summariesById = state.summaries.associateBy { it.metric.id }
-        val errors = mutableMapOf<String, String>()
+        val metricsById = state.summaries.associate { it.metric.id to it.metric }
+        val errors = mutableMapOf<MeasurementFieldKey, String>()
         val inputs = mutableListOf<BodyMeasurementInput>()
 
-        for ((metricId, raw) in state.draftValues) {
+        for ((key, raw) in state.draftValues) {
             if (raw.isBlank()) continue
-            val metric = summariesById[metricId]?.metric ?: continue
+            val metric = metricsById[key.metricId] ?: continue
             when (val parsed = parseBodyMeasurementValue(raw, metric)) {
                 is MeasurementParseResult.Valid -> {
                     inputs.add(
                         BodyMeasurementInput(
                             metricId = metric.id,
-                            side = MeasurementSide.UNSPECIFIED,
+                            side = key.side,
                             value = parsed.value,
                         ),
                     )
                 }
                 is MeasurementParseResult.Invalid -> {
-                    errors[metricId] = parsed.message
+                    errors[key] = parsed.message
                 }
             }
         }
@@ -175,13 +180,13 @@ internal class BodyMeasurementsViewModel(
             try {
                 if (!ignoreDeviationWarning) {
                     val warnings = inputs.mapNotNull { input ->
-                        val metric = summariesById[input.metricId]?.metric ?: return@mapNotNull null
+                        val metric = metricsById[input.metricId] ?: return@mapNotNull null
                         val previous = repository.getLatestValueBefore(
                             metricId = input.metricId,
                             side = input.side,
                             beforeMinuteMillis = minuteMillis,
                         )
-                        checkBodyMeasurementDeviation(metric, input.value, previous)
+                        checkBodyMeasurementDeviation(metric, input.value, previous, side = input.side)
                     }
                     if (warnings.isNotEmpty()) {
                         _uiState.update {
