@@ -399,6 +399,29 @@ class FittyDatabaseMigrationTest {
         }
     }
 
+    @Test
+    @MigrationTest
+    fun migrationSixteenToSeventeenCreatesBodyMeasurementsTablesAndSeedsFifteenMetrics() = runBlocking {
+        helper.createDatabase(databaseName, 16).let { database ->
+            try {
+                insertSession(database, id = 900, finishedAtMillis = 5_000L)
+            } finally {
+                database.close()
+            }
+        }
+
+        helper.runMigrationsAndValidate(databaseName, 17, true, FittyDatabase.MIGRATION_16_17).close()
+
+        withOpenDatabase { database ->
+            assertEquals(1, database.rowCount("workout_sessions"))
+            assertEquals(15, database.rowCount("body_metrics"))
+            assertEquals(0, database.rowCount("body_measurement_entries"))
+            assertEquals(0, database.rowCount("body_measurements"))
+            assertEquals(0, database.rowCount("body_metric_presets"))
+            assertEquals(0, database.rowCount("body_metric_preset_items"))
+        }
+    }
+
     private val migrations: Array<Migration>
         get() = (
             FittyDatabase_Impl().createAutoMigrations(
@@ -407,7 +430,7 @@ class FittyDatabaseMigrationTest {
                     PreserveWorkoutReplacementLocks::class to PreserveWorkoutReplacementLocks(),
                     SetDefaultProgressionByExerciseType::class to SetDefaultProgressionByExerciseType(),
                 ),
-            ) + FittyDatabase.MIGRATION_13_14 + FittyDatabase.MIGRATION_14_15 + FittyDatabase.MIGRATION_15_16
+            ) + FittyDatabase.MIGRATION_13_14 + FittyDatabase.MIGRATION_14_15 + FittyDatabase.MIGRATION_15_16 + FittyDatabase.MIGRATION_16_17
             ).toTypedArray()
 
     private fun openDatabase(): FittyDatabase = FittyDatabase.configureBuilder(

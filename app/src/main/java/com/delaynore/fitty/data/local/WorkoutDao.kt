@@ -16,7 +16,9 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
+import com.delaynore.fitty.data.exercises.encode
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
+import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeightRecordingMethod
@@ -490,4 +492,32 @@ internal interface WorkoutDao {
         variantId: String,
         includeLegacyBase: Boolean,
     ): List<WorkoutExerciseEntity>
+
+    @Query(
+        """
+        SELECT COUNT(DISTINCT workout_sessions.id)
+        FROM workout_sessions
+        INNER JOIN workout_exercises ON workout_exercises.sessionId = workout_sessions.id
+        WHERE workout_sessions.finishedAtMillis IS NOT NULL
+          AND workout_sessions.startedAtMillis >= :fromMillisInclusive
+          AND workout_sessions.startedAtMillis < :toMillisExclusive
+          AND (
+            workout_exercises.snapshot_weightRecordingMethod IN (:bodyweightWeightMethods)
+            OR (
+              workout_exercises.type = :repsExerciseType
+              AND workout_exercises.snapshot_primaryEquipment = :equipmentFreeToken
+            )
+          )
+        """,
+    )
+    suspend fun countCompletedBodyweightWorkoutsInRange(
+        fromMillisInclusive: Long,
+        toMillisExclusive: Long,
+        bodyweightWeightMethods: List<String> = listOf(
+            WeightRecordingMethod.ADDED_WEIGHT.name,
+            WeightRecordingMethod.ASSISTANCE.name,
+        ),
+        repsExerciseType: String = ExerciseType.REPS.name,
+        equipmentFreeToken: String = PrimaryEquipment.EquipmentFree.encode(),
+    ): Int
 }

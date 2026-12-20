@@ -2,6 +2,8 @@ package com.delaynore.fitty.platform.workout
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.delaynore.fitty.domain.ChartPeriodSelection
+import com.delaynore.fitty.domain.ChartPeriodType
 import com.delaynore.fitty.domain.HistoryViewMode
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.TimerSound
@@ -45,6 +47,11 @@ class SharedPreferencesWorkoutPreferencesStoreTest {
             readinessCheckInEnabled = false,
             loadPromptsEnabled = false,
             historyViewMode = HistoryViewMode.LIST,
+            chartPeriodSelection = ChartPeriodSelection(
+                type = ChartPeriodType.CUSTOM,
+                customStartMillis = 1_700_000_000_000L,
+                customEndMillis = 1_700_864_000_000L,
+            ),
         )
         SharedPreferencesWorkoutPreferencesStore(context, "first-prefs.db").update { updated }
 

@@ -1,6 +1,7 @@
 package com.delaynore.fitty.platform.workout
 
 import android.content.Context
+import com.delaynore.fitty.domain.ChartPeriodSelection
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,13 @@ internal class SharedPreferencesWorkoutPreferencesStore(
             .putBoolean(KEY_LOAD_PROMPTS_ENABLED, next.loadPromptsEnabled)
             .putBoolean(KEY_DURATION_MANUAL_MODE, next.durationManualMode)
             .putString(KEY_HISTORY_VIEW_MODE, next.historyViewMode.name)
+            .putString(KEY_CHART_PERIOD_TYPE, next.chartPeriodSelection.type.name)
+            .apply {
+                val start = next.chartPeriodSelection.customStartMillis
+                if (start != null) putLong(KEY_CHART_PERIOD_CUSTOM_START, start) else remove(KEY_CHART_PERIOD_CUSTOM_START)
+                val end = next.chartPeriodSelection.customEndMillis
+                if (end != null) putLong(KEY_CHART_PERIOD_CUSTOM_END, end) else remove(KEY_CHART_PERIOD_CUSTOM_END)
+            }
             .apply()
         state.value = next
     }
@@ -44,6 +52,11 @@ internal class SharedPreferencesWorkoutPreferencesStore(
             loadPromptsEnabled = readBoolean(KEY_LOAD_PROMPTS_ENABLED, defaults.loadPromptsEnabled),
             durationManualMode = readBoolean(KEY_DURATION_MANUAL_MODE, defaults.durationManualMode),
             historyViewMode = readEnum(KEY_HISTORY_VIEW_MODE, defaults.historyViewMode),
+            chartPeriodSelection = ChartPeriodSelection(
+                type = readEnum(KEY_CHART_PERIOD_TYPE, defaults.chartPeriodSelection.type),
+                customStartMillis = readOptionalLong(KEY_CHART_PERIOD_CUSTOM_START),
+                customEndMillis = readOptionalLong(KEY_CHART_PERIOD_CUSTOM_END),
+            ),
         ).normalized()
     }
 
@@ -52,6 +65,11 @@ internal class SharedPreferencesWorkoutPreferencesStore(
 
     private fun readBoolean(key: String, defaultValue: Boolean): Boolean =
         runCatching { sharedPreferences.getBoolean(key, defaultValue) }.getOrDefault(defaultValue)
+
+    private fun readOptionalLong(key: String): Long? =
+        runCatching {
+            if (sharedPreferences.contains(key)) sharedPreferences.getLong(key, 0L) else null
+        }.getOrNull()
 
     private inline fun <reified T : Enum<T>> readEnum(key: String, defaultValue: T): T =
         runCatching {
@@ -69,6 +87,9 @@ internal class SharedPreferencesWorkoutPreferencesStore(
         private const val KEY_LOAD_PROMPTS_ENABLED = "workout.loadPromptsEnabled"
         private const val KEY_DURATION_MANUAL_MODE = "workout.durationManualMode"
         private const val KEY_HISTORY_VIEW_MODE = "history.viewMode"
+        private const val KEY_CHART_PERIOD_TYPE = "bodyMeasurements.chartPeriod.type"
+        private const val KEY_CHART_PERIOD_CUSTOM_START = "bodyMeasurements.chartPeriod.customStartMillis"
+        private const val KEY_CHART_PERIOD_CUSTOM_END = "bodyMeasurements.chartPeriod.customEndMillis"
 
         private fun fileName(databaseName: String) = "$databaseName.preferences"
 

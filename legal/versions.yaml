@@ -6,6 +6,11 @@ terms:
   requires_reacceptance: true
 privacy:
   path: ru/privacy.md
+  revision: 2
+  date: "2026-12-20"
+  requires_reacceptance: false
+privacy-1:
+  path: archive/ru/1/privacy.md
   revision: 1
   date: "2026-12-15"
   requires_reacceptance: true

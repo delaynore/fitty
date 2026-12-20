@@ -59,6 +59,7 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 internal fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBrowseExercises: () -> Unit,
+    onOpenBodyMeasurements: () -> Unit = {},
     onOpenData: () -> Unit,
     onOpenAbout: () -> Unit,
     scrollState: ScrollState = rememberScrollState(),
@@ -82,6 +83,7 @@ internal fun SettingsScreen(
         onToggleReadinessCheckIn = viewModel::setReadinessCheckInEnabled,
         onToggleLoadPrompts = viewModel::setLoadPromptsEnabled,
         onBrowseExercises = onBrowseExercises,
+        onOpenBodyMeasurements = onOpenBodyMeasurements,
         onOpenData = onOpenData,
         onOpenAbout = onOpenAbout,
         demoModeEnabled = demoModeEnabled,
@@ -109,6 +111,7 @@ internal fun SettingsContent(
     bottomContentPadding: Dp = 0.dp,
     demoModeEnabled: Boolean = false,
     onOpenDeveloperMenu: () -> Unit = {},
+    onOpenBodyMeasurements: () -> Unit = {},
 ) {
     val installedApp = state.installedApp
     val availableUpdate = ((state.updateCheck as? UpdateCheckState.Checked)?.result as? UpdateCheckResult.Available)?.update
@@ -208,6 +211,37 @@ internal fun SettingsContent(
                         checked = state.loadPromptsEnabled,
                         onCheckedChange = onToggleLoadPrompts,
                     )
+                }
+            }
+        }
+
+        SettingsSection("Профиль") {
+            Surface(
+                onClick = onOpenBodyMeasurements,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings-body-measurements-card"),
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SettingsIconTile(FittyIcon.Scale)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text("Замеры тела", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Масса, обхваты и история измерений",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    FittyGlyph(FittyIcon.ChevronRight)
                 }
             }
         }

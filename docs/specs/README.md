@@ -10,7 +10,8 @@ Read only the specs for the flows the change affects. For example, changing Back
 - [Program and day editor](program-and-day-editor.md) — creation, draft lifecycle, day duplication, drag-and-drop reordering, Undo snackbar, target validation, and mid-pass edits.
 - [Exercise catalog](exercise-catalog.md) — search, multi-filter sheet, exercise passport card, and unified custom exercise create/edit form.
 - [Exercise replacement](exercise-replacement.md) — temporary replacement during an `In-progress workout` and permanent replacement in the `Training day` editor.
-- [Settings](settings.md) — Workout preferences, Exercise base, About (updates, documents, licenses, and support), and Data.
+- [Body measurements](body-measurements.md) — quick entry, presets, paired metrics, custom metrics, history, entry editing, and detailed charts.
+- [Settings](settings.md) — Profile (Body measurements), Workout preferences, Exercise base, About (updates, documents, licenses, and support), and Data.
 - [App updates](../app-updates.md) — stable and prerelease checks, downloads, installer handoff, and data preservation.
 - [Legal documents](../legal-documents.md) — bundled Russian texts, revision metadata, and the static revision archive.
 - [Navigation](navigation.md) — bottom bar visibility, Back priority order, and cross-flow back-stack rules.
