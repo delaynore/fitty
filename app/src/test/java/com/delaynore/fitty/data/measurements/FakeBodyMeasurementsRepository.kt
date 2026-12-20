@@ -26,6 +26,13 @@ class FakeBodyMeasurementsRepository(
 
     override val metrics: Flow<List<BodyMetric>> = metricsFlow
 
+    override val entries: Flow<List<BodyMeasurementEntry>> = entriesFlow.map { list ->
+        list.sortedByDescending { it.recordedAtMinuteMillis }
+    }
+
+    override suspend fun getEntryById(entryId: Long): BodyMeasurementEntry? =
+        entriesFlow.value.firstOrNull { it.id == entryId }
+
     override val summaries: Flow<List<BodyMetricSummary>> = entriesFlow.map { entries ->
         val flattened = entries
             .sortedByDescending { it.recordedAtMinuteMillis }
@@ -115,6 +122,76 @@ class FakeBodyMeasurementsRepository(
             entriesFlow.value = current
             return SaveEntryResult.Saved(entryId, affectedWorkoutsCount)
         }
+    }
+
+    override suspend fun updateEntry(
+        entryId: Long,
+        recordedAtMinuteMillis: Long,
+        inputs: List<BodyMeasurementInput>,
+        replaceExisting: Boolean,
+    ): SaveEntryResult {
+        val minute = normalizeToMinuteMillis(recordedAtMinuteMillis)
+        val current = entriesFlow.value.toMutableList()
+        val index = current.indexOfFirst { it.id == entryId }
+        if (index < 0) return SaveEntryResult.Saved(-1L, 0)
+        if (inputs.isEmpty()) {
+            current.removeAt(index)
+            entriesFlow.value = current
+            return SaveEntryResult.Saved(-1L, affectedWorkoutsCount)
+        }
+        val targetIndex = current.indexOfFirst { it.id != entryId && it.recordedAtMinuteMillis == minute }
+        if (targetIndex >= 0) {
+            val target = current[targetIndex]
+            val byKey = target.measurements.associateBy { it.metricId to it.side }
+            val conflicts = inputs.mapNotNull { input ->
+                val match = byKey[input.metricId to input.side] ?: return@mapNotNull null
+                val name = metricsFlow.value.find { it.id == input.metricId }?.name ?: input.metricId
+                BodyMetricConflict(input.metricId, name, input.side, match.value, input.value)
+            }
+            if (conflicts.isNotEmpty() && !replaceExisting) {
+                return SaveEntryResult.Conflict(conflicts)
+            }
+            val updated = target.measurements.toMutableList()
+            for (input in inputs) {
+                val idx = updated.indexOfFirst { it.metricId == input.metricId && it.side == input.side }
+                if (idx >= 0) {
+                    updated[idx] = updated[idx].copy(value = input.value)
+                } else {
+                    updated.add(BodyMeasurement(nextMeasurementId++, target.id, input.metricId, input.side, input.value))
+                }
+            }
+            current[targetIndex] = target.copy(measurements = updated)
+            current.removeAt(index)
+            entriesFlow.value = current
+            return SaveEntryResult.Saved(target.id, affectedWorkoutsCount)
+        }
+        val measurements = inputs.map {
+            BodyMeasurement(nextMeasurementId++, entryId, it.metricId, it.side, it.value)
+        }
+        current[index] = BodyMeasurementEntry(entryId, minute, measurements)
+        entriesFlow.value = current
+        return SaveEntryResult.Saved(entryId, affectedWorkoutsCount)
+    }
+
+    override suspend fun deleteMeasurement(measurementId: Long): Boolean {
+        val current = entriesFlow.value.toMutableList()
+        val entryIndex = current.indexOfFirst { entry -> entry.measurements.any { it.id == measurementId } }
+        if (entryIndex < 0) return false
+        val entry = current[entryIndex]
+        val remaining = entry.measurements.filterNot { it.id == measurementId }
+        return if (remaining.isEmpty()) {
+            current.removeAt(entryIndex)
+            entriesFlow.value = current
+            true
+        } else {
+            current[entryIndex] = entry.copy(measurements = remaining)
+            entriesFlow.value = current
+            false
+        }
+    }
+
+    override suspend fun deleteEntry(entryId: Long) {
+        entriesFlow.value = entriesFlow.value.filterNot { it.id == entryId }
     }
 
     override suspend fun countAffectedCompletedWorkouts(changedAtMinuteMillis: Long): Int =

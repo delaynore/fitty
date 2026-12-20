@@ -137,14 +137,32 @@ internal interface BodyMeasurementsDao {
     )
     fun observeAllMeasurementsWithTime(): Flow<List<BodyMeasurementWithTime>>
 
+    @Query("SELECT * FROM body_measurement_entries WHERE id = :entryId LIMIT 1")
+    suspend fun getEntryById(entryId: Long): BodyMeasurementEntryEntity?
+
     @Query("SELECT * FROM body_measurement_entries WHERE recordedAtMinuteMillis = :minuteMillis LIMIT 1")
     suspend fun getEntryByMinute(minuteMillis: Long): BodyMeasurementEntryEntity?
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertEntry(entry: BodyMeasurementEntryEntity): Long
 
+    @Update
+    suspend fun updateEntry(entry: BodyMeasurementEntryEntity)
+
+    @Query("DELETE FROM body_measurement_entries WHERE id = :entryId")
+    suspend fun deleteEntryById(entryId: Long)
+
+    @Query("SELECT * FROM body_measurements WHERE id = :measurementId LIMIT 1")
+    suspend fun getMeasurementById(measurementId: Long): BodyMeasurementEntity?
+
     @Query("SELECT * FROM body_measurements WHERE entryId = :entryId")
     suspend fun getMeasurementsForEntry(entryId: Long): List<BodyMeasurementEntity>
+
+    @Query("DELETE FROM body_measurements WHERE entryId = :entryId")
+    suspend fun deleteMeasurementsForEntry(entryId: Long)
+
+    @Query("DELETE FROM body_measurements WHERE id = :measurementId")
+    suspend fun deleteMeasurementById(measurementId: Long)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertMeasurement(measurement: BodyMeasurementEntity): Long

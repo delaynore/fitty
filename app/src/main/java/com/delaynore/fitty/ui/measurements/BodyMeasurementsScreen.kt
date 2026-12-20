@@ -56,11 +56,13 @@ private fun formatMinuteMillis(minuteMillis: Long): String =
 internal fun BodyMeasurementsScreen(
     viewModel: BodyMeasurementsViewModel,
     onBack: () -> Unit,
+    onOpenHistory: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     BodyMeasurementsContent(
         state = state,
         onBack = onBack,
+        onOpenHistory = onOpenHistory,
         onOpenEntry = viewModel::openEntrySheet,
         onDismissEntry = viewModel::dismissEntrySheet,
         onDraftChange = viewModel::updateDraft,
@@ -77,6 +79,7 @@ internal fun BodyMeasurementsScreen(
 internal fun BodyMeasurementsContent(
     state: BodyMeasurementsUiState,
     onBack: () -> Unit,
+    onOpenHistory: () -> Unit = {},
     onOpenEntry: () -> Unit,
     onDismissEntry: () -> Unit,
     onDraftChange: (String, String) -> Unit,
@@ -97,6 +100,15 @@ internal fun BodyMeasurementsContent(
                 .testTag("body-measurements-add-button"),
         ) {
             Text("Добавить замеры")
+        }
+
+        OutlinedButton(
+            onClick = onOpenHistory,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("body-measurements-history-button"),
+        ) {
+            Text("История записей")
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
