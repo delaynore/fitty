@@ -9,17 +9,23 @@ import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricChartPoint
 import com.delaynore.fitty.domain.BodyMetricChartSeries
 import com.delaynore.fitty.domain.BodyMetricConflict
+import com.delaynore.fitty.domain.BodyMetricMovingAveragePoint
 import com.delaynore.fitty.domain.BodyMetricPeriodChange
+import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.ChartAggregationMode
 import com.delaynore.fitty.domain.ChartPeriodSelection
 import com.delaynore.fitty.domain.ChartPeriodType
 import com.delaynore.fitty.domain.DeviationWarning
 import com.delaynore.fitty.domain.MeasurementParseResult
 import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.SameEntrySideComparison
 import com.delaynore.fitty.domain.SaveEntryResult
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import com.delaynore.fitty.domain.buildChartSeries
+import com.delaynore.fitty.domain.buildPairedChartSeries
 import com.delaynore.fitty.domain.checkBodyMeasurementDeviation
+import com.delaynore.fitty.domain.computeBodyWeightMovingAverage
+import com.delaynore.fitty.domain.computeSameEntrySideComparison
 import com.delaynore.fitty.domain.isFutureMinute
 import com.delaynore.fitty.domain.normalizeToMinuteMillis
 import com.delaynore.fitty.domain.parseBodyMeasurementValue
@@ -45,10 +51,17 @@ internal data class BodyMetricChartUiState(
         maxValue = null,
         hasNegativeValues = false,
     ),
+    val sideSeries: Map<MeasurementSide, BodyMetricChartSeries> = emptyMap(),
+    val visibleSides: Set<MeasurementSide> = MeasurementSide.entries.toSet(),
+    val showMovingAverage: Boolean = false,
+    val movingAveragePoints: List<BodyMetricMovingAveragePoint> = emptyList(),
+    val selectedPointSide: MeasurementSide? = null,
     val selectedPointIndex: Int? = null,
+    val selectedPointSideComparison: SameEntrySideComparison? = null,
     val showCustomRangeDialog: Boolean = false,
     val showAddEntrySheet: Boolean = false,
     val entryDraftText: String = "",
+    val entrySide: MeasurementSide = MeasurementSide.UNSPECIFIED,
     val entryMinuteMillis: Long = 0L,
     val entryError: String? = null,
     val pendingConflicts: List<BodyMetricConflict> = emptyList(),
@@ -57,8 +70,18 @@ internal data class BodyMetricChartUiState(
     val snackbarActionLabel: String? = null,
     val snackbarTargetTimestampMillis: Long? = null,
 ) {
+    val isBodyWeight: Boolean
+        get() = metric?.id == BuiltInBodyMetrics.BODY_WEIGHT_ID
+
     val selectedPoint: BodyMetricChartPoint?
-        get() = selectedPointIndex?.let { series.points.getOrNull(it) }
+        get() {
+            val idx = selectedPointIndex ?: return null
+            return if (metric?.supportsSide == true && selectedPointSide != null) {
+                sideSeries[selectedPointSide]?.points?.getOrNull(idx)
+            } else {
+                series.points.getOrNull(idx)
+            }
+        }
 }
 
 internal class BodyMetricChartViewModel(
@@ -142,28 +165,75 @@ internal class BodyMetricChartViewModel(
     }
 
     fun selectSide(side: MeasurementSide) {
-        _uiState.update { it.copy(selectedSide = side, selectedPointIndex = null) }
+        _uiState.update { it.copy(selectedSide = side, selectedPointSide = side, selectedPointIndex = null, selectedPointSideComparison = null) }
         recomputeState()
     }
 
-    fun selectPointIndex(index: Int?) {
+    fun toggleSideVisibility(side: MeasurementSide) {
         _uiState.update { state ->
-            val valid = index?.takeIf { it in state.series.points.indices }
-            state.copy(selectedPointIndex = valid)
+            val next = if (side in state.visibleSides) {
+                state.visibleSides - side
+            } else {
+                state.visibleSides + side
+            }
+            val clearSelection = state.selectedPointSide == side && side !in next
+            state.copy(
+                visibleSides = next,
+                selectedPointSide = if (clearSelection) null else state.selectedPointSide,
+                selectedPointIndex = if (clearSelection) null else state.selectedPointIndex,
+                selectedPointSideComparison = if (clearSelection) null else state.selectedPointSideComparison,
+            )
+        }
+    }
+
+    fun toggleMovingAverage() {
+        _uiState.update { it.copy(showMovingAverage = !it.showMovingAverage) }
+    }
+
+    fun selectPointIndex(index: Int?) {
+        selectPoint(_uiState.value.selectedSide, index)
+    }
+
+    fun selectPoint(side: MeasurementSide, index: Int?) {
+        val metric = latestMetric
+        _uiState.update { state ->
+            val points = if (metric?.supportsSide == true) {
+                state.sideSeries[side]?.points.orEmpty()
+            } else {
+                state.series.points
+            }
+            val valid = index?.takeIf { it in points.indices }
+            val point = valid?.let { points[it] }
+            val comparison = if (metric != null && point != null) {
+                computeSameEntrySideComparison(metric, latestEntries, point.entryId)
+            } else {
+                null
+            }
+            state.copy(
+                selectedPointSide = if (valid != null) side else null,
+                selectedPointIndex = valid,
+                selectedPointSideComparison = comparison,
+            )
         }
     }
 
     fun openAddEntrySheet() {
+        val metric = latestMetric
         _uiState.update {
             it.copy(
                 showAddEntrySheet = true,
                 entryDraftText = "",
+                entrySide = if (metric?.supportsSide == true) it.selectedSide else MeasurementSide.UNSPECIFIED,
                 entryMinuteMillis = normalizeToMinuteMillis(clock()),
                 entryError = null,
                 pendingConflicts = emptyList(),
                 pendingDeviations = emptyList(),
             )
         }
+    }
+
+    fun updateEntrySide(side: MeasurementSide) {
+        _uiState.update { it.copy(entrySide = side, entryError = null) }
     }
 
     fun dismissAddEntrySheet() {
@@ -201,7 +271,7 @@ internal class BodyMetricChartViewModel(
             return
         }
         val value = (parsed as MeasurementParseResult.Valid).value
-        val side = if (metric.supportsSide) state.selectedSide else MeasurementSide.UNSPECIFIED
+        val side = if (metric.supportsSide) state.entrySide else MeasurementSide.UNSPECIFIED
         val input = BodyMeasurementInput(metricId = metric.id, side = side, value = value)
 
         viewModelScope.launch {
@@ -315,15 +385,57 @@ internal class BodyMetricChartViewModel(
             return
         }
         val state = _uiState.value
+        val now = clock()
         val effectiveSide = if (metric.supportsSide) state.selectedSide else MeasurementSide.UNSPECIFIED
-        val series = buildChartSeries(
-            metric = metric,
-            entries = latestEntries,
-            period = state.period,
-            mode = state.mode,
-            nowMillis = clock(),
-            side = effectiveSide,
-        )
+        val paired = if (metric.supportsSide) {
+            buildPairedChartSeries(
+                metric = metric,
+                entries = latestEntries,
+                period = state.period,
+                mode = state.mode,
+                nowMillis = now,
+            )
+        } else {
+            emptyMap()
+        }
+        val series = if (metric.supportsSide) {
+            paired[effectiveSide] ?: BodyMetricChartSeries(
+                side = effectiveSide,
+                points = emptyList(),
+                periodChange = BodyMetricPeriodChange.Empty,
+                minValue = null,
+                maxValue = null,
+                hasNegativeValues = false,
+            )
+        } else {
+            buildChartSeries(
+                metric = metric,
+                entries = latestEntries,
+                period = state.period,
+                mode = state.mode,
+                nowMillis = now,
+                side = effectiveSide,
+            )
+        }
+        val maPoints = if (metric.id == BuiltInBodyMetrics.BODY_WEIGHT_ID) {
+            computeBodyWeightMovingAverage(
+                metric = metric,
+                entries = latestEntries,
+                period = state.period,
+                nowMillis = now,
+            )
+        } else {
+            emptyList()
+        }
+        val validSide = state.selectedPointSide
+        val validIndex = state.selectedPointIndex?.takeIf { idx ->
+            val pts = if (metric.supportsSide && validSide != null) paired[validSide]?.points else series.points
+            pts != null && idx in pts.indices
+        }
+        val comparison = validIndex?.let { idx ->
+            val pts = if (metric.supportsSide && validSide != null) paired[validSide]?.points else series.points
+            pts?.getOrNull(idx)?.let { computeSameEntrySideComparison(metric, latestEntries, it.entryId) }
+        }
         _uiState.update {
             it.copy(
                 metric = metric,
@@ -331,7 +443,11 @@ internal class BodyMetricChartViewModel(
                 notFound = false,
                 selectedSide = effectiveSide,
                 series = series,
-                selectedPointIndex = it.selectedPointIndex?.takeIf { idx -> idx in series.points.indices },
+                sideSeries = paired,
+                movingAveragePoints = maPoints,
+                selectedPointSide = if (validIndex != null) validSide else null,
+                selectedPointIndex = validIndex,
+                selectedPointSideComparison = comparison,
             )
         }
     }

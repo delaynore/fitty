@@ -152,6 +152,21 @@ sealed interface BodyMetricPeriodChange {
     ) : BodyMetricPeriodChange
 }
 
+data class BodyMetricMovingAveragePoint(
+    val recordedAtMinuteMillis: Long,
+    val value: Double,
+    val daysInWindow: Int,
+)
+
+data class SameEntrySideComparison(
+    val entryId: Long,
+    val leftValue: Double,
+    val rightValue: Double,
+    val leftMinusRight: Double,
+    val rightMinusLeft: Double,
+    val formattedText: String,
+)
+
 data class BodyMetricChartSeries(
     val side: MeasurementSide,
     val points: List<BodyMetricChartPoint>,
@@ -160,6 +175,105 @@ data class BodyMetricChartSeries(
     val maxValue: Double?,
     val hasNegativeValues: Boolean,
 )
+
+fun buildPairedChartSeries(
+    metric: BodyMetric,
+    entries: List<BodyMeasurementEntry>,
+    period: ChartPeriodSelection,
+    mode: ChartAggregationMode,
+    nowMillis: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): Map<MeasurementSide, BodyMetricChartSeries> =
+    MeasurementSide.entries.associateWith { side ->
+        buildChartSeries(
+            metric = metric,
+            entries = entries,
+            period = period,
+            mode = mode,
+            nowMillis = nowMillis,
+            side = side,
+            zoneId = zoneId,
+        )
+    }
+
+fun computeBodyWeightMovingAverage(
+    metric: BodyMetric,
+    entries: List<BodyMeasurementEntry>,
+    period: ChartPeriodSelection,
+    nowMillis: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): List<BodyMetricMovingAveragePoint> {
+    if (metric.id != BuiltInBodyMetrics.BODY_WEIGHT_ID) return emptyList()
+
+    val latestByDay = entries
+        .asSequence()
+        .flatMap { entry ->
+            entry.measurements
+                .asSequence()
+                .filter { it.metricId == metric.id && it.side == MeasurementSide.UNSPECIFIED }
+                .map { measurement ->
+                    BodyMetricChartPoint(
+                        entryId = entry.id,
+                        measurementId = measurement.id,
+                        recordedAtMinuteMillis = entry.recordedAtMinuteMillis,
+                        value = measurement.value,
+                        side = measurement.side,
+                    )
+                }
+        }
+        .groupBy { point ->
+            Instant.ofEpochMilli(point.recordedAtMinuteMillis).atZone(zoneId).toLocalDate()
+        }
+        .mapValues { (_, dayPoints) ->
+            dayPoints.maxWith(
+                compareBy<BodyMetricChartPoint> { it.recordedAtMinuteMillis }
+                    .thenBy { it.measurementId },
+            )
+        }
+
+    return latestByDay
+        .entries
+        .sortedBy { it.key }
+        .filter { (_, point) -> period.includes(point.recordedAtMinuteMillis, nowMillis, zoneId) }
+        .mapNotNull { (day, dayPoint) ->
+            val windowValues = (0L..6L).mapNotNull { offset ->
+                latestByDay[day.minusDays(offset)]?.value
+            }
+            if (windowValues.size < 3) {
+                null
+            } else {
+                BodyMetricMovingAveragePoint(
+                    recordedAtMinuteMillis = dayPoint.recordedAtMinuteMillis,
+                    value = windowValues.average(),
+                    daysInWindow = windowValues.size,
+                )
+            }
+        }
+}
+
+fun computeSameEntrySideComparison(
+    metric: BodyMetric,
+    entries: List<BodyMeasurementEntry>,
+    entryId: Long,
+): SameEntrySideComparison? {
+    if (!metric.supportsSide) return null
+    val entry = entries.firstOrNull { it.id == entryId } ?: return null
+    val left = entry.measurements.firstOrNull { it.metricId == metric.id && it.side == MeasurementSide.LEFT }
+        ?: return null
+    val right = entry.measurements.firstOrNull { it.metricId == metric.id && it.side == MeasurementSide.RIGHT }
+        ?: return null
+    val leftMinusRight = left.value - right.value
+    val rightMinusLeft = right.value - left.value
+    val formatted = "Л − П: ${formatSignedChartDelta(leftMinusRight, metric.unit)}"
+    return SameEntrySideComparison(
+        entryId = entryId,
+        leftValue = left.value,
+        rightValue = right.value,
+        leftMinusRight = leftMinusRight,
+        rightMinusLeft = rightMinusLeft,
+        formattedText = formatted,
+    )
+}
 
 fun buildChartSeries(
     metric: BodyMetric,

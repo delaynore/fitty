@@ -198,4 +198,153 @@ class BodyMetricChartTest {
         val twoYearsAgo = at(2024, 1, 1)
         assertEquals(ChartPeriodType.ALL_TIME, current.expandToInclude(twoYearsAgo, now, zoneId).type)
     }
+
+    @Test
+    fun movingAverage_requiresAtLeastThreeDaysInWindow() {
+        val now = at(2026, 6, 20)
+        val entries = listOf(
+            entry(1L, at(2026, 6, 15, 9, 0), bodyWeight.id, 80.0),
+            entry(2L, at(2026, 6, 16, 9, 0), bodyWeight.id, 81.0),
+            entry(3L, at(2026, 6, 18, 9, 0), bodyWeight.id, 82.0),
+        )
+        val ma = computeBodyWeightMovingAverage(
+            metric = bodyWeight,
+            entries = entries,
+            period = ChartPeriodSelection(ChartPeriodType.DAYS_7),
+            nowMillis = now,
+            zoneId = zoneId,
+        )
+        // Day 15 (1 day) -> omitted; Day 16 (2 days) -> omitted; Day 18 (3 days) -> (80+81+82)/3 = 81.0
+        assertEquals(1, ma.size)
+        assertEquals(81.0, ma[0].value, 1e-9)
+        assertEquals(3, ma[0].daysInWindow)
+    }
+
+    @Test
+    fun movingAverage_usesLatestWeighInPerDayAndIncludesPrePeriodTail() {
+        val now = at(2026, 6, 20)
+        val entries = listOf(
+            // Pre-period tail for DAYS_7 (start = 2026-06-13)
+            entry(1L, at(2026, 6, 11, 8, 0), bodyWeight.id, 78.0),
+            entry(2L, at(2026, 6, 11, 20, 0), bodyWeight.id, 79.0), // latest of June 11
+            entry(3L, at(2026, 6, 12, 9, 0), bodyWeight.id, 80.0),
+            // Inside DAYS_7
+            entry(4L, at(2026, 6, 14, 9, 0), bodyWeight.id, 81.0),
+            entry(5L, at(2026, 6, 14, 18, 0), bodyWeight.id, 84.0), // latest of June 14
+        )
+        val ma = computeBodyWeightMovingAverage(
+            metric = bodyWeight,
+            entries = entries,
+            period = ChartPeriodSelection(ChartPeriodType.DAYS_7),
+            nowMillis = now,
+            zoneId = zoneId,
+        )
+        // Window for June 14 is June 8..14 -> contains June 11 (79), June 12 (80), June 14 (84) -> avg = 81.0
+        assertEquals(1, ma.size)
+        assertEquals(81.0, ma[0].value, 1e-9)
+        assertEquals(3, ma[0].daysInWindow)
+    }
+
+    @Test
+    fun movingAverage_nonBodyWeightReturnsEmpty() {
+        val now = at(2026, 6, 20)
+        val entries = listOf(
+            entry(1L, at(2026, 6, 15), bodyFat.id, 18.0),
+            entry(2L, at(2026, 6, 16), bodyFat.id, 17.5),
+            entry(3L, at(2026, 6, 17), bodyFat.id, 17.0),
+        )
+        val ma = computeBodyWeightMovingAverage(
+            metric = bodyFat,
+            entries = entries,
+            period = ChartPeriodSelection(ChartPeriodType.DAYS_7),
+            nowMillis = now,
+            zoneId = zoneId,
+        )
+        assertTrue(ma.isEmpty())
+    }
+
+    private val bicep = BodyMetric(
+        id = "bicep",
+        name = "Бицепс",
+        unit = "см",
+        kind = BodyMetricKind.CIRCUMFERENCE,
+        supportsSide = true,
+        isBuiltIn = true,
+        isPinned = false,
+        pinnedOrder = null,
+        defaultOrder = 10,
+    )
+
+    @Test
+    fun buildPairedChartSeries_buildsIndependentSeriesPerSide() {
+        val now = at(2026, 6, 20)
+        val entries = listOf(
+            BodyMeasurementEntry(
+                id = 1L,
+                recordedAtMinuteMillis = at(2026, 6, 1),
+                measurements = listOf(
+                    BodyMeasurement(1L, 1L, bicep.id, MeasurementSide.UNSPECIFIED, 35.0),
+                    BodyMeasurement(2L, 1L, bicep.id, MeasurementSide.LEFT, 36.0),
+                    BodyMeasurement(3L, 1L, bicep.id, MeasurementSide.RIGHT, 37.0),
+                ),
+            ),
+            BodyMeasurementEntry(
+                id = 2L,
+                recordedAtMinuteMillis = at(2026, 6, 10),
+                measurements = listOf(
+                    BodyMeasurement(4L, 2L, bicep.id, MeasurementSide.LEFT, 36.5),
+                    BodyMeasurement(5L, 2L, bicep.id, MeasurementSide.RIGHT, 37.2),
+                ),
+            ),
+        )
+        val paired = buildPairedChartSeries(
+            metric = bicep,
+            entries = entries,
+            period = ChartPeriodSelection(ChartPeriodType.DAYS_30),
+            mode = ChartAggregationMode.BY_DAY,
+            nowMillis = now,
+            zoneId = zoneId,
+        )
+        assertEquals(1, paired[MeasurementSide.UNSPECIFIED]!!.points.size)
+        assertEquals(2, paired[MeasurementSide.LEFT]!!.points.size)
+        assertEquals(2, paired[MeasurementSide.RIGHT]!!.points.size)
+        assertEquals(36.0, paired[MeasurementSide.LEFT]!!.points[0].value, 1e-9)
+        assertEquals(37.2, paired[MeasurementSide.RIGHT]!!.points[1].value, 1e-9)
+    }
+
+    @Test
+    fun sameEntrySideComparison_computesDiffOnlyWhenBothSidesInSameEntry() {
+        val entries = listOf(
+            BodyMeasurementEntry(
+                id = 1L,
+                recordedAtMinuteMillis = at(2026, 6, 1),
+                measurements = listOf(
+                    BodyMeasurement(1L, 1L, bicep.id, MeasurementSide.LEFT, 36.5),
+                    BodyMeasurement(2L, 1L, bicep.id, MeasurementSide.RIGHT, 36.0),
+                ),
+            ),
+            BodyMeasurementEntry(
+                id = 2L,
+                recordedAtMinuteMillis = at(2026, 6, 2),
+                measurements = listOf(
+                    BodyMeasurement(3L, 2L, bicep.id, MeasurementSide.LEFT, 36.8),
+                ),
+            ),
+            BodyMeasurementEntry(
+                id = 3L,
+                recordedAtMinuteMillis = at(2026, 6, 3),
+                measurements = listOf(
+                    BodyMeasurement(4L, 3L, bicep.id, MeasurementSide.RIGHT, 36.2),
+                ),
+            ),
+        )
+
+        val both = computeSameEntrySideComparison(bicep, entries, entryId = 1L)
+        assertEquals(0.5, both!!.leftMinusRight, 1e-9)
+        assertEquals(-0.5, both.rightMinusLeft, 1e-9)
+        assertEquals("Л − П: +0,5 см", both.formattedText)
+
+        assertNull(computeSameEntrySideComparison(bicep, entries, entryId = 2L))
+        assertNull(computeSameEntrySideComparison(bicep, entries, entryId = 3L))
+    }
 }

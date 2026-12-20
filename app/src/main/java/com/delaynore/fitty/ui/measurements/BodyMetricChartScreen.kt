@@ -42,6 +42,7 @@ import com.delaynore.fitty.domain.BodyMetricPeriodChange
 import com.delaynore.fitty.domain.ChartAggregationMode
 import com.delaynore.fitty.domain.ChartPeriodType
 import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.SameEntrySideComparison
 import com.delaynore.fitty.domain.formatChartDate
 import com.delaynore.fitty.domain.formatChartNumber
 import com.delaynore.fitty.domain.formatSignedChartDelta
@@ -87,12 +88,14 @@ internal fun BodyMetricChartScreen(
             onApplyCustomRange = viewModel::applyCustomRange,
             onDismissCustomRangeDialog = viewModel::dismissCustomRangeDialog,
             onSelectMode = viewModel::selectMode,
-            onSelectSide = viewModel::selectSide,
-            onSelectPointIndex = viewModel::selectPointIndex,
+            onToggleSideVisibility = viewModel::toggleSideVisibility,
+            onToggleMovingAverage = viewModel::toggleMovingAverage,
+            onSelectPoint = viewModel::selectPoint,
             onOpenEntry = onOpenEntry,
             onOpenAddEntry = viewModel::openAddEntrySheet,
             onDismissAddEntry = viewModel::dismissAddEntrySheet,
             onEntryDraftChange = viewModel::updateEntryDraft,
+            onEntrySideChange = viewModel::updateEntrySide,
             onEntryMinuteChange = viewModel::updateEntryMinute,
             onSubmitEntry = { viewModel.submitEntry() },
             onConfirmDeviation = viewModel::confirmDeviationWarnings,
@@ -118,12 +121,14 @@ internal fun BodyMetricChartContent(
     onApplyCustomRange: (Long, Long) -> Unit,
     onDismissCustomRangeDialog: () -> Unit,
     onSelectMode: (ChartAggregationMode) -> Unit,
-    onSelectSide: (MeasurementSide) -> Unit,
-    onSelectPointIndex: (Int?) -> Unit,
+    onToggleSideVisibility: (MeasurementSide) -> Unit,
+    onToggleMovingAverage: () -> Unit,
+    onSelectPoint: (MeasurementSide, Int) -> Unit,
     onOpenEntry: (Long) -> Unit,
     onOpenAddEntry: () -> Unit,
     onDismissAddEntry: () -> Unit,
     onEntryDraftChange: (String) -> Unit,
+    onEntrySideChange: (MeasurementSide) -> Unit,
     onEntryMinuteChange: (Long) -> Unit,
     onSubmitEntry: () -> Unit,
     onConfirmDeviation: () -> Unit,
@@ -167,7 +172,7 @@ internal fun BodyMetricChartContent(
             }
         }
 
-        // Side selector for paired metrics
+        // Side visibility toggles for paired metrics
         if (metric.supportsSide) {
             Row(
                 modifier = Modifier
@@ -177,8 +182,8 @@ internal fun BodyMetricChartContent(
             ) {
                 MeasurementSide.entries.forEach { side ->
                     FilterChip(
-                        selected = state.selectedSide == side,
-                        onClick = { onSelectSide(side) },
+                        selected = side in state.visibleSides,
+                        onClick = { onToggleSideVisibility(side) },
                         label = { Text(side.label) },
                         modifier = Modifier.testTag("chart-side-${side.name}"),
                     )
@@ -209,9 +214,11 @@ internal fun BodyMetricChartContent(
             }
         }
 
-        // Aggregation mode chips
+        // Aggregation mode chips + optional 7-day moving average toggle (body weight only)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ChartAggregationMode.entries.forEach { mode ->
@@ -222,10 +229,30 @@ internal fun BodyMetricChartContent(
                     modifier = Modifier.testTag("chart-mode-${mode.name}"),
                 )
             }
+            if (state.isBodyWeight) {
+                FilterChip(
+                    selected = state.showMovingAverage,
+                    onClick = onToggleMovingAverage,
+                    label = { Text("Среднее 7 дн.") },
+                    modifier = Modifier.testTag("chart-moving-average-toggle"),
+                )
+            }
+        }
+
+        val visibleSeries = if (metric.supportsSide) {
+            MeasurementSide.entries
+                .filter { it in state.visibleSides }
+                .mapNotNull { state.sideSeries[it] }
+        } else {
+            listOf(state.series)
         }
 
         // Period change block (neutral styling)
-        PeriodChangeCard(periodChange = state.series.periodChange)
+        if (metric.supportsSide) {
+            PairedPeriodChangeCard(visibleSeries = visibleSeries)
+        } else {
+            PeriodChangeCard(periodChange = state.series.periodChange)
+        }
 
         // Chart canvas card
         Surface(
@@ -234,9 +261,15 @@ internal fun BodyMetricChartContent(
             color = MaterialTheme.colorScheme.surface,
         ) {
             BodyMetricChartCanvas(
-                series = state.series,
+                series = visibleSeries,
+                selectedSide = state.selectedPointSide,
                 selectedIndex = state.selectedPointIndex,
-                onSelectIndex = onSelectPointIndex,
+                onSelectPoint = onSelectPoint,
+                movingAveragePoints = if (state.isBodyWeight && state.showMovingAverage) {
+                    state.movingAveragePoints
+                } else {
+                    emptyList()
+                },
             )
         }
 
@@ -245,6 +278,7 @@ internal fun BodyMetricChartContent(
             SelectedPointCard(
                 metric = metric,
                 point = point,
+                sideComparison = state.selectedPointSideComparison,
                 onOpenEntry = { onOpenEntry(point.entryId) },
             )
         }
@@ -271,6 +305,23 @@ internal fun BodyMetricChartContent(
                     text = "Новый замер: ${metric.name}",
                     style = MaterialTheme.typography.titleMedium,
                 )
+                if (metric.supportsSide) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        MeasurementSide.entries.forEach { side ->
+                            FilterChip(
+                                selected = state.entrySide == side,
+                                onClick = { onEntrySideChange(side) },
+                                label = { Text(side.label) },
+                                modifier = Modifier.testTag("chart-add-side-${side.name}"),
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = state.entryDraftText,
                     onValueChange = onEntryDraftChange,
@@ -434,9 +485,68 @@ private fun PeriodChangeCard(periodChange: BodyMetricPeriodChange) {
 }
 
 @Composable
+private fun PairedPeriodChangeCard(
+    visibleSeries: List<com.delaynore.fitty.domain.BodyMetricChartSeries>,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("chart-period-change-card"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "Изменение за период",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (visibleSeries.isEmpty()) {
+                Text(
+                    text = "Выберите хотя бы одну сторону",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                visibleSeries.forEach { series ->
+                    val summary = when (val change = series.periodChange) {
+                        BodyMetricPeriodChange.Empty -> "нет замеров"
+                        is BodyMetricPeriodChange.SinglePoint -> "—"
+                        is BodyMetricPeriodChange.Comparison -> change.formattedText
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = series.side.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = sideSeriesColor(series.side),
+                        )
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("chart-period-change-${series.side.name}"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SelectedPointCard(
     metric: BodyMetric,
     point: BodyMetricChartPoint,
+    sideComparison: SameEntrySideComparison?,
     onOpenEntry: () -> Unit,
 ) {
     val zoneId = ZoneId.systemDefault()
@@ -485,6 +595,14 @@ private fun SelectedPointCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            sideComparison?.let { comparison ->
+                Text(
+                    text = comparison.formattedText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("chart-selected-side-comparison"),
+                )
             }
             OutlinedButton(
                 onClick = onOpenEntry,
