@@ -65,7 +65,7 @@ class FittyDatabaseMigrationTest {
                 TrainingProgram(
                     id = 0,
                     name = "Strength",
-                    days = listOf(TrainingDay(0, "Day A", listOf(TrainingExercise(0, "Bench", 3, ExerciseGoal.Repetitions(8, 8))))),
+                    days = listOf(TrainingDay(0, "Day A", listOf(TrainingExercise(0, "Bench", 3, ExerciseGoal.Repetitions(8, 12))))),
                 ),
             )
             assertEquals(1, programs.allPrograms.first().size)
