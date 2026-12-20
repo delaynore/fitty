@@ -32,36 +32,11 @@ import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricKind
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.MILLIS_PER_MINUTE
+import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import kotlin.math.abs
 
-private val MEASUREMENT_DATE_FORMAT = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.forLanguageTag("ru"))
-
-private fun formatMeasurementValue(value: Double, kind: BodyMetricKind = BodyMetricKind.BODY_WEIGHT): String =
-    if (kind == BodyMetricKind.CUSTOM) {
-        String.format(Locale.forLanguageTag("ru"), "%.2f", value)
-            .trimEnd('0')
-            .trimEnd(',')
-    } else {
-        String.format(Locale.forLanguageTag("ru"), "%.1f", value)
-    }
-
-private fun formatMeasurementDelta(delta: Double, unit: String, kind: BodyMetricKind = BodyMetricKind.BODY_WEIGHT): String {
-    val sign = if (delta > 0) "+" else if (delta < 0) "−" else ""
-    val suffix = if (unit.isNotBlank()) " $unit" else ""
-    return "$sign${formatMeasurementValue(abs(delta), kind)}$suffix"
-}
-
-private fun formatMinuteMillis(minuteMillis: Long): String =
-    Instant.ofEpochMilli(minuteMillis)
-        .atZone(ZoneId.systemDefault())
-        .format(MEASUREMENT_DATE_FORMAT)
 
 @Composable
 internal fun BodyMeasurementsScreen(
@@ -103,7 +78,7 @@ internal fun BodyMeasurementsContent(
     onBack: () -> Unit,
     onOpenEntry: () -> Unit,
     onDismissEntry: () -> Unit,
-    onDraftChange: (String, String) -> Unit,
+    onDraftChange: (String, MeasurementSide, String) -> Unit,
     onMinuteChange: (Long) -> Unit,
     onSubmitEntry: () -> Unit,
     onConfirmReplace: () -> Unit,
@@ -123,6 +98,8 @@ internal fun BodyMeasurementsContent(
     onDismissDeleteCustomMetric: () -> Unit = {},
     onConfirmDeleteCustomMetric: () -> Unit = {},
 ) {
+    val summariesByMetric = state.summaries.groupBy { it.metric.id }
+
     ScreenColumn(scrollState = rememberScrollState()) {
         PageHeader(title = "Замеры тела", onBack = onBack)
 
@@ -158,15 +135,20 @@ internal fun BodyMeasurementsContent(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            state.summaries.forEach { summary ->
-                BodyMetricSummaryCard(
-                    summary = summary,
-                    onClick = if (!summary.metric.isBuiltIn) {
-                        { onEditCustomMetric(summary.metric) }
-                    } else {
-                        null
-                    },
-                )
+            summariesByMetric.values.forEach { metricSummaries ->
+                val metric = metricSummaries.first().metric
+                if (metric.supportsSide) {
+                    PairedBodyMetricSummaryCard(metric = metric, summaries = metricSummaries)
+                } else {
+                    BodyMetricSummaryCard(
+                        summary = metricSummaries.first(),
+                        onClick = if (!metric.isBuiltIn) {
+                            { onEditCustomMetric(metric) }
+                        } else {
+                            null
+                        },
+                    )
+                }
             }
         }
     }
@@ -197,7 +179,9 @@ internal fun BodyMeasurementsContent(
     }
 
     if (state.pendingConflicts.isNotEmpty()) {
-        val names = state.pendingConflicts.joinToString(", ") { it.metricName }
+        val names = state.pendingConflicts.joinToString(", ") {
+            formatMetricWithSide(it.metricName, it.side)
+        }
         AlertDialog(
             onDismissRequest = onDismissConflicts,
             title = { Text("Замер за эту минуту уже есть") },
@@ -219,7 +203,8 @@ internal fun BodyMeasurementsContent(
 
     if (state.pendingDeviationWarnings.isNotEmpty()) {
         val details = state.pendingDeviationWarnings.joinToString("\n") { warning ->
-            "${warning.metricName}: ${formatMeasurementValue(warning.previousValue)} → ${formatMeasurementValue(warning.newValue)} ${warning.unit}"
+            val label = formatMetricWithSide(warning.metricName, warning.side)
+            "$label: ${formatMeasurementValue(warning.previousValue)} → ${formatMeasurementValue(warning.newValue)} ${warning.unit}"
         }
         AlertDialog(
             onDismissRequest = onDismissDeviation,
@@ -326,10 +311,12 @@ private fun BodyMetricSummaryCard(
 private fun BodyMeasurementEntrySheet(
     state: BodyMeasurementsUiState,
     onDismiss: () -> Unit,
-    onDraftChange: (String, String) -> Unit,
+    onDraftChange: (String, MeasurementSide, String) -> Unit,
     onMinuteChange: (Long) -> Unit,
     onSubmit: () -> Unit,
 ) {
+    val summariesByMetric = state.summaries.groupBy { it.metric.id }
+
     FittyModalSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -376,25 +363,36 @@ private fun BodyMeasurementEntrySheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                state.summaries.forEach { summary ->
-                    val metric = summary.metric
-                    val value = state.draftValues[metric.id].orEmpty()
-                    val error = state.fieldErrors[metric.id]
-                    val hint = summary.latest?.let { formatMeasurementValue(it.value, metric.kind) }
-                    val labelText = if (metric.unit.isNotBlank()) "${metric.name} (${metric.unit})" else metric.name
-                    OutlinedTextField(
-                        value = value,
-                        onValueChange = { onDraftChange(metric.id, it) },
-                        label = { Text(labelText) },
-                        placeholder = hint?.let { { Text(it) } },
-                        isError = error != null,
-                        supportingText = error?.let { { Text(it) } },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("measurement-input-${metric.id}"),
-                    )
+                summariesByMetric.values.forEach { metricSummaries ->
+                    val metric = metricSummaries.first().metric
+                    if (metric.supportsSide) {
+                        PairedMetricEntryFields(
+                            metric = metric,
+                            summariesBySide = metricSummaries.associateBy { it.side },
+                            draftValues = state.draftValues,
+                            fieldErrors = state.fieldErrors,
+                            onDraftChange = onDraftChange,
+                        )
+                    } else {
+                        val key = MeasurementFieldKey(metric.id, MeasurementSide.UNSPECIFIED)
+                        val value = state.draftValues[key].orEmpty()
+                        val error = state.fieldErrors[key]
+                        val hint = metricSummaries.firstOrNull()?.latest?.let { formatMeasurementValue(it.value) }
+                        val labelText = if (metric.unit.isNotBlank()) "${metric.name} (${metric.unit})" else metric.name
+                        OutlinedTextField(
+                            value = value,
+                            onValueChange = { onDraftChange(metric.id, MeasurementSide.UNSPECIFIED, it) },
+                            label = { Text(labelText) },
+                            placeholder = hint?.let { { Text(it) } },
+                            isError = error != null,
+                            supportingText = error?.let { { Text(it) } },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag(key.testTag()),
+                        )
+                    }
                 }
             }
 
