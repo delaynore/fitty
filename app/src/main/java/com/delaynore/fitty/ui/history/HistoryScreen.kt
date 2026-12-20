@@ -74,6 +74,7 @@ import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.HistoryCalendarMonthState
 import com.delaynore.fitty.domain.HistoryDetailsStamp
 import com.delaynore.fitty.domain.HistoryLoadRibbon
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.HistoryViewMode
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.calculateHistoryWorkoutTonnage
@@ -575,30 +576,89 @@ internal fun WorkoutDetailsScreen(id: Long, viewModel: WorkoutDetailsViewModel, 
         state = state,
         onBack = leaveDetails,
         onEditSet = viewModel::openSetEditor,
+        onEditSnapshot = viewModel::openSnapshotEditor,
+        onChangeVariant = viewModel::openVariantChange,
+        onConvertPlatesOnly = viewModel::openPlatesOnlyConversion,
         onDeleteWorkout = viewModel::openDeleteWorkoutConfirmation,
         onUndo = viewModel::restoreSet,
     )
 
-    val exercise = workout?.exercises?.find { item -> item.sets.any { it.id == state.editingSetId } }
-    val set = exercise?.sets?.find { it.id == state.editingSetId }
-    if (workout != null && exercise != null && set != null) {
-        key(set.id) {
-            HistorySetEditor(
-                exercise = exercise,
-                set = set,
-                lastSet = workout.exercises.sumOf { it.sets.size } == 1,
-                saving = state.saving,
-                error = state.error,
-                onDismiss = viewModel::closeSetEditor,
-                onClearError = viewModel::clearError,
-                onSave = { draft -> viewModel.saveSet(set, draft) },
-                onDeleteSet = { viewModel.deleteSet(set.id, exercise.name) },
-                onDeleteWorkout = viewModel::openDeleteWorkoutConfirmation,
-            )
+    val activeSheet = state.activeSheet
+    if (workout != null && activeSheet is WorkoutDetailsSheet.EditSet) {
+        val exercise = workout.exercises.find { item -> item.sets.any { it.id == activeSheet.setId } }
+        val set = exercise?.sets?.find { it.id == activeSheet.setId }
+        if (exercise != null && set != null) {
+            key(set.id) {
+                HistorySetEditor(
+                    exercise = exercise,
+                    set = set,
+                    lastSet = workout.exercises.sumOf { it.sets.size } == 1,
+                    saving = state.saving,
+                    error = state.error,
+                    onDismiss = viewModel::closeSetEditor,
+                    onClearError = viewModel::clearError,
+                    onSave = { draft, calcBase, calcPerSide ->
+                        viewModel.saveSet(set, draft, calcBase, calcPerSide)
+                    },
+                    onDeleteSet = { viewModel.deleteSet(set.id, exercise.name) },
+                    onDeleteWorkout = viewModel::openDeleteWorkoutConfirmation,
+                )
+            }
         }
     }
 
-    if (state.confirmingDeleteWorkout && workout != null) {
+    if (workout != null && activeSheet is WorkoutDetailsSheet.EditSnapshot) {
+        val snapshotExercise = workout.exercises.find { it.id == activeSheet.exerciseId }
+        if (snapshotExercise != null) {
+            key(snapshotExercise.id) {
+                HistorySnapshotEditorSheet(
+                    exercise = snapshotExercise,
+                    saving = state.saving,
+                    error = state.error,
+                    onDismiss = viewModel::closeSnapshotEditor,
+                    onSave = { edit -> viewModel.saveSnapshotEdit(snapshotExercise.id, edit) },
+                )
+            }
+        }
+    }
+
+    if (workout != null && activeSheet is WorkoutDetailsSheet.ChangeVariant) {
+        val variantExercise = workout.exercises.find { it.id == activeSheet.exerciseId }
+        if (variantExercise != null) {
+            key(variantExercise.id) {
+                HistoryVariantChangeSheet(
+                    exercise = variantExercise,
+                    catalogVariants = state.catalogVariants,
+                    saving = state.saving,
+                    error = state.error,
+                    onDismiss = viewModel::closeVariantChange,
+                    onConfirm = { replacement, updatedSets ->
+                        viewModel.changeExerciseVariant(variantExercise.id, replacement, updatedSets)
+                    },
+                )
+            }
+        }
+    }
+
+    if (workout != null && activeSheet is WorkoutDetailsSheet.ConvertPlatesOnly) {
+        val platesExercise = workout.exercises.find { it.id == activeSheet.exerciseId }
+        if (platesExercise != null) {
+            key(platesExercise.id) {
+                HistoryPlatesOnlyConversionSheet(
+                    currentExerciseId = platesExercise.id,
+                    entries = activeSheet.entries,
+                    saving = state.saving,
+                    error = state.error,
+                    onDismiss = viewModel::closePlatesOnlyConversion,
+                    onConvert = { ids, resistanceKg ->
+                        viewModel.convertPlatesOnlyEntries(ids, resistanceKg)
+                    },
+                )
+            }
+        }
+    }
+
+    if (activeSheet is WorkoutDetailsSheet.DeleteWorkout && workout != null) {
         val stamp = formatHistoryDetailsStamp(
             startedAtMillis = workout.summary.startedAtMillis,
             finishedAtMillis = workout.summary.finishedAtMillis,
@@ -622,6 +682,9 @@ private fun WorkoutDetailsContent(
     state: WorkoutDetailsUiState,
     onBack: () -> Unit,
     onEditSet: (Long) -> Unit,
+    onEditSnapshot: (Long) -> Unit,
+    onChangeVariant: (Long) -> Unit,
+    onConvertPlatesOnly: (Long) -> Unit,
     onDeleteWorkout: () -> Unit,
     onUndo: (PendingHistorySetUndo) -> Unit,
 ) = Box(Modifier.fillMaxSize()) {
@@ -636,7 +699,7 @@ private fun WorkoutDetailsContent(
             onBack = onBack,
             enabled = !state.saving,
         )
-        if (state.editingSetId == null && !state.confirmingDeleteWorkout) {
+        if (state.activeSheet !is WorkoutDetailsSheet.EditSet && state.activeSheet !is WorkoutDetailsSheet.DeleteWorkout) {
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
         if (workout == null) {
@@ -669,7 +732,11 @@ private fun WorkoutDetailsContent(
                 WorkoutDetailsExerciseCard(
                     exercise = exercise,
                     enabled = !state.saving,
+                    canChangeVariant = state.catalogVariants.isNotEmpty(),
                     onEditSet = onEditSet,
+                    onEditSnapshot = { onEditSnapshot(exercise.id) },
+                    onChangeVariant = { onChangeVariant(exercise.id) },
+                    onConvertPlatesOnly = { onConvertPlatesOnly(exercise.id) },
                 )
             }
 
@@ -986,13 +1053,19 @@ private fun HistoryHeroDurationText(duration: String) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WorkoutDetailsExerciseCard(
     exercise: WorkoutExercise,
     enabled: Boolean,
+    canChangeVariant: Boolean,
     onEditSet: (Long) -> Unit,
+    onEditSnapshot: () -> Unit,
+    onChangeVariant: () -> Unit,
+    onConvertPlatesOnly: () -> Unit,
 ) {
     val sortedSets = exercise.sets.sortedBy { it.position }
+    val isPlatesOnly = exercise.snapshot?.machineStartingResistanceMode == MachineStartingResistanceMode.PLATES_ONLY
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1024,6 +1097,39 @@ private fun WorkoutDetailsExerciseCard(
                     maxLines = 1,
                     softWrap = false,
                 )
+            }
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TextButton(
+                    onClick = onEditSnapshot,
+                    enabled = enabled,
+                    modifier = Modifier.testTag("workout-details-edit-snapshot-${exercise.id}"),
+                ) {
+                    Text("Снимок", style = MaterialTheme.typography.labelMedium)
+                }
+                if (canChangeVariant) {
+                    TextButton(
+                        onClick = onChangeVariant,
+                        enabled = enabled,
+                        modifier = Modifier.testTag("workout-details-change-variant-${exercise.id}"),
+                    ) {
+                        Text("Сменить вариант", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (isPlatesOnly) {
+                    TextButton(
+                        onClick = onConvertPlatesOnly,
+                        enabled = enabled,
+                        modifier = Modifier.testTag("workout-details-convert-plates-${exercise.id}"),
+                    ) {
+                        Text("Только блины → полный вес", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
             sortedSets.forEachIndexed { index, set ->
                 HorizontalDivider(color = FittyTheme.colors.surfaceHairline)

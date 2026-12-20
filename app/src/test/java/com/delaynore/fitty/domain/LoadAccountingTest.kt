@@ -1,7 +1,10 @@
 package com.delaynore.fitty.domain
 
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -239,6 +242,139 @@ class LoadAccountingTest {
                 SetResult.Distance(100.0),
                 weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
             )
+        }
+    }
+
+    @Test
+    fun `weight meaning label describes all 5 methods and marks per-side sets`() {
+        assertEquals("Общий вес с грифом", weightMeaningLabel(WeightRecordingMethod.TOTAL_WEIGHT))
+        assertEquals("Вес одного снаряда из пары", weightMeaningLabel(WeightRecordingMethod.WEIGHT_PER_IMPLEMENT))
+        assertEquals("Дополнительный вес", weightMeaningLabel(WeightRecordingMethod.ADDED_WEIGHT))
+        assertEquals("Вес тренажёра", weightMeaningLabel(WeightRecordingMethod.MACHINE_LOAD))
+        assertEquals("Вес помощи", weightMeaningLabel(WeightRecordingMethod.ASSISTANCE))
+
+        assertEquals(
+            "Общий вес с грифом · на сторону",
+            weightMeaningLabel(WeightRecordingMethod.TOTAL_WEIGHT, isPerSideSet = true),
+        )
+    }
+
+    @Test
+    fun `band primary equipment helper detects only band`() {
+        assertTrue(isBandPrimaryEquipment(PrimaryEquipment.Specific(EquipmentKind.BAND)))
+        assertFalse(isBandPrimaryEquipment(PrimaryEquipment.Specific(EquipmentKind.BARBELL)))
+        assertFalse(isBandPrimaryEquipment(PrimaryEquipment.EquipmentFree))
+        assertFalse(isBandPrimaryEquipment(PrimaryEquipment.Unspecified))
+        assertFalse(isBandPrimaryEquipment(null))
+    }
+
+    @Test
+    fun `workout external tonnage returns null for assistance-only workout`() {
+        val exercises = listOf(
+            WorkoutExercise(
+                id = 1L,
+                name = "Подтягивания в гравитроне",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                sets = listOf(LoggedSet(1, SetResult.WeightAndReps(30.0, 10))),
+                snapshot = WorkoutExerciseSnapshot(
+                    exerciseName = "Подтягивания",
+                    weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+                ),
+            ),
+        )
+        assertNull(calculateWorkoutExternalTonnageKg(exercises))
+    }
+
+    @Test
+    fun `workout external tonnage sums all non-assistance methods and respects per-side sets`() {
+        val exercises = listOf(
+            WorkoutExercise(
+                id = 1L,
+                name = "Жим лёжа",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                sets = listOf(LoggedSet(1, SetResult.WeightAndReps(60.0, 10))),
+                snapshot = WorkoutExerciseSnapshot(
+                    exerciseName = "Жим лёжа",
+                    weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                ),
+            ),
+            WorkoutExercise(
+                id = 2L,
+                name = "Жим гантелей",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                sets = listOf(LoggedSet(1, SetResult.WeightAndReps(20.0, 10))),
+                snapshot = WorkoutExerciseSnapshot(
+                    exerciseName = "Жим гантелей",
+                    weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+                ),
+            ),
+            WorkoutExercise(
+                id = 3L,
+                name = "Подтягивания с весом",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                sets = listOf(LoggedSet(1, SetResult.WeightAndReps(10.0, 10))),
+                snapshot = WorkoutExerciseSnapshot(
+                    exerciseName = "Подтягивания с весом",
+                    weightRecordingMethod = WeightRecordingMethod.ADDED_WEIGHT,
+                ),
+            ),
+            WorkoutExercise(
+                id = 4L,
+                name = "Тяга блока одной рукой",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                sets = listOf(LoggedSet(1, SetResult.WeightAndReps(25.0, 10))),
+                snapshot = WorkoutExerciseSnapshot(
+                    exerciseName = "Тяга блока одной рукой",
+                    weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+                    isPerSideSet = true,
+                ),
+            ),
+            WorkoutExercise(
+                id = 5L,
+                name = "Подтягивания в гравитроне",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                sets = listOf(LoggedSet(1, SetResult.WeightAndReps(30.0, 10))),
+                snapshot = WorkoutExerciseSnapshot(
+                    exerciseName = "Подтягивания",
+                    weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+                ),
+            ),
+        )
+        // 600 + 400 + 100 + 500 + 0 = 1600
+        assertEquals(1600.0, calculateWorkoutExternalTonnageKg(exercises)!!, 1e-6)
+    }
+
+    @Test
+    fun `convertPlatesOnlySetToFullWeight adds starting resistance and updates calculator base`() {
+        val plain = LoggedSet(1, SetResult.WeightAndReps(weightKg = 40.0, repetitions = 10), id = 7L)
+        assertEquals(
+            LoggedSet(1, SetResult.WeightAndReps(weightKg = 55.0, repetitions = 10), id = 7L),
+            convertPlatesOnlySetToFullWeight(plain, startingResistanceKg = 15.0),
+        )
+
+        val calculated = LoggedSet(
+            position = 2,
+            result = SetResult.WeightAndReps(weightKg = 40.0, repetitions = 10),
+            id = 8L,
+            calculatorBaseKg = 0.0,
+            calculatorPerSideKg = 20.0,
+        )
+        assertEquals(
+            LoggedSet(
+                position = 2,
+                result = SetResult.WeightAndReps(weightKg = 55.0, repetitions = 10),
+                id = 8L,
+                calculatorBaseKg = 15.0,
+                calculatorPerSideKg = 20.0,
+            ),
+            convertPlatesOnlySetToFullWeight(calculated, startingResistanceKg = 15.0),
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            convertPlatesOnlySetToFullWeight(plain, startingResistanceKg = 0.0)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            convertPlatesOnlySetToFullWeight(plain, startingResistanceKg = -5.0)
         }
     }
 }

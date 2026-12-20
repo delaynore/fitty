@@ -81,6 +81,7 @@ internal data class WorkoutSummaryDisplay(
     val durationLabel: String?,
     val hero: SummaryHero,
     val sections: List<SummarySection>,
+    val externalTonnageLabel: String? = null,
 )
 
 private data class ExerciseComparisonOutcome(
@@ -98,6 +99,8 @@ internal fun buildWorkoutSummaryDisplay(
     val summary = session.summary
     val performedExercises = session.exercises.filter { it.sets.isNotEmpty() }
     val totalSets = performedExercises.sumOf { it.sets.size }
+    val externalTonnageLabel = calculateWorkoutExternalTonnageKg(performedExercises)
+        ?.let { "${formatHistoryGroupedNumber(it)} кг" }
     val isLightened = summary.isLightened
     val effectivePrevious = if (isLightened) null else previousComparable
 
@@ -123,12 +126,13 @@ internal fun buildWorkoutSummaryDisplay(
                 note = "День засчитан в проход недели. Будущие подсказки веса остались прежними.",
             ),
             sections = sections,
+            externalTonnageLabel = externalTonnageLabel,
         )
     }
 
     val outcomes = performedExercises.map { exercise ->
         val normalizedName = exercise.normalizedNameForMatch()
-        val previousExercise = effectivePrevious?.exercises?.firstOrNull { candidate ->
+        val previousExercise = effectivePrevious?.exercises?.lastOrNull { candidate ->
             candidate.matchesExerciseHistoryFor(exercise, normalizedName)
         }
         if (previousExercise == null) {
@@ -169,6 +173,7 @@ internal fun buildWorkoutSummaryDisplay(
         durationLabel = formatWorkoutDuration(summary.startedAtMillis, summary.finishedAtMillis),
         hero = hero,
         sections = sections,
+        externalTonnageLabel = externalTonnageLabel,
     )
 }
 
@@ -348,33 +353,68 @@ private fun compareWeightAndRepsExercise(
     if (currentSets.isEmpty() || prevSets.isEmpty()) {
         return ExerciseComparisonOutcome(card = buildUncomparedExerciseCard(current, firstTime = true))
     }
-    val weightDelta = currentSets.maxOf { it.weightKg } - prevSets.maxOf { it.weightKg }
+    val isPerSideSet = current.snapshot?.isPerSideSet == true
+    val method = current.effectiveWeightRecordingMethod() ?: WeightRecordingMethod.TOTAL_WEIGHT
+    val isAssistance = method == WeightRecordingMethod.ASSISTANCE
+    val weightDelta = if (isAssistance) {
+        currentSets.minOf { it.weightKg } - prevSets.minOf { it.weightKg }
+    } else {
+        currentSets.maxOf { it.weightKg } - prevSets.maxOf { it.weightKg }
+    }
     val weightCmp = compareWithEpsilon(weightDelta)
-    val repsDelta = currentSets.sumOf { it.repetitions } - prevSets.sumOf { it.repetitions }
+    val currentReps = currentSets.sumOf {
+        calculateSetVolume(it, weightRecordingMethod = method, isPerSideSet = isPerSideSet).repetitions
+    }
+    val prevReps = prevSets.sumOf {
+        calculateSetVolume(it, weightRecordingMethod = method, isPerSideSet = isPerSideSet).repetitions
+    }
+    val repsDelta = currentReps - prevReps
 
-    val isProgress = weightCmp > 0 || (weightCmp == 0 && repsDelta > 0)
+    val isProgress = if (isAssistance) {
+        (weightCmp < 0 && repsDelta >= 0) || (weightCmp == 0 && repsDelta > 0)
+    } else {
+        weightCmp > 0 || (weightCmp == 0 && repsDelta > 0)
+    }
     val badge = if (weightCmp != 0) {
-        deltaBadge(weightCmp) { "${formatDecimal(abs(weightDelta))} кг" }
+        if (isAssistance) {
+            when {
+                weightCmp < 0 -> SummaryPill(
+                    text = "$MINUS_SIGN${formatDecimal(abs(weightDelta))} кг",
+                    kind = if (repsDelta >= 0) SummaryPillKind.UP else SummaryPillKind.NEUTRAL,
+                )
+                else -> SummaryPill(
+                    text = "+${formatDecimal(abs(weightDelta))} кг",
+                    kind = SummaryPillKind.DOWN,
+                )
+            }
+        } else {
+            deltaBadge(weightCmp) { "${formatDecimal(abs(weightDelta))} кг" }
+        }
     } else {
         deltaBadge(repsDelta.compareTo(0)) { "${abs(repsDelta)} повт." }
     }
 
     val singleWeight = currentSets.map { it.weightKg }.distinct().singleOrNull()
+    val weightGrew = if (isAssistance) weightCmp < 0 && repsDelta >= 0 else weightCmp > 0
     val weightLabel = singleWeight?.let {
         SummaryWeightLabel(
             value = formatDecimal(it),
             unit = "кг",
-            tone = if (weightCmp > 0) SummarySetTone.GREW else SummarySetTone.NEUTRAL,
+            tone = if (weightGrew) SummarySetTone.GREW else SummarySetTone.NEUTRAL,
         )
     }
     val capsules = currentSets.mapIndexed { index, set ->
         val prevSet = prevSets.getOrNull(index)
         val tone = when {
             prevSet == null -> SummarySetTone.GREW
-            compareWithEpsilon(set.weightKg - prevSet.weightKg) > 0 -> {
+            isAssistance && compareWithEpsilon(set.weightKg - prevSet.weightKg) < 0 -> {
                 if (set.repetitions >= prevSet.repetitions) SummarySetTone.GREW else SummarySetTone.TONAL_UP
             }
-            compareWithEpsilon(set.weightKg - prevSet.weightKg) < 0 -> SummarySetTone.DIPPED
+            isAssistance && compareWithEpsilon(set.weightKg - prevSet.weightKg) > 0 -> SummarySetTone.DIPPED
+            !isAssistance && compareWithEpsilon(set.weightKg - prevSet.weightKg) > 0 -> {
+                if (set.repetitions >= prevSet.repetitions) SummarySetTone.GREW else SummarySetTone.TONAL_UP
+            }
+            !isAssistance && compareWithEpsilon(set.weightKg - prevSet.weightKg) < 0 -> SummarySetTone.DIPPED
             else -> singleMetricCapsuleTone(set.repetitions.compareTo(prevSet.repetitions), isProgress)
         }
         SummarySetCapsule(value = weightSetCapsuleValue(set, singleWeight), tone = tone)
@@ -398,7 +438,7 @@ private fun compareWeightAndRepsExercise(
             isProgress = isProgress,
         ),
         repsGain = if (weightCmp == 0 && repsDelta > 0) repsDelta else 0,
-        weightGainKg = if (weightCmp > 0) weightDelta else 0.0,
+        weightGainKg = if (!isAssistance && weightCmp > 0) weightDelta else 0.0,
     )
 }
 
@@ -417,8 +457,13 @@ private fun <T> compareScalarExercise(
     if (currentSets.isEmpty() || prevSets.isEmpty()) {
         return ExerciseComparisonOutcome(card = buildUncomparedExerciseCard(current, firstTime = true))
     }
-    val currentTotal = currentSets.sumOf(valueOf)
-    val prevTotal = prevSets.sumOf(valueOf)
+    val isPerSideSet = current.snapshot?.isPerSideSet == true && isPerSideSetAllowed(current.type)
+    val currentTotal = currentSets.sumOf { set ->
+        scalarVolumeValue(set, valueOf, isPerSideSet)
+    }
+    val prevTotal = prevSets.sumOf { set ->
+        scalarVolumeValue(set, valueOf, isPerSideSet)
+    }
     val delta = currentTotal - prevTotal
     val totalCmp = compareWithEpsilon(delta, epsilon)
     val isProgress = totalCmp > 0
@@ -443,6 +488,17 @@ private fun <T> compareScalarExercise(
         isProgress = isProgress,
     )
     return toOutcome(card, if (isProgress) delta else 0.0)
+}
+
+private fun <T> scalarVolumeValue(
+    set: T,
+    valueOf: (T) -> Double,
+    isPerSideSet: Boolean,
+): Double = when (set) {
+    is SetResult.Reps -> calculateSetVolume(set, isPerSideSet = isPerSideSet).repetitions.toDouble()
+    is SetResult.Duration -> calculateSetVolume(set, isPerSideSet = isPerSideSet).durationSeconds.toDouble()
+    is SetResult.Distance -> calculateSetVolume(set, isPerSideSet = false).distanceMeters
+    else -> valueOf(set)
 }
 
 private fun compareWithEpsilon(diff: Double, epsilon: Double = COMPARISON_EPSILON): Int = when {
@@ -517,7 +573,9 @@ private fun buildUncomparedExerciseCard(
 
         ExerciseType.REPS -> {
             val repsSets = sortedSets.mapNotNull { it.result as? SetResult.Reps }
-            totalLine = "Всего: ${repsSets.sumOf { it.repetitions }} повт."
+            val isPerSideSet = exercise.snapshot?.isPerSideSet == true
+            val totalReps = repsSets.sumOf { calculateSetVolume(it, isPerSideSet = isPerSideSet).repetitions }
+            totalLine = "Всего: $totalReps повт."
             repsSets.map { SummarySetCapsule(value = it.repetitions.toString(), tone = SummarySetTone.NEUTRAL) }
         }
 
@@ -529,7 +587,9 @@ private fun buildUncomparedExerciseCard(
 
         ExerciseType.DURATION -> {
             val durationSets = sortedSets.mapNotNull { it.result as? SetResult.Duration }
-            totalLine = "Всего: ${formatMinSec(durationSets.sumOf { it.seconds })}"
+            val isPerSideSet = exercise.snapshot?.isPerSideSet == true
+            val totalSeconds = durationSets.sumOf { calculateSetVolume(it, isPerSideSet = isPerSideSet).durationSeconds }
+            totalLine = "Всего: ${formatMinSec(totalSeconds)}"
             durationSets.map { SummarySetCapsule(value = formatMinSec(it.seconds), tone = SummarySetTone.NEUTRAL) }
         }
     }

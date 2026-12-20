@@ -46,7 +46,7 @@ class HistoryViewModelTest {
         var collection: Job? = null
         try {
             val (repository, id) = completedWorkout()
-            val viewModel = WorkoutDetailsViewModel(id, repository)
+            val viewModel = WorkoutDetailsViewModel(id, repository, com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository())
             store.put("history", viewModel)
             collection = backgroundScope.launch { viewModel.uiState.collect() }
             runCurrent()
@@ -57,7 +57,7 @@ class HistoryViewModelTest {
             viewModel.openSetEditor(set.id)
             viewModel.saveSet(set, invalid)
             runCurrent()
-            assertEquals(set.id, viewModel.uiState.value.editingSetId)
+            assertEquals(WorkoutDetailsSheet.EditSet(set.id), viewModel.uiState.value.activeSheet)
             assertEquals(SetInputErrors("Введи вес, например 62,5", "Целое число от 1"), invalid.errors())
             assertEquals(set, viewModel.uiState.value.details?.workout?.exercises?.single()?.sets?.single())
 
@@ -65,7 +65,7 @@ class HistoryViewModelTest {
             assertEquals(SetInputErrors(), corrected.errors())
             viewModel.saveSet(set, corrected)
             runCurrent()
-            assertNull(viewModel.uiState.value.editingSetId)
+            assertNull(viewModel.uiState.value.activeSheet)
             assertEquals(
                 set.copy(result = SetResult.WeightAndReps(62.5, 7)),
                 viewModel.uiState.value.details?.workout?.exercises?.single()?.sets?.single(),

@@ -23,6 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BuiltInVariantOverrideEntity::class,
         TrainingWeekPassEntity::class,
         TrainingWeekPassDayEntity::class,
+        VariantCalculatorBaseEntity::class,
     ],
     version = FittyDatabase.VERSION,
     autoMigrations = [
@@ -46,7 +47,7 @@ internal abstract class FittyDatabase : RoomDatabase() {
     abstract fun trainingWeeks(): TrainingWeekDao
 
     companion object {
-        const val VERSION = 15
+        const val VERSION = 16
 
         // One-time reset from pre-exercise-model versions per decision #262; versions 13+ must migrate explicitly.
         private val PRE_MODEL_RESET_VERSIONS = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
@@ -98,10 +99,43 @@ internal abstract class FittyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val snapshotPrefixes = listOf("snapshot_", "originalSnapshot_")
+                for (prefix in snapshotPrefixes) {
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}exerciseName TEXT")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}variantName TEXT")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}primaryEquipment TEXT")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}additionalEquipment TEXT")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}weightRecordingMethod TEXT")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}primaryMovement TEXT")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}additionalMovements TEXT")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}primaryMuscles TEXT")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}assistingMuscles TEXT")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}chestAccents TEXT")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}difficulty TEXT")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}technique TEXT")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}isPerSideSet INTEGER")
+                    db.execSQL("ALTER TABLE workout_exercises ADD COLUMN ${prefix}machineStartingResistanceMode TEXT")
+                }
+                db.execSQL("ALTER TABLE logged_sets ADD COLUMN calculatorBaseKg REAL")
+                db.execSQL("ALTER TABLE logged_sets ADD COLUMN calculatorPerSideKg REAL")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `variant_calculator_bases` (
+                        `catalogVariantId` TEXT NOT NULL,
+                        `baseKg` REAL NOT NULL,
+                        PRIMARY KEY(`catalogVariantId`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun configureBuilder(builder: Builder<FittyDatabase>): Builder<FittyDatabase> =
             builder
                 .fallbackToDestructiveMigrationFrom(dropAllTables = true, *PRE_MODEL_RESET_VERSIONS)
-                .addMigrations(MIGRATION_13_14, MIGRATION_14_15)
+                .addMigrations(MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
     }
 }
 

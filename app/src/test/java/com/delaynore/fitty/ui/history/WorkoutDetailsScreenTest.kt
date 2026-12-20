@@ -132,7 +132,7 @@ class WorkoutDetailsScreenTest {
 
         val repo = InMemoryDetailsRepository(session)
         val store = ViewModelStore()
-        val viewModel = WorkoutDetailsViewModel(42L, repo)
+        val viewModel = WorkoutDetailsViewModel(42L, repo, com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository())
         store.put("details", viewModel)
         var backClicks = 0
         try {
@@ -195,7 +195,7 @@ class WorkoutDetailsScreenTest {
     fun aWeightedSetDraftUpdatesThePreviewThenSavingUpdatesBothPersistedTotals() {
         val (workouts, id) = runBlocking { completedWorkout(SetResult.WeightAndReps(60.0, 4)) }
         val store = ViewModelStore()
-        val viewModel = WorkoutDetailsViewModel(id, workouts)
+        val viewModel = WorkoutDetailsViewModel(id, workouts, com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository())
         store.put("details", viewModel)
         try {
             compose.setContent { FittyTheme { WorkoutDetailsScreen(id, viewModel, onBack = {}) } }
@@ -255,7 +255,7 @@ class WorkoutDetailsScreenTest {
 
         val repo = InMemoryDetailsRepository(session)
         val store = ViewModelStore()
-        val viewModel = WorkoutDetailsViewModel(7L, repo)
+        val viewModel = WorkoutDetailsViewModel(7L, repo, com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository())
         store.put("details-no-tonnage", viewModel)
         try {
             compose.setContent {
@@ -306,7 +306,7 @@ class WorkoutDetailsScreenTest {
 
         val repo = InMemoryDetailsRepository(session)
         val store = ViewModelStore()
-        val viewModel = WorkoutDetailsViewModel(99L, repo)
+        val viewModel = WorkoutDetailsViewModel(99L, repo, com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository())
         store.put("details-delete", viewModel)
         var backClicks = 0
         try {
@@ -376,7 +376,7 @@ class WorkoutDetailsScreenTest {
 
         val repo = InMemoryDetailsRepository(session)
         val store = ViewModelStore()
-        val viewModel = WorkoutDetailsViewModel(55L, repo)
+        val viewModel = WorkoutDetailsViewModel(55L, repo, com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository())
         store.put("details-large-font", viewModel)
         try {
             compose.setContent {

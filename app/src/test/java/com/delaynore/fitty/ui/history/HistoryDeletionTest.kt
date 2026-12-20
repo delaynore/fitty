@@ -28,7 +28,7 @@ class HistoryDeletionTest {
     fun theLastSetCanOnlyBeDeletedByConfirmingDeletionOfTheWorkout() {
         val (workouts, id) = runBlocking { completedWorkout() }
         val store = ViewModelStore()
-        val viewModel = WorkoutDetailsViewModel(id, workouts)
+        val viewModel = WorkoutDetailsViewModel(id, workouts, com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository())
         store.put("history", viewModel)
         try {
             var backCount = 0

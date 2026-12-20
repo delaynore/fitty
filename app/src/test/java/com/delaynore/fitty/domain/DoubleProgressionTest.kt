@@ -6,6 +6,7 @@ import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.OriginalWorkoutExercise
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import org.junit.Assert.assertEquals
@@ -662,6 +663,256 @@ class DoubleProgressionTest {
         )
     }
 
+    @Test
+    fun assistanceProgressionSuggestsLessAssistanceAtUpperBoundAndMoreAssistanceBelowLowerBound() {
+        val assistanceSnapshot = WorkoutExerciseSnapshot(
+            exerciseName = "Подтягивания в гравитроне",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+        )
+        val current = session(
+            id = 20,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(
+                    id = 1,
+                    name = "Подтягивания в гравитроне",
+                    catalogId = "pull-up",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    recommendedSets = 3,
+                    goal = ExerciseGoal.Repetitions(8, 12),
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+        val hitUpperBound = session(
+            id = 19,
+            finishedAtMillis = 19_000L,
+            exercises = listOf(
+                exercise(
+                    id = 11,
+                    name = "Подтягивания в гравитроне",
+                    catalogId = "pull-up",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(30.0, 12)),
+                        LoggedSet(2, SetResult.WeightAndReps(30.0, 12)),
+                        LoggedSet(3, SetResult.WeightAndReps(30.0, 12)),
+                    ),
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+
+        val reducePrompt = resolveProgressionPrompts(current, listOf(hitUpperBound))[1]
+        assertEquals(ProgressionDirection.INCREASE, reducePrompt?.direction)
+        assertEquals("Можно уменьшить помощь", reducePrompt?.title)
+        assertTrue(reducePrompt!!.reason.contains("30 кг"))
+
+        val belowLower1 = session(
+            id = 18,
+            finishedAtMillis = 18_000L,
+            exercises = listOf(
+                exercise(
+                    id = 21,
+                    name = "Подтягивания в гравитроне",
+                    catalogId = "pull-up",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(25.0, 6)),
+                        LoggedSet(2, SetResult.WeightAndReps(25.0, 6)),
+                        LoggedSet(3, SetResult.WeightAndReps(25.0, 5)),
+                    ),
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+        val belowLower2 = session(
+            id = 19,
+            finishedAtMillis = 19_000L,
+            exercises = listOf(
+                exercise(
+                    id = 22,
+                    name = "Подтягивания в гравитроне",
+                    catalogId = "pull-up",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(25.0, 6)),
+                        LoggedSet(2, SetResult.WeightAndReps(25.0, 5)),
+                        LoggedSet(3, SetResult.WeightAndReps(25.0, 5)),
+                    ),
+                    snapshot = assistanceSnapshot,
+                ),
+            ),
+        )
+
+        val increaseAssistancePrompt = resolveProgressionPrompts(current, listOf(belowLower2, belowLower1))[1]
+        assertEquals(ProgressionDirection.DECREASE, increaseAssistancePrompt?.direction)
+        assertEquals("Возможно, стоит увеличить помощь", increaseAssistancePrompt?.title)
+    }
+
+    @Test
+    fun progressionIgnoresIncompatibleSnapshotsAndUsesLastOverlappingSlot() {
+        val fullWeight = WorkoutExerciseSnapshot(
+            exerciseName = "Жим ногами",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+            machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+        )
+        val platesOnly = fullWeight.copy(
+            machineStartingResistanceMode = MachineStartingResistanceMode.PLATES_ONLY,
+        )
+        val current = session(
+            id = 30,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(
+                    id = 1,
+                    name = "Жим ногами",
+                    catalogId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    recommendedSets = 2,
+                    goal = ExerciseGoal.Repetitions(8, 12),
+                    snapshot = fullWeight,
+                ),
+            ),
+        )
+        val incompatiblePast = session(
+            id = 29,
+            finishedAtMillis = 29_000L,
+            exercises = listOf(
+                exercise(
+                    id = 10,
+                    name = "Жим ногами",
+                    catalogId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(100.0, 12)),
+                        LoggedSet(2, SetResult.WeightAndReps(100.0, 12)),
+                    ),
+                    snapshot = platesOnly,
+                ),
+            ),
+        )
+        assertTrue(resolveProgressionPrompts(current, listOf(incompatiblePast)).isEmpty())
+
+        val overlappingPast = session(
+            id = 28,
+            finishedAtMillis = 28_000L,
+            exercises = listOf(
+                exercise(
+                    id = 11,
+                    name = "Жим ногами",
+                    catalogId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(140.0, 9)),
+                        LoggedSet(2, SetResult.WeightAndReps(140.0, 9)),
+                    ),
+                    snapshot = fullWeight,
+                ),
+                exercise(
+                    id = 12,
+                    name = "Жим ногами",
+                    catalogId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(140.0, 12)),
+                        LoggedSet(2, SetResult.WeightAndReps(140.0, 12)),
+                    ),
+                    snapshot = fullWeight,
+                ),
+            ),
+        )
+        val prompt = resolveProgressionPrompts(current, listOf(overlappingPast))[1]
+        assertEquals(ProgressionDirection.INCREASE, prompt?.direction)
+    }
+
+    @Test
+    fun newerIncompatiblePlatesOnlySessionDoesNotHideOlderCompatibleSessions() {
+        val fullWeight = WorkoutExerciseSnapshot(
+            exerciseName = "Жим ногами",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.MACHINE_LOAD,
+            machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+        )
+        val platesOnly = fullWeight.copy(
+            machineStartingResistanceMode = MachineStartingResistanceMode.PLATES_ONLY,
+        )
+        val current = session(
+            id = 40,
+            finishedAtMillis = null,
+            exercises = listOf(
+                exercise(
+                    id = 1,
+                    name = "Жим ногами",
+                    catalogId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    recommendedSets = 2,
+                    goal = ExerciseGoal.Repetitions(8, 12),
+                    snapshot = fullWeight,
+                ),
+            ),
+        )
+        val newerIncompatible = session(
+            id = 39,
+            finishedAtMillis = 39_000L,
+            exercises = listOf(
+                exercise(
+                    id = 10,
+                    name = "Жим ногами",
+                    catalogId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(100.0, 12)),
+                        LoggedSet(2, SetResult.WeightAndReps(100.0, 12)),
+                    ),
+                    snapshot = platesOnly,
+                ),
+            ),
+        )
+        val olderCompatible2 = session(
+            id = 38,
+            finishedAtMillis = 38_000L,
+            exercises = listOf(
+                exercise(
+                    id = 11,
+                    name = "Жим ногами",
+                    catalogId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(140.0, 6)),
+                        LoggedSet(2, SetResult.WeightAndReps(140.0, 6)),
+                    ),
+                    snapshot = fullWeight,
+                ),
+            ),
+        )
+        val olderCompatible1 = session(
+            id = 37,
+            finishedAtMillis = 37_000L,
+            exercises = listOf(
+                exercise(
+                    id = 12,
+                    name = "Жим ногами",
+                    catalogId = "leg-press",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(
+                        LoggedSet(1, SetResult.WeightAndReps(140.0, 6)),
+                        LoggedSet(2, SetResult.WeightAndReps(140.0, 6)),
+                    ),
+                    snapshot = fullWeight,
+                ),
+            ),
+        )
+
+        val prompt = resolveProgressionPrompts(
+            current = current,
+            completed = listOf(newerIncompatible, olderCompatible2, olderCompatible1),
+        )[1]
+        assertEquals(ProgressionDirection.DECREASE, prompt?.direction)
+    }
+
     private fun session(
         id: Long,
         finishedAtMillis: Long?,
@@ -695,6 +946,7 @@ class DoubleProgressionTest {
         goal: ExerciseGoal? = null,
         sets: List<LoggedSet> = emptyList(),
         progressionEnabled: Boolean = true,
+        snapshot: WorkoutExerciseSnapshot? = null,
     ) = WorkoutExercise(
         id = id,
         name = name,
@@ -704,5 +956,6 @@ class DoubleProgressionTest {
         catalogExerciseId = catalogId,
         type = type,
         progressionEnabled = progressionEnabled,
+        snapshot = snapshot,
     )
 }
