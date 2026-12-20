@@ -68,7 +68,7 @@ class MeasurementEntryEditorScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("entry-editor-time-error").assertIsDisplayed()
+        composeRule.onNodeWithTag("entry-editor-datetime-error").assertIsDisplayed()
         composeRule.onNodeWithTag("entry-editor-confirm-delete-last").assertIsDisplayed().performClick()
         assertTrue(confirmedDeleteLast)
     }

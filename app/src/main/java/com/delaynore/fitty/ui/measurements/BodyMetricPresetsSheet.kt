@@ -13,7 +13,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,6 +27,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricPreset
+import com.delaynore.fitty.domain.formatBodyMetricUnitSuffix
+import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyModalSheet
 
 @Composable
@@ -217,7 +218,7 @@ private fun PinnedMetricsSection(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${metric.name} (${metric.unit})",
+                        text = "${metric.name}${formatBodyMetricUnitSuffix(metric)}",
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
@@ -258,7 +259,7 @@ private fun PinnedMetricsSection(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${metric.name} (${metric.unit})",
+                        text = "${metric.name}${formatBodyMetricUnitSuffix(metric)}",
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
@@ -295,7 +296,7 @@ private fun PresetEditorForm(
             style = MaterialTheme.typography.headlineSmall,
         )
 
-        OutlinedTextField(
+        DraftTextField(
             value = name,
             onValueChange = {
                 name = it
@@ -393,7 +394,7 @@ private fun PresetEditorForm(
                             modifier = Modifier.testTag("preset-metric-toggle-${metric.id}"),
                         )
                         Text(
-                            text = "${metric.name} (${metric.unit})",
+                            text = "${metric.name}${formatBodyMetricUnitSuffix(metric)}",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }

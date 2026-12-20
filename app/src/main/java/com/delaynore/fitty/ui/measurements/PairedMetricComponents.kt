@@ -23,7 +23,9 @@ import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricKind
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.formatBodyMetricUnitSuffix
 import com.delaynore.fitty.ui.DraftTextField
+import com.delaynore.fitty.ui.FittyMetricText
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -183,16 +185,23 @@ internal fun PairedBodyMetricSummaryCard(
                             horizontalAlignment = Alignment.End,
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            val latestText = summary.latest?.let {
-                                "${formatMeasurementValue(it.value)} ${metric.unit}"
-                            } ?: "—"
-                            Text(
-                                text = latestText,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                            val latest = summary.latest
+                            if (latest != null) {
+                                FittyMetricText(
+                                    value = formatMeasurementValue(latest.value, metric.kind),
+                                    unit = metric.unit.takeIf { it.isNotBlank() },
+                                    valueStyle = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            } else {
+                                Text(
+                                    text = "—",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                             val deltaText = summary.delta?.let {
-                                formatMeasurementDelta(it, metric.unit)
+                                formatMeasurementDelta(it, metric.unit, metric.kind)
                             } ?: "—"
                             Text(
                                 text = deltaText,
@@ -223,7 +232,7 @@ internal fun PairedMetricEntryFields(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = "${metric.name} (${metric.unit})",
+            text = "${metric.name}${formatBodyMetricUnitSuffix(metric)}",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -231,7 +240,9 @@ internal fun PairedMetricEntryFields(
             val key = MeasurementFieldKey(metric.id, side)
             val value = draftValues[key].orEmpty()
             val error = fieldErrors[key]
-            val hint = summariesBySide[side]?.latest?.let { formatMeasurementValue(it.value) }
+            val hint = summariesBySide[side]?.latest?.let {
+                formatMeasurementValue(it.value, metric.kind)
+            }
             val keyboardType = if (metric.kind == BodyMetricKind.CUSTOM) {
                 KeyboardType.Text
             } else {

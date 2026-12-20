@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricKind
-import com.delaynore.fitty.domain.MILLIS_PER_MINUTE
 import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.domain.formatBodyMetricUnitSuffix
 import com.delaynore.fitty.ui.DraftTextField
@@ -36,18 +35,7 @@ import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.UiEventEffect
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-private val EDITOR_DATE_TIME_FORMAT =
-    DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.forLanguageTag("ru"))
-
-private fun formatEditorDateTime(minuteMillis: Long): String =
-    Instant.ofEpochMilli(minuteMillis)
-        .atZone(ZoneId.systemDefault())
-        .format(EDITOR_DATE_TIME_FORMAT)
 
 @Composable
 internal fun MeasurementEntryEditorScreen(
@@ -70,6 +58,7 @@ internal fun MeasurementEntryEditorScreen(
         state = state,
         onBack = onBack,
         onMinuteChange = viewModel::updateEntryMinute,
+        onNowMillis = viewModel::currentTimeMillis,
         onDraftChange = viewModel::updateDraft,
         onRemoveRow = viewModel::requestRemoveRow,
         onOpenAddMetric = viewModel::openAddMetricSheet,
@@ -95,6 +84,7 @@ internal fun MeasurementEntryEditorContent(
     state: MeasurementEntryEditorUiState,
     onBack: () -> Unit,
     onMinuteChange: (Long) -> Unit,
+    onNowMillis: () -> Long = System::currentTimeMillis,
     onDraftChange: (String, String) -> Unit,
     onRemoveRow: (String) -> Unit,
     onOpenAddMetric: () -> Unit,
@@ -138,48 +128,13 @@ internal fun MeasurementEntryEditorContent(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = formatEditorDateTime(state.recordedAtMinuteMillis),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("entry-editor-time"),
+                MeasurementDateTimePicker(
+                    minuteMillis = state.recordedAtMinuteMillis,
+                    onMinuteChange = onMinuteChange,
+                    onNowMillis = onNowMillis,
+                    error = state.timeError,
+                    testTagPrefix = "entry-editor-datetime",
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { onMinuteChange(state.recordedAtMinuteMillis - 60 * MILLIS_PER_MINUTE) },
-                        modifier = Modifier.testTag("entry-editor-minus-hour"),
-                    ) {
-                        Text("−1 ч")
-                    }
-                    OutlinedButton(
-                        onClick = { onMinuteChange(state.recordedAtMinuteMillis - MILLIS_PER_MINUTE) },
-                        modifier = Modifier.testTag("entry-editor-minus-min"),
-                    ) {
-                        Text("−1 м")
-                    }
-                    OutlinedButton(
-                        onClick = { onMinuteChange(state.recordedAtMinuteMillis + MILLIS_PER_MINUTE) },
-                        modifier = Modifier.testTag("entry-editor-plus-min"),
-                    ) {
-                        Text("+1 м")
-                    }
-                    OutlinedButton(
-                        onClick = { onMinuteChange(state.recordedAtMinuteMillis + 60 * MILLIS_PER_MINUTE) },
-                        modifier = Modifier.testTag("entry-editor-plus-hour"),
-                    ) {
-                        Text("+1 ч")
-                    }
-                }
-                state.timeError?.let { error ->
-                    Text(
-                        text = error,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.testTag("entry-editor-time-error"),
-                    )
-                }
             }
         }
 
@@ -316,10 +271,17 @@ internal fun MeasurementEntryEditorContent(
     }
 
     if (state.pendingDeleteLastMeasurementKey != null) {
+        val affectedSuffix = if (state.pendingDeleteAffectedWorkoutsCount > 0) {
+            " Это повлияет на завершённые тренировки с собственным весом: ${state.pendingDeleteAffectedWorkoutsCount}."
+        } else {
+            ""
+        }
         AlertDialog(
             onDismissRequest = onDismissDeleteLast,
             title = { Text("Удалить запись?") },
-            text = { Text("Это последнее значение в записи. Удаление значения удалит всю запись целиком.") },
+            text = {
+                Text("Это последнее значение в записи. Удаление значения удалит всю запись целиком.$affectedSuffix")
+            },
             confirmButton = {
                 TextButton(
                     onClick = onConfirmDeleteLast,
@@ -337,10 +299,17 @@ internal fun MeasurementEntryEditorContent(
     }
 
     if (state.pendingDeleteEntryConfirm) {
+        val affectedSuffix = if (state.pendingDeleteAffectedWorkoutsCount > 0) {
+            " Это повлияет на завершённые тренировки с собственным весом: ${state.pendingDeleteAffectedWorkoutsCount}."
+        } else {
+            ""
+        }
         AlertDialog(
             onDismissRequest = onDismissDeleteEntry,
             title = { Text("Удалить запись?") },
-            text = { Text("Запись и все её замеры будут удалены без возможности восстановления.") },
+            text = {
+                Text("Запись и все её замеры будут удалены без возможности восстановления.$affectedSuffix")
+            },
             confirmButton = {
                 TextButton(
                     onClick = onConfirmDeleteEntry,

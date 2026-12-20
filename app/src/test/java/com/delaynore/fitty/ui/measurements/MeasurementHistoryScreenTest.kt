@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.delaynore.fitty.domain.BodyMeasurement
 import com.delaynore.fitty.domain.BodyMeasurementEntry
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
@@ -77,11 +78,11 @@ class MeasurementHistoryScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("history-month-2026-12").assertIsDisplayed()
-        composeRule.onNodeWithTag("history-entry-2").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("history-month-2026-12").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("history-entry-2").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(2L, openedEntryId)
 
-        composeRule.onNodeWithTag("history-reset-filters").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("history-reset-filters").performScrollTo().assertIsDisplayed().performClick()
         assertTrue(resetClicked)
     }
 }

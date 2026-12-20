@@ -26,8 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
@@ -39,9 +41,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricKind
 import com.delaynore.fitty.domain.BodyMetricSummary
-import com.delaynore.fitty.domain.MILLIS_PER_MINUTE
 import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.ui.DraftTextField
+import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
@@ -79,6 +81,8 @@ internal fun BodyMeasurementsScreen(
             onOpenPresets = viewModel::openPresetsSheet,
             onDismissPresets = viewModel::dismissPresetsSheet,
             onSelectEntryPreset = viewModel::selectEntryPreset,
+            onAddEntryMetric = viewModel::addEntryMetric,
+            onCurrentTimeMillis = viewModel::currentTimeMillis,
             onTogglePin = viewModel::togglePin,
             onMovePinnedUp = viewModel::movePinnedMetricUp,
             onMovePinnedDown = viewModel::movePinnedMetricDown,
@@ -124,6 +128,8 @@ internal fun BodyMeasurementsContent(
     onOpenPresets: () -> Unit = {},
     onDismissPresets: () -> Unit = {},
     onSelectEntryPreset: (String?) -> Unit = {},
+    onAddEntryMetric: (String) -> Unit = {},
+    onCurrentTimeMillis: () -> Long = System::currentTimeMillis,
     onTogglePin: (String, Boolean) -> Unit = { _, _ -> },
     onMovePinnedUp: (String) -> Unit = {},
     onMovePinnedDown: (String) -> Unit = {},
@@ -268,6 +274,8 @@ internal fun BodyMeasurementsContent(
             state = state,
             onDismiss = onDismissEntry,
             onSelectPreset = onSelectEntryPreset,
+            onAddMetric = onAddEntryMetric,
+            onCurrentTimeMillis = onCurrentTimeMillis,
             onDraftChange = onDraftChange,
             onMinuteChange = onMinuteChange,
             onSubmit = onSubmitEntry,
@@ -390,15 +398,21 @@ private fun BodyMetricSummaryCard(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                val latestText = summary.latest?.let {
-                    val suffix = if (summary.metric.unit.isNotBlank()) " ${summary.metric.unit}" else ""
-                    "${formatMeasurementValue(it.value, summary.metric.kind)}$suffix"
-                } ?: "—"
-                Text(
-                    text = latestText,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                val latest = summary.latest
+                if (latest != null) {
+                    FittyMetricText(
+                        value = formatMeasurementValue(latest.value, summary.metric.kind),
+                        unit = summary.metric.unit.takeIf { it.isNotBlank() },
+                        valueStyle = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                } else {
+                    Text(
+                        text = "—",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
                 val deltaText = summary.delta?.let {
                     formatMeasurementDelta(it, summary.metric.unit, summary.metric.kind)
                 } ?: "—"
@@ -417,11 +431,18 @@ private fun BodyMeasurementEntrySheet(
     state: BodyMeasurementsUiState,
     onDismiss: () -> Unit,
     onSelectPreset: (String?) -> Unit,
+    onAddMetric: (String) -> Unit,
+    onCurrentTimeMillis: () -> Long,
     onDraftChange: (String, MeasurementSide, String) -> Unit,
     onMinuteChange: (Long) -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val summariesByMetric = state.summaries.groupBy { it.metric.id }
+    var showAddMetricPicker by remember { mutableStateOf(false) }
+    val shownMetricIds = state.entrySummaries.map { it.metric.id }.toSet()
+    val availableMetrics = state.summaries
+        .map { it.metric }
+        .distinctBy { it.id }
+        .filterNot { it.id in shownMetricIds }
 
     FittyModalSheet(onDismissRequest = onDismiss) {
         Column(
@@ -458,30 +479,13 @@ private fun BodyMeasurementEntrySheet(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Дата и время: ${formatMinuteMillis(state.entryMinuteMillis)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                if (state.timeError != null) {
-                    Text(
-                        text = state.timeError,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onMinuteChange(state.entryMinuteMillis - 60L * MILLIS_PER_MINUTE) }) {
-                        Text("−1 ч")
-                    }
-                    OutlinedButton(onClick = { onMinuteChange(state.entryMinuteMillis + 60L * MILLIS_PER_MINUTE) }) {
-                        Text("+1 ч")
-                    }
-                    OutlinedButton(onClick = { onMinuteChange(System.currentTimeMillis()) }) {
-                        Text("Сейчас")
-                    }
-                }
-            }
+            MeasurementDateTimePicker(
+                minuteMillis = state.entryMinuteMillis,
+                onMinuteChange = onMinuteChange,
+                onNowMillis = onCurrentTimeMillis,
+                error = state.timeError,
+                testTagPrefix = "entry-datetime",
+            )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
@@ -505,7 +509,9 @@ private fun BodyMeasurementEntrySheet(
                         val key = MeasurementFieldKey(metric.id, MeasurementSide.UNSPECIFIED)
                         val value = state.draftValues[key].orEmpty()
                         val error = state.fieldErrors[key]
-                        val hint = metricSummaries.firstOrNull()?.latest?.let { formatMeasurementValue(it.value) }
+                        val hint = metricSummaries.firstOrNull()?.latest?.let {
+                            formatMeasurementValue(it.value, metric.kind)
+                        }
                         val labelText = if (metric.unit.isNotBlank()) "${metric.name} (${metric.unit})" else metric.name
                         val keyboardType = if (metric.kind == BodyMetricKind.CUSTOM) {
                             KeyboardType.Text
@@ -525,6 +531,53 @@ private fun BodyMeasurementEntrySheet(
                                 .fillMaxWidth()
                                 .testTag(key.testTag()),
                         )
+                    }
+                }
+
+                if (availableMetrics.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = { showAddMetricPicker = !showAddMetricPicker },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("entry-add-metric-button"),
+                    ) {
+                        Text("Добавить показатель")
+                    }
+                    if (showAddMetricPicker) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                availableMetrics.forEach { metric ->
+                                    val label = if (metric.unit.isNotBlank()) {
+                                        "${metric.name} (${metric.unit})"
+                                    } else {
+                                        metric.name
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            onAddMetric(metric.id)
+                                            showAddMetricPicker = false
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("entry-add-metric-option-${metric.id}"),
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

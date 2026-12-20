@@ -48,6 +48,7 @@ data class MeasurementEntryEditorUiState(
     val pendingDeviations: List<DeviationWarning> = emptyList(),
     val pendingDeleteLastMeasurementKey: String? = null,
     val pendingDeleteEntryConfirm: Boolean = false,
+    val pendingDeleteAffectedWorkoutsCount: Int = 0,
     val pendingAffectedWorkoutsCount: Int? = null,
     val saveError: String? = null,
     val pendingEvent: MeasurementEntryEditorEvent? = null,
@@ -67,6 +68,8 @@ internal class MeasurementEntryEditorViewModel(
 
     private var allMetricsById: Map<String, BodyMetric> = emptyMap()
     private var nextDraftKeyIndex = 0
+
+    fun currentTimeMillis(): Long = clock()
 
     fun consumeEvent(event: MeasurementEntryEditorEvent) {
         _uiState.update { if (it.pendingEvent == event) it.copy(pendingEvent = null) else it }
@@ -180,7 +183,21 @@ internal class MeasurementEntryEditorViewModel(
         val current = _uiState.value
         val row = current.rows.firstOrNull { it.key == rowKey } ?: return
         if (current.rows.size <= 1) {
-            _uiState.update { it.copy(pendingDeleteLastMeasurementKey = rowKey) }
+            val affectsWeight = current.hadBodyWeightOriginally ||
+                row.metric.id == BuiltInBodyMetrics.BODY_WEIGHT_ID
+            viewModelScope.launch {
+                val affected = if (affectsWeight) {
+                    repository.countAffectedCompletedWorkouts(current.originalRecordedAtMinuteMillis)
+                } else {
+                    0
+                }
+                _uiState.update {
+                    it.copy(
+                        pendingDeleteLastMeasurementKey = rowKey,
+                        pendingDeleteAffectedWorkoutsCount = affected,
+                    )
+                }
+            }
             return
         }
         _uiState.update { state ->
@@ -189,13 +206,23 @@ internal class MeasurementEntryEditorViewModel(
     }
 
     fun dismissDeleteLastMeasurement() {
-        _uiState.update { it.copy(pendingDeleteLastMeasurementKey = null) }
+        _uiState.update {
+            it.copy(
+                pendingDeleteLastMeasurementKey = null,
+                pendingDeleteAffectedWorkoutsCount = 0,
+            )
+        }
     }
 
     fun confirmDeleteLastMeasurement() {
         val rowKey = _uiState.value.pendingDeleteLastMeasurementKey ?: return
         val row = _uiState.value.rows.firstOrNull { it.key == rowKey }
-        _uiState.update { it.copy(pendingDeleteLastMeasurementKey = null) }
+        _uiState.update {
+            it.copy(
+                pendingDeleteLastMeasurementKey = null,
+                pendingDeleteAffectedWorkoutsCount = 0,
+            )
+        }
         viewModelScope.launch {
             if (row?.measurementId != null) {
                 repository.deleteMeasurement(row.measurementId)
@@ -207,15 +234,38 @@ internal class MeasurementEntryEditorViewModel(
     }
 
     fun requestDeleteEntry() {
-        _uiState.update { it.copy(pendingDeleteEntryConfirm = true) }
+        val current = _uiState.value
+        viewModelScope.launch {
+            val affected = if (current.hadBodyWeightOriginally) {
+                repository.countAffectedCompletedWorkouts(current.originalRecordedAtMinuteMillis)
+            } else {
+                0
+            }
+            _uiState.update {
+                it.copy(
+                    pendingDeleteEntryConfirm = true,
+                    pendingDeleteAffectedWorkoutsCount = affected,
+                )
+            }
+        }
     }
 
     fun dismissDeleteEntry() {
-        _uiState.update { it.copy(pendingDeleteEntryConfirm = false) }
+        _uiState.update {
+            it.copy(
+                pendingDeleteEntryConfirm = false,
+                pendingDeleteAffectedWorkoutsCount = 0,
+            )
+        }
     }
 
     fun confirmDeleteEntry() {
-        _uiState.update { it.copy(pendingDeleteEntryConfirm = false) }
+        _uiState.update {
+            it.copy(
+                pendingDeleteEntryConfirm = false,
+                pendingDeleteAffectedWorkoutsCount = 0,
+            )
+        }
         viewModelScope.launch {
             repository.deleteEntry(entryId)
             _uiState.update { it.copy(pendingEvent = MeasurementEntryEditorEvent.NavigateBack) }

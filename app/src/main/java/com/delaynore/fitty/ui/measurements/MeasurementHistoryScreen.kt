@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.BodyMeasurementEntry
 import com.delaynore.fitty.domain.BodyMetric
+import com.delaynore.fitty.domain.BodyMetricKind
 import com.delaynore.fitty.domain.MeasurementHistoryPeriod
 import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.ui.PageHeader
@@ -40,9 +41,6 @@ private fun formatHistoryEntryDateTime(minuteMillis: Long): String =
     Instant.ofEpochMilli(minuteMillis)
         .atZone(ZoneId.systemDefault())
         .format(HISTORY_ENTRY_DATE_TIME_FORMAT)
-
-private fun formatHistoryValue(value: Double): String =
-    String.format(Locale.forLanguageTag("ru"), "%.1f", value)
 
 @Composable
 internal fun MeasurementHistoryScreen(
@@ -211,8 +209,9 @@ private fun MeasurementHistoryEntryRow(
                         text = "$name$sideSuffix",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    val kind = metric?.kind ?: BodyMetricKind.BODY_WEIGHT
                     Text(
-                        text = "${formatHistoryValue(measurement.value)} $unit".trim(),
+                        text = "${formatMeasurementValue(measurement.value, kind)} $unit".trim(),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

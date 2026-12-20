@@ -18,10 +18,10 @@ import com.delaynore.fitty.domain.isFutureMinute
 import com.delaynore.fitty.domain.normalizeToMinuteMillis
 import com.delaynore.fitty.domain.parseBodyMeasurementValue
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -33,6 +33,7 @@ internal data class BodyMeasurementsUiState(
     val summaries: List<BodyMetricSummary> = emptyList(),
     val presets: List<BodyMetricPreset> = emptyList(),
     val selectedEntryPresetId: String? = null,
+    val extraEntryMetricIds: Set<String> = emptySet(),
     val isPresetsSheetOpen: Boolean = false,
     val isEntrySheetOpen: Boolean = false,
     val entryMinuteMillis: Long = 0L,
@@ -47,13 +48,20 @@ internal data class BodyMeasurementsUiState(
 ) {
     val entrySummaries: List<BodyMetricSummary>
         get() {
+            val byId = summaries.groupBy { it.metric.id }
             val preset = selectedEntryPresetId?.let { id -> presets.firstOrNull { it.id == id } }
-            if (preset != null) {
-                val byId = summaries.groupBy { it.metric.id }
-                return preset.metricIds.flatMap { byId[it].orEmpty() }
+            val baseSummaries = if (preset != null) {
+                preset.metricIds.flatMap { byId[it].orEmpty() }
+            } else {
+                val pinned = summaries.filter { it.metric.isPinned }
+                pinned.ifEmpty { summaries }
             }
-            val pinned = summaries.filter { it.metric.isPinned }
-            return pinned.ifEmpty { summaries }
+            if (extraEntryMetricIds.isEmpty()) return baseSummaries
+            val baseMetricIds = baseSummaries.map { it.metric.id }.toSet()
+            val extraSummaries = extraEntryMetricIds
+                .filterNot { it in baseMetricIds }
+                .flatMap { byId[it].orEmpty() }
+            return baseSummaries + extraSummaries
         }
 }
 
@@ -61,35 +69,44 @@ internal class BodyMeasurementsViewModel(
     private val repository: BodyMeasurementsRepository,
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(
-        BodyMeasurementsUiState(entryMinuteMillis = normalizeToMinuteMillis(nowMillis())),
+    private val initialMinuteMillis = normalizeToMinuteMillis(nowMillis())
+    private val localState = MutableStateFlow(
+        BodyMeasurementsUiState(entryMinuteMillis = initialMinuteMillis),
     )
-    val uiState: StateFlow<BodyMeasurementsUiState> = _uiState.asStateFlow()
 
-    init {
-        repository.summaries
-            .onEach { list -> _uiState.update { it.copy(summaries = list) } }
-            .launchIn(viewModelScope)
-        repository.presets
-            .onEach { list ->
-                _uiState.update { state ->
-                    val selected = state.selectedEntryPresetId?.takeIf { id -> list.any { it.id == id } }
-                    state.copy(presets = list, selectedEntryPresetId = selected)
-                }
-            }
-            .launchIn(viewModelScope)
-    }
+    val uiState: StateFlow<BodyMeasurementsUiState> = combine(
+        repository.summaries,
+        repository.presets,
+        localState,
+    ) { summaries, presets, state ->
+        val selected = state.selectedEntryPresetId?.takeIf { id -> presets.any { it.id == id } }
+        state.copy(
+            summaries = summaries,
+            presets = presets,
+            selectedEntryPresetId = selected,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = BodyMeasurementsUiState(entryMinuteMillis = initialMinuteMillis),
+    )
 
     fun openPresetsSheet() {
-        _uiState.update { it.copy(isPresetsSheetOpen = true) }
+        localState.update { it.copy(isPresetsSheetOpen = true) }
     }
 
     fun dismissPresetsSheet() {
-        _uiState.update { it.copy(isPresetsSheetOpen = false) }
+        localState.update { it.copy(isPresetsSheetOpen = false) }
     }
 
     fun selectEntryPreset(presetId: String?) {
-        _uiState.update { it.copy(selectedEntryPresetId = presetId) }
+        localState.update { it.copy(selectedEntryPresetId = presetId) }
+    }
+
+    fun addEntryMetric(metricId: String) {
+        localState.update { state ->
+            state.copy(extraEntryMetricIds = state.extraEntryMetricIds + metricId)
+        }
     }
 
     fun togglePin(metricId: String, isPinned: Boolean) {
@@ -107,7 +124,7 @@ internal class BodyMeasurementsViewModel(
     }
 
     private fun movePinnedMetric(metricId: String, delta: Int) {
-        val pinnedIds = _uiState.value.summaries
+        val pinnedIds = uiState.value.summaries
             .filter { it.metric.isPinned }
             .map { it.metric.id }
             .distinct()
@@ -137,15 +154,16 @@ internal class BodyMeasurementsViewModel(
     fun currentTimeMillis(): Long = nowMillis()
 
     fun consumeEvent(event: BodyMeasurementsEvent) {
-        _uiState.update { if (it.pendingEvent == event) it.copy(pendingEvent = null) else it }
+        localState.update { if (it.pendingEvent == event) it.copy(pendingEvent = null) else it }
     }
 
     fun openEntrySheet() {
         val currentMinute = normalizeToMinuteMillis(nowMillis())
-        _uiState.update {
+        localState.update {
             it.copy(
                 isEntrySheetOpen = true,
                 entryMinuteMillis = currentMinute,
+                extraEntryMetricIds = emptySet(),
                 draftValues = emptyMap(),
                 fieldErrors = emptyMap(),
                 timeError = null,
@@ -156,9 +174,10 @@ internal class BodyMeasurementsViewModel(
     }
 
     fun dismissEntrySheet() {
-        _uiState.update {
+        localState.update {
             it.copy(
                 isEntrySheetOpen = false,
+                extraEntryMetricIds = emptySet(),
                 pendingConflicts = emptyList(),
                 pendingDeviationWarnings = emptyList(),
             )
@@ -171,7 +190,7 @@ internal class BodyMeasurementsViewModel(
 
     fun updateDraft(metricId: String, side: MeasurementSide, raw: String) {
         val key = MeasurementFieldKey(metricId, side)
-        _uiState.update { state ->
+        localState.update { state ->
             state.copy(
                 draftValues = state.draftValues + (key to raw),
                 fieldErrors = state.fieldErrors - key,
@@ -186,7 +205,7 @@ internal class BodyMeasurementsViewModel(
         } else {
             null
         }
-        _uiState.update {
+        localState.update {
             it.copy(
                 entryMinuteMillis = normalized,
                 timeError = futureError,
@@ -197,7 +216,7 @@ internal class BodyMeasurementsViewModel(
     }
 
     fun dismissConflicts() {
-        _uiState.update { it.copy(pendingConflicts = emptyList()) }
+        localState.update { it.copy(pendingConflicts = emptyList()) }
     }
 
     fun confirmReplaceConflicts() {
@@ -205,7 +224,7 @@ internal class BodyMeasurementsViewModel(
     }
 
     fun dismissDeviationWarnings() {
-        _uiState.update { it.copy(pendingDeviationWarnings = emptyList()) }
+        localState.update { it.copy(pendingDeviationWarnings = emptyList()) }
     }
 
     fun confirmDeviationWarnings() {
@@ -213,14 +232,14 @@ internal class BodyMeasurementsViewModel(
     }
 
     fun openCreateCustomMetric() {
-        _uiState.update { it.copy(customMetricEditor = CustomMetricEditorState()) }
+        localState.update { it.copy(customMetricEditor = CustomMetricEditorState()) }
     }
 
     fun openEditCustomMetric(metric: BodyMetric) {
         if (metric.isBuiltIn) return
         viewModelScope.launch {
             val count = repository.countMeasurementsForMetric(metric.id)
-            _uiState.update {
+            localState.update {
                 it.copy(
                     customMetricEditor = CustomMetricEditorState(
                         editingMetricId = metric.id,
@@ -235,31 +254,31 @@ internal class BodyMeasurementsViewModel(
     }
 
     fun dismissCustomMetricEditor() {
-        _uiState.update { it.copy(customMetricEditor = null) }
+        localState.update { it.copy(customMetricEditor = null) }
     }
 
     fun updateCustomMetricName(name: String) {
-        _uiState.update { state ->
+        localState.update { state ->
             state.copy(customMetricEditor = state.customMetricEditor?.copy(name = name, nameError = null))
         }
     }
 
     fun updateCustomMetricUnit(unit: String) {
-        _uiState.update { state ->
+        localState.update { state ->
             state.copy(customMetricEditor = state.customMetricEditor?.copy(unit = unit))
         }
     }
 
     fun updateCustomMetricSupportsSide(supportsSide: Boolean) {
-        _uiState.update { state ->
+        localState.update { state ->
             state.copy(customMetricEditor = state.customMetricEditor?.copy(supportsSide = supportsSide))
         }
     }
 
     fun saveCustomMetric() {
-        val editor = _uiState.value.customMetricEditor ?: return
+        val editor = localState.value.customMetricEditor ?: return
         viewModelScope.launch {
-            _uiState.update { it.copy(customMetricEditor = it.customMetricEditor?.copy(isSaving = true, nameError = null)) }
+            localState.update { it.copy(customMetricEditor = it.customMetricEditor?.copy(isSaving = true, nameError = null)) }
             val result = if (editor.editingMetricId == null) {
                 repository.createCustomMetric(
                     name = editor.name,
@@ -278,7 +297,7 @@ internal class BodyMeasurementsViewModel(
             when (result) {
                 is CustomMetricSaveResult.Success -> {
                     val message = if (editor.isEditing) "Показатель обновлён" else "Показатель создан"
-                    _uiState.update {
+                    localState.update {
                         it.copy(
                             customMetricEditor = null,
                             pendingEvent = BodyMeasurementsEvent.ShowMessage(message),
@@ -286,12 +305,12 @@ internal class BodyMeasurementsViewModel(
                     }
                 }
                 is CustomMetricSaveResult.InvalidName -> {
-                    _uiState.update {
+                    localState.update {
                         it.copy(customMetricEditor = it.customMetricEditor?.copy(isSaving = false, nameError = result.message))
                     }
                 }
                 is CustomMetricSaveResult.DuplicateName -> {
-                    _uiState.update {
+                    localState.update {
                         it.copy(
                             customMetricEditor = it.customMetricEditor?.copy(
                                 isSaving = false,
@@ -301,18 +320,18 @@ internal class BodyMeasurementsViewModel(
                     }
                 }
                 CustomMetricSaveResult.NotFound, CustomMetricSaveResult.NotCustomMetric -> {
-                    _uiState.update { it.copy(customMetricEditor = null) }
+                    localState.update { it.copy(customMetricEditor = null) }
                 }
             }
         }
     }
 
     fun archiveEditingCustomMetric() {
-        val metricId = _uiState.value.customMetricEditor?.editingMetricId ?: return
+        val metricId = localState.value.customMetricEditor?.editingMetricId ?: return
         viewModelScope.launch {
             val archived = repository.setMetricArchived(metricId, archived = true)
             if (archived) {
-                _uiState.update {
+                localState.update {
                     it.copy(
                         customMetricEditor = null,
                         pendingEvent = BodyMeasurementsEvent.ShowMessage("Показатель перенесён в архив"),
@@ -323,22 +342,22 @@ internal class BodyMeasurementsViewModel(
     }
 
     fun requestDeleteEditingCustomMetric() {
-        _uiState.update { state ->
+        localState.update { state ->
             state.copy(customMetricEditor = state.customMetricEditor?.copy(isDeleteConfirmOpen = true))
         }
     }
 
     fun dismissDeleteEditingCustomMetric() {
-        _uiState.update { state ->
+        localState.update { state ->
             state.copy(customMetricEditor = state.customMetricEditor?.copy(isDeleteConfirmOpen = false))
         }
     }
 
     fun confirmDeleteEditingCustomMetric() {
-        val metricId = _uiState.value.customMetricEditor?.editingMetricId ?: return
+        val metricId = localState.value.customMetricEditor?.editingMetricId ?: return
         viewModelScope.launch {
             val deletedCount = repository.deleteCustomMetric(metricId)
-            _uiState.update {
+            localState.update {
                 it.copy(
                     customMetricEditor = null,
                     pendingEvent = BodyMeasurementsEvent.ShowMessage("Показатель удалён (замеров: $deletedCount)"),
@@ -351,10 +370,10 @@ internal class BodyMeasurementsViewModel(
         replaceExisting: Boolean = false,
         ignoreDeviationWarning: Boolean = false,
     ) {
-        val state = _uiState.value
+        val state = uiState.value
         val minuteMillis = normalizeToMinuteMillis(state.entryMinuteMillis)
         if (isFutureMinute(minuteMillis, nowMillis())) {
-            _uiState.update { it.copy(timeError = "Нельзя сохранить замер в будущем") }
+            localState.update { it.copy(timeError = "Нельзя сохранить замер в будущем") }
             return
         }
 
@@ -382,18 +401,18 @@ internal class BodyMeasurementsViewModel(
         }
 
         if (errors.isNotEmpty()) {
-            _uiState.update { it.copy(fieldErrors = errors) }
+            localState.update { it.copy(fieldErrors = errors) }
             return
         }
         if (inputs.isEmpty()) {
-            _uiState.update {
+            localState.update {
                 it.copy(pendingEvent = BodyMeasurementsEvent.ShowMessage("Заполните хотя бы один показатель"))
             }
             return
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true, pendingDeviationWarnings = emptyList()) }
+            localState.update { it.copy(isSaving = true, pendingDeviationWarnings = emptyList()) }
             try {
                 if (!ignoreDeviationWarning) {
                     val warnings = inputs.mapNotNull { input ->
@@ -406,7 +425,7 @@ internal class BodyMeasurementsViewModel(
                         checkBodyMeasurementDeviation(metric, input.value, previous, side = input.side)
                     }
                     if (warnings.isNotEmpty()) {
-                        _uiState.update {
+                        localState.update {
                             it.copy(isSaving = false, pendingDeviationWarnings = warnings)
                         }
                         return@launch
@@ -415,7 +434,7 @@ internal class BodyMeasurementsViewModel(
 
                 when (val result = repository.saveEntry(minuteMillis, inputs, replaceExisting)) {
                     is SaveEntryResult.Conflict -> {
-                        _uiState.update {
+                        localState.update {
                             it.copy(isSaving = false, pendingConflicts = result.conflicts)
                         }
                     }
@@ -425,10 +444,11 @@ internal class BodyMeasurementsViewModel(
                         } else {
                             "Замеры сохранены"
                         }
-                        _uiState.update {
+                        localState.update {
                             it.copy(
                                 isSaving = false,
                                 isEntrySheetOpen = false,
+                                extraEntryMetricIds = emptySet(),
                                 pendingConflicts = emptyList(),
                                 pendingDeviationWarnings = emptyList(),
                                 draftValues = emptyMap(),
@@ -439,7 +459,7 @@ internal class BodyMeasurementsViewModel(
                     }
                 }
             } finally {
-                _uiState.update { if (it.isSaving) it.copy(isSaving = false) else it }
+                localState.update { if (it.isSaving) it.copy(isSaving = false) else it }
             }
         }
     }

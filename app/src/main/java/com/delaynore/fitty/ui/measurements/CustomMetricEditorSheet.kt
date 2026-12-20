@@ -10,7 +10,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyModalSheet
 
 internal data class CustomMetricEditorState(
@@ -60,7 +60,7 @@ internal fun CustomMetricEditorSheet(
                 style = MaterialTheme.typography.headlineSmall,
             )
 
-            OutlinedTextField(
+            DraftTextField(
                 value = state.name,
                 onValueChange = onNameChange,
                 label = { Text("Название") },
@@ -72,7 +72,7 @@ internal fun CustomMetricEditorSheet(
                     .testTag("custom-metric-name-input"),
             )
 
-            OutlinedTextField(
+            DraftTextField(
                 value = state.unit,
                 onValueChange = onUnitChange,
                 enabled = !state.fieldsLocked,

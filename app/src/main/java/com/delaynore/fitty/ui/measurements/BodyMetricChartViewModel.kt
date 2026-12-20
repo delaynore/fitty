@@ -30,11 +30,38 @@ import com.delaynore.fitty.domain.isFutureMinute
 import com.delaynore.fitty.domain.normalizeToMinuteMillis
 import com.delaynore.fitty.domain.parseBodyMeasurementValue
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+internal sealed interface BodyMetricChartEvent {
+    data class MeasurementSavedOutOfPeriod(
+        val message: String,
+        val actionLabel: String,
+        val targetTimestampMillis: Long,
+    ) : BodyMetricChartEvent
+}
+
+private data class ChartLocalState(
+    val period: ChartPeriodSelection,
+    val mode: ChartAggregationMode = ChartAggregationMode.BY_DAY,
+    val visibleSides: Set<MeasurementSide> = MeasurementSide.entries.toSet(),
+    val showMovingAverage: Boolean = false,
+    val selectedPointSide: MeasurementSide? = null,
+    val selectedPointIndex: Int? = null,
+    val showCustomRangeDialog: Boolean = false,
+    val showAddEntrySheet: Boolean = false,
+    val entryDraftText: String = "",
+    val entrySide: MeasurementSide = MeasurementSide.UNSPECIFIED,
+    val entryMinuteMillis: Long = 0L,
+    val entryError: String? = null,
+    val pendingConflicts: List<BodyMetricConflict> = emptyList(),
+    val pendingDeviations: List<DeviationWarning> = emptyList(),
+    val pendingEvent: BodyMetricChartEvent? = null,
+)
 
 internal data class BodyMetricChartUiState(
     val metric: BodyMetric? = null,
@@ -42,7 +69,6 @@ internal data class BodyMetricChartUiState(
     val notFound: Boolean = false,
     val period: ChartPeriodSelection = ChartPeriodSelection(),
     val mode: ChartAggregationMode = ChartAggregationMode.BY_DAY,
-    val selectedSide: MeasurementSide = MeasurementSide.UNSPECIFIED,
     val series: BodyMetricChartSeries = BodyMetricChartSeries(
         side = MeasurementSide.UNSPECIFIED,
         points = emptyList(),
@@ -66,9 +92,7 @@ internal data class BodyMetricChartUiState(
     val entryError: String? = null,
     val pendingConflicts: List<BodyMetricConflict> = emptyList(),
     val pendingDeviations: List<DeviationWarning> = emptyList(),
-    val snackbarMessage: String? = null,
-    val snackbarActionLabel: String? = null,
-    val snackbarTargetTimestampMillis: Long? = null,
+    val pendingEvent: BodyMetricChartEvent? = null,
 ) {
     val isBodyWeight: Boolean
         get() = metric?.id == BuiltInBodyMetrics.BODY_WEIGHT_ID
@@ -91,50 +115,54 @@ internal class BodyMetricChartViewModel(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(
-        BodyMetricChartUiState(
-            period = preferencesStore.preferences.value.chartPeriodSelection,
+    private val initialPeriod = preferencesStore.preferences.value.chartPeriodSelection
+    private val localState = MutableStateFlow(
+        ChartLocalState(
+            period = initialPeriod,
             entryMinuteMillis = normalizeToMinuteMillis(clock()),
         ),
     )
-    val uiState: StateFlow<BodyMetricChartUiState> = _uiState.asStateFlow()
 
-    private var latestEntries: List<BodyMeasurementEntry> = emptyList()
-    private var latestMetric: BodyMetric? = null
     private var pendingInput: BodyMeasurementInput? = null
     private var pendingMinuteMillis: Long? = null
 
-    init {
-        viewModelScope.launch {
-            combine(
-                repository.allMetrics,
-                repository.entries,
-            ) { allMetrics, entries ->
-                val metric = allMetrics.firstOrNull { it.id == metricId }
-                metric to entries
-            }.collect { (metric, entries) ->
-                latestMetric = metric
-                latestEntries = entries
-                recomputeState()
-            }
-        }
+    val uiState: StateFlow<BodyMetricChartUiState> = combine(
+        repository.allMetrics,
+        repository.entries,
+        localState,
+    ) { allMetrics, entries, local ->
+        val metric = allMetrics.firstOrNull { it.id == metricId }
+        buildUiState(metric, entries, local, clock())
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = BodyMetricChartUiState(
+            period = initialPeriod,
+            entryMinuteMillis = normalizeToMinuteMillis(clock()),
+        ),
+    )
+
+    fun currentTimeMillis(): Long = clock()
+
+    fun consumeEvent(event: BodyMetricChartEvent) {
+        localState.update { if (it.pendingEvent == event) it.copy(pendingEvent = null) else it }
     }
 
     fun selectPeriodType(type: ChartPeriodType) {
         if (type == ChartPeriodType.CUSTOM) {
-            _uiState.update { it.copy(showCustomRangeDialog = true) }
+            localState.update { it.copy(showCustomRangeDialog = true) }
             return
         }
         val next = ChartPeriodSelection(type = type)
         preferencesStore.update { it.copy(chartPeriodSelection = next) }
-        _uiState.update {
+        localState.update {
             it.copy(
                 period = next,
+                selectedPointSide = null,
                 selectedPointIndex = null,
                 showCustomRangeDialog = false,
             )
         }
-        recomputeState()
     }
 
     fun applyCustomRange(startMillis: Long, endMillis: Long) {
@@ -144,32 +172,32 @@ internal class BodyMetricChartViewModel(
             customEndMillis = endMillis,
         ).normalized()
         preferencesStore.update { it.copy(chartPeriodSelection = next) }
-        _uiState.update {
+        localState.update {
             it.copy(
                 period = next,
+                selectedPointSide = null,
                 selectedPointIndex = null,
                 showCustomRangeDialog = false,
             )
         }
-        recomputeState()
     }
 
     fun dismissCustomRangeDialog() {
-        _uiState.update { it.copy(showCustomRangeDialog = false) }
+        localState.update { it.copy(showCustomRangeDialog = false) }
     }
 
     fun selectMode(mode: ChartAggregationMode) {
-        _uiState.update { it.copy(mode = mode, selectedPointIndex = null) }
-        recomputeState()
-    }
-
-    fun selectSide(side: MeasurementSide) {
-        _uiState.update { it.copy(selectedSide = side, selectedPointSide = side, selectedPointIndex = null, selectedPointSideComparison = null) }
-        recomputeState()
+        localState.update {
+            it.copy(
+                mode = mode,
+                selectedPointSide = null,
+                selectedPointIndex = null,
+            )
+        }
     }
 
     fun toggleSideVisibility(side: MeasurementSide) {
-        _uiState.update { state ->
+        localState.update { state ->
             val next = if (side in state.visibleSides) {
                 state.visibleSides - side
             } else {
@@ -180,49 +208,37 @@ internal class BodyMetricChartViewModel(
                 visibleSides = next,
                 selectedPointSide = if (clearSelection) null else state.selectedPointSide,
                 selectedPointIndex = if (clearSelection) null else state.selectedPointIndex,
-                selectedPointSideComparison = if (clearSelection) null else state.selectedPointSideComparison,
             )
         }
     }
 
     fun toggleMovingAverage() {
-        _uiState.update { it.copy(showMovingAverage = !it.showMovingAverage) }
-    }
-
-    fun selectPointIndex(index: Int?) {
-        selectPoint(_uiState.value.selectedSide, index)
+        localState.update { it.copy(showMovingAverage = !it.showMovingAverage) }
     }
 
     fun selectPoint(side: MeasurementSide, index: Int?) {
-        val metric = latestMetric
-        _uiState.update { state ->
+        val metric = uiState.value.metric
+        localState.update { state ->
             val points = if (metric?.supportsSide == true) {
-                state.sideSeries[side]?.points.orEmpty()
+                uiState.value.sideSeries[side]?.points.orEmpty()
             } else {
-                state.series.points
+                uiState.value.series.points
             }
             val valid = index?.takeIf { it in points.indices }
-            val point = valid?.let { points[it] }
-            val comparison = if (metric != null && point != null) {
-                computeSameEntrySideComparison(metric, latestEntries, point.entryId)
-            } else {
-                null
-            }
             state.copy(
                 selectedPointSide = if (valid != null) side else null,
                 selectedPointIndex = valid,
-                selectedPointSideComparison = comparison,
             )
         }
     }
 
     fun openAddEntrySheet() {
-        val metric = latestMetric
-        _uiState.update {
+        val metric = uiState.value.metric
+        localState.update {
             it.copy(
                 showAddEntrySheet = true,
                 entryDraftText = "",
-                entrySide = if (metric?.supportsSide == true) it.selectedSide else MeasurementSide.UNSPECIFIED,
+                entrySide = if (metric?.supportsSide == true) MeasurementSide.LEFT else MeasurementSide.UNSPECIFIED,
                 entryMinuteMillis = normalizeToMinuteMillis(clock()),
                 entryError = null,
                 pendingConflicts = emptyList(),
@@ -232,13 +248,13 @@ internal class BodyMetricChartViewModel(
     }
 
     fun updateEntrySide(side: MeasurementSide) {
-        _uiState.update { it.copy(entrySide = side, entryError = null) }
+        localState.update { it.copy(entrySide = side, entryError = null) }
     }
 
     fun dismissAddEntrySheet() {
         pendingInput = null
         pendingMinuteMillis = null
-        _uiState.update {
+        localState.update {
             it.copy(
                 showAddEntrySheet = false,
                 entryError = null,
@@ -249,24 +265,37 @@ internal class BodyMetricChartViewModel(
     }
 
     fun updateEntryDraft(text: String) {
-        _uiState.update { it.copy(entryDraftText = text, entryError = null) }
+        localState.update { it.copy(entryDraftText = text, entryError = null) }
     }
 
     fun updateEntryMinute(minuteMillis: Long) {
-        _uiState.update { it.copy(entryMinuteMillis = normalizeToMinuteMillis(minuteMillis), entryError = null) }
+        val normalized = normalizeToMinuteMillis(minuteMillis)
+        val futureError = if (isFutureMinute(normalized, clock())) {
+            "Нельзя указать будущее время"
+        } else {
+            null
+        }
+        localState.update {
+            it.copy(
+                entryMinuteMillis = normalized,
+                entryError = futureError,
+                pendingConflicts = emptyList(),
+                pendingDeviations = emptyList(),
+            )
+        }
     }
 
     fun submitEntry(skipDeviationCheck: Boolean = false, replaceExisting: Boolean = false) {
-        val metric = latestMetric ?: return
-        val state = _uiState.value
+        val metric = uiState.value.metric ?: return
+        val state = localState.value
         val minuteMillis = normalizeToMinuteMillis(state.entryMinuteMillis)
         if (isFutureMinute(minuteMillis, clock())) {
-            _uiState.update { it.copy(entryError = "Нельзя указать будущее время") }
+            localState.update { it.copy(entryError = "Нельзя указать будущее время") }
             return
         }
         val parsed = parseBodyMeasurementValue(state.entryDraftText, metric)
         if (parsed is MeasurementParseResult.Invalid) {
-            _uiState.update { it.copy(entryError = parsed.message) }
+            localState.update { it.copy(entryError = parsed.message) }
             return
         }
         val value = (parsed as MeasurementParseResult.Valid).value
@@ -280,7 +309,7 @@ internal class BodyMetricChartViewModel(
                 if (warning != null) {
                     pendingInput = input
                     pendingMinuteMillis = minuteMillis
-                    _uiState.update { it.copy(pendingDeviations = listOf(warning)) }
+                    localState.update { it.copy(pendingDeviations = listOf(warning)) }
                     return@launch
                 }
             }
@@ -291,7 +320,7 @@ internal class BodyMetricChartViewModel(
     fun confirmDeviationWarnings() {
         val input = pendingInput ?: return
         val minuteMillis = pendingMinuteMillis ?: return
-        _uiState.update { it.copy(pendingDeviations = emptyList()) }
+        localState.update { it.copy(pendingDeviations = emptyList()) }
         viewModelScope.launch {
             persistEntry(minuteMillis, input, replaceExisting = false)
         }
@@ -300,13 +329,13 @@ internal class BodyMetricChartViewModel(
     fun dismissDeviationWarnings() {
         pendingInput = null
         pendingMinuteMillis = null
-        _uiState.update { it.copy(pendingDeviations = emptyList()) }
+        localState.update { it.copy(pendingDeviations = emptyList()) }
     }
 
     fun confirmReplaceConflicts() {
         val input = pendingInput ?: return
         val minuteMillis = pendingMinuteMillis ?: return
-        _uiState.update { it.copy(pendingConflicts = emptyList()) }
+        localState.update { it.copy(pendingConflicts = emptyList()) }
         viewModelScope.launch {
             persistEntry(minuteMillis, input, replaceExisting = true)
         }
@@ -315,7 +344,7 @@ internal class BodyMetricChartViewModel(
     fun dismissConflicts() {
         pendingInput = null
         pendingMinuteMillis = null
-        _uiState.update { it.copy(pendingConflicts = emptyList()) }
+        localState.update { it.copy(pendingConflicts = emptyList()) }
     }
 
     private suspend fun persistEntry(
@@ -327,79 +356,90 @@ internal class BodyMetricChartViewModel(
             is SaveEntryResult.Conflict -> {
                 pendingInput = input
                 pendingMinuteMillis = minuteMillis
-                _uiState.update { it.copy(pendingConflicts = result.conflicts) }
+                localState.update { it.copy(pendingConflicts = result.conflicts) }
             }
             is SaveEntryResult.Saved -> {
                 pendingInput = null
                 pendingMinuteMillis = null
                 val now = clock()
-                val currentPeriod = _uiState.value.period
+                val currentPeriod = localState.value.period
                 val insidePeriod = currentPeriod.includes(minuteMillis, now)
-                _uiState.update {
+                val event = if (insidePeriod) {
+                    null
+                } else {
+                    BodyMetricChartEvent.MeasurementSavedOutOfPeriod(
+                        message = "Замер сохранён",
+                        actionLabel = "Показать",
+                        targetTimestampMillis = minuteMillis,
+                    )
+                }
+                localState.update {
                     it.copy(
                         showAddEntrySheet = false,
                         entryDraftText = "",
                         entryError = null,
                         pendingConflicts = emptyList(),
                         pendingDeviations = emptyList(),
-                        snackbarMessage = if (insidePeriod) null else "Замер сохранён",
-                        snackbarActionLabel = if (insidePeriod) null else "Показать",
-                        snackbarTargetTimestampMillis = if (insidePeriod) null else minuteMillis,
+                        pendingEvent = event,
                     )
                 }
             }
         }
     }
 
-    fun showSavedMeasurement() {
-        val targetMillis = _uiState.value.snackbarTargetTimestampMillis ?: return
-        val nextPeriod = _uiState.value.period.expandToInclude(targetMillis, clock())
+    fun showSavedMeasurement(targetTimestampMillis: Long) {
+        val nextPeriod = localState.value.period.expandToInclude(targetTimestampMillis, clock())
         preferencesStore.update { it.copy(chartPeriodSelection = nextPeriod) }
-        _uiState.update {
+        localState.update {
             it.copy(
                 period = nextPeriod,
-                snackbarMessage = null,
-                snackbarActionLabel = null,
-                snackbarTargetTimestampMillis = null,
+                selectedPointSide = null,
                 selectedPointIndex = null,
             )
         }
-        recomputeState()
     }
 
-    fun dismissSnackbar() {
-        _uiState.update {
-            it.copy(
-                snackbarMessage = null,
-                snackbarActionLabel = null,
-                snackbarTargetTimestampMillis = null,
+    private fun buildUiState(
+        metric: BodyMetric?,
+        entries: List<BodyMeasurementEntry>,
+        local: ChartLocalState,
+        now: Long,
+    ): BodyMetricChartUiState {
+        if (metric == null) {
+            return BodyMetricChartUiState(
+                metric = null,
+                isLoading = false,
+                notFound = true,
+                period = local.period,
+                mode = local.mode,
+                visibleSides = local.visibleSides,
+                showMovingAverage = local.showMovingAverage,
+                showCustomRangeDialog = local.showCustomRangeDialog,
+                showAddEntrySheet = local.showAddEntrySheet,
+                entryDraftText = local.entryDraftText,
+                entrySide = local.entrySide,
+                entryMinuteMillis = local.entryMinuteMillis,
+                entryError = local.entryError,
+                pendingConflicts = local.pendingConflicts,
+                pendingDeviations = local.pendingDeviations,
+                pendingEvent = local.pendingEvent,
             )
         }
-    }
 
-    private fun recomputeState() {
-        val metric = latestMetric
-        if (metric == null) {
-            _uiState.update { it.copy(metric = null, isLoading = false, notFound = true) }
-            return
-        }
-        val state = _uiState.value
-        val now = clock()
-        val effectiveSide = if (metric.supportsSide) state.selectedSide else MeasurementSide.UNSPECIFIED
         val paired = if (metric.supportsSide) {
             buildPairedChartSeries(
                 metric = metric,
-                entries = latestEntries,
-                period = state.period,
-                mode = state.mode,
+                entries = entries,
+                period = local.period,
+                mode = local.mode,
                 nowMillis = now,
             )
         } else {
             emptyMap()
         }
         val series = if (metric.supportsSide) {
-            paired[effectiveSide] ?: BodyMetricChartSeries(
-                side = effectiveSide,
+            paired[MeasurementSide.UNSPECIFIED] ?: BodyMetricChartSeries(
+                side = MeasurementSide.UNSPECIFIED,
                 points = emptyList(),
                 periodChange = BodyMetricPeriodChange.Empty,
                 minValue = null,
@@ -409,45 +449,55 @@ internal class BodyMetricChartViewModel(
         } else {
             buildChartSeries(
                 metric = metric,
-                entries = latestEntries,
-                period = state.period,
-                mode = state.mode,
+                entries = entries,
+                period = local.period,
+                mode = local.mode,
                 nowMillis = now,
-                side = effectiveSide,
+                side = MeasurementSide.UNSPECIFIED,
             )
         }
         val maPoints = if (metric.id == BuiltInBodyMetrics.BODY_WEIGHT_ID) {
             computeBodyWeightMovingAverage(
                 metric = metric,
-                entries = latestEntries,
-                period = state.period,
+                entries = entries,
+                period = local.period,
                 nowMillis = now,
             )
         } else {
             emptyList()
         }
-        val validSide = state.selectedPointSide
-        val validIndex = state.selectedPointIndex?.takeIf { idx ->
+        val validSide = local.selectedPointSide
+        val validIndex = local.selectedPointIndex?.takeIf { idx ->
             val pts = if (metric.supportsSide && validSide != null) paired[validSide]?.points else series.points
             pts != null && idx in pts.indices
         }
         val comparison = validIndex?.let { idx ->
             val pts = if (metric.supportsSide && validSide != null) paired[validSide]?.points else series.points
-            pts?.getOrNull(idx)?.let { computeSameEntrySideComparison(metric, latestEntries, it.entryId) }
+            pts?.getOrNull(idx)?.let { computeSameEntrySideComparison(metric, entries, it.entryId) }
         }
-        _uiState.update {
-            it.copy(
-                metric = metric,
-                isLoading = false,
-                notFound = false,
-                selectedSide = effectiveSide,
-                series = series,
-                sideSeries = paired,
-                movingAveragePoints = maPoints,
-                selectedPointSide = if (validIndex != null) validSide else null,
-                selectedPointIndex = validIndex,
-                selectedPointSideComparison = comparison,
-            )
-        }
+        return BodyMetricChartUiState(
+            metric = metric,
+            isLoading = false,
+            notFound = false,
+            period = local.period,
+            mode = local.mode,
+            series = series,
+            sideSeries = paired,
+            visibleSides = local.visibleSides,
+            showMovingAverage = local.showMovingAverage,
+            movingAveragePoints = maPoints,
+            selectedPointSide = if (validIndex != null) validSide else null,
+            selectedPointIndex = validIndex,
+            selectedPointSideComparison = comparison,
+            showCustomRangeDialog = local.showCustomRangeDialog,
+            showAddEntrySheet = local.showAddEntrySheet,
+            entryDraftText = local.entryDraftText,
+            entrySide = local.entrySide,
+            entryMinuteMillis = local.entryMinuteMillis,
+            entryError = local.entryError,
+            pendingConflicts = local.pendingConflicts,
+            pendingDeviations = local.pendingDeviations,
+            pendingEvent = local.pendingEvent,
+        )
     }
 }

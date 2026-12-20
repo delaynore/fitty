@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.delaynore.fitty.domain.ArchivedBodyMetricItem
 import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricKind
@@ -116,7 +117,7 @@ class CustomBodyMetricsScreenTest {
         composeRule.onNodeWithTag("delete-custom-metric-confirm").performClick()
         assertTrue(confirmedDelete)
 
-        composeRule.onNodeWithTag("restore-metric-custom_1").performClick()
+        composeRule.onNodeWithTag("restore-metric-custom_1").performScrollTo().performClick()
         assertEquals("custom_1", restoredId)
     }
 }

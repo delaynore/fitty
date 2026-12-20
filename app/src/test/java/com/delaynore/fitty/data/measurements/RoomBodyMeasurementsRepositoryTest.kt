@@ -3,13 +3,23 @@ package com.delaynore.fitty.data.measurements
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.FittyApplication
 import com.delaynore.fitty.FittyDatabaseRule
+import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.exercises.encode
+import com.delaynore.fitty.data.local.StoredWorkoutExerciseSnapshot
+import com.delaynore.fitty.data.local.WorkoutExerciseEntity
+import com.delaynore.fitty.data.local.WorkoutSessionEntity
 import com.delaynore.fitty.domain.BodyMeasurementInput
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
+import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.SaveEntryResult
+import com.delaynore.fitty.domain.WeightRecordingMethod
+import com.delaynore.fitty.domain.checkBodyMeasurementDeviation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -210,5 +220,133 @@ class RoomBodyMeasurementsRepositoryTest {
         assertEquals(35.0, repository.getLatestValueBefore(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.UNSPECIFIED, t2 + 60_000L)!!, 0.0)
         assertEquals(36.5, repository.getLatestValueBefore(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.LEFT, t2 + 60_000L)!!, 0.0)
         assertEquals(37.5, repository.getLatestValueBefore(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.RIGHT, t2 + 60_000L)!!, 0.0)
+    }
+
+    @Test
+    fun countAffectedCompletedWorkoutsCountsOnlyCompletedBodyweightWorkoutsInRange() = runBlocking {
+        val db = ApplicationProvider.getApplicationContext<FittyApplication>().database
+        val workoutDao = db.workouts()
+        val base = 1_700_000_040_000L
+        val hour = 3_600_000L
+
+        // Completed with ADDED_WEIGHT -> COUNTED
+        val s1 = workoutDao.insertSession(
+            WorkoutSessionEntity(programName = "P", dayName = "D", startedAtMillis = base + hour, finishedAtMillis = base + 2 * hour),
+        )
+        workoutDao.insertExercises(
+            listOf(
+                WorkoutExerciseEntity(
+                    sessionId = s1,
+                    position = 0,
+                    name = "Pull-ups",
+                    snapshot = StoredWorkoutExerciseSnapshot(
+                        exerciseName = "Pull-ups",
+                        primaryEquipment = PrimaryEquipment.EquipmentFree.encode(),
+                        weightRecordingMethod = WeightRecordingMethod.ADDED_WEIGHT,
+                    ),
+                ),
+            ),
+        )
+
+        // Completed with ASSISTANCE -> COUNTED
+        val s2 = workoutDao.insertSession(
+            WorkoutSessionEntity(programName = "P", dayName = "D", startedAtMillis = base + 3 * hour, finishedAtMillis = base + 4 * hour),
+        )
+        workoutDao.insertExercises(
+            listOf(
+                WorkoutExerciseEntity(
+                    sessionId = s2,
+                    position = 0,
+                    name = "Assisted Dips",
+                    snapshot = StoredWorkoutExerciseSnapshot(
+                        exerciseName = "Assisted Dips",
+                        primaryEquipment = PrimaryEquipment.Unspecified.encode(),
+                        weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+                    ),
+                ),
+            ),
+        )
+
+        // Completed equipment-free REPS -> COUNTED
+        val s3 = workoutDao.insertSession(
+            WorkoutSessionEntity(programName = "P", dayName = "D", startedAtMillis = base + 5 * hour, finishedAtMillis = base + 6 * hour),
+        )
+        workoutDao.insertExercises(
+            listOf(
+                WorkoutExerciseEntity(
+                    sessionId = s3,
+                    position = 0,
+                    name = "Push-ups",
+                    type = ExerciseType.REPS,
+                    snapshot = StoredWorkoutExerciseSnapshot(
+                        exerciseName = "Push-ups",
+                        primaryEquipment = PrimaryEquipment.EquipmentFree.encode(),
+                    ),
+                ),
+            ),
+        )
+
+        // Completed TOTAL_WEIGHT (barbell) -> NOT COUNTED
+        val s4 = workoutDao.insertSession(
+            WorkoutSessionEntity(programName = "P", dayName = "D", startedAtMillis = base + 7 * hour, finishedAtMillis = base + 8 * hour),
+        )
+        workoutDao.insertExercises(
+            listOf(
+                WorkoutExerciseEntity(
+                    sessionId = s4,
+                    position = 0,
+                    name = "Bench Press",
+                    snapshot = StoredWorkoutExerciseSnapshot(
+                        exerciseName = "Bench Press",
+                        primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL).encode(),
+                        weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                    ),
+                ),
+            ),
+        )
+
+        // Unfinished bodyweight workout -> NOT COUNTED
+        val s5 = workoutDao.insertSession(
+            WorkoutSessionEntity(programName = "P", dayName = "D", startedAtMillis = base + 9 * hour, finishedAtMillis = null),
+        )
+        workoutDao.insertExercises(
+            listOf(
+                WorkoutExerciseEntity(
+                    sessionId = s5,
+                    position = 0,
+                    name = "Pull-ups",
+                    type = ExerciseType.REPS,
+                    snapshot = StoredWorkoutExerciseSnapshot(
+                        exerciseName = "Pull-ups",
+                        primaryEquipment = PrimaryEquipment.EquipmentFree.encode(),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(3, repository.countAffectedCompletedWorkouts(base))
+    }
+
+    @Test
+    fun getLatestValueBeforeReturnsNearestEarlierBaselineForBackfillDeviation() = runBlocking {
+        val t1 = 1_700_000_040_000L
+        val tMid = t1 + 86_400_000L
+        val t2 = t1 + 2 * 86_400_000L
+
+        repository.saveEntry(t1, listOf(BodyMeasurementInput(BuiltInBodyMetrics.BODY_WEIGHT_ID, value = 80.0)))
+        repository.saveEntry(t2, listOf(BodyMeasurementInput(BuiltInBodyMetrics.BODY_WEIGHT_ID, value = 95.0)))
+
+        val baseline = repository.getLatestValueBefore(
+            metricId = BuiltInBodyMetrics.BODY_WEIGHT_ID,
+            side = MeasurementSide.UNSPECIFIED,
+            beforeMinuteMillis = tMid,
+        )
+        assertEquals(80.0, baseline!!, 0.0)
+
+        val metric = BuiltInBodyMetrics.byId(BuiltInBodyMetrics.BODY_WEIGHT_ID)!!
+        val warning = checkBodyMeasurementDeviation(metric, newValue = 100.0, previousValue = baseline)
+        assertNotNull(warning)
+        assertEquals(80.0, warning!!.previousValue, 0.0)
+        assertEquals(100.0, warning.newValue, 0.0)
     }
 }
