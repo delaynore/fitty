@@ -93,6 +93,8 @@ import com.delaynore.fitty.ui.measurements.ArchivedBodyMetricsScreen
 import com.delaynore.fitty.ui.measurements.ArchivedBodyMetricsViewModel
 import com.delaynore.fitty.ui.measurements.BodyMeasurementsScreen
 import com.delaynore.fitty.ui.measurements.BodyMeasurementsViewModel
+import com.delaynore.fitty.ui.measurements.BodyMetricChartScreen
+import com.delaynore.fitty.ui.measurements.BodyMetricChartViewModel
 import com.delaynore.fitty.ui.measurements.MeasurementEntryEditorScreen
 import com.delaynore.fitty.ui.measurements.MeasurementEntryEditorViewModel
 import com.delaynore.fitty.ui.measurements.MeasurementHistoryScreen
@@ -150,6 +152,7 @@ private object ProgramEditorTransitionKey : NavMetadataKey<Boolean>
 @Serializable internal data class WorkoutDetailsRoute(val workoutId: Long) : NavKey
 @Serializable internal data object BrowseCatalogRoute : NavKey
 @Serializable internal data object BodyMeasurementsRoute : NavKey
+@Serializable internal data class BodyMetricChartRoute(val metricId: String) : NavKey
 @Serializable internal data class MeasurementHistoryRoute(val metricId: String? = null) : NavKey
 @Serializable internal data class MeasurementEntryEditorRoute(val entryId: Long) : NavKey
 @Serializable internal data object ArchivedBodyMetricsRoute : NavKey
@@ -741,6 +744,25 @@ internal fun FittyNavigation(
                             backStack.navigateSingleTop(MeasurementHistoryRoute())
                         },
                         onOpenArchive = { backStack.navigateSingleTop(ArchivedBodyMetricsRoute) },
+                        onOpenChart = { metricId ->
+                            backStack.navigateSingleTop(BodyMetricChartRoute(metricId))
+                        },
+                    )
+                }
+                entry<BodyMetricChartRoute> { route ->
+                    val chartViewModel = viewModel {
+                        BodyMetricChartViewModel(
+                            metricId = route.metricId,
+                            repository = container.bodyMeasurements,
+                            preferencesStore = container.workoutPreferences,
+                        )
+                    }
+                    BodyMetricChartScreen(
+                        viewModel = chartViewModel,
+                        onBack = back,
+                        onOpenEntry = { entryId ->
+                            backStack.navigateSingleTop(MeasurementEntryEditorRoute(entryId))
+                        },
                     )
                 }
                 entry<MeasurementHistoryRoute> { route ->
@@ -779,6 +801,9 @@ internal fun FittyNavigation(
                         onBack = back,
                         onOpenHistory = { metricId ->
                             backStack.navigateSingleTop(MeasurementHistoryRoute(metricId))
+                        },
+                        onOpenChart = { metricId ->
+                            backStack.navigateSingleTop(BodyMetricChartRoute(metricId))
                         },
                     )
                 }

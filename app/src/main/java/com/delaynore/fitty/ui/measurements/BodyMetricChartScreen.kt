@@ -1,0 +1,565 @@
+package com.delaynore.fitty.ui.measurements
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.delaynore.fitty.domain.BodyMetric
+import com.delaynore.fitty.domain.BodyMetricChartPoint
+import com.delaynore.fitty.domain.BodyMetricKind
+import com.delaynore.fitty.domain.BodyMetricPeriodChange
+import com.delaynore.fitty.domain.ChartAggregationMode
+import com.delaynore.fitty.domain.ChartPeriodType
+import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.formatChartDate
+import com.delaynore.fitty.domain.formatChartNumber
+import com.delaynore.fitty.domain.formatSignedChartDelta
+import com.delaynore.fitty.domain.parseLocalDateInput
+import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.PageHeader
+import com.delaynore.fitty.ui.ScreenColumn
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
+private val ISO_DATE_FORMAT = DateTimeFormatter.ISO_LOCAL_DATE
+
+@Composable
+internal fun BodyMetricChartScreen(
+    viewModel: BodyMetricChartViewModel,
+    onBack: () -> Unit,
+    onOpenEntry: (Long) -> Unit,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.snackbarMessage, state.snackbarActionLabel) {
+        val message = state.snackbarMessage ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = message,
+            actionLabel = state.snackbarActionLabel,
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.showSavedMeasurement()
+        } else {
+            viewModel.dismissSnackbar()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        BodyMetricChartContent(
+            state = state,
+            onBack = onBack,
+            onSelectPeriodType = viewModel::selectPeriodType,
+            onApplyCustomRange = viewModel::applyCustomRange,
+            onDismissCustomRangeDialog = viewModel::dismissCustomRangeDialog,
+            onSelectMode = viewModel::selectMode,
+            onSelectSide = viewModel::selectSide,
+            onSelectPointIndex = viewModel::selectPointIndex,
+            onOpenEntry = onOpenEntry,
+            onOpenAddEntry = viewModel::openAddEntrySheet,
+            onDismissAddEntry = viewModel::dismissAddEntrySheet,
+            onEntryDraftChange = viewModel::updateEntryDraft,
+            onEntryMinuteChange = viewModel::updateEntryMinute,
+            onSubmitEntry = { viewModel.submitEntry() },
+            onConfirmDeviation = viewModel::confirmDeviationWarnings,
+            onDismissDeviation = viewModel::dismissDeviationWarnings,
+            onConfirmReplace = viewModel::confirmReplaceConflicts,
+            onDismissConflicts = viewModel::dismissConflicts,
+        )
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 16.dp),
+        )
+    }
+}
+
+@Composable
+internal fun BodyMetricChartContent(
+    state: BodyMetricChartUiState,
+    onBack: () -> Unit,
+    onSelectPeriodType: (ChartPeriodType) -> Unit,
+    onApplyCustomRange: (Long, Long) -> Unit,
+    onDismissCustomRangeDialog: () -> Unit,
+    onSelectMode: (ChartAggregationMode) -> Unit,
+    onSelectSide: (MeasurementSide) -> Unit,
+    onSelectPointIndex: (Int?) -> Unit,
+    onOpenEntry: (Long) -> Unit,
+    onOpenAddEntry: () -> Unit,
+    onDismissAddEntry: () -> Unit,
+    onEntryDraftChange: (String) -> Unit,
+    onEntryMinuteChange: (Long) -> Unit,
+    onSubmitEntry: () -> Unit,
+    onConfirmDeviation: () -> Unit,
+    onDismissDeviation: () -> Unit,
+    onConfirmReplace: () -> Unit,
+    onDismissConflicts: () -> Unit,
+) {
+    val metric = state.metric
+
+    ScreenColumn(scrollState = rememberScrollState()) {
+        PageHeader(
+            title = metric?.name ?: "График",
+            onBack = onBack,
+        )
+
+        if (state.notFound || metric == null) {
+            Text(
+                text = "Показатель не найден",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@ScreenColumn
+        }
+
+        // Action row: Add measurement
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (metric.unit.isNotBlank()) "Единица: ${metric.unit}" else "Без единицы",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                onClick = onOpenAddEntry,
+                modifier = Modifier.testTag("chart-add-measurement-button"),
+            ) {
+                Text("Добавить")
+            }
+        }
+
+        // Side selector for paired metrics
+        if (metric.supportsSide) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MeasurementSide.entries.forEach { side ->
+                    FilterChip(
+                        selected = state.selectedSide == side,
+                        onClick = { onSelectSide(side) },
+                        label = { Text(side.label) },
+                        modifier = Modifier.testTag("chart-side-${side.name}"),
+                    )
+                }
+            }
+        }
+
+        // Period selector chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ChartPeriodType.entries.forEach { type ->
+                val selected = state.period.type == type
+                val label = if (type == ChartPeriodType.CUSTOM && selected) {
+                    state.period.label()
+                } else {
+                    type.label
+                }
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectPeriodType(type) },
+                    label = { Text(label) },
+                    modifier = Modifier.testTag("chart-period-${type.name}"),
+                )
+            }
+        }
+
+        // Aggregation mode chips
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ChartAggregationMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = state.mode == mode,
+                    onClick = { onSelectMode(mode) },
+                    label = { Text(mode.label) },
+                    modifier = Modifier.testTag("chart-mode-${mode.name}"),
+                )
+            }
+        }
+
+        // Period change block (neutral styling)
+        PeriodChangeCard(periodChange = state.series.periodChange)
+
+        // Chart canvas card
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            BodyMetricChartCanvas(
+                series = state.series,
+                selectedIndex = state.selectedPointIndex,
+                onSelectIndex = onSelectPointIndex,
+            )
+        }
+
+        // Selected point details (scrubbing)
+        state.selectedPoint?.let { point ->
+            SelectedPointCard(
+                metric = metric,
+                point = point,
+                onOpenEntry = { onOpenEntry(point.entryId) },
+            )
+        }
+    }
+
+    if (state.showCustomRangeDialog) {
+        CustomDateRangeDialog(
+            initialStartMillis = state.period.customStartMillis,
+            initialEndMillis = state.period.customEndMillis,
+            onDismiss = onDismissCustomRangeDialog,
+            onConfirm = onApplyCustomRange,
+        )
+    }
+
+    if (state.showAddEntrySheet && metric != null) {
+        FittyModalSheet(onDismissRequest = onDismissAddEntry) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Новый замер: ${metric.name}",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                OutlinedTextField(
+                    value = state.entryDraftText,
+                    onValueChange = onEntryDraftChange,
+                    label = {
+                        Text(if (metric.unit.isNotBlank()) "Значение (${metric.unit})" else "Значение")
+                    },
+                    isError = state.entryError != null,
+                    supportingText = state.entryError?.let { { Text(it) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("chart-add-value-input"),
+                )
+                val dateText = remember(state.entryMinuteMillis) {
+                    Instant.ofEpochMilli(state.entryMinuteMillis)
+                        .atZone(ZoneId.systemDefault())
+                        .toLocalDate()
+                        .format(ISO_DATE_FORMAT)
+                }
+                var dateInput by remember(state.showAddEntrySheet) { mutableStateOf(dateText) }
+                OutlinedTextField(
+                    value = dateInput,
+                    onValueChange = { raw ->
+                        dateInput = raw
+                        parseLocalDateInput(raw)?.let { dayStart ->
+                            onEntryMinuteChange(dayStart + 9L * 60L * 60_000L)
+                        }
+                    },
+                    label = { Text("Дата (ГГГГ-ММ-ДД)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("chart-add-date-input"),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    TextButton(onClick = onDismissAddEntry) {
+                        Text("Отмена")
+                    }
+                    Button(
+                        onClick = onSubmitEntry,
+                        modifier = Modifier.testTag("chart-add-save-button"),
+                    ) {
+                        Text("Сохранить")
+                    }
+                }
+            }
+        }
+    }
+
+    if (state.pendingDeviations.isNotEmpty()) {
+        val warning = state.pendingDeviations.first()
+        AlertDialog(
+            onDismissRequest = onDismissDeviation,
+            title = { Text("Большое изменение") },
+            text = {
+                Text(
+                    "Значение отличается от предыдущего более чем на 20%: " +
+                        "${formatChartNumber(warning.previousValue)} → ${formatChartNumber(warning.newValue)} ${warning.unit}.",
+                )
+            },
+            confirmButton = {
+                Button(onClick = onConfirmDeviation) {
+                    Text("Сохранить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissDeviation) {
+                    Text("Отмена")
+                }
+            },
+        )
+    }
+
+    if (state.pendingConflicts.isNotEmpty()) {
+        val conflict = state.pendingConflicts.first()
+        AlertDialog(
+            onDismissRequest = onDismissConflicts,
+            title = { Text("Замер уже существует") },
+            text = {
+                Text(
+                    "На эту минуту уже есть запись для «${conflict.metricName}»: " +
+                        "${formatChartNumber(conflict.existingValue)}. Заменить на ${formatChartNumber(conflict.newValue)}?",
+                )
+            },
+            confirmButton = {
+                Button(onClick = onConfirmReplace) {
+                    Text("Заменить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissConflicts) {
+                    Text("Отмена")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PeriodChangeCard(periodChange: BodyMetricPeriodChange) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("chart-period-change-card"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "Изменение за период",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            when (periodChange) {
+                BodyMetricPeriodChange.Empty -> {
+                    Text(
+                        text = "Нет замеров за этот период",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("chart-period-change-value"),
+                    )
+                }
+                is BodyMetricPeriodChange.SinglePoint -> {
+                    Text(
+                        text = "—",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("chart-period-change-value"),
+                    )
+                    Text(
+                        text = formatChartDate(periodChange.dateMillis),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                is BodyMetricPeriodChange.Comparison -> {
+                    Text(
+                        text = periodChange.formattedText,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("chart-period-change-value"),
+                    )
+                    Text(
+                        text = "${formatChartDate(periodChange.firstDateMillis)} — ${formatChartDate(periodChange.lastDateMillis)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedPointCard(
+    metric: BodyMetric,
+    point: BodyMetricChartPoint,
+    onOpenEntry: () -> Unit,
+) {
+    val zoneId = ZoneId.systemDefault()
+    val dateLabel = formatChartDate(point.recordedAtMinuteMillis, zoneId)
+    val timeLabel = Instant.ofEpochMilli(point.recordedAtMinuteMillis)
+        .atZone(zoneId)
+        .toLocalTime()
+        .format(TIME_FORMAT)
+    val unitSuffix = if (metric.unit.isNotBlank()) " ${metric.unit}" else ""
+    val deltaUnit = if (metric.kind == BodyMetricKind.BODY_FAT_PERCENT) "п. п." else metric.unit
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("chart-selected-point-card"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "$dateLabel, $timeLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${formatChartNumber(point.value)}$unitSuffix",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                point.deltaFromPrevious?.let { delta ->
+                    Text(
+                        text = formatSignedChartDelta(delta, deltaUnit),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = onOpenEntry,
+                modifier = Modifier.testTag("chart-open-entry-button"),
+            ) {
+                Text("Открыть запись")
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomDateRangeDialog(
+    initialStartMillis: Long?,
+    initialEndMillis: Long?,
+    onDismiss: () -> Unit,
+    onConfirm: (Long, Long) -> Unit,
+) {
+    val zoneId = ZoneId.systemDefault()
+    val startDefault = initialStartMillis?.let {
+        Instant.ofEpochMilli(it).atZone(zoneId).toLocalDate().format(ISO_DATE_FORMAT)
+    } ?: ""
+    val endDefault = initialEndMillis?.let {
+        Instant.ofEpochMilli(it).atZone(zoneId).toLocalDate().format(ISO_DATE_FORMAT)
+    } ?: ""
+
+    var startText by remember { mutableStateOf(startDefault) }
+    var endText by remember { mutableStateOf(endDefault) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Произвольный диапазон") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = startText,
+                    onValueChange = { startText = it; error = null },
+                    label = { Text("Начало (ГГГГ-ММ-ДД)") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = endText,
+                    onValueChange = { endText = it; error = null },
+                    label = { Text("Конец (ГГГГ-ММ-ДД)") },
+                    singleLine = true,
+                )
+                error?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val start = parseLocalDateInput(startText, zoneId)
+                    val end = parseLocalDateInput(endText, zoneId)
+                    if (start == null || end == null) {
+                        error = "Укажите даты в формате ГГГГ-ММ-ДД"
+                    } else {
+                        onConfirm(start, end)
+                    }
+                },
+            ) {
+                Text("Применить")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена")
+            }
+        },
+    )
+}

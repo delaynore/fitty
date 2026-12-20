@@ -26,9 +26,11 @@ internal data class WorkoutPreferences(
     val loadPromptsEnabled: Boolean = true,
     val durationManualMode: Boolean = false,
     val historyViewMode: HistoryViewMode = HistoryViewMode.CALENDAR,
+    val chartPeriodSelection: ChartPeriodSelection = ChartPeriodSelection(),
 ) {
     fun normalized(): WorkoutPreferences = copy(
         restDefaultSeconds = normalizeRestSeconds(restDefaultSeconds),
+        chartPeriodSelection = chartPeriodSelection.normalized(),
     )
 
     companion object {

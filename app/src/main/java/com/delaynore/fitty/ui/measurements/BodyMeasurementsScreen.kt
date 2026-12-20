@@ -46,6 +46,7 @@ internal fun BodyMeasurementsScreen(
     onBack: () -> Unit,
     onOpenHistory: () -> Unit = {},
     onOpenArchive: () -> Unit = {},
+    onOpenChart: (String) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     BodyMeasurementsContent(
@@ -72,6 +73,7 @@ internal fun BodyMeasurementsScreen(
         onOpenCreateCustomMetric = viewModel::openCreateCustomMetric,
         onEditCustomMetric = viewModel::openEditCustomMetric,
         onOpenArchive = onOpenArchive,
+        onOpenChart = onOpenChart,
         onDismissCustomMetricEditor = viewModel::dismissCustomMetricEditor,
         onCustomMetricNameChange = viewModel::updateCustomMetricName,
         onCustomMetricUnitChange = viewModel::updateCustomMetricUnit,
@@ -109,6 +111,7 @@ internal fun BodyMeasurementsContent(
     onOpenCreateCustomMetric: () -> Unit = {},
     onEditCustomMetric: (BodyMetric) -> Unit = {},
     onOpenArchive: () -> Unit = {},
+    onOpenChart: (String) -> Unit = {},
     onDismissCustomMetricEditor: () -> Unit = {},
     onCustomMetricNameChange: (String) -> Unit = {},
     onCustomMetricUnitChange: (String) -> Unit = {},
@@ -183,7 +186,8 @@ internal fun BodyMeasurementsContent(
                 } else {
                     BodyMetricSummaryCard(
                         summary = metricSummaries.first(),
-                        onClick = if (!metric.isBuiltIn) {
+                        onClick = { onOpenChart(metric.id) },
+                        onEdit = if (!metric.isBuiltIn) {
                             { onEditCustomMetric(metric) }
                         } else {
                             null
@@ -285,6 +289,7 @@ internal fun BodyMeasurementsContent(
 private fun BodyMetricSummaryCard(
     summary: BodyMetricSummary,
     onClick: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
 ) {
     val cardModifier = Modifier
         .fillMaxWidth()
@@ -335,6 +340,14 @@ private fun BodyMetricSummaryCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (onEdit != null) {
+                TextButton(
+                    onClick = onEdit,
+                    modifier = Modifier.testTag("edit-metric-${summary.metric.id}"),
+                ) {
+                    Text("Изм.")
+                }
             }
             Column(
                 horizontalAlignment = Alignment.End,

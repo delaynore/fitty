@@ -1,0 +1,225 @@
+package com.delaynore.fitty.ui.measurements
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.delaynore.fitty.domain.BodyMetricChartPoint
+import com.delaynore.fitty.domain.BodyMetricChartSeries
+import kotlin.math.abs
+
+@Composable
+internal fun BodyMetricChartCanvas(
+    series: BodyMetricChartSeries,
+    selectedIndex: Int?,
+    onSelectIndex: (Int?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val lineColor = MaterialTheme.colorScheme.primary
+    val pointColor = MaterialTheme.colorScheme.primary
+    val selectedColor = MaterialTheme.colorScheme.onSurface
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val zeroLineColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val surfaceColor = MaterialTheme.colorScheme.surface
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (series.points.isEmpty()) {
+            Text(
+                text = "Нет замеров за этот период",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("chart-empty-state"),
+            )
+            return@Box
+        }
+
+        val points = series.points
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("body-metric-chart-canvas")
+                .pointerInput(points) {
+                    detectTapGestures { offset ->
+                        val index = findNearestPointIndex(
+                            points = points,
+                            tapX = offset.x,
+                            width = size.width.toFloat(),
+                            horizontalPadding = 24.dp.toPx(),
+                        )
+                        onSelectIndex(index)
+                    }
+                }
+                .pointerInput(points) {
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        val index = findNearestPointIndex(
+                            points = points,
+                            tapX = change.position.x,
+                            width = size.width.toFloat(),
+                            horizontalPadding = 24.dp.toPx(),
+                        )
+                        onSelectIndex(index)
+                    }
+                },
+        ) {
+            val horizontalPadding = 24.dp.toPx()
+            val verticalPadding = 20.dp.toPx()
+            val chartWidth = (size.width - horizontalPadding * 2f).coerceAtLeast(1f)
+            val chartHeight = (size.height - verticalPadding * 2f).coerceAtLeast(1f)
+
+            val rawMin = series.minValue ?: 0.0
+            val rawMax = series.maxValue ?: 0.0
+            val yMin = if (series.hasNegativeValues) minOf(rawMin, 0.0) else rawMin
+            val yMax = if (series.hasNegativeValues) maxOf(rawMax, 0.0) else rawMax
+            val span = (yMax - yMin).let { if (it < 1e-9) 1.0 else it }
+            val pad = span * 0.12
+            val displayMin = if (series.hasNegativeValues) minOf(yMin - pad, -pad) else yMin - pad
+            val displayMax = yMax + pad
+            val displaySpan = (displayMax - displayMin).coerceAtLeast(1e-9)
+
+            fun xFor(point: BodyMetricChartPoint): Float {
+                val minTime = points.first().recordedAtMinuteMillis
+                val maxTime = points.last().recordedAtMinuteMillis
+                if (maxTime == minTime) return horizontalPadding + chartWidth / 2f
+                val fraction = (point.recordedAtMinuteMillis - minTime).toFloat() / (maxTime - minTime).toFloat()
+                return horizontalPadding + fraction * chartWidth
+            }
+
+            fun yFor(value: Double): Float {
+                val fraction = ((value - displayMin) / displaySpan).toFloat().coerceIn(0f, 1f)
+                return verticalPadding + (1f - fraction) * chartHeight
+            }
+
+            // Horizontal reference lines
+            drawLine(
+                color = gridColor,
+                start = Offset(horizontalPadding, verticalPadding),
+                end = Offset(size.width - horizontalPadding, verticalPadding),
+                strokeWidth = 1.dp.toPx(),
+            )
+            drawLine(
+                color = gridColor,
+                start = Offset(horizontalPadding, verticalPadding + chartHeight),
+                end = Offset(size.width - horizontalPadding, verticalPadding + chartHeight),
+                strokeWidth = 1.dp.toPx(),
+            )
+
+            // Highlighted zero line when negative values are present
+            if (series.hasNegativeValues && displayMin <= 0.0 && displayMax >= 0.0) {
+                val zeroY = yFor(0.0)
+                drawLine(
+                    color = zeroLineColor,
+                    start = Offset(horizontalPadding, zeroY),
+                    end = Offset(size.width - horizontalPadding, zeroY),
+                    strokeWidth = 2.dp.toPx(),
+                )
+            }
+
+            // Straight lines connecting real points proportionally by time
+            if (points.size >= 2) {
+                val path = Path().apply {
+                    points.forEachIndexed { index, point ->
+                        val offset = Offset(xFor(point), yFor(point.value))
+                        if (index == 0) moveTo(offset.x, offset.y) else lineTo(offset.x, offset.y)
+                    }
+                }
+                drawPath(
+                    path = path,
+                    color = lineColor,
+                    style = Stroke(
+                        width = 2.5.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    ),
+                )
+            }
+
+            // Vertical scrub indicator
+            val activeIndex = selectedIndex?.takeIf { it in points.indices }
+            if (activeIndex != null) {
+                val activeX = xFor(points[activeIndex])
+                drawLine(
+                    color = selectedColor.copy(alpha = 0.35f),
+                    start = Offset(activeX, verticalPadding),
+                    end = Offset(activeX, verticalPadding + chartHeight),
+                    strokeWidth = 1.5.dp.toPx(),
+                )
+            }
+
+            // Points
+            points.forEachIndexed { index, point ->
+                val center = Offset(xFor(point), yFor(point.value))
+                val isSelected = index == activeIndex
+                if (isSelected) {
+                    drawCircle(
+                        color = selectedColor,
+                        radius = 7.dp.toPx(),
+                        center = center,
+                    )
+                    drawCircle(
+                        color = surfaceColor,
+                        radius = 4.dp.toPx(),
+                        center = center,
+                    )
+                } else {
+                    drawCircle(
+                        color = pointColor,
+                        radius = 4.dp.toPx(),
+                        center = center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun findNearestPointIndex(
+    points: List<BodyMetricChartPoint>,
+    tapX: Float,
+    width: Float,
+    horizontalPadding: Float,
+): Int? {
+    if (points.isEmpty()) return null
+    val chartWidth = (width - horizontalPadding * 2f).coerceAtLeast(1f)
+    val minTime = points.first().recordedAtMinuteMillis
+    val maxTime = points.last().recordedAtMinuteMillis
+    if (maxTime == minTime) return 0
+
+    var bestIndex = 0
+    var bestDistance = Float.MAX_VALUE
+    points.forEachIndexed { index, point ->
+        val fraction = (point.recordedAtMinuteMillis - minTime).toFloat() / (maxTime - minTime).toFloat()
+        val px = horizontalPadding + fraction * chartWidth
+        val dist = abs(px - tapX)
+        if (dist < bestDistance) {
+            bestDistance = dist
+            bestIndex = index
+        }
+    }
+    return bestIndex
+}
