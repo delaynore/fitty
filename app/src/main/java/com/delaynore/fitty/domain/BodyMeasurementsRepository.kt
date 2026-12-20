@@ -7,6 +7,7 @@ interface BodyMeasurementsRepository {
     val archivedMetrics: Flow<List<BodyMetric>>
     val summaries: Flow<List<BodyMetricSummary>>
     val entries: Flow<List<BodyMeasurementEntry>>
+    val presets: Flow<List<BodyMetricPreset>>
 
     suspend fun getLatestBodyWeightAtOrBefore(timestampMillis: Long): BodyMeasurement?
 
@@ -58,4 +59,16 @@ interface BodyMeasurementsRepository {
     suspend fun countMeasurementsForMetric(metricId: String): Int
 
     suspend fun deleteCustomMetric(metricId: String): Int
+
+    suspend fun setMetricPinned(metricId: String, isPinned: Boolean)
+
+    suspend fun reorderPinnedMetrics(orderedMetricIds: List<String>)
+
+    suspend fun savePreset(
+        id: String? = null,
+        name: String,
+        metricIds: List<String>,
+    ): String
+
+    suspend fun deletePreset(presetId: String)
 }

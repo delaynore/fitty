@@ -1,6 +1,7 @@
 package com.delaynore.fitty.ui.measurements
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -52,6 +54,14 @@ internal fun BodyMeasurementsScreen(
         onOpenHistory = onOpenHistory,
         onOpenEntry = viewModel::openEntrySheet,
         onDismissEntry = viewModel::dismissEntrySheet,
+        onOpenPresets = viewModel::openPresetsSheet,
+        onDismissPresets = viewModel::dismissPresetsSheet,
+        onSelectEntryPreset = viewModel::selectEntryPreset,
+        onTogglePin = viewModel::togglePin,
+        onMovePinnedUp = viewModel::movePinnedMetricUp,
+        onMovePinnedDown = viewModel::movePinnedMetricDown,
+        onSavePreset = viewModel::savePreset,
+        onDeletePreset = viewModel::deletePreset,
         onDraftChange = viewModel::updateDraft,
         onMinuteChange = viewModel::updateEntryMinute,
         onSubmitEntry = { viewModel.submitEntry() },
@@ -81,6 +91,14 @@ internal fun BodyMeasurementsContent(
     onOpenHistory: () -> Unit = {},
     onOpenEntry: () -> Unit,
     onDismissEntry: () -> Unit,
+    onOpenPresets: () -> Unit = {},
+    onDismissPresets: () -> Unit = {},
+    onSelectEntryPreset: (String?) -> Unit = {},
+    onTogglePin: (String, Boolean) -> Unit = { _, _ -> },
+    onMovePinnedUp: (String) -> Unit = {},
+    onMovePinnedDown: (String) -> Unit = {},
+    onSavePreset: (String?, String, List<String>) -> Unit = { _, _, _ -> },
+    onDeletePreset: (String) -> Unit = {},
     onDraftChange: (String, MeasurementSide, String) -> Unit,
     onMinuteChange: (Long) -> Unit,
     onSubmitEntry: () -> Unit,
@@ -106,13 +124,24 @@ internal fun BodyMeasurementsContent(
     ScreenColumn(scrollState = rememberScrollState()) {
         PageHeader(title = "Замеры тела", onBack = onBack)
 
-        Button(
-            onClick = onOpenEntry,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("body-measurements-add-button"),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Добавить замеры")
+            Button(
+                onClick = onOpenEntry,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("body-measurements-add-button"),
+            ) {
+                Text("Добавить замеры")
+            }
+            OutlinedButton(
+                onClick = onOpenPresets,
+                modifier = Modifier.testTag("body-measurements-presets-button"),
+            ) {
+                Text("Наборы")
+            }
         }
 
         OutlinedButton(
@@ -180,10 +209,24 @@ internal fun BodyMeasurementsContent(
         )
     }
 
+    if (state.isPresetsSheetOpen) {
+        BodyMetricPresetsSheet(
+            metrics = state.summaries.map { it.metric }.distinctBy { it.id },
+            presets = state.presets,
+            onDismiss = onDismissPresets,
+            onTogglePin = onTogglePin,
+            onMovePinnedUp = onMovePinnedUp,
+            onMovePinnedDown = onMovePinnedDown,
+            onSavePreset = onSavePreset,
+            onDeletePreset = onDeletePreset,
+        )
+    }
+
     if (state.isEntrySheetOpen) {
         BodyMeasurementEntrySheet(
             state = state,
             onDismiss = onDismissEntry,
+            onSelectPreset = onSelectEntryPreset,
             onDraftChange = onDraftChange,
             onMinuteChange = onMinuteChange,
             onSubmit = onSubmitEntry,
@@ -323,6 +366,7 @@ private fun BodyMetricSummaryCard(
 private fun BodyMeasurementEntrySheet(
     state: BodyMeasurementsUiState,
     onDismiss: () -> Unit,
+    onSelectPreset: (String?) -> Unit,
     onDraftChange: (String, MeasurementSide, String) -> Unit,
     onMinuteChange: (Long) -> Unit,
     onSubmit: () -> Unit,
@@ -341,6 +385,28 @@ private fun BodyMeasurementEntrySheet(
                 text = "Добавить замеры",
                 style = MaterialTheme.typography.headlineSmall,
             )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = state.selectedEntryPresetId == null,
+                    onClick = { onSelectPreset(null) },
+                    label = { Text("Закреплённые") },
+                    modifier = Modifier.testTag("entry-preset-chip-pinned"),
+                )
+                state.presets.forEach { preset ->
+                    FilterChip(
+                        selected = state.selectedEntryPresetId == preset.id,
+                        onClick = { onSelectPreset(preset.id) },
+                        label = { Text(preset.name) },
+                        modifier = Modifier.testTag("entry-preset-chip-${preset.id}"),
+                    )
+                }
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
@@ -375,7 +441,7 @@ private fun BodyMeasurementEntrySheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                summariesByMetric.values.forEach { metricSummaries ->
+                state.entrySummaries.groupBy { it.metric.id }.values.forEach { metricSummaries ->
                     val metric = metricSummaries.first().metric
                     if (metric.supportsSide) {
                         PairedMetricEntryFields(

@@ -6,6 +6,7 @@ import com.delaynore.fitty.domain.BodyMeasurementInput
 import com.delaynore.fitty.domain.BodyMeasurementsRepository
 import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricConflict
+import com.delaynore.fitty.domain.BodyMetricPreset
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.CustomMetricSaveResult
 import com.delaynore.fitty.domain.DeviationWarning
@@ -30,6 +31,9 @@ internal sealed interface BodyMeasurementsEvent {
 
 internal data class BodyMeasurementsUiState(
     val summaries: List<BodyMetricSummary> = emptyList(),
+    val presets: List<BodyMetricPreset> = emptyList(),
+    val selectedEntryPresetId: String? = null,
+    val isPresetsSheetOpen: Boolean = false,
     val isEntrySheetOpen: Boolean = false,
     val entryMinuteMillis: Long = 0L,
     val draftValues: Map<MeasurementFieldKey, String> = emptyMap(),
@@ -40,7 +44,18 @@ internal data class BodyMeasurementsUiState(
     val pendingDeviationWarnings: List<DeviationWarning> = emptyList(),
     val customMetricEditor: CustomMetricEditorState? = null,
     val pendingEvent: BodyMeasurementsEvent? = null,
-)
+) {
+    val entrySummaries: List<BodyMetricSummary>
+        get() {
+            val preset = selectedEntryPresetId?.let { id -> presets.firstOrNull { it.id == id } }
+            if (preset != null) {
+                val byId = summaries.associateBy { it.metric.id }
+                return preset.metricIds.mapNotNull { byId[it] }
+            }
+            val pinned = summaries.filter { it.metric.isPinned }
+            return pinned.ifEmpty { summaries }
+        }
+}
 
 internal class BodyMeasurementsViewModel(
     private val repository: BodyMeasurementsRepository,
@@ -55,6 +70,67 @@ internal class BodyMeasurementsViewModel(
         repository.summaries
             .onEach { list -> _uiState.update { it.copy(summaries = list) } }
             .launchIn(viewModelScope)
+        repository.presets
+            .onEach { list ->
+                _uiState.update { state ->
+                    val selected = state.selectedEntryPresetId?.takeIf { id -> list.any { it.id == id } }
+                    state.copy(presets = list, selectedEntryPresetId = selected)
+                }
+            }
+            .launchIn(viewModelScope)
+    }
+
+    fun openPresetsSheet() {
+        _uiState.update { it.copy(isPresetsSheetOpen = true) }
+    }
+
+    fun dismissPresetsSheet() {
+        _uiState.update { it.copy(isPresetsSheetOpen = false) }
+    }
+
+    fun selectEntryPreset(presetId: String?) {
+        _uiState.update { it.copy(selectedEntryPresetId = presetId) }
+    }
+
+    fun togglePin(metricId: String, isPinned: Boolean) {
+        viewModelScope.launch {
+            repository.setMetricPinned(metricId, isPinned)
+        }
+    }
+
+    fun movePinnedMetricUp(metricId: String) {
+        movePinnedMetric(metricId, delta = -1)
+    }
+
+    fun movePinnedMetricDown(metricId: String) {
+        movePinnedMetric(metricId, delta = 1)
+    }
+
+    private fun movePinnedMetric(metricId: String, delta: Int) {
+        val pinnedIds = _uiState.value.summaries
+            .filter { it.metric.isPinned }
+            .map { it.metric.id }
+            .toMutableList()
+        val index = pinnedIds.indexOf(metricId)
+        val target = index + delta
+        if (index < 0 || target !in pinnedIds.indices) return
+        val item = pinnedIds.removeAt(index)
+        pinnedIds.add(target, item)
+        viewModelScope.launch {
+            repository.reorderPinnedMetrics(pinnedIds)
+        }
+    }
+
+    fun savePreset(id: String?, name: String, metricIds: List<String>) {
+        viewModelScope.launch {
+            repository.savePreset(id = id, name = name, metricIds = metricIds)
+        }
+    }
+
+    fun deletePreset(presetId: String) {
+        viewModelScope.launch {
+            repository.deletePreset(presetId)
+        }
     }
 
     fun consumeEvent() {

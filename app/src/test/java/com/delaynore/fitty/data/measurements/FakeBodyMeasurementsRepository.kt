@@ -7,6 +7,7 @@ import com.delaynore.fitty.domain.BodyMeasurementsRepository
 import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricConflict
 import com.delaynore.fitty.domain.BodyMetricKind
+import com.delaynore.fitty.domain.BodyMetricPreset
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.CustomMetricSaveResult
@@ -16,6 +17,7 @@ import com.delaynore.fitty.domain.TimedBodyMeasurement
 import com.delaynore.fitty.domain.buildBodyMetricSummaries
 import com.delaynore.fitty.domain.normalizeToMinuteMillis
 import com.delaynore.fitty.domain.validateCustomMetricName
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -24,8 +26,9 @@ import kotlinx.coroutines.flow.map
 class FakeBodyMeasurementsRepository(
     initialMetrics: List<BodyMetric> = BuiltInBodyMetrics.ALL,
 ) : BodyMeasurementsRepository {
-    private val metricsFlow = MutableStateFlow(initialMetrics)
+    private val metricsFlow = MutableStateFlow(initialMetrics.sortedMetrics())
     private val entriesFlow = MutableStateFlow<List<BodyMeasurementEntry>>(emptyList())
+    private val presetsFlow = MutableStateFlow<List<BodyMetricPreset>>(emptyList())
     private var nextEntryId = 1L
     private var nextMeasurementId = 1L
     private var nextCustomMetricId = 1
@@ -35,6 +38,8 @@ class FakeBodyMeasurementsRepository(
 
     override val archivedMetrics: Flow<List<BodyMetric>> = metricsFlow.map { list -> list.filter { it.isArchived } }
 
+    override val presets: Flow<List<BodyMetricPreset>> = presetsFlow
+
     override val entries: Flow<List<BodyMeasurementEntry>> = entriesFlow.map { list ->
         list.sortedByDescending { it.recordedAtMinuteMillis }
     }
@@ -42,7 +47,10 @@ class FakeBodyMeasurementsRepository(
     override suspend fun getEntryById(entryId: Long): BodyMeasurementEntry? =
         entriesFlow.value.firstOrNull { it.id == entryId }
 
-    override val summaries: Flow<List<BodyMetricSummary>> = combine(metricsFlow, entriesFlow) { metrics, entries ->
+    override val summaries: Flow<List<BodyMetricSummary>> = combine(
+        metricsFlow,
+        entriesFlow,
+    ) { metrics, entries ->
         buildBodyMetricSummaries(
             metrics = metrics.filterNot { it.isArchived },
             measurements = entries.flatMap { entry ->
@@ -264,4 +272,78 @@ class FakeBodyMeasurementsRepository(
             .filter { it.measurements.isNotEmpty() }
         return count
     }
+
+    override suspend fun setMetricPinned(metricId: String, isPinned: Boolean) {
+        val current = metricsFlow.value.toMutableList()
+        val idx = current.indexOfFirst { it.id == metricId }
+        if (idx < 0) return
+        if (isPinned) {
+            if (!current[idx].isPinned) {
+                val maxOrder = current.filter { it.isPinned }.mapNotNull { it.pinnedOrder }.maxOrNull() ?: -1
+                current[idx] = current[idx].copy(isPinned = true, pinnedOrder = maxOrder + 1)
+            }
+        } else {
+            current[idx] = current[idx].copy(isPinned = false, pinnedOrder = null)
+            var order = 0
+            for (i in current.indices) {
+                if (current[i].isPinned) {
+                    current[i] = current[i].copy(pinnedOrder = order++)
+                }
+            }
+        }
+        metricsFlow.value = current.sortedMetrics()
+    }
+
+    override suspend fun reorderPinnedMetrics(orderedMetricIds: List<String>) {
+        val orderById = orderedMetricIds.distinct().withIndex().associate { it.value to it.index }
+        metricsFlow.value = metricsFlow.value.map { metric ->
+            val newOrder = orderById[metric.id]
+            if (newOrder != null) {
+                metric.copy(isPinned = true, pinnedOrder = newOrder)
+            } else {
+                metric
+            }
+        }.sortedMetrics()
+    }
+
+    override suspend fun savePreset(
+        id: String?,
+        name: String,
+        metricIds: List<String>,
+    ): String {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "Preset name must not be empty" }
+        val current = presetsFlow.value.toMutableList()
+        val existingIdx = if (id != null) current.indexOfFirst { it.id == id } else -1
+        val presetId = if (existingIdx >= 0) current[existingIdx].id else (id ?: UUID.randomUUID().toString())
+        val sortOrder = if (existingIdx >= 0) {
+            current[existingIdx].sortOrder
+        } else {
+            (current.maxOfOrNull { it.sortOrder } ?: -1) + 1
+        }
+        val preset = BodyMetricPreset(
+            id = presetId,
+            name = trimmed,
+            sortOrder = sortOrder,
+            metricIds = metricIds.distinct(),
+        )
+        if (existingIdx >= 0) {
+            current[existingIdx] = preset
+        } else {
+            current.add(preset)
+        }
+        presetsFlow.value = current.sortedBy { it.sortOrder }
+        return presetId
+    }
+
+    override suspend fun deletePreset(presetId: String) {
+        presetsFlow.value = presetsFlow.value.filterNot { it.id == presetId }
+    }
+
+    private fun List<BodyMetric>.sortedMetrics(): List<BodyMetric> = sortedWith(
+        compareByDescending<BodyMetric> { it.isPinned }
+            .thenBy { it.pinnedOrder ?: Int.MAX_VALUE }
+            .thenBy { it.defaultOrder }
+            .thenBy { it.name },
+    )
 }
