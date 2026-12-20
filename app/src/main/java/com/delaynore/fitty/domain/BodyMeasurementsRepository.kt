@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 interface BodyMeasurementsRepository {
     val metrics: Flow<List<BodyMetric>>
     val archivedMetrics: Flow<List<BodyMetric>>
+    val allMetrics: Flow<List<BodyMetric>>
     val summaries: Flow<List<BodyMetricSummary>>
     val entries: Flow<List<BodyMeasurementEntry>>
     val presets: Flow<List<BodyMetricPreset>>

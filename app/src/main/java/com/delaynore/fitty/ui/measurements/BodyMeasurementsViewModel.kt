@@ -49,8 +49,8 @@ internal data class BodyMeasurementsUiState(
         get() {
             val preset = selectedEntryPresetId?.let { id -> presets.firstOrNull { it.id == id } }
             if (preset != null) {
-                val byId = summaries.associateBy { it.metric.id }
-                return preset.metricIds.mapNotNull { byId[it] }
+                val byId = summaries.groupBy { it.metric.id }
+                return preset.metricIds.flatMap { byId[it].orEmpty() }
             }
             val pinned = summaries.filter { it.metric.isPinned }
             return pinned.ifEmpty { summaries }
@@ -110,6 +110,7 @@ internal class BodyMeasurementsViewModel(
         val pinnedIds = _uiState.value.summaries
             .filter { it.metric.isPinned }
             .map { it.metric.id }
+            .distinct()
             .toMutableList()
         val index = pinnedIds.indexOf(metricId)
         val target = index + delta
@@ -133,8 +134,10 @@ internal class BodyMeasurementsViewModel(
         }
     }
 
-    fun consumeEvent() {
-        _uiState.update { it.copy(pendingEvent = null) }
+    fun currentTimeMillis(): Long = nowMillis()
+
+    fun consumeEvent(event: BodyMeasurementsEvent) {
+        _uiState.update { if (it.pendingEvent == event) it.copy(pendingEvent = null) else it }
     }
 
     fun openEntrySheet() {

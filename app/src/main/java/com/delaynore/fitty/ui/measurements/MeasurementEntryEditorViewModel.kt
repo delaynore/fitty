@@ -50,8 +50,12 @@ data class MeasurementEntryEditorUiState(
     val pendingDeleteEntryConfirm: Boolean = false,
     val pendingAffectedWorkoutsCount: Int? = null,
     val saveError: String? = null,
-    val navigateBack: Boolean = false,
+    val pendingEvent: MeasurementEntryEditorEvent? = null,
 )
+
+sealed interface MeasurementEntryEditorEvent {
+    data object NavigateBack : MeasurementEntryEditorEvent
+}
 
 internal class MeasurementEntryEditorViewModel(
     private val entryId: Long,
@@ -61,8 +65,12 @@ internal class MeasurementEntryEditorViewModel(
     private val _uiState = MutableStateFlow(MeasurementEntryEditorUiState(entryId = entryId))
     val uiState: StateFlow<MeasurementEntryEditorUiState> = _uiState.asStateFlow()
 
-    private var pendingInputs: List<BodyMeasurementInput> = emptyList()
+    private var allMetricsById: Map<String, BodyMetric> = emptyMap()
     private var nextDraftKeyIndex = 0
+
+    fun consumeEvent(event: MeasurementEntryEditorEvent) {
+        _uiState.update { if (it.pendingEvent == event) it.copy(pendingEvent = null) else it }
+    }
 
     init {
         load()
@@ -70,13 +78,15 @@ internal class MeasurementEntryEditorViewModel(
 
     private fun load() {
         viewModelScope.launch {
-            val metrics = repository.metrics.first()
-            val metricsById = metrics.associateBy { it.id }
+            val allMetrics = repository.allMetrics.first()
+            val metricsById = allMetrics.associateBy { it.id }
+            allMetricsById = metricsById
+            val activeMetrics = allMetrics.filterNot { it.isArchived }
             val entry = repository.getEntryById(entryId)
             if (entry == null) {
                 _uiState.update {
                     it.copy(
-                        availableMetrics = metrics,
+                        availableMetrics = activeMetrics,
                         isLoading = false,
                         isNotFound = true,
                     )
@@ -102,7 +112,7 @@ internal class MeasurementEntryEditorViewModel(
                     originalRecordedAtMinuteMillis = entry.recordedAtMinuteMillis,
                     hadBodyWeightOriginally = hadWeight,
                     rows = rows,
-                    availableMetrics = metrics,
+                    availableMetrics = activeMetrics,
                     isLoading = false,
                     isNotFound = false,
                 )
@@ -147,14 +157,14 @@ internal class MeasurementEntryEditorViewModel(
     }
 
     fun addMetricRow(metric: BodyMetric, side: MeasurementSide = MeasurementSide.UNSPECIFIED) {
+        val nextKey = "new-${nextDraftKeyIndex++}"
         _uiState.update { state ->
             if (state.rows.any { it.metric.id == metric.id && it.side == side }) {
                 return@update state.copy(showAddMetricSheet = false)
             }
-            val key = "new-${nextDraftKeyIndex++}"
             state.copy(
                 rows = state.rows + MeasurementDraftRow(
-                    key = key,
+                    key = nextKey,
                     measurementId = null,
                     metric = metric,
                     side = side,
@@ -173,17 +183,8 @@ internal class MeasurementEntryEditorViewModel(
             _uiState.update { it.copy(pendingDeleteLastMeasurementKey = rowKey) }
             return
         }
-        viewModelScope.launch {
-            if (row.measurementId != null) {
-                val deletedEntry = repository.deleteMeasurement(row.measurementId)
-                if (deletedEntry) {
-                    _uiState.update { it.copy(navigateBack = true) }
-                    return@launch
-                }
-            }
-            _uiState.update { state ->
-                state.copy(rows = state.rows.filterNot { it.key == rowKey })
-            }
+        _uiState.update { state ->
+            state.copy(rows = state.rows.filterNot { it.key == rowKey })
         }
     }
 
@@ -201,7 +202,7 @@ internal class MeasurementEntryEditorViewModel(
             } else {
                 repository.deleteEntry(entryId)
             }
-            _uiState.update { it.copy(navigateBack = true) }
+            _uiState.update { it.copy(pendingEvent = MeasurementEntryEditorEvent.NavigateBack) }
         }
     }
 
@@ -217,7 +218,7 @@ internal class MeasurementEntryEditorViewModel(
         _uiState.update { it.copy(pendingDeleteEntryConfirm = false) }
         viewModelScope.launch {
             repository.deleteEntry(entryId)
-            _uiState.update { it.copy(navigateBack = true) }
+            _uiState.update { it.copy(pendingEvent = MeasurementEntryEditorEvent.NavigateBack) }
         }
     }
 
@@ -273,11 +274,11 @@ internal class MeasurementEntryEditorViewModel(
             return
         }
 
-        pendingInputs = inputs
         viewModelScope.launch {
             if (!skipDeviationCheck) {
                 val warnings = inputs.mapNotNull { input ->
-                    val metric = state.availableMetrics.find { it.id == input.metricId }
+                    val metric = allMetricsById[input.metricId]
+                        ?: state.availableMetrics.find { it.id == input.metricId }
                         ?: return@mapNotNull null
                     if (!metric.isBuiltIn) return@mapNotNull null
                     val prev = repository.getLatestValueBefore(
@@ -285,7 +286,7 @@ internal class MeasurementEntryEditorViewModel(
                         side = input.side,
                         beforeMinuteMillis = minute,
                     )
-                    checkBodyMeasurementDeviation(metric, input.value, prev)
+                    checkBodyMeasurementDeviation(metric, input.value, prev, side = input.side)
                 }
                 if (warnings.isNotEmpty()) {
                     _uiState.update { it.copy(pendingDeviations = warnings) }
@@ -330,7 +331,7 @@ internal class MeasurementEntryEditorViewModel(
                             pendingConflicts = emptyList(),
                             pendingDeviations = emptyList(),
                             pendingAffectedWorkoutsCount = null,
-                            navigateBack = true,
+                            pendingEvent = MeasurementEntryEditorEvent.NavigateBack,
                         )
                     }
                 }

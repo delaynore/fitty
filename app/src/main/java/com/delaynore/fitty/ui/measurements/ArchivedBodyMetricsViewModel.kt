@@ -5,10 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.domain.ArchivedBodyMetricItem
 import com.delaynore.fitty.domain.BodyMeasurementsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -25,32 +25,33 @@ internal data class ArchivedBodyMetricsUiState(
 internal class ArchivedBodyMetricsViewModel(
     private val repository: BodyMeasurementsRepository,
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(ArchivedBodyMetricsUiState())
-    val uiState: StateFlow<ArchivedBodyMetricsUiState> = _uiState.asStateFlow()
+    private val localState = MutableStateFlow(ArchivedBodyMetricsUiState())
+    val uiState: StateFlow<ArchivedBodyMetricsUiState> = combine(
+        repository.archivedMetrics,
+        localState,
+    ) { archived, local ->
+        val items = archived.map { metric ->
+            ArchivedBodyMetricItem(
+                metric = metric,
+                measurementCount = repository.countMeasurementsForMetric(metric.id),
+            )
+        }
+        local.copy(items = items)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ArchivedBodyMetricsUiState(),
+    )
 
-    init {
-        repository.archivedMetrics
-            .onEach { archived ->
-                val items = archived.map { metric ->
-                    ArchivedBodyMetricItem(
-                        metric = metric,
-                        measurementCount = repository.countMeasurementsForMetric(metric.id),
-                    )
-                }
-                _uiState.update { it.copy(items = items) }
-            }
-            .launchIn(viewModelScope)
-    }
-
-    fun consumeEvent() {
-        _uiState.update { it.copy(pendingEvent = null) }
+    fun consumeEvent(event: ArchivedBodyMetricsEvent) {
+        localState.update { if (it.pendingEvent == event) it.copy(pendingEvent = null) else it }
     }
 
     fun restoreMetric(metricId: String) {
         viewModelScope.launch {
             val restored = repository.setMetricArchived(metricId, archived = false)
             if (restored) {
-                _uiState.update {
+                localState.update {
                     it.copy(pendingEvent = ArchivedBodyMetricsEvent.ShowMessage("Показатель восстановлен"))
                 }
             }
@@ -58,18 +59,18 @@ internal class ArchivedBodyMetricsViewModel(
     }
 
     fun requestDelete(item: ArchivedBodyMetricItem) {
-        _uiState.update { it.copy(pendingDelete = item) }
+        localState.update { it.copy(pendingDelete = item) }
     }
 
     fun dismissDelete() {
-        _uiState.update { it.copy(pendingDelete = null) }
+        localState.update { it.copy(pendingDelete = null) }
     }
 
     fun confirmDelete() {
-        val target = _uiState.value.pendingDelete ?: return
+        val target = localState.value.pendingDelete ?: return
         viewModelScope.launch {
             val deletedCount = repository.deleteCustomMetric(target.metric.id)
-            _uiState.update {
+            localState.update {
                 it.copy(
                     pendingDelete = null,
                     pendingEvent = ArchivedBodyMetricsEvent.ShowMessage(

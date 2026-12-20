@@ -199,7 +199,14 @@ internal fun BodyMetricChartCanvas(
             }
 
             // Optional 7-day moving average overlay on top of raw points
-            if (movingAveragePoints.size >= 2) {
+            if (movingAveragePoints.size == 1) {
+                val point = movingAveragePoints.first()
+                drawCircle(
+                    color = movingAverageColor,
+                    radius = 4.dp.toPx(),
+                    center = Offset(xFor(point.recordedAtMinuteMillis), yFor(point.value)),
+                )
+            } else if (movingAveragePoints.size >= 2) {
                 val maPath = Path().apply {
                     movingAveragePoints.forEachIndexed { index, point ->
                         val offset = Offset(xFor(point.recordedAtMinuteMillis), yFor(point.value))

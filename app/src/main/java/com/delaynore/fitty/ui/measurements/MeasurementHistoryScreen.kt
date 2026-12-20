@@ -166,7 +166,7 @@ private fun MeasurementHistoryEntryRow(
 ) {
     Surface(
         shape = MaterialTheme.shapes.medium,
-        tonalElevation = 1.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)

@@ -294,6 +294,9 @@ data class ArchivedBodyMetricItem(
     val measurementCount: Int,
 )
 
+fun formatBodyMetricUnitSuffix(metric: BodyMetric): String =
+    if (metric.unit.isBlank()) "" else " (${metric.unit})"
+
 fun normalizeBodyMetricName(raw: String): String = raw.trim().lowercase()
 
 fun validateCustomMetricName(

@@ -130,6 +130,14 @@ internal interface BodyMeasurementsDao {
     )
     fun observeArchivedMetrics(): Flow<List<BodyMetricEntity>>
 
+    @Query(
+        """
+        SELECT * FROM body_metrics
+        ORDER BY isArchived ASC, isPinned DESC, COALESCE(pinnedOrder, 2147483647) ASC, defaultOrder ASC, name ASC
+        """,
+    )
+    fun observeAllMetrics(): Flow<List<BodyMetricEntity>>
+
     @Query("SELECT * FROM body_metrics")
     suspend fun getAllMetrics(): List<BodyMetricEntity>
 

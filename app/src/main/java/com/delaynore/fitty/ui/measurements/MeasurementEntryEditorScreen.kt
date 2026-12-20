@@ -8,18 +8,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -27,11 +27,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.BodyMetric
+import com.delaynore.fitty.domain.BodyMetricKind
 import com.delaynore.fitty.domain.MILLIS_PER_MINUTE
 import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.formatBodyMetricUnitSuffix
+import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
+import com.delaynore.fitty.ui.UiEventEffect
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -51,9 +55,15 @@ internal fun MeasurementEntryEditorScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnBack by rememberUpdatedState(onBack)
 
-    LaunchedEffect(state.navigateBack) {
-        if (state.navigateBack) onBack()
+    UiEventEffect(
+        event = state.pendingEvent,
+        onConsume = viewModel::consumeEvent,
+    ) { event ->
+        when (event) {
+            MeasurementEntryEditorEvent.NavigateBack -> currentOnBack()
+        }
     }
 
     MeasurementEntryEditorContent(
@@ -121,7 +131,7 @@ internal fun MeasurementEntryEditorContent(
 
         Surface(
             shape = MaterialTheme.shapes.medium,
-            tonalElevation = 1.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -190,14 +200,20 @@ internal fun MeasurementEntryEditorContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(
+                    val unitLabel = formatBodyMetricUnitSuffix(row.metric)
+                    val keyboardType = if (row.metric.kind == BodyMetricKind.CUSTOM) {
+                        KeyboardType.Text
+                    } else {
+                        KeyboardType.Decimal
+                    }
+                    DraftTextField(
                         value = row.draftText,
                         onValueChange = { onDraftChange(row.key, it) },
-                        label = { Text("${row.metric.name}$sideSuffix (${row.metric.unit})") },
+                        label = { Text("${row.metric.name}$sideSuffix$unitLabel") },
                         isError = row.error != null,
                         supportingText = row.error?.let { { Text(it) } },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("entry-editor-field-${row.metric.id}"),
@@ -253,15 +269,47 @@ internal fun MeasurementEntryEditorContent(
                     text = "Добавить показатель",
                     style = MaterialTheme.typography.titleMedium,
                 )
-                state.availableMetrics.forEach { metric ->
-                    Text(
-                        text = "${metric.name} (${metric.unit})",
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onAddMetric(metric, MeasurementSide.UNSPECIFIED) }
-                            .padding(vertical = 12.dp),
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    state.availableMetrics.forEach { metric ->
+                        val unitLabel = formatBodyMetricUnitSuffix(metric)
+                        if (metric.supportsSide) {
+                            Text(
+                                text = "${metric.name}$unitLabel",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(
+                                    MeasurementSide.UNSPECIFIED to "Без стороны",
+                                    MeasurementSide.LEFT to "Лево",
+                                    MeasurementSide.RIGHT to "Право",
+                                ).forEach { (side, label) ->
+                                    OutlinedButton(
+                                        onClick = { onAddMetric(metric, side) },
+                                        modifier = Modifier.testTag("entry-editor-add-${metric.id}-${side.name}"),
+                                    ) {
+                                        Text(label)
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "${metric.name}$unitLabel",
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onAddMetric(metric, MeasurementSide.UNSPECIFIED) }
+                                    .padding(vertical = 12.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

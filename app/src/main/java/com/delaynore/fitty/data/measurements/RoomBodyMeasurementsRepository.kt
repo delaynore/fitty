@@ -42,6 +42,9 @@ internal class RoomBodyMeasurementsRepository(
     override val archivedMetrics: Flow<List<BodyMetric>> =
         dao.observeArchivedMetrics().map { list -> list.map { it.toDomain() } }
 
+    override val allMetrics: Flow<List<BodyMetric>> =
+        dao.observeAllMetrics().map { list -> list.map { it.toDomain() } }
+
     override val summaries: Flow<List<BodyMetricSummary>> = combine(
         dao.observeActiveMetrics(),
         dao.observeAllMeasurementsWithTime(),
@@ -123,40 +126,16 @@ internal class RoomBodyMeasurementsRepository(
         database.withTransaction {
             val existingEntry = dao.getEntryByMinute(minuteMillis)
             if (existingEntry != null) {
-                val existingMeasurements = dao.getMeasurementsForEntry(existingEntry.id)
-                val byKey = existingMeasurements.associateBy { it.metricId to it.side }
-                val conflicts = inputs.mapNotNull { input ->
-                    val existing = byKey[input.metricId to input.side] ?: return@mapNotNull null
-                    val metricName = dao.getMetric(input.metricId)?.name ?: input.metricId
-                    BodyMetricConflict(
-                        metricId = input.metricId,
-                        metricName = metricName,
-                        side = input.side,
-                        existingValue = existing.value,
-                        newValue = input.value,
-                    )
-                }
-                if (conflicts.isNotEmpty() && !replaceExisting) {
-                    return@withTransaction SaveEntryResult.Conflict(conflicts)
-                }
-                for (input in inputs) {
-                    val existing = byKey[input.metricId to input.side]
-                    if (existing != null) {
-                        dao.updateMeasurement(existing.copy(value = input.value))
-                    } else {
-                        dao.insertMeasurement(
-                            BodyMeasurementEntity(
-                                entryId = existingEntry.id,
-                                metricId = input.metricId,
-                                side = input.side,
-                                value = input.value,
-                            ),
-                        )
-                    }
-                }
-                val affectsWeight = inputs.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID }
-                val affectedCount = if (affectsWeight) countAffectedCompletedWorkoutsInDb(minuteMillis) else 0
-                SaveEntryResult.Saved(existingEntry.id, affectedCount)
+                upsertIntoExistingEntry(
+                    targetEntryId = existingEntry.id,
+                    inputs = inputs,
+                    replaceExisting = replaceExisting,
+                    onSaved = {
+                        val affectsWeight = inputs.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID }
+                        val affectedCount = if (affectsWeight) countAffectedCompletedWorkoutsInDb(minuteMillis) else 0
+                        SaveEntryResult.Saved(existingEntry.id, affectedCount)
+                    },
+                )
             } else {
                 val entryId = dao.insertEntry(BodyMeasurementEntryEntity(recordedAtMinuteMillis = minuteMillis))
                 for (input in inputs) {
@@ -203,46 +182,21 @@ internal class RoomBodyMeasurementsRepository(
             }
 
             if (targetEntry != null) {
-                val targetMeasurements = dao.getMeasurementsForEntry(targetEntry.id)
-                val targetByKey = targetMeasurements.associateBy { it.metricId to it.side }
-                val conflicts = inputs.mapNotNull { input ->
-                    val existing = targetByKey[input.metricId to input.side] ?: return@mapNotNull null
-                    val metricName = dao.getMetric(input.metricId)?.name ?: input.metricId
-                    BodyMetricConflict(
-                        metricId = input.metricId,
-                        metricName = metricName,
-                        side = input.side,
-                        existingValue = existing.value,
-                        newValue = input.value,
-                    )
-                }
-                if (conflicts.isNotEmpty() && !replaceExisting) {
-                    return@withTransaction SaveEntryResult.Conflict(conflicts)
-                }
-                for (input in inputs) {
-                    val existing = targetByKey[input.metricId to input.side]
-                    if (existing != null) {
-                        dao.updateMeasurement(existing.copy(value = input.value))
-                    } else {
-                        dao.insertMeasurement(
-                            BodyMeasurementEntity(
-                                entryId = targetEntry.id,
-                                metricId = input.metricId,
-                                side = input.side,
-                                value = input.value,
-                            ),
+                upsertIntoExistingEntry(
+                    targetEntryId = targetEntry.id,
+                    inputs = inputs,
+                    replaceExisting = replaceExisting,
+                    onSaved = {
+                        dao.deleteEntryById(entryId)
+                        val affectedCount = countAffectedForUpdate(
+                            oldMinuteMillis = oldMinuteMillis,
+                            newMinuteMillis = newMinuteMillis,
+                            oldHadWeight = oldMeasurements.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID },
+                            newHasWeight = inputs.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID },
                         )
-                    }
-                }
-                dao.deleteEntryById(entryId)
-                val affectsWeight = inputs.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID } ||
-                    oldMeasurements.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID }
-                val affectedCount = if (affectsWeight) {
-                    countAffectedCompletedWorkoutsInDb(minOf(oldMinuteMillis, newMinuteMillis))
-                } else {
-                    0
-                }
-                SaveEntryResult.Saved(targetEntry.id, affectedCount)
+                        SaveEntryResult.Saved(targetEntry.id, affectedCount)
+                    },
+                )
             } else {
                 if (newMinuteMillis != oldMinuteMillis) {
                     dao.updateEntry(existingEntry.copy(recordedAtMinuteMillis = newMinuteMillis))
@@ -258,13 +212,12 @@ internal class RoomBodyMeasurementsRepository(
                         ),
                     )
                 }
-                val affectsWeight = inputs.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID } ||
-                    oldMeasurements.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID }
-                val affectedCount = if (affectsWeight) {
-                    countAffectedCompletedWorkoutsInDb(minOf(oldMinuteMillis, newMinuteMillis))
-                } else {
-                    0
-                }
+                val affectedCount = countAffectedForUpdate(
+                    oldMinuteMillis = oldMinuteMillis,
+                    newMinuteMillis = newMinuteMillis,
+                    oldHadWeight = oldMeasurements.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID },
+                    newHasWeight = inputs.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID },
+                )
                 SaveEntryResult.Saved(entryId, affectedCount)
             }
         }
@@ -456,6 +409,94 @@ internal class RoomBodyMeasurementsRepository(
                 count
             }
         }
+
+    private suspend fun upsertIntoExistingEntry(
+        targetEntryId: Long,
+        inputs: List<BodyMeasurementInput>,
+        replaceExisting: Boolean,
+        onSaved: suspend () -> SaveEntryResult.Saved,
+    ): SaveEntryResult {
+        val existingMeasurements = dao.getMeasurementsForEntry(targetEntryId)
+        val byKey = existingMeasurements.associateBy { it.metricId to it.side }
+        val conflicts = inputs.mapNotNull { input ->
+            val existing = byKey[input.metricId to input.side] ?: return@mapNotNull null
+            val metricName = dao.getMetric(input.metricId)?.name ?: input.metricId
+            BodyMetricConflict(
+                metricId = input.metricId,
+                metricName = metricName,
+                side = input.side,
+                existingValue = existing.value,
+                newValue = input.value,
+            )
+        }
+        if (conflicts.isNotEmpty() && !replaceExisting) {
+            return SaveEntryResult.Conflict(conflicts)
+        }
+        for (input in inputs) {
+            val existing = byKey[input.metricId to input.side]
+            if (existing != null) {
+                dao.updateMeasurement(existing.copy(value = input.value))
+            } else {
+                dao.insertMeasurement(
+                    BodyMeasurementEntity(
+                        entryId = targetEntryId,
+                        metricId = input.metricId,
+                        side = input.side,
+                        value = input.value,
+                    ),
+                )
+            }
+        }
+        return onSaved()
+    }
+
+    private suspend fun countAffectedForUpdate(
+        oldMinuteMillis: Long,
+        newMinuteMillis: Long,
+        oldHadWeight: Boolean,
+        newHasWeight: Boolean,
+    ): Int {
+        if (!oldHadWeight && !newHasWeight) return 0
+        if (oldMinuteMillis == newMinuteMillis) {
+            return countAffectedCompletedWorkoutsInDb(newMinuteMillis)
+        }
+        val firstRange = if (oldHadWeight) {
+            val end = dao.getNextRecordedMinuteAfter(
+                metricId = BuiltInBodyMetrics.BODY_WEIGHT_ID,
+                side = MeasurementSide.UNSPECIFIED,
+                afterMinuteMillis = oldMinuteMillis,
+            ) ?: Long.MAX_VALUE
+            oldMinuteMillis to end
+        } else {
+            null
+        }
+        val secondRange = if (newHasWeight) {
+            val end = dao.getNextRecordedMinuteAfter(
+                metricId = BuiltInBodyMetrics.BODY_WEIGHT_ID,
+                side = MeasurementSide.UNSPECIFIED,
+                afterMinuteMillis = newMinuteMillis,
+            ) ?: Long.MAX_VALUE
+            newMinuteMillis to end
+        } else {
+            null
+        }
+        val ranges = listOfNotNull(firstRange, secondRange).sortedBy { it.first }
+        val merged = mutableListOf<Pair<Long, Long>>()
+        for (range in ranges) {
+            val last = merged.lastOrNull()
+            if (last != null && range.first <= last.second) {
+                merged[merged.lastIndex] = last.first to maxOf(last.second, range.second)
+            } else {
+                merged += range
+            }
+        }
+        return merged.sumOf { (from, to) ->
+            workoutDao.countCompletedBodyweightWorkoutsInRange(
+                fromMillisInclusive = from,
+                toMillisExclusive = to,
+            )
+        }
+    }
 
     private suspend fun countAffectedCompletedWorkoutsInDb(changedAtMinuteMillis: Long): Int {
         val nextMinute = dao.getNextRecordedMinuteAfter(

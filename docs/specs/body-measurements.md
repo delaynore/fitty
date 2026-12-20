@@ -1,0 +1,37 @@
+# Body measurements
+
+> Part of [Android feature specifications](README.md).
+
+## Overview
+
+- Accessed from **Settings** (`Настройки`) → **Profile** (`Профиль`) → **Body measurements** (`Замеры тела`).
+- Displays pinned metrics (default: body weight) in user-defined order, plus remaining active built-in and custom metrics.
+- Supports named presets (for example, «Ежедневные», «Обхваты») that pre-populate quick entry forms.
+- Paired metrics (bicep, forearm, wrist, thigh, calf, and custom paired metrics) store three independent histories: `UNSPECIFIED`, `LEFT`, and `RIGHT`.
+- Custom metrics support a custom name, optional unit, and paired toggle. Unit and paired mode are locked once at least one measurement exists.
+- Custom metrics can be archived (hidden from overview and pickers, preserved in history/entries/charts) and restored or permanently deleted with measurement count confirmation.
+
+## Quick entry and editing
+
+- Quick entry saves one **Body measurement entry** normalized to the selected whole minute.
+- Displays previous-value hints per metric (and per side for paired metrics).
+- Users can add any active unpinned metric into the current quick entry form via «Добавить показатель».
+- Arbitrary past dates and minute-level times can be selected using the shared date and time picker controls.
+- If a value differs from the previous value by more than 20%, Fitty shows a confirmation warning before saving.
+- Same-minute collisions show a conflict dialog offering to replace the existing value or change the time.
+- Editing an existing entry in `MeasurementEntryEditorScreen` keeps draft deletions in memory until Save, supports adding active metrics with side selection for paired metrics, preserves archived metrics, and counts affected completed bodyweight workouts across the old and new affected ranges.
+
+## Charts
+
+- Default mode is **By day** (`По дням`) and default period is **3 months** (`3 месяца`, persisted across sessions).
+- Users can switch to **All measurements** (`Все замеры`) and change periods.
+- `deltaFromPrevious` is computed against the full ordered series before filtering to the selected period.
+- Period comparison compares the first and last displayed points within the selected period. When the baseline value is `<= 0`, only the absolute delta is shown (no percentage). Body fat % deltas use `п. п.`.
+- Body weight supports an optional 7-calendar-day moving average (off by default; requires at least 3 days with weigh-ins in the 7-day window).
+- Paired charts show separate lines for `LEFT`, `RIGHT`, and `UNSPECIFIED` with visibility toggles and per-side start–end dates in the period change card.
+- Saving a new measurement outside the currently displayed period shows a «Замер сохранён» snackbar with a «Показать» action that switches the period to reveal it.
+
+## Privacy and storage
+
+- Stored locally in Room (`FittyDatabase` v17) across 5 tables: `body_metrics`, `body_measurement_entries`, `body_measurements`, `body_metric_presets`, and `body_metric_preset_items`.
+- Not included in JSON export. Deleted by «Удалить все данные» and cleared with demo storage.

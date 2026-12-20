@@ -3,8 +3,10 @@ package com.delaynore.fitty.ui.measurements
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -17,13 +19,17 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -35,9 +41,11 @@ import com.delaynore.fitty.domain.BodyMetricKind
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.MILLIS_PER_MINUTE
 import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
+import com.delaynore.fitty.ui.UiEventEffect
 
 
 @Composable
@@ -49,41 +57,61 @@ internal fun BodyMeasurementsScreen(
     onOpenChart: (String) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    BodyMeasurementsContent(
-        state = state,
-        onBack = onBack,
-        onOpenHistory = onOpenHistory,
-        onOpenEntry = viewModel::openEntrySheet,
-        onDismissEntry = viewModel::dismissEntrySheet,
-        onOpenPresets = viewModel::openPresetsSheet,
-        onDismissPresets = viewModel::dismissPresetsSheet,
-        onSelectEntryPreset = viewModel::selectEntryPreset,
-        onTogglePin = viewModel::togglePin,
-        onMovePinnedUp = viewModel::movePinnedMetricUp,
-        onMovePinnedDown = viewModel::movePinnedMetricDown,
-        onSavePreset = viewModel::savePreset,
-        onDeletePreset = viewModel::deletePreset,
-        onDraftChange = viewModel::updateDraft,
-        onMinuteChange = viewModel::updateEntryMinute,
-        onSubmitEntry = { viewModel.submitEntry() },
-        onConfirmReplace = viewModel::confirmReplaceConflicts,
-        onDismissConflicts = viewModel::dismissConflicts,
-        onConfirmDeviation = viewModel::confirmDeviationWarnings,
-        onDismissDeviation = viewModel::dismissDeviationWarnings,
-        onOpenCreateCustomMetric = viewModel::openCreateCustomMetric,
-        onEditCustomMetric = viewModel::openEditCustomMetric,
-        onOpenArchive = onOpenArchive,
-        onOpenChart = onOpenChart,
-        onDismissCustomMetricEditor = viewModel::dismissCustomMetricEditor,
-        onCustomMetricNameChange = viewModel::updateCustomMetricName,
-        onCustomMetricUnitChange = viewModel::updateCustomMetricUnit,
-        onCustomMetricSupportsSideChange = viewModel::updateCustomMetricSupportsSide,
-        onSaveCustomMetric = viewModel::saveCustomMetric,
-        onArchiveCustomMetric = viewModel::archiveEditingCustomMetric,
-        onRequestDeleteCustomMetric = viewModel::requestDeleteEditingCustomMetric,
-        onDismissDeleteCustomMetric = viewModel::dismissDeleteEditingCustomMetric,
-        onConfirmDeleteCustomMetric = viewModel::confirmDeleteEditingCustomMetric,
-    )
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    UiEventEffect(
+        event = state.pendingEvent,
+        onConsume = viewModel::consumeEvent,
+    ) { event ->
+        when (event) {
+            is BodyMeasurementsEvent.ShowMessage -> scope.launch {
+                snackbarHostState.showSnackbar(event.text)
+            }
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        BodyMeasurementsContent(
+            state = state,
+            onBack = onBack,
+            onOpenHistory = onOpenHistory,
+            onOpenEntry = viewModel::openEntrySheet,
+            onDismissEntry = viewModel::dismissEntrySheet,
+            onOpenPresets = viewModel::openPresetsSheet,
+            onDismissPresets = viewModel::dismissPresetsSheet,
+            onSelectEntryPreset = viewModel::selectEntryPreset,
+            onTogglePin = viewModel::togglePin,
+            onMovePinnedUp = viewModel::movePinnedMetricUp,
+            onMovePinnedDown = viewModel::movePinnedMetricDown,
+            onSavePreset = viewModel::savePreset,
+            onDeletePreset = viewModel::deletePreset,
+            onDraftChange = viewModel::updateDraft,
+            onMinuteChange = viewModel::updateEntryMinute,
+            onSubmitEntry = { viewModel.submitEntry() },
+            onConfirmReplace = viewModel::confirmReplaceConflicts,
+            onDismissConflicts = viewModel::dismissConflicts,
+            onConfirmDeviation = viewModel::confirmDeviationWarnings,
+            onDismissDeviation = viewModel::dismissDeviationWarnings,
+            onOpenCreateCustomMetric = viewModel::openCreateCustomMetric,
+            onEditCustomMetric = viewModel::openEditCustomMetric,
+            onOpenArchive = onOpenArchive,
+            onOpenChart = onOpenChart,
+            onDismissCustomMetricEditor = viewModel::dismissCustomMetricEditor,
+            onCustomMetricNameChange = viewModel::updateCustomMetricName,
+            onCustomMetricUnitChange = viewModel::updateCustomMetricUnit,
+            onCustomMetricSupportsSideChange = viewModel::updateCustomMetricSupportsSide,
+            onSaveCustomMetric = viewModel::saveCustomMetric,
+            onArchiveCustomMetric = viewModel::archiveEditingCustomMetric,
+            onRequestDeleteCustomMetric = viewModel::requestDeleteEditingCustomMetric,
+            onDismissDeleteCustomMetric = viewModel::dismissDeleteEditingCustomMetric,
+            onConfirmDeleteCustomMetric = viewModel::confirmDeleteEditingCustomMetric,
+        )
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(16.dp),
+        )
+    }
 }
 
 @Composable
@@ -182,7 +210,16 @@ internal fun BodyMeasurementsContent(
             summariesByMetric.values.forEach { metricSummaries ->
                 val metric = metricSummaries.first().metric
                 if (metric.supportsSide) {
-                    PairedBodyMetricSummaryCard(metric = metric, summaries = metricSummaries)
+                    PairedBodyMetricSummaryCard(
+                        metric = metric,
+                        summaries = metricSummaries,
+                        onClick = { onOpenChart(metric.id) },
+                        onEdit = if (!metric.isBuiltIn) {
+                            { onEditCustomMetric(metric) }
+                        } else {
+                            null
+                        },
+                    )
                 } else {
                     BodyMetricSummaryCard(
                         summary = metricSummaries.first(),
@@ -470,7 +507,12 @@ private fun BodyMeasurementEntrySheet(
                         val error = state.fieldErrors[key]
                         val hint = metricSummaries.firstOrNull()?.latest?.let { formatMeasurementValue(it.value) }
                         val labelText = if (metric.unit.isNotBlank()) "${metric.name} (${metric.unit})" else metric.name
-                        OutlinedTextField(
+                        val keyboardType = if (metric.kind == BodyMetricKind.CUSTOM) {
+                            KeyboardType.Text
+                        } else {
+                            KeyboardType.Decimal
+                        }
+                        DraftTextField(
                             value = value,
                             onValueChange = { onDraftChange(metric.id, MeasurementSide.UNSPECIFIED, it) },
                             label = { Text(labelText) },
@@ -478,7 +520,7 @@ private fun BodyMeasurementEntrySheet(
                             isError = error != null,
                             supportingText = error?.let { { Text(it) } },
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag(key.testTag()),

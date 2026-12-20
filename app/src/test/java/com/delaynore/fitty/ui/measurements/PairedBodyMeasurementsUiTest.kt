@@ -70,13 +70,13 @@ class PairedBodyMeasurementsUiTest {
         }
 
         composeRule.onNodeWithTag("paired-metric-card-bicep").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("paired-metric-row-bicep-unspecified").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("paired-metric-row-bicep-left").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("paired-metric-row-bicep-right").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("35,0 см").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("36,5 см").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("+0,5 см").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("38,0 см").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("+1,0 см").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("paired-metric-row-bicep-unspecified", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("paired-metric-row-bicep-left", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("paired-metric-row-bicep-right", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("35,0 см", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("36,5 см", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("+0,5 см", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("38,0 см", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("+1,0 см", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
     }
 }

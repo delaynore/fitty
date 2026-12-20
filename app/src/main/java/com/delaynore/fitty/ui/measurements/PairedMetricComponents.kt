@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.measurements
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,12 +9,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -21,6 +23,7 @@ import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricKind
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.ui.DraftTextField
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -80,12 +83,17 @@ internal fun formatMetricWithSide(metricName: String, side: MeasurementSide): St
 internal fun PairedBodyMetricSummaryCard(
     metric: BodyMetric,
     summaries: List<BodyMetricSummary>,
+    onClick: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
 ) {
     val recordedSides = summaries.filter { it.latest != null }
+    val baseModifier = Modifier
+        .fillMaxWidth()
+        .clip(MaterialTheme.shapes.large)
+        .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+        .testTag("paired-metric-card-${metric.id}")
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("paired-metric-card-${metric.id}"),
+        modifier = baseModifier,
         color = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,
     ) {
@@ -96,19 +104,33 @@ internal fun PairedBodyMetricSummaryCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = metric.name,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (metric.isPinned) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
-                        text = "Закреплён",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        text = metric.name,
+                        style = MaterialTheme.typography.titleMedium,
                     )
+                    if (metric.isPinned) {
+                        Text(
+                            text = "Закреплён",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                if (onEdit != null) {
+                    TextButton(
+                        onClick = onEdit,
+                        modifier = Modifier.testTag("edit-custom-metric-${metric.id}"),
+                    ) {
+                        Text("Изменить")
+                    }
                 }
             }
 
@@ -210,7 +232,12 @@ internal fun PairedMetricEntryFields(
             val value = draftValues[key].orEmpty()
             val error = fieldErrors[key]
             val hint = summariesBySide[side]?.latest?.let { formatMeasurementValue(it.value) }
-            OutlinedTextField(
+            val keyboardType = if (metric.kind == BodyMetricKind.CUSTOM) {
+                KeyboardType.Text
+            } else {
+                KeyboardType.Decimal
+            }
+            DraftTextField(
                 value = value,
                 onValueChange = { onDraftChange(metric.id, side, it) },
                 label = { Text(side.label) },
@@ -218,7 +245,7 @@ internal fun PairedMetricEntryFields(
                 isError = error != null,
                 supportingText = error?.let { { Text(it) } },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag(key.testTag()),

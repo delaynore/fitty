@@ -2,7 +2,8 @@
 
 > Part of [Android feature specifications](README.md).
 
-- Organize the **Settings** (`Настройки`) tab on top of baseline Board 08 (`#141914` borderless cards, `.d` uppercase section kickers, `64 dp` floating bottom nav with **Settings** active) into four thematic sections in order: **Workout** (`Тренировка`), **Exercise base** (`База упражнений`), **Data** (`Данные`), and **About** (`О приложении`).
+- Organize the **Settings** (`Настройки`) tab on top of baseline Board 08 (`#141914` borderless cards, `.d` uppercase section kickers, `64 dp` floating bottom nav with **Settings** active) into five thematic sections in order: **Profile** (`Профиль`), **Workout** (`Тренировка`), **Exercise base** (`База упражнений`), **Data** (`Данные`), and **About** (`О приложении`).
+- In **Profile** (`Профиль`), place a single `#141914` navigation card (**Body measurements** / `Замеры тела`) opening the [Body measurements](body-measurements.md) flow without the bottom bar.
 - In **Workout** (`Тренировка`):
   - Place a two-column pair of `#141914` parameter tiles at the top: **Rest timer** (`Таймер отдыха`, displaying the default duration in `Barlow Condensed` `38 sp` lime with an auto-start status dot/label and opening the shared `#83` rest timer bottom sheet with `±15 s` stepper, `1:00 / 1:30 / 2:00 / 3:00` presets, and auto-start toggle) and **1RM formula** (`Формула 1RM`, displaying the selected formula name in `Inter` with `По умолчанию · 7` / `Выбрана · из 7` and opening the shared `#82` 7-formula radio sheet with one-line hints and a live sample preview).
   - Directly below the two tiles (`10 dp` gap), place a single `#141914` card combining the **Timer signal** (`Сигнал таймеров`) picker row at the top with the two app-wide behavioral toggles below it (separated by hairline `#252D24` dividers, both toggles on by default):

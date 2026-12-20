@@ -8,11 +8,11 @@ import com.delaynore.fitty.domain.MeasurementHistoryPeriod
 import com.delaynore.fitty.domain.MeasurementMonthGroup
 import com.delaynore.fitty.domain.filterAndGroupMeasurementEntries
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 data class MeasurementHistoryUiState(
     val metrics: List<BodyMetric> = emptyList(),
@@ -33,36 +33,29 @@ internal class MeasurementHistoryViewModel(
     private val selectedPeriod = MutableStateFlow(MeasurementHistoryPeriod.ALL)
     private val selectedMetricId = MutableStateFlow(initialMetricId)
 
-    private val _uiState = MutableStateFlow(
-        MeasurementHistoryUiState(selectedMetricId = initialMetricId),
+    val uiState: StateFlow<MeasurementHistoryUiState> = combine(
+        repository.allMetrics,
+        repository.entries,
+        selectedPeriod,
+        selectedMetricId,
+    ) { metrics, entries, period, metricId ->
+        MeasurementHistoryUiState(
+            metrics = metrics,
+            monthGroups = filterAndGroupMeasurementEntries(
+                entries = entries,
+                period = period,
+                metricId = metricId,
+                nowMillis = clock(),
+            ),
+            selectedPeriod = period,
+            selectedMetricId = metricId,
+            isLoading = false,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = MeasurementHistoryUiState(selectedMetricId = initialMetricId),
     )
-    val uiState: StateFlow<MeasurementHistoryUiState> = _uiState.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            combine(
-                repository.metrics,
-                repository.entries,
-                selectedPeriod,
-                selectedMetricId,
-            ) { metrics, entries, period, metricId ->
-                MeasurementHistoryUiState(
-                    metrics = metrics,
-                    monthGroups = filterAndGroupMeasurementEntries(
-                        entries = entries,
-                        period = period,
-                        metricId = metricId,
-                        nowMillis = clock(),
-                    ),
-                    selectedPeriod = period,
-                    selectedMetricId = metricId,
-                    isLoading = false,
-                )
-            }.collect { state ->
-                _uiState.value = state
-            }
-        }
-    }
 
     fun selectPeriod(period: MeasurementHistoryPeriod) {
         selectedPeriod.update { period }

@@ -284,9 +284,8 @@ fun buildChartSeries(
     side: MeasurementSide = MeasurementSide.UNSPECIFIED,
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): BodyMetricChartSeries {
-    val rawPoints = entries
+    val allRawPoints = entries
         .asSequence()
-        .filter { entry -> period.includes(entry.recordedAtMinuteMillis, nowMillis, zoneId) }
         .flatMap { entry ->
             entry.measurements
                 .asSequence()
@@ -304,10 +303,10 @@ fun buildChartSeries(
         .sortedWith(compareBy<BodyMetricChartPoint> { it.recordedAtMinuteMillis }.thenBy { it.measurementId })
         .toList()
 
-    val aggregated = when (mode) {
-        ChartAggregationMode.ALL_MEASUREMENTS -> rawPoints
+    val allAggregated = when (mode) {
+        ChartAggregationMode.ALL_MEASUREMENTS -> allRawPoints
         ChartAggregationMode.BY_DAY -> {
-            rawPoints
+            allRawPoints
                 .groupBy { point ->
                     Instant.ofEpochMilli(point.recordedAtMinuteMillis).atZone(zoneId).toLocalDate()
                 }
@@ -322,9 +321,13 @@ fun buildChartSeries(
         }
     }
 
-    val pointsWithDelta = aggregated.mapIndexed { index, point ->
-        val previousValue = if (index > 0) aggregated[index - 1].value else null
+    val allWithDelta = allAggregated.mapIndexed { index, point ->
+        val previousValue = if (index > 0) allAggregated[index - 1].value else null
         point.copy(deltaFromPrevious = previousValue?.let { point.value - it })
+    }
+
+    val pointsWithDelta = allWithDelta.filter { point ->
+        period.includes(point.recordedAtMinuteMillis, nowMillis, zoneId)
     }
 
     val minVal = pointsWithDelta.minOfOrNull { it.value }
@@ -359,6 +362,24 @@ fun computePeriodChange(
         else -> ""
     }
 
+    if (first.value <= 0.0) {
+        val deltaText = if (abs(delta) < 1e-9) {
+            val unitPart = if (deltaUnit.isEmpty()) "" else " $deltaUnit"
+            "0$unitPart"
+        } else {
+            formatSignedChartDelta(delta, deltaUnit)
+        }
+        return BodyMetricPeriodChange.Comparison(
+            firstValue = first.value,
+            lastValue = last.value,
+            firstDateMillis = first.recordedAtMinuteMillis,
+            lastDateMillis = last.recordedAtMinuteMillis,
+            delta = if (abs(delta) < 1e-9) 0.0 else delta,
+            percentChange = null,
+            formattedText = deltaText,
+        )
+    }
+
     if (abs(delta) < 1e-9) {
         val unitPart = if (deltaUnit.isEmpty()) "" else " $deltaUnit"
         return BodyMetricPeriodChange.Comparison(
@@ -373,17 +394,6 @@ fun computePeriodChange(
     }
 
     val deltaStr = formatSignedChartDelta(delta, deltaUnit)
-    if (first.value <= 0.0) {
-        return BodyMetricPeriodChange.Comparison(
-            firstValue = first.value,
-            lastValue = last.value,
-            firstDateMillis = first.recordedAtMinuteMillis,
-            lastDateMillis = last.recordedAtMinuteMillis,
-            delta = delta,
-            percentChange = null,
-            formattedText = deltaStr,
-        )
-    }
 
     val percent = (delta / first.value) * 100.0
     val percentStr = formatSignedPercent(percent)

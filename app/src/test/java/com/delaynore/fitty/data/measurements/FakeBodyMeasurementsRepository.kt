@@ -38,6 +38,8 @@ class FakeBodyMeasurementsRepository(
 
     override val archivedMetrics: Flow<List<BodyMetric>> = metricsFlow.map { list -> list.filter { it.isArchived } }
 
+    override val allMetrics: Flow<List<BodyMetric>> = metricsFlow
+
     override val presets: Flow<List<BodyMetricPreset>> = presetsFlow
 
     override val entries: Flow<List<BodyMeasurementEntry>> = entriesFlow.map { list ->

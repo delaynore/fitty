@@ -107,11 +107,10 @@ internal class BodyMetricChartViewModel(
     init {
         viewModelScope.launch {
             combine(
-                repository.metrics,
-                repository.archivedMetrics,
+                repository.allMetrics,
                 repository.entries,
-            ) { activeMetrics, archivedMetrics, entries ->
-                val metric = (activeMetrics + archivedMetrics).firstOrNull { it.id == metricId }
+            ) { allMetrics, entries ->
+                val metric = allMetrics.firstOrNull { it.id == metricId }
                 metric to entries
             }.collect { (metric, entries) ->
                 latestMetric = metric
