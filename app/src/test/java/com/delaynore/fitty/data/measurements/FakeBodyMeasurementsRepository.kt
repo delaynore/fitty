@@ -10,6 +10,8 @@ import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.domain.SaveEntryResult
+import com.delaynore.fitty.domain.TimedBodyMeasurement
+import com.delaynore.fitty.domain.buildBodyMetricSummaries
 import com.delaynore.fitty.domain.normalizeToMinuteMillis
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,26 +36,14 @@ class FakeBodyMeasurementsRepository(
         entriesFlow.value.firstOrNull { it.id == entryId }
 
     override val summaries: Flow<List<BodyMetricSummary>> = entriesFlow.map { entries ->
-        val flattened = entries
-            .sortedByDescending { it.recordedAtMinuteMillis }
-            .flatMap { entry ->
-                entry.measurements
-                    .filter { it.side == MeasurementSide.UNSPECIFIED }
-                    .map { entry.recordedAtMinuteMillis to it }
-            }
-            .groupBy { it.second.metricId }
-        metricsFlow.value.filterNot { it.isArchived }.map { metric ->
-            val history = flattened[metric.id].orEmpty()
-            val latest = history.firstOrNull()
-            val previous = history.getOrNull(1)
-            BodyMetricSummary(
-                metric = metric,
-                side = MeasurementSide.UNSPECIFIED,
-                latest = latest?.second,
-                latestRecordedAtMinuteMillis = latest?.first,
-                previousValue = previous?.second?.value,
-            )
-        }
+        buildBodyMetricSummaries(
+            metrics = metricsFlow.value.filterNot { it.isArchived },
+            measurements = entries.flatMap { entry ->
+                entry.measurements.map { measurement ->
+                    TimedBodyMeasurement(measurement, entry.recordedAtMinuteMillis)
+                }
+            },
+        )
     }
 
     override suspend fun getLatestBodyWeightAtOrBefore(timestampMillis: Long): BodyMeasurement? {
