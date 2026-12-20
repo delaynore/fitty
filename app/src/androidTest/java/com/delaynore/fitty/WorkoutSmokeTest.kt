@@ -172,19 +172,19 @@ class WorkoutSmokeTest {
         compose.awaitText("60,5 кг × 8")
         compose.onNodeWithTag("workout-details-hero").assertIsDisplayed()
         compose.onNodeWithText("Жим гантелей лёжа").assertIsDisplayed()
-        compose.onNode(hasText("484 кг") and hasAnyAncestor(hasTestTag("workout-details-tonnage")))
+        compose.onNode(hasText("968 кг") and hasAnyAncestor(hasTestTag("workout-details-tonnage")))
             .assertIsDisplayed()
 
         compose.onNodeWithText("60,5 кг × 8").performScrollTo().performClick()
         compose.awaitNode(hasTestTag("history-set-weight"))
         compose.onNodeWithTag("history-set-weight").performTextReplacement("65,5")
         closeSoftKeyboard()
-        compose.onNodeWithTag("history-set-exercise-total").assertTextEquals("524 кг")
+        compose.onNodeWithTag("history-set-exercise-total").assertTextEquals("1 048 кг")
         compose.onNodeWithText("Сохранить").performScrollTo().performClick()
         compose.awaitText("65,5 кг × 8")
-        compose.onNode(hasText("524 кг") and hasAnyAncestor(hasTestTag("workout-details-tonnage")))
+        compose.onNode(hasText("1 048 кг") and hasAnyAncestor(hasTestTag("workout-details-tonnage")))
             .assertIsDisplayed()
-        compose.onAllNodes(hasText("524 кг")).assertCountEquals(2)
+        compose.onAllNodes(hasText("1 048 кг")).assertCountEquals(2)
     }
 
     private fun calendarStamp(date: LocalDate): String {
