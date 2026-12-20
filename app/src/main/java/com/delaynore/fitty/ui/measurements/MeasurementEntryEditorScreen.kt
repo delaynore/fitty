@@ -227,6 +227,7 @@ internal fun MeasurementEntryEditorContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .consumeSheetVerticalNestedScroll()
                         .verticalScroll(rememberScrollState()),
                 ) {
                     state.availableMetrics.forEach { metric ->
@@ -242,13 +243,14 @@ internal fun MeasurementEntryEditorContent(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 listOf(
-                                    MeasurementSide.UNSPECIFIED to "Без стороны",
-                                    MeasurementSide.LEFT to "Лево",
-                                    MeasurementSide.RIGHT to "Право",
+                                    MeasurementSide.LEFT to "Слева",
+                                    MeasurementSide.RIGHT to "Справа",
                                 ).forEach { (side, label) ->
                                     OutlinedButton(
                                         onClick = { onAddMetric(metric, side) },
-                                        modifier = Modifier.testTag("entry-editor-add-${metric.id}-${side.name}"),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("entry-editor-add-${metric.id}-${side.name}"),
                                     ) {
                                         Text(label)
                                     }

@@ -4,12 +4,19 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import com.delaynore.fitty.data.measurements.FakeBodyMeasurementsRepository
 import com.delaynore.fitty.domain.BodyMeasurement
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.normalizeToMinuteMillis
 import com.delaynore.fitty.ui.theme.FittyTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,5 +85,39 @@ class PairedBodyMeasurementsUiTest {
         composeRule.onNodeWithText("+0,5 см", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("38,0 см", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("+1,0 см", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun pairedQuickEntryShowsOnlyLeftAndRightAndSavesOnlyFilledSide() = runBlocking {
+        val nowMillis = normalizeToMinuteMillis(1_765_000_000_000L)
+        val repository = FakeBodyMeasurementsRepository()
+        repository.setMetricPinned(BuiltInBodyMetrics.BICEP_ID, true)
+        val viewModel = BodyMeasurementsViewModel(repository = repository, nowMillis = { nowMillis })
+
+        composeRule.setContent {
+            FittyTheme {
+                BodyMeasurementsScreen(
+                    viewModel = viewModel,
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("body-measurements-add-button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("measurement-input-bicep-left").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("measurement-input-bicep-right").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("measurement-input-bicep").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("measurement-input-bicep-right").performScrollTo().performTextInput("37,5")
+        composeRule.onNodeWithTag("body-measurements-save-button").performClick()
+        composeRule.waitForIdle()
+
+        val savedMeasurements = repository.entries.first().flatMap { it.measurements }
+        assertEquals(1, savedMeasurements.size)
+        assertEquals(MeasurementSide.RIGHT, savedMeasurements.single().side)
+        assertEquals(37.5, savedMeasurements.single().value, 0.001)
     }
 }

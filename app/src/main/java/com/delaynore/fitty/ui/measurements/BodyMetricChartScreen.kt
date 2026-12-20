@@ -107,7 +107,7 @@ internal fun BodyMetricChartScreen(
             onOpenAddEntry = viewModel::openAddEntrySheet,
             onDismissAddEntry = viewModel::dismissAddEntrySheet,
             onEntryDraftChange = viewModel::updateEntryDraft,
-            onEntrySideChange = viewModel::updateEntrySide,
+            onEntrySideDraftChange = viewModel::updateEntrySideDraft,
             onEntryMinuteChange = viewModel::updateEntryMinute,
             onCurrentTimeMillis = viewModel::currentTimeMillis,
             onSubmitEntry = { viewModel.submitEntry() },
@@ -141,7 +141,7 @@ internal fun BodyMetricChartContent(
     onOpenAddEntry: () -> Unit,
     onDismissAddEntry: () -> Unit,
     onEntryDraftChange: (String) -> Unit,
-    onEntrySideChange: (MeasurementSide) -> Unit,
+    onEntrySideDraftChange: (MeasurementSide, String) -> Unit,
     onEntryMinuteChange: (Long) -> Unit,
     onCurrentTimeMillis: () -> Long = System::currentTimeMillis,
     onSubmitEntry: () -> Unit,
@@ -319,42 +319,65 @@ internal fun BodyMetricChartContent(
                     text = "Новый замер: ${metric.name}",
                     style = MaterialTheme.typography.titleMedium,
                 )
-                if (metric.supportsSide) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        MeasurementSide.entries.forEach { side ->
-                            FilterChip(
-                                selected = state.entrySide == side,
-                                onClick = { onEntrySideChange(side) },
-                                label = { Text(side.label) },
-                                modifier = Modifier.testTag("chart-add-side-${side.name}"),
-                            )
-                        }
-                    }
-                }
                 val keyboardType = if (metric.kind == BodyMetricKind.CUSTOM) {
                     KeyboardType.Text
                 } else {
                     KeyboardType.Decimal
                 }
-                DraftTextField(
-                    value = state.entryDraftText,
-                    onValueChange = onEntryDraftChange,
-                    label = {
-                        Text(if (metric.unit.isNotBlank()) "Значение (${metric.unit})" else "Значение")
-                    },
-                    isError = state.entryError != null,
-                    supportingText = state.entryError?.let { { Text(it) } },
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("chart-add-value-input"),
-                )
+                if (metric.supportsSide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val unitSuffix = if (metric.unit.isNotBlank()) " (${metric.unit})" else ""
+                        DraftTextField(
+                            value = state.entryLeftDraftText,
+                            onValueChange = { onEntrySideDraftChange(MeasurementSide.LEFT, it) },
+                            label = { Text("Слева$unitSuffix") },
+                            isError = state.entryLeftError != null,
+                            supportingText = state.entryLeftError?.let { { Text(it) } },
+                            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("chart-add-left-input"),
+                        )
+                        DraftTextField(
+                            value = state.entryRightDraftText,
+                            onValueChange = { onEntrySideDraftChange(MeasurementSide.RIGHT, it) },
+                            label = { Text("Справа$unitSuffix") },
+                            isError = state.entryRightError != null,
+                            supportingText = state.entryRightError?.let { { Text(it) } },
+                            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("chart-add-right-input"),
+                        )
+                    }
+                    if (state.entryError != null) {
+                        Text(
+                            text = state.entryError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                } else {
+                    DraftTextField(
+                        value = state.entryDraftText,
+                        onValueChange = onEntryDraftChange,
+                        label = {
+                            Text(if (metric.unit.isNotBlank()) "Значение (${metric.unit})" else "Значение")
+                        },
+                        isError = state.entryError != null,
+                        supportingText = state.entryError?.let { { Text(it) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("chart-add-value-input"),
+                    )
+                }
                 MeasurementDateTimePicker(
                     minuteMillis = state.entryMinuteMillis,
                     onMinuteChange = onEntryMinuteChange,

@@ -55,9 +55,12 @@ private data class ChartLocalState(
     val showCustomRangeDialog: Boolean = false,
     val showAddEntrySheet: Boolean = false,
     val entryDraftText: String = "",
-    val entrySide: MeasurementSide = MeasurementSide.UNSPECIFIED,
+    val entryLeftDraftText: String = "",
+    val entryRightDraftText: String = "",
     val entryMinuteMillis: Long = 0L,
     val entryError: String? = null,
+    val entryLeftError: String? = null,
+    val entryRightError: String? = null,
     val pendingConflicts: List<BodyMetricConflict> = emptyList(),
     val pendingDeviations: List<DeviationWarning> = emptyList(),
     val pendingEvent: BodyMetricChartEvent? = null,
@@ -87,9 +90,12 @@ internal data class BodyMetricChartUiState(
     val showCustomRangeDialog: Boolean = false,
     val showAddEntrySheet: Boolean = false,
     val entryDraftText: String = "",
-    val entrySide: MeasurementSide = MeasurementSide.UNSPECIFIED,
+    val entryLeftDraftText: String = "",
+    val entryRightDraftText: String = "",
     val entryMinuteMillis: Long = 0L,
     val entryError: String? = null,
+    val entryLeftError: String? = null,
+    val entryRightError: String? = null,
     val pendingConflicts: List<BodyMetricConflict> = emptyList(),
     val pendingDeviations: List<DeviationWarning> = emptyList(),
     val pendingEvent: BodyMetricChartEvent? = null,
@@ -123,7 +129,7 @@ internal class BodyMetricChartViewModel(
         ),
     )
 
-    private var pendingInput: BodyMeasurementInput? = null
+    private var pendingInputs: List<BodyMeasurementInput> = emptyList()
     private var pendingMinuteMillis: Long? = null
 
     val uiState: StateFlow<BodyMetricChartUiState> = combine(
@@ -233,31 +239,31 @@ internal class BodyMetricChartViewModel(
     }
 
     fun openAddEntrySheet() {
-        val metric = uiState.value.metric
         localState.update {
             it.copy(
                 showAddEntrySheet = true,
                 entryDraftText = "",
-                entrySide = if (metric?.supportsSide == true) MeasurementSide.LEFT else MeasurementSide.UNSPECIFIED,
+                entryLeftDraftText = "",
+                entryRightDraftText = "",
                 entryMinuteMillis = normalizeToMinuteMillis(clock()),
                 entryError = null,
+                entryLeftError = null,
+                entryRightError = null,
                 pendingConflicts = emptyList(),
                 pendingDeviations = emptyList(),
             )
         }
     }
 
-    fun updateEntrySide(side: MeasurementSide) {
-        localState.update { it.copy(entrySide = side, entryError = null) }
-    }
-
     fun dismissAddEntrySheet() {
-        pendingInput = null
+        pendingInputs = emptyList()
         pendingMinuteMillis = null
         localState.update {
             it.copy(
                 showAddEntrySheet = false,
                 entryError = null,
+                entryLeftError = null,
+                entryRightError = null,
                 pendingConflicts = emptyList(),
                 pendingDeviations = emptyList(),
             )
@@ -266,6 +272,16 @@ internal class BodyMetricChartViewModel(
 
     fun updateEntryDraft(text: String) {
         localState.update { it.copy(entryDraftText = text, entryError = null) }
+    }
+
+    fun updateEntrySideDraft(side: MeasurementSide, text: String) {
+        localState.update {
+            when (side) {
+                MeasurementSide.LEFT -> it.copy(entryLeftDraftText = text, entryLeftError = null, entryError = null)
+                MeasurementSide.RIGHT -> it.copy(entryRightDraftText = text, entryRightError = null, entryError = null)
+                MeasurementSide.UNSPECIFIED -> it.copy(entryDraftText = text, entryError = null)
+            }
+        }
     }
 
     fun updateEntryMinute(minuteMillis: Long) {
@@ -293,73 +309,105 @@ internal class BodyMetricChartViewModel(
             localState.update { it.copy(entryError = "Нельзя указать будущее время") }
             return
         }
-        val parsed = parseBodyMeasurementValue(state.entryDraftText, metric)
-        if (parsed is MeasurementParseResult.Invalid) {
-            localState.update { it.copy(entryError = parsed.message) }
-            return
+
+        val inputs = mutableListOf<BodyMeasurementInput>()
+        if (metric.supportsSide) {
+            var leftError: String? = null
+            var rightError: String? = null
+            if (state.entryLeftDraftText.isNotBlank()) {
+                when (val parsed = parseBodyMeasurementValue(state.entryLeftDraftText, metric)) {
+                    is MeasurementParseResult.Valid ->
+                        inputs += BodyMeasurementInput(metric.id, MeasurementSide.LEFT, parsed.value)
+                    is MeasurementParseResult.Invalid -> leftError = parsed.message
+                }
+            }
+            if (state.entryRightDraftText.isNotBlank()) {
+                when (val parsed = parseBodyMeasurementValue(state.entryRightDraftText, metric)) {
+                    is MeasurementParseResult.Valid ->
+                        inputs += BodyMeasurementInput(metric.id, MeasurementSide.RIGHT, parsed.value)
+                    is MeasurementParseResult.Invalid -> rightError = parsed.message
+                }
+            }
+            if (leftError != null || rightError != null) {
+                localState.update { it.copy(entryLeftError = leftError, entryRightError = rightError) }
+                return
+            }
+            if (inputs.isEmpty()) {
+                localState.update { it.copy(entryError = "Введите значение слева или справа") }
+                return
+            }
+        } else {
+            when (val parsed = parseBodyMeasurementValue(state.entryDraftText, metric)) {
+                is MeasurementParseResult.Invalid -> {
+                    localState.update { it.copy(entryError = parsed.message) }
+                    return
+                }
+                is MeasurementParseResult.Valid -> {
+                    inputs += BodyMeasurementInput(metric.id, MeasurementSide.UNSPECIFIED, parsed.value)
+                }
+            }
         }
-        val value = (parsed as MeasurementParseResult.Valid).value
-        val side = if (metric.supportsSide) state.entrySide else MeasurementSide.UNSPECIFIED
-        val input = BodyMeasurementInput(metricId = metric.id, side = side, value = value)
 
         viewModelScope.launch {
             if (!skipDeviationCheck) {
-                val previousValue = repository.getLatestValueBefore(metric.id, side, minuteMillis)
-                val warning = checkBodyMeasurementDeviation(metric, value, previousValue, side)
-                if (warning != null) {
-                    pendingInput = input
+                val warnings = inputs.mapNotNull { input ->
+                    val previousValue = repository.getLatestValueBefore(metric.id, input.side, minuteMillis)
+                    checkBodyMeasurementDeviation(metric, input.value, previousValue, input.side)
+                }
+                if (warnings.isNotEmpty()) {
+                    pendingInputs = inputs
                     pendingMinuteMillis = minuteMillis
-                    localState.update { it.copy(pendingDeviations = listOf(warning)) }
+                    localState.update { it.copy(pendingDeviations = warnings) }
                     return@launch
                 }
             }
-            persistEntry(minuteMillis, input, replaceExisting)
+            persistEntry(minuteMillis, inputs, replaceExisting)
         }
     }
 
     fun confirmDeviationWarnings() {
-        val input = pendingInput ?: return
+        val inputs = pendingInputs.takeIf { it.isNotEmpty() } ?: return
         val minuteMillis = pendingMinuteMillis ?: return
         localState.update { it.copy(pendingDeviations = emptyList()) }
         viewModelScope.launch {
-            persistEntry(minuteMillis, input, replaceExisting = false)
+            persistEntry(minuteMillis, inputs, replaceExisting = false)
         }
     }
 
     fun dismissDeviationWarnings() {
-        pendingInput = null
+        pendingInputs = emptyList()
         pendingMinuteMillis = null
         localState.update { it.copy(pendingDeviations = emptyList()) }
     }
 
     fun confirmReplaceConflicts() {
-        val input = pendingInput ?: return
+        val inputs = pendingInputs.takeIf { it.isNotEmpty() } ?: return
         val minuteMillis = pendingMinuteMillis ?: return
         localState.update { it.copy(pendingConflicts = emptyList()) }
         viewModelScope.launch {
-            persistEntry(minuteMillis, input, replaceExisting = true)
+            persistEntry(minuteMillis, inputs, replaceExisting = true)
         }
     }
 
     fun dismissConflicts() {
-        pendingInput = null
+        pendingInputs = emptyList()
         pendingMinuteMillis = null
         localState.update { it.copy(pendingConflicts = emptyList()) }
     }
 
     private suspend fun persistEntry(
         minuteMillis: Long,
-        input: BodyMeasurementInput,
+        inputs: List<BodyMeasurementInput>,
         replaceExisting: Boolean,
     ) {
-        when (val result = repository.saveEntry(minuteMillis, listOf(input), replaceExisting)) {
+        when (val result = repository.saveEntry(minuteMillis, inputs, replaceExisting)) {
             is SaveEntryResult.Conflict -> {
-                pendingInput = input
+                pendingInputs = inputs
                 pendingMinuteMillis = minuteMillis
                 localState.update { it.copy(pendingConflicts = result.conflicts) }
             }
             is SaveEntryResult.Saved -> {
-                pendingInput = null
+                pendingInputs = emptyList()
                 pendingMinuteMillis = null
                 val now = clock()
                 val currentPeriod = localState.value.period
@@ -377,7 +425,11 @@ internal class BodyMetricChartViewModel(
                     it.copy(
                         showAddEntrySheet = false,
                         entryDraftText = "",
+                        entryLeftDraftText = "",
+                        entryRightDraftText = "",
                         entryError = null,
+                        entryLeftError = null,
+                        entryRightError = null,
                         pendingConflicts = emptyList(),
                         pendingDeviations = emptyList(),
                         pendingEvent = event,
@@ -417,9 +469,12 @@ internal class BodyMetricChartViewModel(
                 showCustomRangeDialog = local.showCustomRangeDialog,
                 showAddEntrySheet = local.showAddEntrySheet,
                 entryDraftText = local.entryDraftText,
-                entrySide = local.entrySide,
+                entryLeftDraftText = local.entryLeftDraftText,
+                entryRightDraftText = local.entryRightDraftText,
                 entryMinuteMillis = local.entryMinuteMillis,
                 entryError = local.entryError,
+                entryLeftError = local.entryLeftError,
+                entryRightError = local.entryRightError,
                 pendingConflicts = local.pendingConflicts,
                 pendingDeviations = local.pendingDeviations,
                 pendingEvent = local.pendingEvent,
@@ -492,9 +547,12 @@ internal class BodyMetricChartViewModel(
             showCustomRangeDialog = local.showCustomRangeDialog,
             showAddEntrySheet = local.showAddEntrySheet,
             entryDraftText = local.entryDraftText,
-            entrySide = local.entrySide,
+            entryLeftDraftText = local.entryLeftDraftText,
+            entryRightDraftText = local.entryRightDraftText,
             entryMinuteMillis = local.entryMinuteMillis,
             entryError = local.entryError,
+            entryLeftError = local.entryLeftError,
+            entryRightError = local.entryRightError,
             pendingConflicts = local.pendingConflicts,
             pendingDeviations = local.pendingDeviations,
             pendingEvent = local.pendingEvent,

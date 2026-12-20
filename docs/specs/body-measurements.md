@@ -7,7 +7,7 @@
 - Accessed from **Settings** (`Настройки`) → **Profile** (`Профиль`) → **Body measurements** (`Замеры тела`).
 - Displays pinned metrics (default: body weight) in user-defined order, plus remaining active built-in and custom metrics.
 - Supports named presets (for example, «Ежедневные», «Обхваты») that pre-populate quick entry forms.
-- Paired metrics (bicep, forearm, wrist, thigh, calf, and custom paired metrics) store three independent histories: `UNSPECIFIED`, `LEFT`, and `RIGHT`.
+- Paired metrics (bicep, forearm, wrist, thigh, calf, and custom paired metrics) store three independent histories: `UNSPECIFIED`, `LEFT`, and `RIGHT`. Quick entry and chart add forms show two separate `Слева` and `Справа` inputs (leaving one empty records only the filled side) while preserving any legacy `UNSPECIFIED` measurements in summaries, history, editor, and charts.
 - Custom metrics support a custom name, optional unit, and paired toggle. Unit and paired mode are locked once at least one measurement exists.
 - Custom metrics can be archived (hidden from overview and pickers, preserved in history/entries/charts) and restored or permanently deleted with measurement count confirmation.
 

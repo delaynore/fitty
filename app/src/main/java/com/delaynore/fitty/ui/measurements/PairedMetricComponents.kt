@@ -219,7 +219,6 @@ internal fun PairedBodyMetricSummaryCard(
 private val ENTRY_SIDE_ORDER = listOf(
     MeasurementSide.LEFT,
     MeasurementSide.RIGHT,
-    MeasurementSide.UNSPECIFIED,
 )
 
 @Composable
@@ -236,31 +235,36 @@ internal fun PairedMetricEntryFields(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        ENTRY_SIDE_ORDER.forEach { side ->
-            val key = MeasurementFieldKey(metric.id, side)
-            val value = draftValues[key].orEmpty()
-            val error = fieldErrors[key]
-            val hint = summariesBySide[side]?.latest?.let {
-                formatMeasurementValue(it.value, metric.kind)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ENTRY_SIDE_ORDER.forEach { side ->
+                val key = MeasurementFieldKey(metric.id, side)
+                val value = draftValues[key].orEmpty()
+                val error = fieldErrors[key]
+                val hint = summariesBySide[side]?.latest?.let {
+                    formatMeasurementValue(it.value, metric.kind)
+                }
+                val keyboardType = if (metric.kind == BodyMetricKind.CUSTOM) {
+                    KeyboardType.Text
+                } else {
+                    KeyboardType.Decimal
+                }
+                DraftTextField(
+                    value = value,
+                    onValueChange = { onDraftChange(metric.id, side, it) },
+                    label = { Text(side.label) },
+                    placeholder = hint?.let { { Text(it) } },
+                    isError = error != null,
+                    supportingText = error?.let { { Text(it) } },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(key.testTag()),
+                )
             }
-            val keyboardType = if (metric.kind == BodyMetricKind.CUSTOM) {
-                KeyboardType.Text
-            } else {
-                KeyboardType.Decimal
-            }
-            DraftTextField(
-                value = value,
-                onValueChange = { onDraftChange(metric.id, side, it) },
-                label = { Text(side.label) },
-                placeholder = hint?.let { { Text(it) } },
-                isError = error != null,
-                supportingText = error?.let { { Text(it) } },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(key.testTag()),
-            )
         }
     }
 }

@@ -492,6 +492,7 @@ private fun BodyMeasurementEntrySheet(
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
+                    .consumeSheetVerticalNestedScroll()
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {

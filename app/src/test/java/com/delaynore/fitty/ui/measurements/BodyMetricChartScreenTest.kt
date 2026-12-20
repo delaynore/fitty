@@ -119,6 +119,18 @@ class BodyMetricChartScreenTest {
         assertTrue(MeasurementSide.LEFT in viewModel.uiState.value.visibleSides)
         composeRule.onNodeWithTag("chart-side-${MeasurementSide.LEFT.name}").performScrollTo().performClick()
         assertFalse(MeasurementSide.LEFT in viewModel.uiState.value.visibleSides)
+
+        // Add measurement sheet for paired metric has two separate inputs (left & right); entering only right saves only RIGHT
+        composeRule.onNodeWithTag("chart-add-measurement-button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chart-add-left-input").assertIsDisplayed()
+        composeRule.onNodeWithTag("chart-add-right-input").assertIsDisplayed()
+        composeRule.onNodeWithTag("chart-add-right-input").performTextInput("37.5")
+        composeRule.onNodeWithTag("chart-add-save-button").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, viewModel.uiState.value.sideSeries[MeasurementSide.LEFT]?.points?.size)
+        assertEquals(2, viewModel.uiState.value.sideSeries[MeasurementSide.RIGHT]?.points?.size)
     }
 
     @Test
