@@ -43,12 +43,12 @@ class WorkoutDetailsUndoTest {
             val set = exercise.sets.first()
             details.openSetEditor(set.id)
             runCurrent()
-            assertEquals(set.id, details.uiState.value.editingSetId)
+            assertEquals(WorkoutDetailsSheet.EditSet(set.id), details.uiState.value.activeSheet)
 
             details.deleteSet(set.id, exercise.name)
             runCurrent()
 
-            assertNull(details.uiState.value.editingSetId)
+            assertNull(details.uiState.value.activeSheet)
             assertNull(details.uiState.value.pendingSetUndo)
             assertEquals(original, details.uiState.value.details?.workout)
             allowDeletion.complete(Unit)
@@ -97,7 +97,7 @@ class WorkoutDetailsUndoTest {
             runCurrent()
 
             assertNull(details.uiState.value.pendingSetUndo)
-            assertEquals(exercise.sets.last().id, details.uiState.value.editingSetId)
+            assertEquals(WorkoutDetailsSheet.EditSet(exercise.sets.last().id), details.uiState.value.activeSheet)
             assertEquals(listOf(exercise.sets.last()), details.uiState.value.details?.workout?.exercises?.first()?.sets)
         }
     }
@@ -110,7 +110,7 @@ class WorkoutDetailsUndoTest {
         val original = requireNotNull(workouts.observeWorkout(id).first())
 
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val details = WorkoutDetailsViewModel(id, repository(workouts))
+        val details = WorkoutDetailsViewModel(id, repository(workouts), com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository())
         val store = ViewModelStore().apply { put("details", details) }
         val collection = backgroundScope.launch { details.uiState.collect() }
         try {

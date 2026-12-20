@@ -89,6 +89,7 @@ internal data class SetInput(
     val errors: SetInputErrors? = null,
     private val originalWeight: String? = null,
     val distanceUnit: DistanceUnit = DistanceUnit.METERS,
+    val weightRecordingMethod: WeightRecordingMethod? = null,
 ) {
     fun change(field: SetInputField, text: String): SetInput {
         val updated = when (field) {
@@ -98,9 +99,15 @@ internal data class SetInput(
         return if (errors == null) updated else updated.validate()
     }
 
+    private val requiresPositiveWeight: Boolean
+        get() = weightRecordingMethod == WeightRecordingMethod.ADDED_WEIGHT ||
+            weightRecordingMethod == WeightRecordingMethod.ASSISTANCE
+
     private val parsedWeight: Double?
         get() = weight.trim().takeIf { it == originalWeight || decimalPattern.matches(it) }
-            ?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+            ?.replace(',', '.')?.toDoubleOrNull()?.takeIf {
+                it.isFinite() && if (requiresPositiveWeight) it > 0.0 else it >= 0.0
+            }
     private val parsedGoal: ExerciseGoal?
         get() = if (type == ExerciseType.DISTANCE) {
             parseDistanceMeters(measure, distanceUnit)?.let { ExerciseGoal.Distance(it) }
@@ -110,7 +117,9 @@ internal data class SetInput(
     private val parsedDuration: Int? get() = parseWholeNumber(measure)
 
     fun validate(): SetInput = copy(errors = SetInputErrors(
-        weight = if (type == ExerciseType.WEIGHT_AND_REPS && parsedWeight == null) "Введи вес, например 62,5" else null,
+        weight = if (type == ExerciseType.WEIGHT_AND_REPS && parsedWeight == null) {
+            if (requiresPositiveWeight) "Введи положительный вес без знаков" else "Введи вес, например 62,5"
+        } else null,
         measure = when (type) {
             ExerciseType.DURATION -> if (parsedDuration == null) "Целое число от 0" else null
             ExerciseType.DISTANCE -> if (parsedGoal == null) "Введи расстояние больше 0" else null
@@ -141,8 +150,13 @@ internal data class SetInput(
     }
 }
 
-internal fun SetResult.toInput(distanceUnit: DistanceUnit = DistanceUnit.METERS): SetInput = when (this) {
-    is SetResult.WeightAndReps -> formatDecimal(weightKg).let { SetInput(type, it, repetitions.toString(), originalWeight = it) }
+internal fun SetResult.toInput(
+    distanceUnit: DistanceUnit = DistanceUnit.METERS,
+    weightRecordingMethod: WeightRecordingMethod? = null,
+): SetInput = when (this) {
+    is SetResult.WeightAndReps -> formatDecimal(weightKg).let {
+        SetInput(type, it, repetitions.toString(), originalWeight = it, weightRecordingMethod = weightRecordingMethod)
+    }
     is SetResult.Reps -> SetInput(type, measure = repetitions.toString())
     is SetResult.Duration -> SetInput(type, measure = seconds.toString())
     is SetResult.Distance -> SetInput(

@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -97,17 +98,25 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.domain.BAND_LOAD_WARNING
 import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.LightenedSessionTarget
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
+import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.formatDistanceValue
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatQuickAdjustLabel
+import com.delaynore.fitty.domain.isBandPrimaryEquipment
 import com.delaynore.fitty.domain.parseDistanceMeters
 import com.delaynore.fitty.domain.quickAdjustSteps
+import com.delaynore.fitty.domain.supportsPlatesOnlyMode
 import com.delaynore.fitty.domain.toInput
+import com.delaynore.fitty.domain.weightColumnLabel
+import com.delaynore.fitty.domain.weightMeaningLabel
 import com.delaynore.fitty.ui.DistanceUnitToggle
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -180,6 +189,8 @@ internal fun WorkoutSetList(
     onLogSet: (Int) -> Unit,
     onOpenSetEditor: (Int, LoggedSet) -> Unit,
     onAddSetRow: (Int) -> Unit,
+    onOpenWeightCalculator: (Int) -> Unit = {},
+    onTogglePlatesOnly: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isSingleMeasureTable = !exercise.type.hasWeightField
@@ -243,6 +254,17 @@ internal fun WorkoutSetList(
     if (exercise.type == ExerciseType.DURATION && durationMode == DurationEntryMode.Auto) {
         val durationActivePosition = activePosition
             ?: if (exercise.sets.isEmpty() && lastPosition < Int.MAX_VALUE) lastPosition + 1 else null
+        if (exercise.snapshot?.isPerSideSet == true) {
+            Text(
+                text = "Результат на сторону",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 2.dp)
+                    .testTag("workout-per-side-hint"),
+            )
+        }
         DurationExerciseWorkspace(
             exercise = exercise,
             plannedGoal = effectiveTarget.goal,
@@ -266,11 +288,17 @@ internal fun WorkoutSetList(
         )
         return
     }
+    val snapshotMethod = exercise.snapshot?.weightRecordingMethod
+    val isPerSideSet = exercise.snapshot?.isPerSideSet == true
+    val isBandExercise = exercise.type == ExerciseType.WEIGHT_AND_REPS &&
+        isBandPrimaryEquipment(exercise.snapshot?.primaryEquipment)
     SetHeadings(
         type = exercise.type,
         distanceUnit = distanceUnit,
         onSetDistanceUnit = onSetDistanceUnit,
         metrics = metrics,
+        weightRecordingMethod = snapshotMethod,
+        isPerSideSet = isPerSideSet,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
     )
     LazyColumn(
@@ -279,6 +307,45 @@ internal fun WorkoutSetList(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (exercise.type == ExerciseType.WEIGHT_AND_REPS || isPerSideSet || isBandExercise) {
+            item(key = "load-accounting-hints") {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (exercise.type == ExerciseType.WEIGHT_AND_REPS) {
+                        val effectiveMethod = snapshotMethod ?: WeightRecordingMethod.TOTAL_WEIGHT
+                        Text(
+                            text = weightMeaningLabel(effectiveMethod, isPerSideSet),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("workout-weight-meaning"),
+                        )
+                    } else if (isPerSideSet) {
+                        Text(
+                            text = "Результат на сторону",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("workout-per-side-hint"),
+                        )
+                    }
+                    if (isBandExercise) {
+                        Text(
+                            text = BAND_LOAD_WARNING,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("workout-band-warning"),
+                        )
+                    }
+                }
+            }
+        }
         items(rowCount, key = { rowPosition(it, removedPositions) }) { index ->
             val position = rowPosition(index, removedPositions)
             val number = index + 1
@@ -396,6 +463,47 @@ internal fun WorkoutSetList(
                 }
             }
         }
+        if (exercise.type == ExerciseType.WEIGHT_AND_REPS) {
+            item(key = "load-accounting-actions") {
+                val supportsPlatesOnly = supportsPlatesOnlyMode(
+                    exerciseType = exercise.type,
+                    weightRecordingMethod = snapshotMethod,
+                    primaryEquipment = exercise.snapshot?.primaryEquipment ?: PrimaryEquipment.Unspecified,
+                )
+                val platesOnly = supportsPlatesOnly &&
+                    exercise.snapshot?.machineStartingResistanceMode == MachineStartingResistanceMode.PLATES_ONLY
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = activePosition != null && rows.calculatorParams[activePosition] != null,
+                        onClick = {
+                            if (activePosition != null) {
+                                focus.clearFocus()
+                                onOpenWeightCalculator(activePosition)
+                            }
+                        },
+                        enabled = !saving && activePosition != null,
+                        label = { Text("Калькулятор") },
+                        modifier = Modifier.testTag("workout-weight-calculator-button"),
+                    )
+                    if (supportsPlatesOnly) {
+                        FilterChip(
+                            selected = platesOnly,
+                            onClick = {
+                                focus.clearFocus()
+                                onTogglePlatesOnly(!platesOnly)
+                            },
+                            enabled = !saving,
+                            label = { Text("Только блины") },
+                            modifier = Modifier.testTag("workout-plates-only-toggle"),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -414,6 +522,8 @@ private fun SetHeadings(
     distanceUnit: DistanceUnit,
     onSetDistanceUnit: (DistanceUnit) -> Unit,
     metrics: SetTableMetrics,
+    weightRecordingMethod: WeightRecordingMethod? = null,
+    isPerSideSet: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     ProvideTextStyle(MaterialTheme.typography.labelMedium) {
@@ -438,18 +548,23 @@ private fun SetHeadings(
                 )
                 if (type.hasWeightField) {
                     Text(
-                        text = SET_WEIGHT_LABEL,
+                        text = weightColumnLabel(weightRecordingMethod),
                         modifier = Modifier.weight(1f),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
                 }
+                val baseMeasureHeading = when (type) {
+                    ExerciseType.DISTANCE -> "Дистанция"
+                    ExerciseType.REPS -> "Повторения"
+                    ExerciseType.DURATION -> "Время, с"
+                    else -> type.measureLabel
+                }
                 Text(
-                    text = when (type) {
-                        ExerciseType.DISTANCE -> "Дистанция"
-                        ExerciseType.REPS -> "Повторения"
-                        ExerciseType.DURATION -> "Время, с"
-                        else -> type.measureLabel
+                    text = if (isPerSideSet && type != ExerciseType.DISTANCE) {
+                        "$baseMeasureHeading (на сторону)"
+                    } else {
+                        baseMeasureHeading
                     },
                     modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

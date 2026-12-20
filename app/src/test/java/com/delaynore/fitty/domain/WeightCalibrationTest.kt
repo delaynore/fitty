@@ -233,4 +233,14 @@ class WeightCalibrationTest {
             evaluateRepMaxCalibration("60", "0", null, OneRmFormula.EPLEY),
         )
     }
+
+    @Test
+    fun oneRmCalibrationAllowedOnlyForTotalWeightWeightPerImplementAndMachineLoad() {
+        assertTrue(isOneRmCalibrationAllowed(WeightRecordingMethod.TOTAL_WEIGHT))
+        assertTrue(isOneRmCalibrationAllowed(WeightRecordingMethod.WEIGHT_PER_IMPLEMENT))
+        assertTrue(isOneRmCalibrationAllowed(WeightRecordingMethod.MACHINE_LOAD))
+        assertTrue(isOneRmCalibrationAllowed(null))
+        assertFalse(isOneRmCalibrationAllowed(WeightRecordingMethod.ADDED_WEIGHT))
+        assertFalse(isOneRmCalibrationAllowed(WeightRecordingMethod.ASSISTANCE))
+    }
 }

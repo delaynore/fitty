@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -107,6 +108,15 @@ private class WorkoutCallbacks(
     val onSetLighteningMode: (SessionLighteningMode?) -> Unit,
     val onDismissProgressionPrompt: (Long) -> Unit,
     val onSetDurationManualMode: (Boolean) -> Unit = {},
+    val onOpenWeightCalculator: (WorkoutExercise, Int) -> Unit = { _, _ -> },
+    val onOpenSetEditWeightCalculator: (WorkoutExercise) -> Unit = {},
+    val onCloseWeightCalculator: () -> Unit = {},
+    val onSelectCalculatorBasePreset: (Double) -> Unit = {},
+    val onChangeCalculatorBase: (String) -> Unit = {},
+    val onChangeCalculatorPerSide: (String) -> Unit = {},
+    val onToggleCalculatorPlatesOnly: (Boolean) -> Unit = {},
+    val onApplyWeightCalculator: () -> Unit = {},
+    val onSetExercisePlatesOnlyMode: (WorkoutExercise, Boolean) -> Unit = { _, _ -> },
     val calibration: WorkoutCalibrationCallbacks,
 )
 
@@ -219,6 +229,17 @@ internal fun WorkoutScreen(
         onSetLighteningMode = { mode -> activeWorkout.setLighteningMode(id, mode) },
         onDismissProgressionPrompt = activeWorkout::dismissProgressionPrompt,
         onSetDurationManualMode = activeWorkout::setDurationManualMode,
+        onOpenWeightCalculator = activeWorkout::openWeightCalculator,
+        onOpenSetEditWeightCalculator = activeWorkout::openWeightCalculatorForSetEdit,
+        onCloseWeightCalculator = activeWorkout::closeWeightCalculator,
+        onSelectCalculatorBasePreset = activeWorkout::selectCalculatorBasePreset,
+        onChangeCalculatorBase = activeWorkout::changeCalculatorBase,
+        onChangeCalculatorPerSide = activeWorkout::changeCalculatorPerSide,
+        onToggleCalculatorPlatesOnly = activeWorkout::toggleCalculatorPlatesOnly,
+        onApplyWeightCalculator = { activeWorkout.applyWeightCalculator(id) },
+        onSetExercisePlatesOnlyMode = { currentExercise, platesOnly ->
+            activeWorkout.setExercisePlatesOnlyMode(id, currentExercise, platesOnly)
+        },
         calibration = WorkoutCalibrationCallbacks(
             onOpen = activeWorkout::openCalibration,
             onClose = activeWorkout::closeCalibration,
@@ -404,6 +425,8 @@ private fun WorkoutContent(
                             onLogSet = { callbacks.onLogSet(exercise, it) },
                             onOpenSetEditor = { number, set -> callbacks.onOpenSetEditor(exercise, number, set) },
                             onAddSetRow = { callbacks.onAddSetRow(exercise.id, it) },
+                            onOpenWeightCalculator = { position -> callbacks.onOpenWeightCalculator(exercise, position) },
+                            onTogglePlatesOnly = { platesOnly -> callbacks.onSetExercisePlatesOnlyMode(exercise, platesOnly) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -450,6 +473,18 @@ private fun WorkoutContent(
                 },
                 onHoldFinishComplete = triggerFinish,
             )
+            uiState.weightCalculator?.let { calcState ->
+                WeightCalculatorSheet(
+                    state = calcState,
+                    saving = uiState.saving,
+                    onDismiss = callbacks.onCloseWeightCalculator,
+                    onSelectBasePreset = callbacks.onSelectCalculatorBasePreset,
+                    onBaseChange = callbacks.onChangeCalculatorBase,
+                    onPerSideChange = callbacks.onChangeCalculatorPerSide,
+                    onTogglePlatesOnly = callbacks.onToggleCalculatorPlatesOnly,
+                    onApply = callbacks.onApplyWeightCalculator,
+                )
+            }
             if (activeCalibration != null) {
                 WorkoutCalibrationSheet(
                     exercise = exercise,
@@ -589,11 +624,17 @@ private fun WorkoutContent(
             uiState.editingSet?.let { edit ->
                 key(workout.summary.id, edit.version) {
                     val editExercise = workout.exercises.firstOrNull { it.id == edit.exerciseId }
+                    val canOpenCalculator = editExercise != null && editExercise.type == ExerciseType.WEIGHT_AND_REPS
                     EditSetSheet(
                         edit = edit,
                         saving = uiState.saving,
                         error = uiState.error,
                         onInput = callbacks.onChangeSetEdit,
+                        onOpenWeightCalculator = if (canOpenCalculator && editExercise != null) {
+                            { callbacks.onOpenSetEditWeightCalculator(editExercise) }
+                        } else {
+                            null
+                        },
                         onDismiss = callbacks.onCloseSetEditor,
                         onSave = callbacks.onSaveSetEdit,
                         onCancelInput = editExercise?.let { target ->
@@ -656,6 +697,7 @@ private fun EditSetSheet(
     saving: Boolean,
     error: String?,
     onInput: (SetInputField, String) -> Unit,
+    onOpenWeightCalculator: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
     onCancelInput: (() -> Unit)? = null,
@@ -713,6 +755,21 @@ private fun EditSetSheet(
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (onOpenWeightCalculator != null) {
+                OutlinedButton(
+                    onClick = onOpenWeightCalculator,
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth().testTag("workout-edit-calculator-button"),
+                ) {
+                    Text(
+                        if (edit.calculatorPerSideKg != null) {
+                            "Калькулятор веса (${com.delaynore.fitty.domain.formatDecimal(edit.calculatorPerSideKg)} кг/ст.)"
+                        } else {
+                            "Калькулятор веса"
+                        },
+                    )
+                }
+            }
             var showMoreActions by remember { mutableStateOf(false) }
             Row(
                 modifier = Modifier.fillMaxWidth(),

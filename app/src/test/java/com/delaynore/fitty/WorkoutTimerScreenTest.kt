@@ -377,7 +377,12 @@ class WorkoutTimerScreenTest {
     private fun awaitHistorySet(duration: String): SemanticsNodeInteraction {
         val row = hasText("Подход 1") and hasText(duration)
         compose.awaitNode(row)
-        return compose.onNode(row)
+        val node = compose.onNode(row)
+        try {
+            node.performScrollTo()
+        } catch (_: AssertionError) {
+        }
+        return node
     }
 
     private fun awaitTag(tag: String) {

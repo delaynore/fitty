@@ -451,7 +451,7 @@ class RepositoryConsumerTest {
         val detailsRepository = object : WorkoutsRepository by workouts {
             override val history = workouts.history.onStart { historyObserved = true }
         }
-        withViewModel({ WorkoutDetailsViewModel(secondId, detailsRepository) }) { details ->
+        withViewModel({ WorkoutDetailsViewModel(secondId, detailsRepository, com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository()) }) { details ->
             assertFalse(historyObserved)
             details.uiState.test {
                 assertNull(awaitItem().details)

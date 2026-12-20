@@ -2,6 +2,7 @@ package com.delaynore.fitty.data.workouts
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.TrainingWeekVariant
@@ -29,6 +30,7 @@ internal class FakeWorkoutsRepository(
     private var nextSetId = 1L
     private var nextExerciseId = 1L
     private var pendingSetDeletion: PreviousWorkout? = null
+    private val calculatorBases = mutableMapOf<String, Double>()
 
     private fun activeSession() = sessions.value.values.firstOrNull { it.summary.finishedAtMillis == null }
 
@@ -340,13 +342,31 @@ internal class FakeWorkoutsRepository(
         return true
     }
 
-    override suspend fun updateCompletedSet(sessionId: Long, setId: Long, result: SetResult): Boolean {
+    override suspend fun updateCompletedSet(
+        sessionId: Long,
+        setId: Long,
+        result: SetResult,
+        calculatorBaseKg: Double?,
+        calculatorPerSideKg: Double?,
+    ): Boolean {
         pendingSetDeletion = null
         val session = completedSession(sessionId) ?: return false
         val exercise = session.exercises.find { it.sets.any { set -> set.id == setId } } ?: return false
         if (exercise.type != result.type || !result.isValid()) return false
         return editExercise(sessionId, exercise.id) {
-            it.copy(sets = it.sets.map { set -> if (set.id == setId) set.copy(result = result) else set })
+            it.copy(
+                sets = it.sets.map { set ->
+                    if (set.id == setId) {
+                        set.copy(
+                            result = result,
+                            calculatorBaseKg = calculatorBaseKg,
+                            calculatorPerSideKg = calculatorPerSideKg,
+                        )
+                    } else {
+                        set
+                    }
+                },
+            )
         }
     }
 
@@ -381,6 +401,196 @@ internal class FakeWorkoutsRepository(
         if (completedSession(sessionId) == null) return false
         sessions.value -= sessionId
         return true
+    }
+
+    override suspend fun completedWorkoutsForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean,
+    ): List<WorkoutSummary> = sessions.value.values
+        .filter { session ->
+            session.summary.finishedAtMillis != null &&
+                session.exercises.any { exercise ->
+                    exercise.matchesVariant(catalogExerciseId, catalogVariantId, includeLegacyBaseWithoutVariantId)
+                }
+        }
+        .sortedWith(compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }.thenByDescending { it.summary.id })
+        .map { it.summary }
+
+    override suspend fun refreshHistoryMarkupForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean,
+        markup: VariantMarkupUpdate,
+        sessionIds: Set<Long>?,
+    ): Int {
+        if (sessionIds != null && sessionIds.isEmpty()) return 0
+        var updatedCount = 0
+        val updated = sessions.value.mapValues { (id, session) ->
+            if (session.summary.finishedAtMillis == null) return@mapValues session
+            if (sessionIds != null && id !in sessionIds) return@mapValues session
+            var matched = false
+            val newExercises = session.exercises.map { exercise ->
+                if (!exercise.matchesVariant(catalogExerciseId, catalogVariantId, includeLegacyBaseWithoutVariantId)) {
+                    exercise
+                } else {
+                    matched = true
+                    val baseSnapshot = exercise.snapshot ?: WorkoutExerciseSnapshot(
+                        exerciseName = exercise.name,
+                        type = exercise.type,
+                    )
+                    exercise.copy(
+                        snapshot = baseSnapshot.copy(
+                            primaryMovement = markup.primaryMovement,
+                            additionalMovements = markup.additionalMovements,
+                            muscles = markup.muscles,
+                        ),
+                    )
+                }
+            }
+            if (matched) {
+                updatedCount++
+                session.copy(exercises = newExercises)
+            } else {
+                session
+            }
+        }
+        sessions.value = updated
+        return updatedCount
+    }
+
+    private fun WorkoutExercise.matchesVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean,
+    ): Boolean = this.catalogVariantId == catalogVariantId ||
+        (includeLegacyBaseWithoutVariantId && this.catalogExerciseId == catalogExerciseId && this.catalogVariantId == null)
+
+    override suspend fun variantCalculatorBaseKg(catalogVariantId: String): Double? =
+        calculatorBases[catalogVariantId]
+
+    override suspend fun saveVariantCalculatorBaseKg(catalogVariantId: String, baseKg: Double) {
+        calculatorBases[catalogVariantId] = baseKg
+    }
+
+    override suspend fun updateExerciseStartingResistanceMode(
+        sessionId: Long,
+        exerciseId: Long,
+        mode: MachineStartingResistanceMode,
+    ): Boolean {
+        if (activeSession()?.summary?.id != sessionId) return false
+        return editExercise(sessionId, exerciseId) { exercise ->
+            val snapshot = exercise.snapshot ?: return@editExercise exercise
+            exercise.copy(snapshot = snapshot.copy(machineStartingResistanceMode = mode))
+        }
+    }
+
+    override suspend fun updateCompletedExerciseSnapshot(
+        sessionId: Long,
+        exerciseId: Long,
+        edit: CompletedExerciseSnapshotEdit,
+    ): Boolean {
+        val session = completedSession(sessionId) ?: return false
+        val existing = session.exercises.find { it.id == exerciseId } ?: return false
+        val base = existing.snapshot ?: WorkoutExerciseSnapshot(exerciseName = existing.name, type = existing.type)
+        val trimmedName = edit.exerciseName.trim().ifEmpty { existing.name }
+        return editExercise(sessionId, exerciseId) { exercise ->
+            exercise.copy(
+                name = trimmedName,
+                snapshot = base.copy(
+                    exerciseName = trimmedName,
+                    variantName = edit.variantName?.trim()?.ifEmpty { null },
+                    technique = edit.technique?.trim()?.ifEmpty { null },
+                    primaryEquipment = edit.primaryEquipment,
+                    additionalEquipment = edit.additionalEquipment,
+                    weightRecordingMethod = edit.weightRecordingMethod,
+                    machineStartingResistanceMode = edit.machineStartingResistanceMode,
+                ),
+            )
+        }
+    }
+
+    override suspend fun changeCompletedExerciseVariant(
+        sessionId: Long,
+        exerciseId: Long,
+        replacement: CatalogExercise,
+        updatedSets: Map<Long, SetResult>,
+    ): Boolean {
+        val session = completedSession(sessionId) ?: return false
+        val existing = session.exercises.find { it.id == exerciseId } ?: return false
+        if (existing.type != replacement.type && existing.sets.any { updatedSets[it.id]?.type != replacement.type }) {
+            return false
+        }
+        return editExercise(sessionId, exerciseId) { exercise ->
+            val base = exercise.snapshot ?: WorkoutExerciseSnapshot(exerciseName = replacement.name, type = replacement.type)
+            exercise.copy(
+                name = replacement.name,
+                type = replacement.type,
+                catalogExerciseId = replacement.id,
+                catalogVariantId = replacement.effectiveVariantId,
+                snapshot = base.copy(
+                    exerciseName = replacement.name,
+                    variantName = replacement.variantName,
+                    type = replacement.type,
+                ),
+                sets = exercise.sets.map { set ->
+                    val newResult = updatedSets[set.id] ?: set.result
+                    set.copy(result = newResult)
+                },
+            )
+        }
+    }
+
+    override suspend fun completedPlatesOnlyEntriesForVariant(
+        catalogExerciseId: String?,
+        catalogVariantId: String?,
+    ): List<CompletedPlatesOnlyEntry> = sessions.value.values
+        .filter { it.summary.finishedAtMillis != null }
+        .flatMap { session ->
+            session.exercises
+                .filter { ex ->
+                    ex.snapshot?.machineStartingResistanceMode == MachineStartingResistanceMode.PLATES_ONLY &&
+                        ex.catalogExerciseId == catalogExerciseId &&
+                        ex.catalogVariantId == catalogVariantId
+                }
+                .map { ex ->
+                    CompletedPlatesOnlyEntry(
+                        exerciseId = ex.id,
+                        sessionId = session.summary.id,
+                        programName = session.summary.programName,
+                        dayName = session.summary.dayName,
+                        exerciseName = ex.name,
+                        finishedAtMillis = session.summary.finishedAtMillis ?: 0L,
+                        setCount = ex.sets.size,
+                    )
+                }
+        }
+
+    override suspend fun convertPlatesOnlyExercisesToFullWeight(
+        exerciseIds: Set<Long>,
+        startingResistanceKg: Double,
+    ): Int {
+        if (exerciseIds.isEmpty() || !startingResistanceKg.isFinite() || startingResistanceKg <= 0.0) return 0
+        var count = 0
+        sessions.value = sessions.value.mapValues { (_, session) ->
+            if (session.summary.finishedAtMillis == null) return@mapValues session
+            var changed = false
+            val newExercises = session.exercises.map { ex ->
+                if (ex.id !in exerciseIds) return@map ex
+                val snap = ex.snapshot ?: return@map ex
+                if (snap.machineStartingResistanceMode != MachineStartingResistanceMode.PLATES_ONLY) return@map ex
+                changed = true
+                count++
+                ex.copy(
+                    snapshot = snap.copy(machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT),
+                    sets = ex.sets.map { set ->
+                        com.delaynore.fitty.domain.convertPlatesOnlySetToFullWeight(set, startingResistanceKg)
+                    },
+                )
+            }
+            if (changed) session.copy(exercises = newExercises) else session
+        }
+        return count
     }
 
     private fun completedSession(sessionId: Long) = sessions.value[sessionId]?.takeIf { it.summary.finishedAtMillis != null }

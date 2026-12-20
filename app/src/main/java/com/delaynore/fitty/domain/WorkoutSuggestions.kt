@@ -1,5 +1,6 @@
 package com.delaynore.fitty.domain
 
+import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
@@ -17,11 +18,16 @@ internal fun resolveFirstSetSuggestions(
 ): Map<Long, SetResult> {
     if (completed.isEmpty()) return emptyMap()
 
-    val sameVariantSessions = completed.filter { past ->
-        past.summary.finishedAtMillis != null &&
-            !past.summary.isLightened &&
-            past.summary.weekVariant == current.summary.weekVariant
-    }
+    val sameVariantSessions = completed
+        .filter { past ->
+            past.summary.finishedAtMillis != null &&
+                !past.summary.isLightened &&
+                past.summary.weekVariant == current.summary.weekVariant
+        }
+        .sortedWith(
+            compareByDescending<WorkoutSession> { it.summary.finishedAtMillis ?: Long.MIN_VALUE }
+                .thenByDescending { it.summary.id },
+        )
     if (sameVariantSessions.isEmpty()) return emptyMap()
 
     val (sameDaySessions, otherDaySessions) = sameVariantSessions.partition { past ->
@@ -31,7 +37,7 @@ internal fun resolveFirstSetSuggestions(
     fun findFirstSet(sessions: List<WorkoutSession>, target: WorkoutExercise): SetResult? {
         val targetNormalizedName = target.normalizedNameForMatch()
         for (past in sessions) {
-            val match = past.exercises.firstOrNull { candidate ->
+            val match = past.exercises.lastOrNull { candidate ->
                 candidate.matchesExerciseHistoryFor(target, targetNormalizedName)
             } ?: continue
             return match.sets.minByOrNull { it.position }?.result
@@ -94,8 +100,8 @@ internal fun resolveVariantReferenceHints(
         val exerciseId = slot.catalogExerciseId ?: return null
         val targetVariantId = slot.effectiveVariantId()
         for (past in normalCompleted) {
-            val match = past.exercises.firstOrNull { candidate ->
-                candidate.type == slot.type &&
+            val match = past.exercises.lastOrNull { candidate ->
+                candidate.isSnapshotCompatibleWith(slot) &&
                     candidate.sets.isNotEmpty() &&
                     candidate.catalogExerciseId == exerciseId &&
                     candidate.effectiveVariantId() != targetVariantId &&
@@ -132,10 +138,21 @@ internal fun WorkoutExercise.isBaseVariant(): Boolean {
 internal fun WorkoutExercise.normalizedNameForMatch(): String? =
     if (catalogExerciseId == null) normalizeExerciseName(name) else null
 
+internal fun WorkoutExercise.effectiveWeightRecordingMethod(): WeightRecordingMethod? =
+    snapshot?.weightRecordingMethod
+        ?: if (type == ExerciseType.WEIGHT_AND_REPS) WeightRecordingMethod.TOTAL_WEIGHT else null
+
+internal fun WorkoutExercise.isSnapshotCompatibleWith(target: WorkoutExercise): Boolean =
+    type == target.type &&
+        effectiveWeightRecordingMethod() == target.effectiveWeightRecordingMethod() &&
+        (snapshot?.isPerSideSet ?: false) == (target.snapshot?.isPerSideSet ?: false) &&
+        (snapshot?.machineStartingResistanceMode ?: MachineStartingResistanceMode.FULL_WEIGHT) ==
+            (target.snapshot?.machineStartingResistanceMode ?: MachineStartingResistanceMode.FULL_WEIGHT)
+
 internal fun WorkoutExercise.matchesExerciseHistoryFor(
     target: WorkoutExercise,
     targetNormalizedName: String?,
-): Boolean = type == target.type &&
+): Boolean = isSnapshotCompatibleWith(target) &&
     sets.isNotEmpty() &&
     if (target.catalogExerciseId != null) {
         catalogExerciseId == target.catalogExerciseId &&
