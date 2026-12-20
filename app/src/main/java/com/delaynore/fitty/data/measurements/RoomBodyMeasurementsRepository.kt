@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import com.delaynore.fitty.data.local.BodyMeasurementEntity
 import com.delaynore.fitty.data.local.BodyMeasurementEntryEntity
 import com.delaynore.fitty.data.local.BodyMetricEntity
+import com.delaynore.fitty.data.local.BodyMetricPresetEntity
+import com.delaynore.fitty.data.local.BodyMetricPresetItemEntity
 import com.delaynore.fitty.data.local.FittyDatabase
 import com.delaynore.fitty.data.local.runStorageOperation
 import com.delaynore.fitty.domain.BodyMeasurement
@@ -11,11 +13,13 @@ import com.delaynore.fitty.domain.BodyMeasurementInput
 import com.delaynore.fitty.domain.BodyMeasurementsRepository
 import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricConflict
+import com.delaynore.fitty.domain.BodyMetricPreset
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.domain.SaveEntryResult
 import com.delaynore.fitty.domain.normalizeToMinuteMillis
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -132,6 +136,87 @@ internal class RoomBodyMeasurementsRepository(
                 SaveEntryResult.Saved(entryId, affectedCount)
             }
         }
+    }
+
+    override val presets: Flow<List<BodyMetricPreset>> = combine(
+        dao.observePresets(),
+        dao.observeAllPresetItems(),
+    ) { presetEntities, itemEntities ->
+        val itemsByPreset = itemEntities.groupBy { it.presetId }
+        presetEntities.map { preset ->
+            BodyMetricPreset(
+                id = preset.id,
+                name = preset.name,
+                sortOrder = preset.sortOrder,
+                metricIds = itemsByPreset[preset.id].orEmpty().sortedBy { it.position }.map { it.metricId },
+            )
+        }
+    }
+
+    override suspend fun setMetricPinned(metricId: String, isPinned: Boolean): Unit =
+        runStorageOperation {
+            database.withTransaction {
+                if (isPinned) {
+                    val existing = dao.getMetric(metricId) ?: return@withTransaction
+                    if (!existing.isPinned) {
+                        val nextOrder = (dao.getMaxPinnedOrder() ?: -1) + 1
+                        dao.updateMetricPin(metricId = metricId, isPinned = true, pinnedOrder = nextOrder)
+                    }
+                } else {
+                    dao.updateMetricPin(metricId = metricId, isPinned = false, pinnedOrder = null)
+                    dao.getPinnedMetricIds().forEachIndexed { index, id ->
+                        dao.updateMetricPin(metricId = id, isPinned = true, pinnedOrder = index)
+                    }
+                }
+            }
+        }
+
+    override suspend fun reorderPinnedMetrics(orderedMetricIds: List<String>): Unit =
+        runStorageOperation {
+            database.withTransaction {
+                orderedMetricIds.distinct().forEachIndexed { index, id ->
+                    dao.updateMetricPin(metricId = id, isPinned = true, pinnedOrder = index)
+                }
+            }
+        }
+
+    override suspend fun savePreset(
+        id: String?,
+        name: String,
+        metricIds: List<String>,
+    ): String = runStorageOperation {
+        val trimmedName = name.trim()
+        require(trimmedName.isNotEmpty()) { "Preset name must not be empty" }
+        val distinctIds = metricIds.distinct()
+        database.withTransaction {
+            val existing = id?.let { dao.getPreset(it) }
+            val presetId = existing?.id ?: (id ?: UUID.randomUUID().toString())
+            val sortOrder = existing?.sortOrder ?: ((dao.getMaxPresetSortOrder() ?: -1) + 1)
+            dao.upsertPreset(
+                BodyMetricPresetEntity(
+                    id = presetId,
+                    name = trimmedName,
+                    sortOrder = sortOrder,
+                ),
+            )
+            dao.deletePresetItems(presetId)
+            if (distinctIds.isNotEmpty()) {
+                dao.insertPresetItems(
+                    distinctIds.mapIndexed { index, metricId ->
+                        BodyMetricPresetItemEntity(
+                            presetId = presetId,
+                            metricId = metricId,
+                            position = index,
+                        )
+                    },
+                )
+            }
+            presetId
+        }
+    }
+
+    override suspend fun deletePreset(presetId: String): Unit = runStorageOperation {
+        dao.deletePresetById(presetId)
     }
 
     override suspend fun countAffectedCompletedWorkouts(changedAtMinuteMillis: Long): Int =

@@ -206,6 +206,45 @@ internal interface BodyMeasurementsDao {
         afterMinuteMillis: Long,
     ): Long?
 
+    @Query("SELECT MAX(pinnedOrder) FROM body_metrics WHERE isPinned = 1")
+    suspend fun getMaxPinnedOrder(): Int?
+
+    @Query(
+        """
+        SELECT id FROM body_metrics
+        WHERE isPinned = 1 AND isArchived = 0
+        ORDER BY COALESCE(pinnedOrder, 2147483647) ASC, defaultOrder ASC, name ASC
+        """,
+    )
+    suspend fun getPinnedMetricIds(): List<String>
+
+    @Query("UPDATE body_metrics SET isPinned = :isPinned, pinnedOrder = :pinnedOrder WHERE id = :metricId")
+    suspend fun updateMetricPin(metricId: String, isPinned: Boolean, pinnedOrder: Int?)
+
+    @Query("SELECT * FROM body_metric_presets ORDER BY sortOrder ASC, name ASC")
+    fun observePresets(): Flow<List<BodyMetricPresetEntity>>
+
+    @Query("SELECT * FROM body_metric_preset_items ORDER BY presetId ASC, position ASC")
+    fun observeAllPresetItems(): Flow<List<BodyMetricPresetItemEntity>>
+
+    @Query("SELECT * FROM body_metric_presets WHERE id = :id LIMIT 1")
+    suspend fun getPreset(id: String): BodyMetricPresetEntity?
+
+    @Query("SELECT MAX(sortOrder) FROM body_metric_presets")
+    suspend fun getMaxPresetSortOrder(): Int?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPreset(preset: BodyMetricPresetEntity)
+
+    @Query("DELETE FROM body_metric_presets WHERE id = :presetId")
+    suspend fun deletePresetById(presetId: String)
+
+    @Query("DELETE FROM body_metric_preset_items WHERE presetId = :presetId")
+    suspend fun deletePresetItems(presetId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPresetItems(items: List<BodyMetricPresetItemEntity>)
+
     companion object {
         fun seedBuiltInMetrics(db: SupportSQLiteDatabase) {
             for (metric in BuiltInBodyMetrics.ALL) {

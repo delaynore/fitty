@@ -70,6 +70,13 @@ data class BodyMetricConflict(
     val newValue: Double,
 )
 
+data class BodyMetricPreset(
+    val id: String,
+    val name: String,
+    val sortOrder: Int,
+    val metricIds: List<String>,
+)
+
 sealed interface SaveEntryResult {
     data class Saved(val entryId: Long, val affectedCompletedWorkouts: Int = 0) : SaveEntryResult
     data class Conflict(val conflicts: List<BodyMetricConflict>) : SaveEntryResult

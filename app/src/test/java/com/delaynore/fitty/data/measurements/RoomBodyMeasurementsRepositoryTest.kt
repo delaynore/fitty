@@ -82,4 +82,77 @@ class RoomBodyMeasurementsRepositoryTest {
         assertEquals(79.0, repository.getLatestBodyWeightAtOrBefore(t2 - 1_000L)!!.value, 0.0)
         assertEquals(80.2, repository.getLatestBodyWeightAtOrBefore(t2 + 30_000L)!!.value, 0.0)
     }
+
+    @Test
+    fun pinUnpinAndReorderPinnedMetricsPersistsInOrder() = runBlocking {
+        repository.setMetricPinned(BuiltInBodyMetrics.WAIST_ID, true)
+        repository.setMetricPinned(BuiltInBodyMetrics.CHEST_ID, true)
+
+        val afterPin = repository.metrics.first().filter { it.isPinned }.map { it.id }
+        assertEquals(
+            listOf(BuiltInBodyMetrics.BODY_WEIGHT_ID, BuiltInBodyMetrics.WAIST_ID, BuiltInBodyMetrics.CHEST_ID),
+            afterPin,
+        )
+
+        repository.reorderPinnedMetrics(
+            listOf(BuiltInBodyMetrics.CHEST_ID, BuiltInBodyMetrics.BODY_WEIGHT_ID, BuiltInBodyMetrics.WAIST_ID),
+        )
+        val afterReorder = repository.metrics.first().filter { it.isPinned }.map { it.id }
+        assertEquals(
+            listOf(BuiltInBodyMetrics.CHEST_ID, BuiltInBodyMetrics.BODY_WEIGHT_ID, BuiltInBodyMetrics.WAIST_ID),
+            afterReorder,
+        )
+
+        repository.setMetricPinned(BuiltInBodyMetrics.BODY_WEIGHT_ID, false)
+        val afterUnpin = repository.metrics.first().filter { it.isPinned }
+        assertEquals(
+            listOf(BuiltInBodyMetrics.CHEST_ID, BuiltInBodyMetrics.WAIST_ID),
+            afterUnpin.map { it.id },
+        )
+        assertEquals(listOf(0, 1), afterUnpin.map { it.pinnedOrder })
+    }
+
+    @Test
+    fun presetsSupportSharedMetricsEditAndDeleteWithoutTouchingMeasurements() = runBlocking {
+        val minute = 1_700_000_040_000L
+        repository.saveEntry(
+            recordedAtMinuteMillis = minute,
+            inputs = listOf(BodyMeasurementInput(BuiltInBodyMetrics.BODY_WEIGHT_ID, value = 82.5)),
+        )
+
+        val dailyId = repository.savePreset(
+            name = "Ежедневные",
+            metricIds = listOf(BuiltInBodyMetrics.BODY_WEIGHT_ID, BuiltInBodyMetrics.WAIST_ID),
+        )
+        val girthsId = repository.savePreset(
+            name = "Обхваты",
+            metricIds = listOf(BuiltInBodyMetrics.CHEST_ID, BuiltInBodyMetrics.BODY_WEIGHT_ID, BuiltInBodyMetrics.HIPS_ID),
+        )
+
+        val created = repository.presets.first()
+        assertEquals(2, created.size)
+        assertEquals("Ежедневные", created[0].name)
+        assertEquals(listOf(BuiltInBodyMetrics.BODY_WEIGHT_ID, BuiltInBodyMetrics.WAIST_ID), created[0].metricIds)
+        assertEquals("Обхваты", created[1].name)
+        assertEquals(
+            listOf(BuiltInBodyMetrics.CHEST_ID, BuiltInBodyMetrics.BODY_WEIGHT_ID, BuiltInBodyMetrics.HIPS_ID),
+            created[1].metricIds,
+        )
+
+        repository.savePreset(
+            id = dailyId,
+            name = "Утренние",
+            metricIds = listOf(BuiltInBodyMetrics.WAIST_ID, BuiltInBodyMetrics.BODY_WEIGHT_ID),
+        )
+        val edited = repository.presets.first().first { it.id == dailyId }
+        assertEquals("Утренние", edited.name)
+        assertEquals(listOf(BuiltInBodyMetrics.WAIST_ID, BuiltInBodyMetrics.BODY_WEIGHT_ID), edited.metricIds)
+
+        repository.deletePreset(girthsId)
+        val remaining = repository.presets.first()
+        assertEquals(listOf(dailyId), remaining.map { it.id })
+
+        // Recorded measurements must remain untouched
+        assertEquals(82.5, repository.getLatestBodyWeightAtOrBefore(minute)!!.value, 0.0)
+    }
 }
