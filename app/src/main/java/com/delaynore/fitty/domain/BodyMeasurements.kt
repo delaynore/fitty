@@ -17,6 +17,11 @@ enum class MeasurementSide(val label: String) {
     RIGHT("Правая"),
 }
 
+val PAIRED_SIDES: List<MeasurementSide> = listOf(
+    MeasurementSide.LEFT,
+    MeasurementSide.RIGHT,
+)
+
 data class BodyMetric(
     val id: String,
     val name: String,
@@ -254,12 +259,12 @@ fun buildBodyMetricSummaries(
             val history = grouped[metric.id to MeasurementSide.UNSPECIFIED].orEmpty()
             listOf(summaryForHistory(metric, MeasurementSide.UNSPECIFIED, history))
         } else {
-            val sideSummaries = MeasurementSide.entries.mapNotNull { side ->
+            val sideSummaries = PAIRED_SIDES.mapNotNull { side ->
                 val history = grouped[metric.id to side].orEmpty()
                 if (history.isEmpty()) null else summaryForHistory(metric, side, history)
             }
             sideSummaries.ifEmpty {
-                listOf(summaryForHistory(metric, MeasurementSide.UNSPECIFIED, emptyList()))
+                listOf(summaryForHistory(metric, MeasurementSide.LEFT, emptyList()))
             }
         }
     }

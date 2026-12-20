@@ -168,15 +168,15 @@ class RoomBodyMeasurementsRepositoryTest {
     }
 
     @Test
-    fun pairedMetricKeepsThreeIndependentSideHistoriesAndMergesLeftAndRightInSameMinute() = runBlocking {
+    fun pairedMetricKeepsIndependentLeftAndRightHistoriesAndMergesInSameMinute() = runBlocking {
         val t1 = 1_700_000_040_000L
         val t2 = t1 + 60_000L * 60L
 
-        val unspecifiedSaved = repository.saveEntry(
+        val initialLeft = repository.saveEntry(
             recordedAtMinuteMillis = t1,
-            inputs = listOf(BodyMeasurementInput(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.UNSPECIFIED, 35.0)),
+            inputs = listOf(BodyMeasurementInput(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.LEFT, 35.0)),
         )
-        assertTrue(unspecifiedSaved is SaveEntryResult.Saved)
+        assertTrue(initialLeft is SaveEntryResult.Saved)
 
         val leftSaved = repository.saveEntry(
             recordedAtMinuteMillis = t2,
@@ -212,12 +212,10 @@ class RoomBodyMeasurementsRepositoryTest {
             .filter { it.metric.id == BuiltInBodyMetrics.BICEP_ID }
             .associateBy { it.side }
 
-        assertEquals(3, bicepSummaries.size)
-        assertEquals(35.0, bicepSummaries.getValue(MeasurementSide.UNSPECIFIED).latest!!.value, 0.0)
+        assertEquals(setOf(MeasurementSide.LEFT, MeasurementSide.RIGHT), bicepSummaries.keys)
         assertEquals(36.5, bicepSummaries.getValue(MeasurementSide.LEFT).latest!!.value, 0.0)
         assertEquals(37.5, bicepSummaries.getValue(MeasurementSide.RIGHT).latest!!.value, 0.0)
 
-        assertEquals(35.0, repository.getLatestValueBefore(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.UNSPECIFIED, t2 + 60_000L)!!, 0.0)
         assertEquals(36.5, repository.getLatestValueBefore(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.LEFT, t2 + 60_000L)!!, 0.0)
         assertEquals(37.5, repository.getLatestValueBefore(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.RIGHT, t2 + 60_000L)!!, 0.0)
     }

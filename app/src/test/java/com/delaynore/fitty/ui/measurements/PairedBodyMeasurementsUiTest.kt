@@ -36,13 +36,6 @@ class PairedBodyMeasurementsUiTest {
             summaries = listOf(
                 BodyMetricSummary(
                     metric = bicep,
-                    side = MeasurementSide.UNSPECIFIED,
-                    latest = BodyMeasurement(1, 1, bicep.id, MeasurementSide.UNSPECIFIED, 35.0),
-                    latestRecordedAtMinuteMillis = 1_700_000_040_000L,
-                    previousValue = null,
-                ),
-                BodyMetricSummary(
-                    metric = bicep,
                     side = MeasurementSide.LEFT,
                     latest = BodyMeasurement(2, 2, bicep.id, MeasurementSide.LEFT, 36.5),
                     latestRecordedAtMinuteMillis = 1_700_003_640_000L,
@@ -77,10 +70,8 @@ class PairedBodyMeasurementsUiTest {
         }
 
         composeRule.onNodeWithTag("paired-metric-card-bicep").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("paired-metric-row-bicep-unspecified", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("paired-metric-row-bicep-left", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("paired-metric-row-bicep-right", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("35,0 см", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("36,5 см", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("+0,5 см", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("38,0 см", useUnmergedTree = true).performScrollTo().assertIsDisplayed()

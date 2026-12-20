@@ -18,6 +18,7 @@ import com.delaynore.fitty.domain.ChartPeriodType
 import com.delaynore.fitty.domain.DeviationWarning
 import com.delaynore.fitty.domain.MeasurementParseResult
 import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.PAIRED_SIDES
 import com.delaynore.fitty.domain.SameEntrySideComparison
 import com.delaynore.fitty.domain.SaveEntryResult
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
@@ -48,7 +49,7 @@ internal sealed interface BodyMetricChartEvent {
 private data class ChartLocalState(
     val period: ChartPeriodSelection,
     val mode: ChartAggregationMode = ChartAggregationMode.BY_DAY,
-    val visibleSides: Set<MeasurementSide> = MeasurementSide.entries.toSet(),
+    val visibleSides: Set<MeasurementSide> = PAIRED_SIDES.toSet(),
     val showMovingAverage: Boolean = false,
     val selectedPointSide: MeasurementSide? = null,
     val selectedPointIndex: Int? = null,
@@ -82,7 +83,7 @@ internal data class BodyMetricChartUiState(
         hasNegativeValues = false,
     ),
     val sideSeries: Map<MeasurementSide, BodyMetricChartSeries> = emptyMap(),
-    val visibleSides: Set<MeasurementSide> = MeasurementSide.entries.toSet(),
+    val visibleSides: Set<MeasurementSide> = PAIRED_SIDES.toSet(),
     val showMovingAverage: Boolean = false,
     val movingAveragePoints: List<BodyMetricMovingAveragePoint> = emptyList(),
     val selectedPointSide: MeasurementSide? = null,
@@ -532,8 +533,8 @@ internal class BodyMetricChartViewModel(
             emptyMap()
         }
         val series = if (metric.supportsSide) {
-            paired[MeasurementSide.UNSPECIFIED] ?: BodyMetricChartSeries(
-                side = MeasurementSide.UNSPECIFIED,
+            paired[MeasurementSide.LEFT] ?: BodyMetricChartSeries(
+                side = MeasurementSide.LEFT,
                 points = emptyList(),
                 periodChange = BodyMetricPeriodChange.Empty,
                 minValue = null,

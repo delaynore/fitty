@@ -85,7 +85,6 @@ class BodyMeasurementsDomainTest {
         val summaries = buildBodyMetricSummaries(
             metrics = listOf(bicep),
             measurements = listOf(
-                TimedBodyMeasurement(BodyMeasurement(1, 1, bicep.id, MeasurementSide.UNSPECIFIED, 35.0), 1_000_000L),
                 TimedBodyMeasurement(BodyMeasurement(2, 2, bicep.id, MeasurementSide.LEFT, 36.0), 2_000_000L),
                 TimedBodyMeasurement(BodyMeasurement(3, 2, bicep.id, MeasurementSide.RIGHT, 37.0), 2_000_000L),
                 TimedBodyMeasurement(BodyMeasurement(4, 3, bicep.id, MeasurementSide.LEFT, 36.5), 3_000_000L),
@@ -93,11 +92,9 @@ class BodyMeasurementsDomainTest {
             ),
         )
 
-        assertEquals(3, summaries.size)
+        assertEquals(2, summaries.size)
         val bySide = summaries.associateBy { it.side }
-
-        assertEquals(35.0, bySide.getValue(MeasurementSide.UNSPECIFIED).latest!!.value, 0.0)
-        assertNull(bySide.getValue(MeasurementSide.UNSPECIFIED).delta)
+        assertEquals(setOf(MeasurementSide.LEFT, MeasurementSide.RIGHT), bySide.keys)
 
         assertEquals(36.5, bySide.getValue(MeasurementSide.LEFT).latest!!.value, 0.0)
         assertEquals(0.5, bySide.getValue(MeasurementSide.LEFT).delta!!, 0.001)

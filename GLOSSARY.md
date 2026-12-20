@@ -70,7 +70,7 @@ What the kilograms recorded for a weight-and-repetitions exercise represent. The
 A built-in or custom quantity the lifter tracks over time, such as body weight in kilograms or waist circumference in centimeters.
 
 **Body measurement**:
-A single recorded value of a body metric. For paired body parts, left, right, and unspecified measurements have separate histories.
+A single recorded value of a body metric. For paired body parts, left and right measurements have separate histories.
 
 **Body measurement entry**:
 One or more body measurements that share a date and time.

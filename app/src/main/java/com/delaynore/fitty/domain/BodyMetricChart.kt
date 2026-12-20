@@ -184,7 +184,7 @@ fun buildPairedChartSeries(
     nowMillis: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): Map<MeasurementSide, BodyMetricChartSeries> =
-    MeasurementSide.entries.associateWith { side ->
+    PAIRED_SIDES.associateWith { side ->
         buildChartSeries(
             metric = metric,
             entries = entries,

@@ -305,7 +305,7 @@ class BodyMetricChartTest {
             nowMillis = now,
             zoneId = zoneId,
         )
-        assertEquals(1, paired[MeasurementSide.UNSPECIFIED]!!.points.size)
+        assertEquals(setOf(MeasurementSide.LEFT, MeasurementSide.RIGHT), paired.keys)
         assertEquals(2, paired[MeasurementSide.LEFT]!!.points.size)
         assertEquals(2, paired[MeasurementSide.RIGHT]!!.points.size)
         assertEquals(36.0, paired[MeasurementSide.LEFT]!!.points[0].value, 1e-9)

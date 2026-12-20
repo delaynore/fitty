@@ -23,6 +23,7 @@ import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricKind
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.PAIRED_SIDES
 import com.delaynore.fitty.domain.formatBodyMetricUnitSuffix
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyMetricText
@@ -216,11 +217,6 @@ internal fun PairedBodyMetricSummaryCard(
     }
 }
 
-private val ENTRY_SIDE_ORDER = listOf(
-    MeasurementSide.LEFT,
-    MeasurementSide.RIGHT,
-)
-
 @Composable
 internal fun PairedMetricEntryFields(
     metric: BodyMetric,
@@ -239,7 +235,7 @@ internal fun PairedMetricEntryFields(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ENTRY_SIDE_ORDER.forEach { side ->
+            PAIRED_SIDES.forEach { side ->
                 val key = MeasurementFieldKey(metric.id, side)
                 val value = draftValues[key].orEmpty()
                 val error = fieldErrors[key]

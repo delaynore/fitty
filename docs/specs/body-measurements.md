@@ -7,7 +7,7 @@
 - Accessed from **Settings** (`Настройки`) → **Profile** (`Профиль`) → **Body measurements** (`Замеры тела`).
 - Displays pinned metrics (default: body weight) in user-defined order, plus remaining active built-in and custom metrics.
 - Supports named presets (for example, «Ежедневные», «Обхваты») that pre-populate quick entry forms.
-- Paired metrics (bicep, forearm, wrist, thigh, calf, and custom paired metrics) store three independent histories: `UNSPECIFIED`, `LEFT`, and `RIGHT`. Quick entry and chart add forms show two separate `Слева` and `Справа` inputs (leaving one empty records only the filled side) while preserving any legacy `UNSPECIFIED` measurements in summaries, history, editor, and charts.
+- Paired metrics (bicep, forearm, wrist, thigh, calf, and custom paired metrics) store two independent histories: `LEFT` and `RIGHT`. Quick entry and chart add forms show two separate `Слева` and `Справа` inputs (leaving one empty records only the filled side).
 - Custom metrics support a custom name, optional unit, and paired toggle. Unit and paired mode are locked once at least one measurement exists.
 - Custom metrics can be archived (hidden from overview and pickers, preserved in history/entries/charts) and restored or permanently deleted with measurement count confirmation.
 
@@ -28,7 +28,7 @@
 - `deltaFromPrevious` is computed against the full ordered series before filtering to the selected period.
 - Period comparison compares the first and last displayed points within the selected period. When the baseline value is `<= 0`, only the absolute delta is shown (no percentage). Body fat % deltas use `п. п.`.
 - Body weight supports an optional 7-calendar-day moving average (off by default; requires at least 3 days with weigh-ins in the 7-day window).
-- Paired charts show separate lines for `LEFT`, `RIGHT`, and `UNSPECIFIED` with visibility toggles and per-side start–end dates in the period change card.
+- Paired charts show separate lines for `LEFT` and `RIGHT` with visibility toggles and per-side start–end dates in the period change card.
 - Saving a new measurement outside the currently displayed period shows a «Замер сохранён» snackbar with a «Показать» action that switches the period to reveal it.
 
 ## Privacy and storage

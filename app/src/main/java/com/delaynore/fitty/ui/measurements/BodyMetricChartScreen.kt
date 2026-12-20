@@ -44,6 +44,7 @@ import com.delaynore.fitty.domain.BodyMetricPeriodChange
 import com.delaynore.fitty.domain.ChartAggregationMode
 import com.delaynore.fitty.domain.ChartPeriodType
 import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.PAIRED_SIDES
 import com.delaynore.fitty.domain.SameEntrySideComparison
 import com.delaynore.fitty.domain.formatChartDate
 import com.delaynore.fitty.domain.formatChartNumber
@@ -198,7 +199,7 @@ internal fun BodyMetricChartContent(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                MeasurementSide.entries.forEach { side ->
+                PAIRED_SIDES.forEach { side ->
                     FilterChip(
                         selected = side in state.visibleSides,
                         onClick = { onToggleSideVisibility(side) },
@@ -258,7 +259,7 @@ internal fun BodyMetricChartContent(
         }
 
         val visibleSeries = if (metric.supportsSide) {
-            MeasurementSide.entries
+            PAIRED_SIDES
                 .filter { it in state.visibleSides }
                 .mapNotNull { state.sideSeries[it] }
         } else {

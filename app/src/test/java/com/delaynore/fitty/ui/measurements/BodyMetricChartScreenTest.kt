@@ -112,8 +112,9 @@ class BodyMetricChartScreenTest {
         }
         composeRule.waitForIdle()
 
-        // Moving average toggle is not shown for non-body-weight metrics
+        // Moving average toggle and UNSPECIFIED side chip are not shown for paired metrics
         composeRule.onNodeWithTag("chart-moving-average-toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("chart-side-${MeasurementSide.UNSPECIFIED.name}").assertDoesNotExist()
 
         // Toggle LEFT side off
         assertTrue(MeasurementSide.LEFT in viewModel.uiState.value.visibleSides)
