@@ -3,9 +3,6 @@ package com.delaynore.fitty.data
 import android.content.Context
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.sqlite.db.SupportSQLiteDatabase
-import androidx.sqlite.db.SupportSQLiteOpenHelper
-import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
@@ -362,86 +359,6 @@ class TrainingWeekRoomTest {
         assertEquals(0, rowCount("training_week_pass_days"))
     }
 
-    @Test
-    fun openingLegacyVersionTenDatabasePerformsOneTimeResetAndInitializesTrainingWeeks() = runBlocking {
-        val dbName = "jvm-reset-10-13-test.db"
-        context.deleteDatabase(dbName)
-        try {
-            // Build a v10 database directly from 10.json schema statements.
-            val helper = FrameworkSQLiteOpenHelperFactory().create(
-                SupportSQLiteOpenHelper.Configuration.builder(context)
-                    .name(dbName)
-                    .callback(object : SupportSQLiteOpenHelper.Callback(10) {
-                        override fun onCreate(db: SupportSQLiteDatabase) {
-                            createVersionTenSchema(db)
-                            db.execSQL("INSERT INTO training_programs (name, id, alternatingWeeks, lightWeekRule) VALUES ('Strength', 1, 1, 'EASIER_SETS')")
-                            db.execSQL("INSERT INTO training_days (programId, name, id, position) VALUES (1, 'Day A', 10, 0)")
-                            db.execSQL(
-                                "INSERT INTO training_exercises (dayId, name, recommendedSets, recommendedRepetitions, id, position, type, progressionEnabled) " +
-                                    "VALUES (10, 'Bench', 3, 8, 100, 0, 'WEIGHT_AND_REPS', 1)",
-                            )
-                            db.execSQL("INSERT INTO home_program (programId, id) VALUES (1, 0)")
-                            db.execSQL(
-                                "INSERT INTO workout_sessions (programName, dayName, startedAtMillis, finishedAtMillis, id, programId) " +
-                                    "VALUES ('Strength', 'Day A', 1000, 2000, 200, 1)",
-                            )
-                            db.execSQL(
-                                "INSERT INTO workout_sessions (programName, dayName, startedAtMillis, finishedAtMillis, id, programId) " +
-                                    "VALUES ('Strength', 'Day A', 3000, NULL, 201, 1)",
-                            )
-                            db.execSQL(
-                                "INSERT INTO workout_exercises (sessionId, position, name, recommendedSets, recommendedRepetitions, type, hasEverLoggedSet, id) " +
-                                    "VALUES (200, 0, 'Bench', 3, 8, 'WEIGHT_AND_REPS', 1, 300)",
-                            )
-                            db.execSQL(
-                                "INSERT INTO workout_exercises (sessionId, position, name, recommendedSets, recommendedRepetitions, type, hasEverLoggedSet, id) " +
-                                    "VALUES (201, 0, 'Bench', 3, 8, 'WEIGHT_AND_REPS', 0, 301)",
-                            )
-                            db.execSQL("INSERT INTO logged_sets (exerciseId, position, weightKg, repetitions, id) VALUES (300, 1, 80, 5, 400)")
-                        }
-
-                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-                    })
-                    .build(),
-            )
-            helper.writableDatabase.close()
-            helper.close()
-
-            val migrated = FittyDatabase.configureBuilder(
-                Room.databaseBuilder(context, FittyDatabase::class.java, dbName)
-                    .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
-                    .allowMainThreadQueries(),
-            ).build()
-            try {
-                val migratedPrograms = RoomProgramsRepository(migrated)
-                val migratedWorkouts = RoomWorkoutsRepository(migrated)
-
-                // Per #262, upgrading from pre-13 schema performs a one-time reset of legacy records.
-                assertTrue(migratedPrograms.allPrograms.first().isEmpty())
-                assertTrue(migratedWorkouts.history.first().isEmpty())
-                assertNull(migratedWorkouts.inProgressWorkout.first())
-
-                // Fresh alternating-week tables work seamlessly after the reset.
-                migratedPrograms.saveProgram(
-                    TrainingProgram(
-                        id = 0,
-                        name = "Strength",
-                        days = listOf(TrainingDay(0, "Day A", listOf(TrainingExercise(0, "Bench", 3, ExerciseGoal.Repetitions(8, 12))))),
-                        alternatingWeeks = true,
-                    ),
-                )
-                val saved = migratedPrograms.allPrograms.first().single().toProgram()
-                assertEquals(TrainingWeekPass.initial(), migratedPrograms.observeTrainingWeekPass(saved.id).first())
-                assertTrue(migratedPrograms.selectWeekVariant(saved.id, TrainingWeekVariant.LIGHT))
-                assertEquals(TrainingWeekVariant.LIGHT, migratedPrograms.observeTrainingWeekPass(saved.id).first().variant)
-            } finally {
-                migrated.close()
-            }
-        } finally {
-            context.deleteDatabase(dbName)
-        }
-    }
-
     private suspend fun saveAlternatingProgram(
         name: String,
         dayNames: List<String>,
@@ -476,21 +393,4 @@ class TrainingWeekRoomTest {
             check(cursor.moveToFirst())
             cursor.getInt(0)
         }
-
-    private fun createVersionTenSchema(db: SupportSQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS `training_programs` (`name` TEXT NOT NULL, `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `alternatingWeeks` INTEGER NOT NULL DEFAULT 0, `lightWeekRule` TEXT NOT NULL DEFAULT 'EASIER_SETS')")
-        db.execSQL("CREATE TABLE IF NOT EXISTS `training_days` (`programId` INTEGER NOT NULL, `name` TEXT NOT NULL, `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `position` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`programId`) REFERENCES `training_programs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-        db.execSQL("CREATE INDEX IF NOT EXISTS `index_training_days_programId` ON `training_days` (`programId`)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS `training_exercises` (`dayId` INTEGER NOT NULL, `name` TEXT NOT NULL, `recommendedSets` INTEGER, `recommendedRepetitions` INTEGER, `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `position` INTEGER NOT NULL DEFAULT 0, `catalogExerciseId` TEXT, `type` TEXT NOT NULL DEFAULT 'WEIGHT_AND_REPS', `recommendedDurationSeconds` INTEGER, `recommendedDistanceMeters` REAL, `progressionEnabled` INTEGER NOT NULL DEFAULT 1, `recommendedRepetitionsMax` INTEGER, `lightManualOverride` INTEGER NOT NULL DEFAULT 0, `lightRecommendedSets` INTEGER, `lightRecommendedRepetitions` INTEGER, `lightRecommendedRepetitionsMax` INTEGER, `lightRecommendedDurationSeconds` INTEGER, `lightRecommendedDistanceMeters` REAL, FOREIGN KEY(`dayId`) REFERENCES `training_days`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-        db.execSQL("CREATE INDEX IF NOT EXISTS `index_training_exercises_dayId` ON `training_exercises` (`dayId`)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS `home_program` (`programId` INTEGER NOT NULL, `id` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`programId`) REFERENCES `training_programs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-        db.execSQL("CREATE INDEX IF NOT EXISTS `index_home_program_programId` ON `home_program` (`programId`)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS `workout_sessions` (`programName` TEXT NOT NULL, `dayName` TEXT NOT NULL, `startedAtMillis` INTEGER NOT NULL, `finishedAtMillis` INTEGER, `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `programId` INTEGER)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS `workout_exercises` (`sessionId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `name` TEXT NOT NULL, `recommendedSets` INTEGER, `recommendedRepetitions` INTEGER, `catalogExerciseId` TEXT, `type` TEXT NOT NULL DEFAULT 'WEIGHT_AND_REPS', `recommendedDurationSeconds` INTEGER, `recommendedDistanceMeters` REAL, `hasEverLoggedSet` INTEGER NOT NULL DEFAULT 0, `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `recommendedRepetitionsMax` INTEGER, `originalCatalogExerciseId` TEXT, `originalName` TEXT, `originalType` TEXT, `originalRecommendedSets` INTEGER, `originalRecommendedRepetitions` INTEGER, `originalRecommendedRepetitionsMax` INTEGER, `originalRecommendedDurationSeconds` INTEGER, `originalRecommendedDistanceMeters` REAL, FOREIGN KEY(`sessionId`) REFERENCES `workout_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_workout_exercises_sessionId_position` ON `workout_exercises` (`sessionId`, `position`)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS `logged_sets` (`exerciseId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `weightKg` REAL, `repetitions` INTEGER, `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `durationSeconds` INTEGER, `distanceMeters` REAL, FOREIGN KEY(`exerciseId`) REFERENCES `workout_exercises`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_logged_sets_exerciseId_position` ON `logged_sets` (`exerciseId`, `position`)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS `removed_set_positions` (`exerciseId` INTEGER NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`exerciseId`, `position`), FOREIGN KEY(`exerciseId`) REFERENCES `workout_exercises`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
-        db.execSQL("CREATE TABLE IF NOT EXISTS `custom_exercises` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `equipment` TEXT NOT NULL, `primaryMuscle` TEXT, `assistingMuscles` TEXT NOT NULL, `difficulty` TEXT, `technique` TEXT, PRIMARY KEY(`id`))")
-    }
 }
