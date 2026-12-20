@@ -90,7 +90,7 @@ internal class MeasurementEntryEditorViewModel(
                     measurementId = measurement.id,
                     metric = metric,
                     side = measurement.side,
-                    draftText = formatEditableValue(measurement.value),
+                    draftText = formatEditableValue(measurement.value, metric),
                 )
             }
             val hadWeight = entry.measurements.any {
@@ -372,6 +372,10 @@ internal class MeasurementEntryEditorViewModel(
         _uiState.update { it.copy(pendingAffectedWorkoutsCount = null) }
     }
 
-    private fun formatEditableValue(value: Double): String =
-        String.format(Locale.US, "%.1f", value)
+    private fun formatEditableValue(value: Double, metric: BodyMetric): String =
+        if (metric.isBuiltIn) {
+            String.format(Locale.US, "%.1f", value)
+        } else {
+            String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
+        }
 }

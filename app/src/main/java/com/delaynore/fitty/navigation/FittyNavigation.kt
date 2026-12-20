@@ -780,7 +780,6 @@ internal fun FittyNavigation(
                         onOpenHistory = { metricId ->
                             backStack.navigateSingleTop(MeasurementHistoryRoute(metricId))
                         },
-                        onBack = back,
                     )
                 }
                 entry<DataManagementRoute> {

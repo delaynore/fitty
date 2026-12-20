@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.domain.BodyMetric
+import com.delaynore.fitty.domain.BodyMetricKind
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.MeasurementSide
 import java.time.Instant
@@ -40,12 +41,27 @@ internal data class MeasurementFieldKey(
     }
 }
 
-internal fun formatMeasurementValue(value: Double): String =
-    String.format(Locale.forLanguageTag("ru"), "%.1f", value)
+internal fun formatMeasurementValue(
+    value: Double,
+    kind: BodyMetricKind = BodyMetricKind.BODY_WEIGHT,
+): String {
+    val ru = Locale.forLanguageTag("ru")
+    return if (kind == BodyMetricKind.CUSTOM) {
+        val twoDecimals = String.format(ru, "%.2f", value)
+        if (twoDecimals.endsWith("0")) String.format(ru, "%.1f", value) else twoDecimals
+    } else {
+        String.format(ru, "%.1f", value)
+    }
+}
 
-internal fun formatMeasurementDelta(delta: Double, unit: String): String {
+internal fun formatMeasurementDelta(
+    delta: Double,
+    unit: String,
+    kind: BodyMetricKind = BodyMetricKind.BODY_WEIGHT,
+): String {
     val sign = if (delta > 0) "+" else if (delta < 0) "−" else ""
-    return "$sign${formatMeasurementValue(abs(delta))} $unit"
+    val suffix = if (unit.isNotBlank()) " $unit" else ""
+    return "$sign${formatMeasurementValue(abs(delta), kind)}$suffix"
 }
 
 internal fun formatMinuteMillis(minuteMillis: Long): String =

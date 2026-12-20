@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import com.delaynore.fitty.domain.BodyMeasurement
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
@@ -68,14 +69,14 @@ class PairedBodyMeasurementsUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("paired-metric-card-bicep").assertIsDisplayed()
-        composeRule.onNodeWithTag("paired-metric-row-bicep-unspecified").assertIsDisplayed()
-        composeRule.onNodeWithTag("paired-metric-row-bicep-left").assertIsDisplayed()
-        composeRule.onNodeWithTag("paired-metric-row-bicep-right").assertIsDisplayed()
-        composeRule.onNodeWithText("35,0 см").assertIsDisplayed()
-        composeRule.onNodeWithText("36,5 см").assertIsDisplayed()
-        composeRule.onNodeWithText("+0,5 см").assertIsDisplayed()
-        composeRule.onNodeWithText("38,0 см").assertIsDisplayed()
-        composeRule.onNodeWithText("+1,0 см").assertIsDisplayed()
+        composeRule.onNodeWithTag("paired-metric-card-bicep").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("paired-metric-row-bicep-unspecified").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("paired-metric-row-bicep-left").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("paired-metric-row-bicep-right").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("35,0 см").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("36,5 см").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("+0,5 см").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("38,0 см").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("+1,0 см").performScrollTo().assertIsDisplayed()
     }
 }
