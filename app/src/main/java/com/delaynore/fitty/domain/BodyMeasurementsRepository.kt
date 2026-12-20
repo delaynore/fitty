@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 
 interface BodyMeasurementsRepository {
     val metrics: Flow<List<BodyMetric>>
+    val archivedMetrics: Flow<List<BodyMetric>>
     val summaries: Flow<List<BodyMetricSummary>>
 
     suspend fun getLatestBodyWeightAtOrBefore(timestampMillis: Long): BodyMeasurement?
@@ -23,4 +24,24 @@ interface BodyMeasurementsRepository {
     suspend fun countAffectedCompletedWorkouts(
         changedAtMinuteMillis: Long,
     ): Int
+
+    suspend fun createCustomMetric(
+        name: String,
+        unit: String,
+        supportsSide: Boolean,
+        createdAtMillis: Long = System.currentTimeMillis(),
+    ): CustomMetricSaveResult
+
+    suspend fun updateCustomMetric(
+        metricId: String,
+        name: String,
+        unit: String,
+        supportsSide: Boolean,
+    ): CustomMetricSaveResult
+
+    suspend fun setMetricArchived(metricId: String, archived: Boolean): Boolean
+
+    suspend fun countMeasurementsForMetric(metricId: String): Int
+
+    suspend fun deleteCustomMetric(metricId: String): Int
 }

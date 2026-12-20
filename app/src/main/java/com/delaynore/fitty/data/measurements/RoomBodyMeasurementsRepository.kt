@@ -11,11 +11,15 @@ import com.delaynore.fitty.domain.BodyMeasurementInput
 import com.delaynore.fitty.domain.BodyMeasurementsRepository
 import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricConflict
+import com.delaynore.fitty.domain.BodyMetricKind
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
+import com.delaynore.fitty.domain.CustomMetricSaveResult
 import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.domain.SaveEntryResult
 import com.delaynore.fitty.domain.normalizeToMinuteMillis
+import com.delaynore.fitty.domain.validateCustomMetricName
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -28,6 +32,9 @@ internal class RoomBodyMeasurementsRepository(
 
     override val metrics: Flow<List<BodyMetric>> =
         dao.observeActiveMetrics().map { list -> list.map { it.toDomain() } }
+
+    override val archivedMetrics: Flow<List<BodyMetric>> =
+        dao.observeArchivedMetrics().map { list -> list.map { it.toDomain() } }
 
     override val summaries: Flow<List<BodyMetricSummary>> = combine(
         dao.observeActiveMetrics(),
@@ -137,6 +144,89 @@ internal class RoomBodyMeasurementsRepository(
     override suspend fun countAffectedCompletedWorkouts(changedAtMinuteMillis: Long): Int =
         runStorageOperation {
             countAffectedCompletedWorkoutsInDb(normalizeToMinuteMillis(changedAtMinuteMillis))
+        }
+
+    override suspend fun createCustomMetric(
+        name: String,
+        unit: String,
+        supportsSide: Boolean,
+        createdAtMillis: Long,
+    ): CustomMetricSaveResult = runStorageOperation {
+        database.withTransaction {
+            val allMetrics = dao.getAllMetrics().map { it.toDomain() }
+            val validationError = validateCustomMetricName(name, allMetrics)
+            if (validationError != null) return@withTransaction validationError
+
+            val nextOrder = (dao.getMaxDefaultOrder() ?: -1) + 1
+            val entity = BodyMetricEntity(
+                id = "custom_${UUID.randomUUID()}",
+                name = name.trim(),
+                unit = unit.trim(),
+                kind = BodyMetricKind.CUSTOM,
+                supportsSide = supportsSide,
+                isBuiltIn = false,
+                isPinned = false,
+                pinnedOrder = null,
+                defaultOrder = nextOrder,
+                isArchived = false,
+                createdAtMillis = createdAtMillis,
+            )
+            dao.insertMetric(entity)
+            CustomMetricSaveResult.Success(entity.toDomain())
+        }
+    }
+
+    override suspend fun updateCustomMetric(
+        metricId: String,
+        name: String,
+        unit: String,
+        supportsSide: Boolean,
+    ): CustomMetricSaveResult = runStorageOperation {
+        database.withTransaction {
+            val existing = dao.getMetric(metricId) ?: return@withTransaction CustomMetricSaveResult.NotFound
+            if (existing.isBuiltIn) return@withTransaction CustomMetricSaveResult.NotCustomMetric
+
+            val allMetrics = dao.getAllMetrics().map { it.toDomain() }
+            val validationError = validateCustomMetricName(name, allMetrics, excludeMetricId = metricId)
+            if (validationError != null) return@withTransaction validationError
+
+            val hasMeasurements = dao.countMeasurementsForMetric(metricId) > 0
+            val updated = existing.copy(
+                name = name.trim(),
+                unit = if (hasMeasurements) existing.unit else unit.trim(),
+                supportsSide = if (hasMeasurements) existing.supportsSide else supportsSide,
+            )
+            dao.updateMetric(updated)
+            CustomMetricSaveResult.Success(updated.toDomain())
+        }
+    }
+
+    override suspend fun setMetricArchived(metricId: String, archived: Boolean): Boolean =
+        runStorageOperation {
+            database.withTransaction {
+                val existing = dao.getMetric(metricId) ?: return@withTransaction false
+                if (existing.isBuiltIn) return@withTransaction false
+                if (existing.isArchived == archived) return@withTransaction true
+                dao.updateMetric(existing.copy(isArchived = archived, isPinned = if (archived) false else existing.isPinned))
+                true
+            }
+        }
+
+    override suspend fun countMeasurementsForMetric(metricId: String): Int =
+        runStorageOperation {
+            dao.countMeasurementsForMetric(metricId)
+        }
+
+    override suspend fun deleteCustomMetric(metricId: String): Int =
+        runStorageOperation {
+            database.withTransaction {
+                val existing = dao.getMetric(metricId) ?: return@withTransaction 0
+                if (existing.isBuiltIn) return@withTransaction 0
+                val count = dao.countMeasurementsForMetric(metricId)
+                dao.deleteCustomMetricById(metricId)
+                dao.deleteEmptyEntries()
+                count
+            }
         }
 
     private suspend fun countAffectedCompletedWorkoutsInDb(changedAtMinuteMillis: Long): Int {

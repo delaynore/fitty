@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.measurements
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,10 +23,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.delaynore.fitty.domain.BodyMetric
+import com.delaynore.fitty.domain.BodyMetricKind
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.MILLIS_PER_MINUTE
 import com.delaynore.fitty.ui.FittyModalSheet
@@ -39,12 +43,19 @@ import kotlin.math.abs
 
 private val MEASUREMENT_DATE_FORMAT = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.forLanguageTag("ru"))
 
-private fun formatMeasurementValue(value: Double): String =
-    String.format(Locale.forLanguageTag("ru"), "%.1f", value)
+private fun formatMeasurementValue(value: Double, kind: BodyMetricKind = BodyMetricKind.BODY_WEIGHT): String =
+    if (kind == BodyMetricKind.CUSTOM) {
+        String.format(Locale.forLanguageTag("ru"), "%.2f", value)
+            .trimEnd('0')
+            .trimEnd(',')
+    } else {
+        String.format(Locale.forLanguageTag("ru"), "%.1f", value)
+    }
 
-private fun formatMeasurementDelta(delta: Double, unit: String): String {
+private fun formatMeasurementDelta(delta: Double, unit: String, kind: BodyMetricKind = BodyMetricKind.BODY_WEIGHT): String {
     val sign = if (delta > 0) "+" else if (delta < 0) "−" else ""
-    return "$sign${formatMeasurementValue(abs(delta))} $unit"
+    val suffix = if (unit.isNotBlank()) " $unit" else ""
+    return "$sign${formatMeasurementValue(abs(delta), kind)}$suffix"
 }
 
 private fun formatMinuteMillis(minuteMillis: Long): String =
@@ -56,6 +67,7 @@ private fun formatMinuteMillis(minuteMillis: Long): String =
 internal fun BodyMeasurementsScreen(
     viewModel: BodyMeasurementsViewModel,
     onBack: () -> Unit,
+    onOpenArchive: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     BodyMeasurementsContent(
@@ -70,6 +82,18 @@ internal fun BodyMeasurementsScreen(
         onDismissConflicts = viewModel::dismissConflicts,
         onConfirmDeviation = viewModel::confirmDeviationWarnings,
         onDismissDeviation = viewModel::dismissDeviationWarnings,
+        onOpenCreateCustomMetric = viewModel::openCreateCustomMetric,
+        onEditCustomMetric = viewModel::openEditCustomMetric,
+        onOpenArchive = onOpenArchive,
+        onDismissCustomMetricEditor = viewModel::dismissCustomMetricEditor,
+        onCustomMetricNameChange = viewModel::updateCustomMetricName,
+        onCustomMetricUnitChange = viewModel::updateCustomMetricUnit,
+        onCustomMetricSupportsSideChange = viewModel::updateCustomMetricSupportsSide,
+        onSaveCustomMetric = viewModel::saveCustomMetric,
+        onArchiveCustomMetric = viewModel::archiveEditingCustomMetric,
+        onRequestDeleteCustomMetric = viewModel::requestDeleteEditingCustomMetric,
+        onDismissDeleteCustomMetric = viewModel::dismissDeleteEditingCustomMetric,
+        onConfirmDeleteCustomMetric = viewModel::confirmDeleteEditingCustomMetric,
     )
 }
 
@@ -86,6 +110,18 @@ internal fun BodyMeasurementsContent(
     onDismissConflicts: () -> Unit,
     onConfirmDeviation: () -> Unit,
     onDismissDeviation: () -> Unit,
+    onOpenCreateCustomMetric: () -> Unit = {},
+    onEditCustomMetric: (BodyMetric) -> Unit = {},
+    onOpenArchive: () -> Unit = {},
+    onDismissCustomMetricEditor: () -> Unit = {},
+    onCustomMetricNameChange: (String) -> Unit = {},
+    onCustomMetricUnitChange: (String) -> Unit = {},
+    onCustomMetricSupportsSideChange: (Boolean) -> Unit = {},
+    onSaveCustomMetric: () -> Unit = {},
+    onArchiveCustomMetric: () -> Unit = {},
+    onRequestDeleteCustomMetric: () -> Unit = {},
+    onDismissDeleteCustomMetric: () -> Unit = {},
+    onConfirmDeleteCustomMetric: () -> Unit = {},
 ) {
     ScreenColumn(scrollState = rememberScrollState()) {
         PageHeader(title = "Замеры тела", onBack = onBack)
@@ -99,11 +135,55 @@ internal fun BodyMeasurementsContent(
             Text("Добавить замеры")
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            state.summaries.forEach { summary ->
-                BodyMetricSummaryCard(summary = summary)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = onOpenCreateCustomMetric,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("body-measurements-create-custom-button"),
+            ) {
+                Text("Свой показатель")
+            }
+            OutlinedButton(
+                onClick = onOpenArchive,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("body-measurements-archive-button"),
+            ) {
+                Text("Архив")
             }
         }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.summaries.forEach { summary ->
+                BodyMetricSummaryCard(
+                    summary = summary,
+                    onClick = if (!summary.metric.isBuiltIn) {
+                        { onEditCustomMetric(summary.metric) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+
+    state.customMetricEditor?.let { editorState ->
+        CustomMetricEditorSheet(
+            state = editorState,
+            onDismiss = onDismissCustomMetricEditor,
+            onNameChange = onCustomMetricNameChange,
+            onUnitChange = onCustomMetricUnitChange,
+            onSupportsSideChange = onCustomMetricSupportsSideChange,
+            onSave = onSaveCustomMetric,
+            onArchive = onArchiveCustomMetric,
+            onRequestDelete = onRequestDeleteCustomMetric,
+            onDismissDelete = onDismissDeleteCustomMetric,
+            onConfirmDelete = onConfirmDeleteCustomMetric,
+        )
     }
 
     if (state.isEntrySheetOpen) {
@@ -162,9 +242,24 @@ internal fun BodyMeasurementsContent(
 }
 
 @Composable
-private fun BodyMetricSummaryCard(summary: BodyMetricSummary) {
+private fun BodyMetricSummaryCard(
+    summary: BodyMetricSummary,
+    onClick: (() -> Unit)? = null,
+) {
+    val cardModifier = Modifier
+        .fillMaxWidth()
+        .testTag("metric-card-${summary.metric.id}")
+        .let { base ->
+            if (onClick != null) {
+                base
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable(onClick = onClick)
+            } else {
+                base
+            }
+        }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = cardModifier,
         color = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,
     ) {
@@ -206,14 +301,17 @@ private fun BodyMetricSummaryCard(summary: BodyMetricSummary) {
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 val latestText = summary.latest?.let {
-                    "${formatMeasurementValue(it.value)} ${summary.metric.unit}"
+                    val suffix = if (summary.metric.unit.isNotBlank()) " ${summary.metric.unit}" else ""
+                    "${formatMeasurementValue(it.value, summary.metric.kind)}$suffix"
                 } ?: "—"
                 Text(
                     text = latestText,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                val deltaText = summary.delta?.let { formatMeasurementDelta(it, summary.metric.unit) } ?: "—"
+                val deltaText = summary.delta?.let {
+                    formatMeasurementDelta(it, summary.metric.unit, summary.metric.kind)
+                } ?: "—"
                 Text(
                     text = deltaText,
                     style = MaterialTheme.typography.bodySmall,
@@ -282,11 +380,12 @@ private fun BodyMeasurementEntrySheet(
                     val metric = summary.metric
                     val value = state.draftValues[metric.id].orEmpty()
                     val error = state.fieldErrors[metric.id]
-                    val hint = summary.latest?.let { formatMeasurementValue(it.value) }
+                    val hint = summary.latest?.let { formatMeasurementValue(it.value, metric.kind) }
+                    val labelText = if (metric.unit.isNotBlank()) "${metric.name} (${metric.unit})" else metric.name
                     OutlinedTextField(
                         value = value,
                         onValueChange = { onDraftChange(metric.id, it) },
-                        label = { Text("${metric.name} (${metric.unit})") },
+                        label = { Text(labelText) },
                         placeholder = hint?.let { { Text(it) } },
                         isError = error != null,
                         supportingText = error?.let { { Text(it) } },
