@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.domain.BodyMeasurementInput
 import com.delaynore.fitty.domain.BodyMeasurementsRepository
+import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricConflict
 import com.delaynore.fitty.domain.BodyMetricSummary
+import com.delaynore.fitty.domain.CustomMetricSaveResult
 import com.delaynore.fitty.domain.DeviationWarning
 import com.delaynore.fitty.domain.MeasurementParseResult
 import com.delaynore.fitty.domain.MeasurementSide
@@ -36,6 +38,7 @@ internal data class BodyMeasurementsUiState(
     val isSaving: Boolean = false,
     val pendingConflicts: List<BodyMetricConflict> = emptyList(),
     val pendingDeviationWarnings: List<DeviationWarning> = emptyList(),
+    val customMetricEditor: CustomMetricEditorState? = null,
     val pendingEvent: BodyMeasurementsEvent? = null,
 )
 
@@ -128,6 +131,141 @@ internal class BodyMeasurementsViewModel(
 
     fun confirmDeviationWarnings() {
         submitEntry(replaceExisting = false, ignoreDeviationWarning = true)
+    }
+
+    fun openCreateCustomMetric() {
+        _uiState.update { it.copy(customMetricEditor = CustomMetricEditorState()) }
+    }
+
+    fun openEditCustomMetric(metric: BodyMetric) {
+        if (metric.isBuiltIn) return
+        viewModelScope.launch {
+            val count = repository.countMeasurementsForMetric(metric.id)
+            _uiState.update {
+                it.copy(
+                    customMetricEditor = CustomMetricEditorState(
+                        editingMetricId = metric.id,
+                        name = metric.name,
+                        unit = metric.unit,
+                        supportsSide = metric.supportsSide,
+                        measurementCount = count,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun dismissCustomMetricEditor() {
+        _uiState.update { it.copy(customMetricEditor = null) }
+    }
+
+    fun updateCustomMetricName(name: String) {
+        _uiState.update { state ->
+            state.copy(customMetricEditor = state.customMetricEditor?.copy(name = name, nameError = null))
+        }
+    }
+
+    fun updateCustomMetricUnit(unit: String) {
+        _uiState.update { state ->
+            state.copy(customMetricEditor = state.customMetricEditor?.copy(unit = unit))
+        }
+    }
+
+    fun updateCustomMetricSupportsSide(supportsSide: Boolean) {
+        _uiState.update { state ->
+            state.copy(customMetricEditor = state.customMetricEditor?.copy(supportsSide = supportsSide))
+        }
+    }
+
+    fun saveCustomMetric() {
+        val editor = _uiState.value.customMetricEditor ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(customMetricEditor = it.customMetricEditor?.copy(isSaving = true, nameError = null)) }
+            val result = if (editor.editingMetricId == null) {
+                repository.createCustomMetric(
+                    name = editor.name,
+                    unit = editor.unit,
+                    supportsSide = editor.supportsSide,
+                    createdAtMillis = nowMillis(),
+                )
+            } else {
+                repository.updateCustomMetric(
+                    metricId = editor.editingMetricId,
+                    name = editor.name,
+                    unit = editor.unit,
+                    supportsSide = editor.supportsSide,
+                )
+            }
+            when (result) {
+                is CustomMetricSaveResult.Success -> {
+                    val message = if (editor.isEditing) "Показатель обновлён" else "Показатель создан"
+                    _uiState.update {
+                        it.copy(
+                            customMetricEditor = null,
+                            pendingEvent = BodyMeasurementsEvent.ShowMessage(message),
+                        )
+                    }
+                }
+                is CustomMetricSaveResult.InvalidName -> {
+                    _uiState.update {
+                        it.copy(customMetricEditor = it.customMetricEditor?.copy(isSaving = false, nameError = result.message))
+                    }
+                }
+                is CustomMetricSaveResult.DuplicateName -> {
+                    _uiState.update {
+                        it.copy(
+                            customMetricEditor = it.customMetricEditor?.copy(
+                                isSaving = false,
+                                nameError = "Показатель «${result.name}» уже существует",
+                            ),
+                        )
+                    }
+                }
+                CustomMetricSaveResult.NotFound, CustomMetricSaveResult.NotCustomMetric -> {
+                    _uiState.update { it.copy(customMetricEditor = null) }
+                }
+            }
+        }
+    }
+
+    fun archiveEditingCustomMetric() {
+        val metricId = _uiState.value.customMetricEditor?.editingMetricId ?: return
+        viewModelScope.launch {
+            val archived = repository.setMetricArchived(metricId, archived = true)
+            if (archived) {
+                _uiState.update {
+                    it.copy(
+                        customMetricEditor = null,
+                        pendingEvent = BodyMeasurementsEvent.ShowMessage("Показатель перенесён в архив"),
+                    )
+                }
+            }
+        }
+    }
+
+    fun requestDeleteEditingCustomMetric() {
+        _uiState.update { state ->
+            state.copy(customMetricEditor = state.customMetricEditor?.copy(isDeleteConfirmOpen = true))
+        }
+    }
+
+    fun dismissDeleteEditingCustomMetric() {
+        _uiState.update { state ->
+            state.copy(customMetricEditor = state.customMetricEditor?.copy(isDeleteConfirmOpen = false))
+        }
+    }
+
+    fun confirmDeleteEditingCustomMetric() {
+        val metricId = _uiState.value.customMetricEditor?.editingMetricId ?: return
+        viewModelScope.launch {
+            val deletedCount = repository.deleteCustomMetric(metricId)
+            _uiState.update {
+                it.copy(
+                    customMetricEditor = null,
+                    pendingEvent = BodyMeasurementsEvent.ShowMessage("Показатель удалён (замеров: $deletedCount)"),
+                )
+            }
+        }
     }
 
     fun submitEntry(

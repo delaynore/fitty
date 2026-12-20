@@ -121,8 +121,43 @@ internal interface BodyMeasurementsDao {
     )
     fun observeActiveMetrics(): Flow<List<BodyMetricEntity>>
 
+    @Query(
+        """
+        SELECT * FROM body_metrics
+        WHERE isArchived = 1
+        ORDER BY name ASC, createdAtMillis DESC
+        """,
+    )
+    fun observeArchivedMetrics(): Flow<List<BodyMetricEntity>>
+
+    @Query("SELECT * FROM body_metrics")
+    suspend fun getAllMetrics(): List<BodyMetricEntity>
+
+    @Query("SELECT MAX(defaultOrder) FROM body_metrics")
+    suspend fun getMaxDefaultOrder(): Int?
+
     @Query("SELECT * FROM body_metrics WHERE id = :id LIMIT 1")
     suspend fun getMetric(id: String): BodyMetricEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertMetric(metric: BodyMetricEntity)
+
+    @Update
+    suspend fun updateMetric(metric: BodyMetricEntity)
+
+    @Query("SELECT COUNT(*) FROM body_measurements WHERE metricId = :metricId")
+    suspend fun countMeasurementsForMetric(metricId: String): Int
+
+    @Query("DELETE FROM body_metrics WHERE id = :metricId AND isBuiltIn = 0")
+    suspend fun deleteCustomMetricById(metricId: String): Int
+
+    @Query(
+        """
+        DELETE FROM body_measurement_entries
+        WHERE id NOT IN (SELECT DISTINCT entryId FROM body_measurements)
+        """,
+    )
+    suspend fun deleteEmptyEntries(): Int
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertMetricsIfMissing(metrics: List<BodyMetricEntity>)

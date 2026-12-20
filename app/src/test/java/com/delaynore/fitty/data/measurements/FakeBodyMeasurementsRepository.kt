@@ -6,15 +6,19 @@ import com.delaynore.fitty.domain.BodyMeasurementInput
 import com.delaynore.fitty.domain.BodyMeasurementsRepository
 import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricConflict
+import com.delaynore.fitty.domain.BodyMetricKind
 import com.delaynore.fitty.domain.BodyMetricSummary
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
+import com.delaynore.fitty.domain.CustomMetricSaveResult
 import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.domain.SaveEntryResult
 import com.delaynore.fitty.domain.TimedBodyMeasurement
 import com.delaynore.fitty.domain.buildBodyMetricSummaries
 import com.delaynore.fitty.domain.normalizeToMinuteMillis
+import com.delaynore.fitty.domain.validateCustomMetricName
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 class FakeBodyMeasurementsRepository(
@@ -24,9 +28,12 @@ class FakeBodyMeasurementsRepository(
     private val entriesFlow = MutableStateFlow<List<BodyMeasurementEntry>>(emptyList())
     private var nextEntryId = 1L
     private var nextMeasurementId = 1L
+    private var nextCustomMetricId = 1
     var affectedWorkoutsCount: Int = 0
 
-    override val metrics: Flow<List<BodyMetric>> = metricsFlow
+    override val metrics: Flow<List<BodyMetric>> = metricsFlow.map { list -> list.filterNot { it.isArchived } }
+
+    override val archivedMetrics: Flow<List<BodyMetric>> = metricsFlow.map { list -> list.filter { it.isArchived } }
 
     override val entries: Flow<List<BodyMeasurementEntry>> = entriesFlow.map { list ->
         list.sortedByDescending { it.recordedAtMinuteMillis }
@@ -35,9 +42,9 @@ class FakeBodyMeasurementsRepository(
     override suspend fun getEntryById(entryId: Long): BodyMeasurementEntry? =
         entriesFlow.value.firstOrNull { it.id == entryId }
 
-    override val summaries: Flow<List<BodyMetricSummary>> = entriesFlow.map { entries ->
+    override val summaries: Flow<List<BodyMetricSummary>> = combine(metricsFlow, entriesFlow) { metrics, entries ->
         buildBodyMetricSummaries(
-            metrics = metricsFlow.value.filterNot { it.isArchived },
+            metrics = metrics.filterNot { it.isArchived },
             measurements = entries.flatMap { entry ->
                 entry.measurements.map { measurement ->
                     TimedBodyMeasurement(measurement, entry.recordedAtMinuteMillis)
@@ -186,4 +193,75 @@ class FakeBodyMeasurementsRepository(
 
     override suspend fun countAffectedCompletedWorkouts(changedAtMinuteMillis: Long): Int =
         affectedWorkoutsCount
+
+    override suspend fun createCustomMetric(
+        name: String,
+        unit: String,
+        supportsSide: Boolean,
+        createdAtMillis: Long,
+    ): CustomMetricSaveResult {
+        val current = metricsFlow.value
+        val error = validateCustomMetricName(name, current)
+        if (error != null) return error
+        val metric = BodyMetric(
+            id = "custom_${nextCustomMetricId++}",
+            name = name.trim(),
+            unit = unit.trim(),
+            kind = BodyMetricKind.CUSTOM,
+            supportsSide = supportsSide,
+            isBuiltIn = false,
+            isPinned = false,
+            pinnedOrder = null,
+            defaultOrder = (current.maxOfOrNull { it.defaultOrder } ?: -1) + 1,
+            isArchived = false,
+            createdAtMillis = createdAtMillis,
+        )
+        metricsFlow.value = current + metric
+        return CustomMetricSaveResult.Success(metric)
+    }
+
+    override suspend fun updateCustomMetric(
+        metricId: String,
+        name: String,
+        unit: String,
+        supportsSide: Boolean,
+    ): CustomMetricSaveResult {
+        val current = metricsFlow.value
+        val existing = current.find { it.id == metricId } ?: return CustomMetricSaveResult.NotFound
+        if (existing.isBuiltIn) return CustomMetricSaveResult.NotCustomMetric
+        val error = validateCustomMetricName(name, current, excludeMetricId = metricId)
+        if (error != null) return error
+        val hasMeasurements = countMeasurementsForMetric(metricId) > 0
+        val updated = existing.copy(
+            name = name.trim(),
+            unit = if (hasMeasurements) existing.unit else unit.trim(),
+            supportsSide = if (hasMeasurements) existing.supportsSide else supportsSide,
+        )
+        metricsFlow.value = current.map { if (it.id == metricId) updated else it }
+        return CustomMetricSaveResult.Success(updated)
+    }
+
+    override suspend fun setMetricArchived(metricId: String, archived: Boolean): Boolean {
+        val current = metricsFlow.value
+        val existing = current.find { it.id == metricId } ?: return false
+        if (existing.isBuiltIn) return false
+        metricsFlow.value = current.map {
+            if (it.id == metricId) it.copy(isArchived = archived, isPinned = if (archived) false else it.isPinned) else it
+        }
+        return true
+    }
+
+    override suspend fun countMeasurementsForMetric(metricId: String): Int =
+        entriesFlow.value.sumOf { entry -> entry.measurements.count { it.metricId == metricId } }
+
+    override suspend fun deleteCustomMetric(metricId: String): Int {
+        val existing = metricsFlow.value.find { it.id == metricId } ?: return 0
+        if (existing.isBuiltIn) return 0
+        val count = countMeasurementsForMetric(metricId)
+        metricsFlow.value = metricsFlow.value.filterNot { it.id == metricId }
+        entriesFlow.value = entriesFlow.value
+            .map { entry -> entry.copy(measurements = entry.measurements.filterNot { it.metricId == metricId }) }
+            .filter { it.measurements.isNotEmpty() }
+        return count
+    }
 }

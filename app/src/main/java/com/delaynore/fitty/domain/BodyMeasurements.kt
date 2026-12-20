@@ -150,11 +150,22 @@ sealed interface MeasurementParseResult {
 }
 
 private val TENTHS_PATTERN = Regex("""^-?\d+(\.\d)?$""")
+private val HUNDREDTHS_PATTERN = Regex("""^-?\d+(\.\d{1,2})?$""")
 
 fun parseBodyMeasurementValue(raw: String, metric: BodyMetric): MeasurementParseResult {
     val normalized = raw.trim().replace(',', '.')
     if (normalized.isEmpty()) {
         return MeasurementParseResult.Invalid("Введите значение")
+    }
+    if (metric.kind == BodyMetricKind.CUSTOM) {
+        if (!HUNDREDTHS_PATTERN.matches(normalized)) {
+            return MeasurementParseResult.Invalid("Введите число с точностью до 0,01")
+        }
+        val value = normalized.toDoubleOrNull()
+        if (value == null || !value.isFinite()) {
+            return MeasurementParseResult.Invalid("Некорректное число")
+        }
+        return MeasurementParseResult.Valid(value)
     }
     if (!TENTHS_PATTERN.matches(normalized)) {
         return MeasurementParseResult.Invalid("Введите число с точностью до 0,1")
@@ -200,6 +211,7 @@ fun checkBodyMeasurementDeviation(
     previousValue: Double?,
     side: MeasurementSide = MeasurementSide.UNSPECIFIED,
 ): DeviationWarning? {
+    if (metric.kind == BodyMetricKind.CUSTOM) return null
     if (previousValue == null || previousValue == 0.0) return null
     val ratio = (newValue - previousValue) / abs(previousValue)
     if (abs(ratio) <= DEVIATION_THRESHOLD + DEVIATION_EPSILON) return null
@@ -260,4 +272,35 @@ private fun summaryForHistory(
         latestRecordedAtMinuteMillis = latest?.recordedAtMinuteMillis,
         previousValue = previous?.measurement?.value,
     )
+}
+
+sealed interface CustomMetricSaveResult {
+    data class Success(val metric: BodyMetric) : CustomMetricSaveResult
+    data class InvalidName(val message: String) : CustomMetricSaveResult
+    data class DuplicateName(val name: String) : CustomMetricSaveResult
+    data object NotFound : CustomMetricSaveResult
+    data object NotCustomMetric : CustomMetricSaveResult
+}
+
+data class ArchivedBodyMetricItem(
+    val metric: BodyMetric,
+    val measurementCount: Int,
+)
+
+fun normalizeBodyMetricName(raw: String): String = raw.trim().lowercase()
+
+fun validateCustomMetricName(
+    raw: String,
+    existingMetrics: List<BodyMetric>,
+    excludeMetricId: String? = null,
+): CustomMetricSaveResult? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) {
+        return CustomMetricSaveResult.InvalidName("Введите название показателя")
+    }
+    val normalized = trimmed.lowercase()
+    val duplicate = existingMetrics.any { metric ->
+        metric.id != excludeMetricId && metric.name.trim().lowercase() == normalized
+    }
+    return if (duplicate) CustomMetricSaveResult.DuplicateName(trimmed) else null
 }

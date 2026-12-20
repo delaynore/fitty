@@ -89,6 +89,8 @@ import com.delaynore.fitty.ui.history.WorkoutDetailsScreen
 import com.delaynore.fitty.ui.history.WorkoutDetailsViewModel
 import com.delaynore.fitty.ui.home.HomeScreen
 import com.delaynore.fitty.ui.home.HomeViewModel
+import com.delaynore.fitty.ui.measurements.ArchivedBodyMetricsScreen
+import com.delaynore.fitty.ui.measurements.ArchivedBodyMetricsViewModel
 import com.delaynore.fitty.ui.measurements.BodyMeasurementsScreen
 import com.delaynore.fitty.ui.measurements.BodyMeasurementsViewModel
 import com.delaynore.fitty.ui.measurements.MeasurementEntryEditorScreen
@@ -150,6 +152,7 @@ private object ProgramEditorTransitionKey : NavMetadataKey<Boolean>
 @Serializable internal data object BodyMeasurementsRoute : NavKey
 @Serializable internal data class MeasurementHistoryRoute(val metricId: String? = null) : NavKey
 @Serializable internal data class MeasurementEntryEditorRoute(val entryId: Long) : NavKey
+@Serializable internal data object ArchivedBodyMetricsRoute : NavKey
 @Serializable internal data object DataManagementRoute : NavKey
 @Serializable internal data object AboutAppRoute : NavKey
 @Serializable internal data class ReleaseHistoryRoute(val refreshOnOpen: Boolean = false) : NavKey
@@ -737,6 +740,7 @@ internal fun FittyNavigation(
                         onOpenHistory = {
                             backStack.navigateSingleTop(MeasurementHistoryRoute())
                         },
+                        onOpenArchive = { backStack.navigateSingleTop(ArchivedBodyMetricsRoute) },
                     )
                 }
                 entry<MeasurementHistoryRoute> { route ->
@@ -763,6 +767,19 @@ internal fun FittyNavigation(
                     }
                     MeasurementEntryEditorScreen(
                         viewModel = editorViewModel,
+                        onBack = back,
+                    )
+                }
+                entry<ArchivedBodyMetricsRoute> {
+                    val archivedMetrics = viewModel {
+                        ArchivedBodyMetricsViewModel(container.bodyMeasurements)
+                    }
+                    ArchivedBodyMetricsScreen(
+                        viewModel = archivedMetrics,
+                        onBack = back,
+                        onOpenHistory = { metricId ->
+                            backStack.navigateSingleTop(MeasurementHistoryRoute(metricId))
+                        },
                         onBack = back,
                     )
                 }
