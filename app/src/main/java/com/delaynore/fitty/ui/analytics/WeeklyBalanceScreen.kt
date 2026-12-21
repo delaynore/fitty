@@ -199,6 +199,10 @@ internal fun WeeklyBalanceContent(
         } else if (balance != null) {
             BodyZonesBalanceCard(balance = balance)
             PressPullBalanceCard(pressPull = balance.pressPull)
+            MuscleFrequencyBalanceCard(
+                frequencies = balance.muscleFrequencies,
+                isCurrentWeek = balance.isCurrentWeek,
+            )
         }
     }
 }

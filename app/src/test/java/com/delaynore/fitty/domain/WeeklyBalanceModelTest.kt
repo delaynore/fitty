@@ -331,4 +331,194 @@ class WeeklyBalanceModelTest {
         assertEquals(75, summary.pressPull.pressPercent)
         assertEquals(25, summary.pressPull.pullPercent)
     }
+
+    @Test
+    fun muscleFrequencyCountsSameDayBothRolesAsOneEachAndOneTotalWithPrimaryPriorityWithinSet() {
+        val workouts = listOf(
+            session(
+                id = 1L,
+                date = weekStart,
+                exercises = listOf(
+                    // CHEST primary + assisting in same set -> only primary counts
+                    exercise(
+                        id = 1L,
+                        name = "Жим лёжа",
+                        sets = weightSets(3),
+                        muscles = MuscleMarkup(
+                            primary = setOf(MuscleId.PECTORALIS_MAJOR),
+                            assisting = setOf(MuscleId.PECTORALIS_MAJOR_CLAVICULAR, MuscleId.TRICEPS),
+                        ),
+                    ),
+                    // Different exercise on the same day where CHEST is assisting
+                    exercise(
+                        id = 2L,
+                        name = "Пуловер",
+                        sets = weightSets(2),
+                        muscles = MuscleMarkup(
+                            primary = setOf(MuscleId.LATISSIMUS_DORSI),
+                            assisting = setOf(MuscleId.CHEST),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val summary = calculateWeeklyBalanceSummary(
+            completedWorkouts = workouts,
+            weekStart = weekStart,
+            today = today,
+            zoneId = utc,
+        )
+
+        val byZone = summary.muscleFrequencies.associateBy { it.zone }
+        val chest = requireNotNull(byZone[MuscleMapZone.CHEST])
+        assertEquals(1, chest.directDays)
+        assertEquals(1, chest.assistingDays)
+        assertEquals(1, chest.totalDays)
+
+        val triceps = requireNotNull(byZone[MuscleMapZone.TRICEPS])
+        assertEquals(0, triceps.directDays)
+        assertEquals(1, triceps.assistingDays)
+        assertEquals(1, triceps.totalDays)
+        assertNull(triceps.daysSinceLastDirectLoad)
+    }
+
+    @Test
+    fun assistingLoadThisWeekDoesNotResetDirectRecencyFromPreviousWeek() {
+        val lastWeekDirectDate = weekStart.minusDays(5) // Wednesday of previous week
+        val currentWeekToday = weekStart.plusDays(2) // Wednesday of current week
+        val workouts = listOf(
+            session(
+                id = 1L,
+                date = lastWeekDirectDate,
+                exercises = listOf(
+                    exercise(
+                        id = 1L,
+                        name = "Разгибания на трицепс",
+                        sets = weightSets(3),
+                        muscles = MuscleMarkup(primary = setOf(MuscleId.TRICEPS)),
+                    ),
+                ),
+            ),
+            session(
+                id = 2L,
+                date = weekStart.plusDays(1), // Tuesday of current week
+                exercises = listOf(
+                    exercise(
+                        id = 2L,
+                        name = "Жим лёжа",
+                        sets = weightSets(3),
+                        muscles = MuscleMarkup(
+                            primary = setOf(MuscleId.CHEST),
+                            assisting = setOf(MuscleId.TRICEPS),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val summary = calculateWeeklyBalanceSummary(
+            completedWorkouts = workouts,
+            weekStart = weekStart,
+            today = currentWeekToday,
+            zoneId = utc,
+        )
+
+        val triceps = requireNotNull(summary.muscleFrequencies.find { it.zone == MuscleMapZone.TRICEPS })
+        assertEquals(0, triceps.directDays)
+        assertEquals(1, triceps.assistingDays)
+        assertEquals(1, triceps.totalDays)
+        assertEquals(lastWeekDirectDate, triceps.lastDirectLoadDate)
+        assertEquals(7, triceps.daysSinceLastDirectLoad)
+    }
+
+    @Test
+    fun pastWeekRecencyUsesSundayCutoffAndIgnoresNewerCurrentWeekDirectLoad() {
+        val pastWeekStart = weekStart.minusWeeks(1) // 2026-04-06 (Mon)
+        val pastWeekSunday = pastWeekStart.plusDays(6) // 2026-04-12 (Sun)
+        val pastWeekDirectDate = pastWeekStart.plusDays(2) // 2026-04-08 (Wed)
+        val workouts = listOf(
+            session(
+                id = 1L,
+                date = pastWeekDirectDate,
+                exercises = listOf(
+                    exercise(
+                        id = 1L,
+                        name = "Жим лёжа",
+                        sets = weightSets(3),
+                        muscles = MuscleMarkup(primary = setOf(MuscleId.CHEST)),
+                    ),
+                ),
+            ),
+            // Newer direct load in current week (after pastWeekSunday)
+            session(
+                id = 2L,
+                date = weekStart.plusDays(1), // 2026-04-14
+                exercises = listOf(
+                    exercise(
+                        id = 2L,
+                        name = "Жим гантелей",
+                        sets = weightSets(3),
+                        muscles = MuscleMarkup(primary = setOf(MuscleId.CHEST)),
+                    ),
+                ),
+            ),
+        )
+
+        val summary = calculateWeeklyBalanceSummary(
+            completedWorkouts = workouts,
+            weekStart = pastWeekStart,
+            today = weekStart.plusDays(3), // 2026-04-16
+            zoneId = utc,
+        )
+
+        assertFalse(summary.isCurrentWeek)
+        val chest = requireNotNull(summary.muscleFrequencies.find { it.zone == MuscleMapZone.CHEST })
+        assertEquals(pastWeekDirectDate, chest.lastDirectLoadDate)
+        assertEquals(4, chest.daysSinceLastDirectLoad) // 2026-04-12 - 2026-04-08 = 4 days
+        assertEquals(pastWeekSunday, summary.weekEnd)
+    }
+
+    @Test
+    fun assistingOnlySetsWithoutPrimaryPreserveMuscleFrequencyWhileOmittingZonePercentages() {
+        val workouts = listOf(
+            session(
+                id = 1L,
+                date = weekStart,
+                exercises = listOf(
+                    exercise(
+                        id = 1L,
+                        name = "Упражнение без основной группы",
+                        sets = weightSets(2),
+                        muscles = MuscleMarkup(assisting = setOf(MuscleId.TRICEPS, MuscleId.SHOULDERS)),
+                    ),
+                ),
+            ),
+        )
+
+        val summary = calculateWeeklyBalanceSummary(
+            completedWorkouts = workouts,
+            weekStart = weekStart,
+            today = today,
+            zoneId = utc,
+        )
+
+        assertEquals(0, summary.totalZoneSets)
+        assertEquals(2, summary.unmarkedPrimarySets)
+        assertTrue(summary.zoneShares.all { it.percent == null })
+
+        val byZone = summary.muscleFrequencies.associateBy { it.zone }
+        val triceps = requireNotNull(byZone[MuscleMapZone.TRICEPS])
+        assertEquals(0, triceps.directDays)
+        assertEquals(1, triceps.assistingDays)
+        assertEquals(1, triceps.totalDays)
+        assertNull(triceps.lastDirectLoadDate)
+        assertNull(triceps.daysSinceLastDirectLoad)
+
+        val shoulders = requireNotNull(byZone[MuscleMapZone.SHOULDERS])
+        assertEquals(0, shoulders.directDays)
+        assertEquals(1, shoulders.assistingDays)
+        assertEquals(1, shoulders.totalDays)
+        assertNull(shoulders.daysSinceLastDirectLoad)
+    }
 }

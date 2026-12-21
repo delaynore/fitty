@@ -345,4 +345,112 @@ class WeeklyBalanceScreenTest {
         compose.waitUntil(2_000) { viewModel.uiState.value.weeklyBalance?.isEmpty == true }
         compose.onNodeWithTag("weekly-balance-empty").assertIsDisplayed()
     }
+
+    @Test
+    fun muscleFrequencyCardShowsDirectAssistingTotalAndOmitsRecencyWhenNeverDirectlyLoaded() {
+        val repo = FakeWorkoutsRepository(
+            trainingDays = mapOf(
+                1L to trainingDayTemplate(
+                    listOf(
+                        exerciseTemplate(
+                            id = 1L,
+                            name = "Жим лёжа",
+                            muscles = MuscleMarkup(
+                                primary = setOf(MuscleId.CHEST),
+                                assisting = setOf(MuscleId.TRICEPS),
+                            ),
+                        ),
+                        exerciseTemplate(
+                            id = 2L,
+                            name = "Пуловер",
+                            muscles = MuscleMarkup(
+                                primary = setOf(MuscleId.BACK),
+                                assisting = setOf(MuscleId.CHEST),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        runBlocking {
+            val id = checkNotNull(repo.startWorkout(1L))
+            val session = checkNotNull(repo.observeWorkout(id).first())
+            session.exercises.forEach { ex ->
+                repo.logSet(id, ex, LoggedSet(1, SetResult.WeightAndReps(50.0, 10)))
+            }
+            repo.finishWorkout(id)
+        }
+
+        val viewModel = AnalyticsViewModel(
+            workouts = repo,
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                WeeklyBalanceScreen(viewModel = viewModel, onBack = {})
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("weekly-balance-muscle-frequency-card")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-muscle-freq-chest")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-muscle-recency-chest")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-muscle-freq-triceps")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-muscle-recency-triceps")
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun assistingOnlyWithoutPrimaryShowsMuscleFrequencyWithoutZonePercentages() {
+        val repo = FakeWorkoutsRepository(
+            trainingDays = mapOf(
+                1L to trainingDayTemplate(
+                    listOf(
+                        exerciseTemplate(
+                            id = 1L,
+                            name = "Без основной группы",
+                            muscles = MuscleMarkup(assisting = setOf(MuscleId.TRICEPS)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        runBlocking {
+            val id = checkNotNull(repo.startWorkout(1L))
+            val session = checkNotNull(repo.observeWorkout(id).first())
+            repo.logSet(id, session.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(30.0, 12)))
+            repo.finishWorkout(id)
+        }
+
+        val viewModel = AnalyticsViewModel(
+            workouts = repo,
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                WeeklyBalanceScreen(viewModel = viewModel, onBack = {})
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("weekly-balance-zone-upper").assertDoesNotExist()
+        compose.onNodeWithTag("weekly-balance-muscle-frequency-card")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-muscle-freq-triceps")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-muscle-recency-triceps")
+            .assertDoesNotExist()
+    }
 }
