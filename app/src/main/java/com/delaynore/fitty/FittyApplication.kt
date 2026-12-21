@@ -21,6 +21,9 @@ import com.delaynore.fitty.platform.workout.AndroidTimerSignalPlayer
 import com.delaynore.fitty.platform.workout.SetTimerSignals
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutPreferencesStore
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutTimerStore
+import com.delaynore.fitty.ui.analytics.InteractiveMuscleMapViewportSlot
+import com.delaynore.fitty.ui.analytics.MuscleMapViewport
+import com.delaynore.fitty.ui.analytics.MuscleMapViewportSlot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -141,6 +144,22 @@ open class FittyApplication : Application() {
     }
     internal val updateAttemptStore by lazy { SharedPreferencesUpdateAttemptStore(this, databaseName) }
     internal open val updateInstaller: UpdateInstaller by lazy { AndroidUpdateInstaller(this, updateAttemptStore) }
+
+    internal open val muscleMapPreviewViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
+        MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
+    }
+
+    internal open val muscleMapInteractiveViewport: InteractiveMuscleMapViewportSlot =
+        { zoneLoads, facing, cameraState, selectedZone, onNodePicked, modifier ->
+            MuscleMapViewport(
+                zoneLoads = zoneLoads,
+                facing = facing,
+                modifier = modifier,
+                cameraState = cameraState,
+                selectedZone = selectedZone,
+                onNodePicked = onNodePicked,
+            )
+        }
 
     internal fun clearAppContainer() {
         fallbackTimerSignalPlayer?.stop()

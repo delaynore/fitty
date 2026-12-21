@@ -7,10 +7,10 @@ import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyLoadSummary
-import com.delaynore.fitty.domain.calculateMuscleMapLoad
 import com.delaynore.fitty.domain.calculateMuscleMapRating
 import com.delaynore.fitty.domain.calculateWeeklyLoadSummary
 import com.delaynore.fitty.domain.calendarWeekStart
+import com.delaynore.fitty.domain.toZoneLoads
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +64,12 @@ internal class AnalyticsViewModel(
         val hasCompleted = completedWorkouts.any { session ->
             session.exercises.any { exercise -> exercise.sets.any { it.result.isValid() } }
         }
+        val muscleMapRating = calculateMuscleMapRating(
+            completedWorkouts = completedWorkouts,
+            weekStart = effectiveWeekStart,
+            today = currentDate,
+            zoneId = currentZone,
+        )
         AnalyticsUiState(
             isLoading = false,
             hasCompletedWorkouts = hasCompleted,
@@ -71,13 +77,8 @@ internal class AnalyticsViewModel(
             selectedWeekStart = effectiveWeekStart,
             currentWeekStart = currentWeekStart,
             weeklySummary = summary,
-            muscleMapZones = calculateMuscleMapLoad(summary.muscleParticipation),
-            muscleMapRating = calculateMuscleMapRating(
-                completedWorkouts = completedWorkouts,
-                weekStart = effectiveWeekStart,
-                today = currentDate,
-                zoneId = currentZone,
-            ),
+            muscleMapZones = muscleMapRating.toZoneLoads(),
+            muscleMapRating = muscleMapRating,
         )
     }.stateIn(
         scope = viewModelScope,

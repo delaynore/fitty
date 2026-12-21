@@ -23,7 +23,6 @@ internal data class MuscleMapExerciseEntry(
     val exerciseName: String,
     val weekdays: List<DayOfWeek>,
     val role: MuscleExerciseRole,
-    val setsCount: Int,
 )
 
 internal data class MuscleMapRatingEntry(
@@ -52,7 +51,6 @@ private class MutableExerciseAccumulator(
     val role: MuscleExerciseRole,
 ) {
     val weekdays = linkedSetOf<DayOfWeek>()
-    var setsCount = 0
 }
 
 private class MutableZoneAccumulator {
@@ -102,49 +100,37 @@ internal fun calculateMuscleMapRating(
                 continue
             }
 
-            val participation = calculateMuscleParticipation(
-                List(validSetsCount) {
-                    MuscleSetRecord(
-                        exerciseType = exercise.type,
-                        markup = markup,
-                    )
-                },
-            )
+            val participation = mapMarkupToMuscleMapZones(markup)
             val exerciseKey = exercise.catalogExerciseId ?: exercise.name
 
-            for (zone in MuscleMapZone.entries) {
-                val counts = countsForZone(participation, zone)
-                if (counts.primarySets == 0 && counts.assistingSets == 0) continue
-
+            for (zone in participation.primaryZones) {
                 val acc = zoneAccumulators.getValue(zone)
-                acc.primarySets += counts.primarySets
-                acc.assistingSets += counts.assistingSets
+                acc.primarySets += validSetsCount
                 acc.weekdays.add(dayOfWeek)
+                val key = ExerciseRoleKey(exerciseKey, MuscleExerciseRole.PRIMARY)
+                val exAcc = acc.exercises.getOrPut(key) {
+                    MutableExerciseAccumulator(
+                        exerciseId = exercise.catalogExerciseId,
+                        exerciseName = exercise.name,
+                        role = MuscleExerciseRole.PRIMARY,
+                    )
+                }
+                exAcc.weekdays.add(dayOfWeek)
+            }
 
-                if (counts.primarySets > 0) {
-                    val key = ExerciseRoleKey(exerciseKey, MuscleExerciseRole.PRIMARY)
-                    val exAcc = acc.exercises.getOrPut(key) {
-                        MutableExerciseAccumulator(
-                            exerciseId = exercise.catalogExerciseId,
-                            exerciseName = exercise.name,
-                            role = MuscleExerciseRole.PRIMARY,
-                        )
-                    }
-                    exAcc.weekdays.add(dayOfWeek)
-                    exAcc.setsCount += counts.primarySets
+            for (zone in participation.assistingZones) {
+                val acc = zoneAccumulators.getValue(zone)
+                acc.assistingSets += validSetsCount
+                acc.weekdays.add(dayOfWeek)
+                val key = ExerciseRoleKey(exerciseKey, MuscleExerciseRole.ASSISTING)
+                val exAcc = acc.exercises.getOrPut(key) {
+                    MutableExerciseAccumulator(
+                        exerciseId = exercise.catalogExerciseId,
+                        exerciseName = exercise.name,
+                        role = MuscleExerciseRole.ASSISTING,
+                    )
                 }
-                if (counts.assistingSets > 0) {
-                    val key = ExerciseRoleKey(exerciseKey, MuscleExerciseRole.ASSISTING)
-                    val exAcc = acc.exercises.getOrPut(key) {
-                        MutableExerciseAccumulator(
-                            exerciseId = exercise.catalogExerciseId,
-                            exerciseName = exercise.name,
-                            role = MuscleExerciseRole.ASSISTING,
-                        )
-                    }
-                    exAcc.weekdays.add(dayOfWeek)
-                    exAcc.setsCount += counts.assistingSets
-                }
+                exAcc.weekdays.add(dayOfWeek)
             }
         }
     }
@@ -168,7 +154,6 @@ internal fun calculateMuscleMapRating(
                         exerciseName = ex.exerciseName,
                         weekdays = ex.weekdays.sortedBy { it.value },
                         role = ex.role,
-                        setsCount = ex.setsCount,
                     )
                 },
                 weekdays = acc.weekdays.sortedBy { it.value },
@@ -221,24 +206,4 @@ internal fun filterMuscleMapRating(
                 .thenByDescending { it.primarySets }
                 .thenBy { it.zone.ordinal },
         )
-}
-
-private fun countsForZone(
-    summary: MuscleParticipationSummary,
-    zone: MuscleMapZone,
-): MuscleParticipationCounts = when (zone) {
-    MuscleMapZone.ABS -> summary.countForAnatomical(MuscleId.ABS)
-    MuscleMapZone.BACK -> summary.countForAnatomical(MuscleId.BACK)
-    MuscleMapZone.BICEPS -> summary.countForAnatomical(MuscleId.BICEPS)
-    MuscleMapZone.CALVES -> summary.countForAnatomical(MuscleId.CALVES)
-    MuscleMapZone.CHEST -> summary.countForAnatomical(MuscleId.CHEST)
-    MuscleMapZone.FOREARMS -> summary.countForAnatomical(MuscleId.FOREARMS)
-    MuscleMapZone.GLUTES -> summary.countForAnatomical(MuscleId.GLUTES)
-    MuscleMapZone.HAMSTRINGS -> summary.countForAnatomical(MuscleId.HAMSTRINGS)
-    MuscleMapZone.HIP_FLEXORS -> summary.countForFunctionalGroup(MuscleId.HIP_FLEXORS)
-    MuscleMapZone.LOWER_BACK -> summary.countForAnatomical(MuscleId.LOWER_BACK)
-    MuscleMapZone.QUADRICEPS -> summary.countForAnatomical(MuscleId.QUADRICEPS)
-    MuscleMapZone.SHOULDERS -> summary.countForAnatomical(MuscleId.SHOULDERS)
-    MuscleMapZone.TRICEPS -> summary.countForAnatomical(MuscleId.TRICEPS)
-    MuscleMapZone.UPPER_TRAPS -> summary.countForAnatomical(MuscleId.TRAPEZIUS_UPPER)
 }

@@ -162,6 +162,60 @@ class MuscleMapRatingTest {
         assertTrue(rating.hasDistanceExercises)
     }
 
+    @Test
+    fun `maps sub-muscles to dedicated zones without double-counting into BACK`() {
+        val session = workoutSession(
+            id = 1L,
+            date = monday,
+            exercises = listOf(
+                strengthExercise(
+                    id = "back-ext",
+                    name = "Гиперэкстензия",
+                    primary = setOf(MuscleId.ERECTOR_SPINAE),
+                    assisting = setOf(MuscleId.LOWER_BACK),
+                    sets = 3,
+                ),
+                strengthExercise(
+                    id = "shrugs",
+                    name = "Шраги",
+                    primary = setOf(MuscleId.TRAPEZIUS_UPPER),
+                    assisting = emptySet(),
+                    sets = 2,
+                ),
+                strengthExercise(
+                    id = "hammer",
+                    name = "Молотки",
+                    primary = setOf(MuscleId.BRACHIALIS),
+                    assisting = setOf(MuscleId.BRACHIORADIALIS),
+                    sets = 4,
+                ),
+                strengthExercise(
+                    id = "leg-raise",
+                    name = "Подъём ног",
+                    primary = setOf(MuscleId.ILIOPSOAS),
+                    assisting = emptySet(),
+                    sets = 2,
+                ),
+            ),
+        )
+
+        val rating = calculateMuscleMapRating(
+            completedWorkouts = listOf(session),
+            weekStart = monday,
+            today = monday.plusDays(6),
+            zoneId = zoneId,
+        )
+        val byZone = rating.entries.associateBy { it.zone }
+
+        assertFalse(MuscleMapZone.BACK in byZone)
+        assertEquals(3, byZone.getValue(MuscleMapZone.LOWER_BACK).primarySets)
+        assertEquals(0, byZone.getValue(MuscleMapZone.LOWER_BACK).assistingSets)
+        assertEquals(2, byZone.getValue(MuscleMapZone.UPPER_TRAPS).primarySets)
+        assertEquals(4, byZone.getValue(MuscleMapZone.BICEPS).primarySets)
+        assertEquals(4, byZone.getValue(MuscleMapZone.FOREARMS).assistingSets)
+        assertEquals(2, byZone.getValue(MuscleMapZone.HIP_FLEXORS).primarySets)
+    }
+
     private fun workoutSession(
         id: Long,
         date: LocalDate,

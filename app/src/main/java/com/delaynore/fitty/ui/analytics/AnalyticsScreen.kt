@@ -785,74 +785,29 @@ private fun AnalyticsMuscleMapPreviewCard(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        .padding(2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    MuscleMapFacingPill(
-                        label = "Спереди",
-                        selected = facing == MuscleMapFacing.FRONT,
-                        tag = "muscle-map-facing-front",
-                        onClick = { facing = MuscleMapFacing.FRONT },
-                    )
-                    MuscleMapFacingPill(
-                        label = "Сзади",
-                        selected = facing == MuscleMapFacing.BACK,
-                        tag = "muscle-map-facing-back",
-                        onClick = { facing = MuscleMapFacing.BACK },
-                    )
-                }
+                MuscleMapFacingToggle(
+                    facing = facing,
+                    onSelectFacing = { facing = it },
+                )
             }
-            muscleMapViewport(
-                zoneLoads,
-                facing,
-                Modifier
+            Box(
+                modifier = Modifier
                     .fillMaxWidth()
-                    .height(260.dp)
-                    .testTag("muscle-map-viewport"),
-            )
-        }
-    }
-}
-
-@Composable
-private fun MuscleMapFacingPill(
-    label: String,
-    selected: Boolean,
-    tag: String,
-    onClick: () -> Unit,
-) {
-    val background by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        label = "muscle-map-facing-bg",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-        label = "muscle-map-facing-fg",
-    )
-    Box(
-        modifier = Modifier
-            .testTag(tag)
-            .clip(CircleShape)
-            .background(background)
-            .clickable(onClick = onClick)
-            .semantics {
-                this.role = Role.Tab
-                this.selected = selected
+                    .height(260.dp),
+            ) {
+                muscleMapViewport(
+                    zoneLoads,
+                    facing,
+                    Modifier
+                        .fillMaxSize()
+                        .testTag("muscle-map-viewport"),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(onClick = onOpenMuscleMap),
+                )
             }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        }
     }
 }

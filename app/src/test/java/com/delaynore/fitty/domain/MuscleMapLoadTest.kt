@@ -8,8 +8,7 @@ class MuscleMapLoadTest {
 
     @Test
     fun `empty participation maps all 14 zones to NEUTRAL`() {
-        val summary = calculateMuscleParticipation(emptyList())
-        val map = calculateMuscleMapLoad(summary)
+        val map = calculateMuscleMapLoad(emptyList())
 
         assertEquals(14, map.size)
         MuscleMapZone.entries.forEach { zone ->
@@ -40,7 +39,7 @@ class MuscleMapLoadTest {
             }
         }
 
-        val map = calculateMuscleMapLoad(calculateMuscleParticipation(sets))
+        val map = calculateMuscleMapLoad(sets)
 
         assertEquals(MuscleLoadLevel.LOW, map[MuscleMapZone.BICEPS])
         assertEquals(MuscleLoadLevel.LOW, map[MuscleMapZone.TRICEPS])
@@ -62,7 +61,7 @@ class MuscleMapLoadTest {
             ),
         )
 
-        val map = calculateMuscleMapLoad(calculateMuscleParticipation(sets))
+        val map = calculateMuscleMapLoad(sets)
 
         assertEquals(MuscleLoadLevel.LOW, map[MuscleMapZone.CHEST])
         assertEquals(MuscleLoadLevel.ASSISTING_ONLY, map[MuscleMapZone.TRICEPS])
@@ -70,22 +69,52 @@ class MuscleMapLoadTest {
     }
 
     @Test
-    fun `functional group HIP_FLEXORS and sub-muscles UPPER_TRAPS and LOWER_BACK map to their zones`() {
+    fun `sub-muscles map cleanly without leaking into BACK or dropping arm and hip muscles`() {
         val sets = listOf(
             MuscleSetRecord(
                 exerciseType = ExerciseType.REPS,
                 markup = MuscleMarkup(
-                    primary = setOf(MuscleId.HIP_FLEXORS, MuscleId.TRAPEZIUS_UPPER),
-                    assisting = setOf(MuscleId.LOWER_BACK),
+                    primary = setOf(
+                        MuscleId.ERECTOR_SPINAE,
+                        MuscleId.TRAPEZIUS_UPPER,
+                        MuscleId.ILIOPSOAS,
+                        MuscleId.BRACHIALIS,
+                    ),
+                    assisting = setOf(
+                        MuscleId.LOWER_BACK,
+                        MuscleId.BRACHIORADIALIS,
+                    ),
                 ),
             ),
         )
 
-        val map = calculateMuscleMapLoad(calculateMuscleParticipation(sets))
+        val map = calculateMuscleMapLoad(sets)
 
-        assertEquals(MuscleLoadLevel.LOW, map[MuscleMapZone.HIP_FLEXORS])
+        assertEquals(MuscleLoadLevel.LOW, map[MuscleMapZone.LOWER_BACK])
         assertEquals(MuscleLoadLevel.LOW, map[MuscleMapZone.UPPER_TRAPS])
-        assertEquals(MuscleLoadLevel.ASSISTING_ONLY, map[MuscleMapZone.LOWER_BACK])
+        assertEquals(MuscleLoadLevel.LOW, map[MuscleMapZone.HIP_FLEXORS])
+        assertEquals(MuscleLoadLevel.LOW, map[MuscleMapZone.BICEPS])
+        assertEquals(MuscleLoadLevel.ASSISTING_ONLY, map[MuscleMapZone.FOREARMS])
+        assertEquals(MuscleLoadLevel.NEUTRAL, map[MuscleMapZone.BACK])
+    }
+
+    @Test
+    fun `LOWER_BACK and TRAPEZIUS_UPPER do not double-count into BACK`() {
+        val sets = listOf(
+            MuscleSetRecord(
+                exerciseType = ExerciseType.REPS,
+                markup = MuscleMarkup(
+                    primary = setOf(MuscleId.LOWER_BACK),
+                    assisting = setOf(MuscleId.TRAPEZIUS_UPPER),
+                ),
+            ),
+        )
+
+        val map = calculateMuscleMapLoad(sets)
+
+        assertEquals(MuscleLoadLevel.LOW, map[MuscleMapZone.LOWER_BACK])
+        assertEquals(MuscleLoadLevel.ASSISTING_ONLY, map[MuscleMapZone.UPPER_TRAPS])
+        assertEquals(MuscleLoadLevel.NEUTRAL, map[MuscleMapZone.BACK])
     }
 
     @Test

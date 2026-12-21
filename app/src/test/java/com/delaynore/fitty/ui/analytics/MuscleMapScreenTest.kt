@@ -223,9 +223,11 @@ class MuscleMapScreenTest {
         composeRule.onNodeWithTag("muscle-map-fullscreen-open").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("muscle-map-fullscreen-close").assertIsDisplayed()
+        assertEquals(1, composeRule.onAllNodes(androidx.compose.ui.test.hasTestTag("fake-muscle-viewport")).fetchSemanticsNodes().size)
         composeRule.onNodeWithTag("muscle-map-fullscreen-close").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("muscle-map-fullscreen-open").assertIsDisplayed()
+        assertEquals(1, composeRule.onAllNodes(androidx.compose.ui.test.hasTestTag("fake-muscle-viewport")).fetchSemanticsNodes().size)
     }
 
     @Test
@@ -432,7 +434,6 @@ class MuscleMapScreenTest {
                                 exerciseId = "bench",
                                 exerciseName = "Жим лёжа",
                                 role = com.delaynore.fitty.domain.MuscleExerciseRole.PRIMARY,
-                                setsCount = 3,
                                 weekdays = listOf(java.time.DayOfWeek.MONDAY),
                             ),
                         ),
@@ -488,6 +489,22 @@ class MuscleMapScreenTest {
         composeRule.waitForIdle()
         assertEquals(com.delaynore.fitty.domain.MuscleMapZone.CHEST, lastSelectedZone)
         assertEquals(MuscleMapFacing.FRONT, lastFacing)
+        composeRule.onNodeWithTag("rating-exercises-CHEST").assertExists()
+
+        // Tap CHEST row again -> collapses row AND clears selectedZone
+        composeRule.onNodeWithTag("rating-row-CHEST").performClick()
+        composeRule.waitForIdle()
+        assertEquals(null, lastSelectedZone)
+        composeRule.onNodeWithTag("rating-exercises-CHEST").assertDoesNotExist()
+
+        // Switch filter to ASSISTING (hides CHEST), then pick CHEST on 3D -> switches filter back to ALL & expands CHEST
+        composeRule.onNodeWithTag("rating-filter-assisting").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("rating-row-CHEST").assertDoesNotExist()
+        composeRule.runOnIdle { triggerPick?.invoke("CHEST") }
+        composeRule.waitForIdle()
+        assertEquals(com.delaynore.fitty.domain.MuscleMapZone.CHEST, lastSelectedZone)
+        composeRule.onNodeWithTag("rating-row-CHEST").assertExists()
         composeRule.onNodeWithTag("rating-exercises-CHEST").assertExists()
     }
 

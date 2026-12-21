@@ -75,7 +75,10 @@ import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.analytics.AnalyticsScreen
 import com.delaynore.fitty.ui.analytics.AnalyticsViewModel
 import com.delaynore.fitty.domain.MuscleMapZone
+import com.delaynore.fitty.ui.analytics.InteractiveMuscleMapViewportSlot
 import com.delaynore.fitty.ui.analytics.MuscleMapScreen
+import com.delaynore.fitty.ui.analytics.MuscleMapViewport
+import com.delaynore.fitty.ui.analytics.MuscleMapViewportSlot
 import com.delaynore.fitty.ui.documents.OfflineLegalDocumentScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCardMode
 import com.delaynore.fitty.ui.exercises.ExerciseCardScreen
@@ -209,6 +212,19 @@ internal fun FittyNavigation(
     onToggleDemoMode: (Boolean) -> Unit = {},
     onResetDemoData: () -> Unit = {},
     onEraseLocalData: () -> Unit = {},
+    muscleMapPreviewViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
+        MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
+    },
+    muscleMapInteractiveViewport: InteractiveMuscleMapViewportSlot = { zoneLoads, facing, cameraState, selectedZone, onNodePicked, modifier ->
+        MuscleMapViewport(
+            zoneLoads = zoneLoads,
+            facing = facing,
+            modifier = modifier,
+            cameraState = cameraState,
+            selectedZone = selectedZone,
+            onNodePicked = onNodePicked,
+        )
+    },
 ) {
     val backStack = rememberNavBackStack(HomeRoute)
     val currentRoute = backStack.lastOrNull()
@@ -373,6 +389,7 @@ internal fun FittyNavigation(
                                         onOpenMuscleMap = {
                                             if (selectedTab == tab) backStack.add(MuscleMapRoute())
                                         },
+                                        muscleMapViewport = muscleMapPreviewViewport,
                                     )
                                 }
                                 RootTab.Settings -> {
@@ -774,6 +791,7 @@ internal fun FittyNavigation(
                             backStack.navigateSingleTop(ExerciseCardRoute(exerciseId))
                         },
                         initialSelectedZone = route.preselectedZone,
+                        muscleMapViewport = muscleMapInteractiveViewport,
                     )
                 }
                 entry<BodyMeasurementsRoute> {

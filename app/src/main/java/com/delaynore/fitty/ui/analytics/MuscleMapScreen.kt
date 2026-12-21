@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -29,14 +31,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -61,10 +65,6 @@ import com.delaynore.fitty.domain.filterMuscleMapRating
 import com.delaynore.fitty.domain.formatWeeklyRangeLabel
 import com.delaynore.fitty.ui.theme.FittyTheme
 import java.time.DayOfWeek
-
-private const val MIN_ZOOM = 0.75f
-private const val MAX_ZOOM = 2.5f
-private const val ZOOM_STEP = 0.25f
 
 @Composable
 internal fun MuscleMapScreen(
@@ -119,6 +119,8 @@ internal fun MuscleMapContent(
     var ratingFilter by remember { mutableStateOf(MuscleMapRatingFilter.ALL) }
     var selectedZone by remember(initialSelectedZone) { mutableStateOf(initialSelectedZone) }
     var expandedZone by remember(initialSelectedZone) { mutableStateOf(initialSelectedZone) }
+    var scrollRequestSeq by remember { mutableIntStateOf(0) }
+    var pendingScrollToZone by remember { mutableStateOf<Pair<MuscleMapZone, Int>?>(null) }
 
     val onSelectFacing: (MuscleMapFacing) -> Unit = { target ->
         facing = target
@@ -126,21 +128,39 @@ internal fun MuscleMapContent(
             yawDegrees = if (target == MuscleMapFacing.FRONT) 0f else 180f,
         )
     }
+    val onCameraChange: (MuscleMapCameraState) -> Unit = { next ->
+        cameraState = next
+        facing = facingForYaw(next.yawDegrees)
+    }
     val onSelectZoneFromViewport: (String) -> Unit = { nodeName ->
         val zone = MuscleMapZone.entries.firstOrNull { it.gltfNodeName == nodeName }
         if (zone != null) {
             selectedZone = zone
             expandedZone = zone
             onSelectFacing(zone.preferredFacing)
+            val rating = state.muscleMapRating
+            if (rating != null && rating.entries.any { it.zone == zone }) {
+                if (filterMuscleMapRating(rating, ratingFilter).none { it.zone == zone }) {
+                    ratingFilter = MuscleMapRatingFilter.ALL
+                }
+                scrollRequestSeq++
+                pendingScrollToZone = zone to scrollRequestSeq
+            }
         }
     }
     val onZoomIn: () -> Unit = {
         cameraState = cameraState.copy(
-            zoom = (cameraState.zoom + ZOOM_STEP).coerceIn(MIN_ZOOM, MAX_ZOOM),
+            zoom = (cameraState.zoom + MUSCLE_MAP_ZOOM_STEP).coerceIn(
+                MUSCLE_MAP_MIN_ZOOM,
+                MUSCLE_MAP_MAX_ZOOM,
+            ),
         )
     }
     val onZoomOut: () -> Unit = {
-        val nextZoom = (cameraState.zoom - ZOOM_STEP).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val nextZoom = (cameraState.zoom - MUSCLE_MAP_ZOOM_STEP).coerceIn(
+            MUSCLE_MAP_MIN_ZOOM,
+            MUSCLE_MAP_MAX_ZOOM,
+        )
         cameraState = cameraState.copy(
             zoom = nextZoom,
             verticalPan = if (nextZoom <= 1f) 0f else cameraState.verticalPan,
@@ -183,16 +203,9 @@ internal fun MuscleMapContent(
                 facing = facing,
                 cameraState = cameraState,
                 selectedZone = selectedZone,
+                isViewportActive = !isFullscreen,
                 onNodePicked = onSelectZoneFromViewport,
-                onCameraChange = { next ->
-                    cameraState = next
-                    val normalizedYaw = ((next.yawDegrees % 360f) + 360f) % 360f
-                    facing = if (normalizedYaw in 90f..270f) {
-                        MuscleMapFacing.BACK
-                    } else {
-                        MuscleMapFacing.FRONT
-                    }
-                },
+                onCameraChange = onCameraChange,
                 onSelectFacing = onSelectFacing,
                 onZoomIn = onZoomIn,
                 onZoomOut = onZoomOut,
@@ -215,14 +228,26 @@ internal fun MuscleMapContent(
                     rating = rating,
                     filter = ratingFilter,
                     expandedZone = expandedZone,
+                    pendingScrollToZone = pendingScrollToZone,
+                    onScrollHandled = { handled ->
+                        if (pendingScrollToZone == handled) {
+                            pendingScrollToZone = null
+                        }
+                    },
                     onSelectFilter = { next ->
                         ratingFilter = next
                         expandedZone = null
+                        selectedZone = null
                     },
                     onToggleZone = { zone ->
-                        selectedZone = zone
-                        expandedZone = if (expandedZone == zone) null else zone
-                        onSelectFacing(zone.preferredFacing)
+                        if (expandedZone == zone) {
+                            expandedZone = null
+                            selectedZone = null
+                        } else {
+                            selectedZone = zone
+                            expandedZone = zone
+                            onSelectFacing(zone.preferredFacing)
+                        }
                     },
                     onOpenExerciseDetails = onOpenExerciseDetails,
                 )
@@ -253,15 +278,7 @@ internal fun MuscleMapContent(
                         cameraState = cameraState,
                         selectedZone = selectedZone,
                         onNodePicked = onSelectZoneFromViewport,
-                        onCameraChange = { next ->
-                            cameraState = next
-                            val normalizedYaw = ((next.yawDegrees % 360f) + 360f) % 360f
-                            facing = if (normalizedYaw in 90f..270f) {
-                                MuscleMapFacing.BACK
-                            } else {
-                                MuscleMapFacing.FRONT
-                            }
-                        },
+                        onCameraChange = onCameraChange,
                         muscleMapViewport = muscleMapViewport,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -356,7 +373,7 @@ private fun MuscleMapHeader(
                         color = if (canGoNextWeek) {
                             MaterialTheme.colorScheme.onSurface
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                            FittyTheme.colors.textDisabled
                         },
                     )
                 }
@@ -393,6 +410,7 @@ private fun MuscleMapViewportCard(
     facing: MuscleMapFacing,
     cameraState: MuscleMapCameraState,
     selectedZone: MuscleMapZone?,
+    isViewportActive: Boolean,
     onNodePicked: (String) -> Unit,
     onCameraChange: (MuscleMapCameraState) -> Unit,
     onSelectFacing: (MuscleMapFacing) -> Unit,
@@ -413,16 +431,20 @@ private fun MuscleMapViewportCard(
                 .fillMaxSize()
                 .padding(12.dp),
         ) {
-            InteractiveViewportBox(
-                zoneLoads = zoneLoads,
-                facing = facing,
-                cameraState = cameraState,
-                selectedZone = selectedZone,
-                onNodePicked = onNodePicked,
-                onCameraChange = onCameraChange,
-                muscleMapViewport = muscleMapViewport,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (isViewportActive) {
+                InteractiveViewportBox(
+                    zoneLoads = zoneLoads,
+                    facing = facing,
+                    cameraState = cameraState,
+                    selectedZone = selectedZone,
+                    onNodePicked = onNodePicked,
+                    onCameraChange = onCameraChange,
+                    muscleMapViewport = muscleMapViewport,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize())
+            }
             MuscleMapControlOverlay(
                 facing = facing,
                 onSelectFacing = onSelectFacing,
@@ -448,18 +470,28 @@ private fun InteractiveViewportBox(
     muscleMapViewport: InteractiveMuscleMapViewportSlot,
     modifier: Modifier = Modifier,
 ) {
+    val currentCameraState by rememberUpdatedState(cameraState)
+    val currentOnCameraChange by rememberUpdatedState(onCameraChange)
+
     Box(
-        modifier = modifier.pointerInput(cameraState) {
+        modifier = modifier.pointerInput(Unit) {
             detectTransformGestures { _, pan, zoomChange, _ ->
-                val nextZoom = (cameraState.zoom * zoomChange).coerceIn(MIN_ZOOM, MAX_ZOOM)
-                val nextYaw = cameraState.yawDegrees + pan.x * 0.45f
+                val current = currentCameraState
+                val nextZoom = (current.zoom * zoomChange).coerceIn(
+                    MUSCLE_MAP_MIN_ZOOM,
+                    MUSCLE_MAP_MAX_ZOOM,
+                )
+                val nextYaw = current.yawDegrees + pan.x * 0.45f
                 val nextPan = if (nextZoom > 1f) {
-                    (cameraState.verticalPan - pan.y * 0.002f).coerceIn(-0.7f, 0.7f)
+                    (current.verticalPan - pan.y * 0.002f).coerceIn(
+                        -MUSCLE_MAP_MAX_VERTICAL_PAN,
+                        MUSCLE_MAP_MAX_VERTICAL_PAN,
+                    )
                 } else {
                     0f
                 }
-                onCameraChange(
-                    cameraState.copy(
+                currentOnCameraChange(
+                    current.copy(
                         yawDegrees = nextYaw,
                         zoom = nextZoom,
                         verticalPan = nextPan,
@@ -491,27 +523,11 @@ private fun MuscleMapControlOverlay(
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            ViewportFacingPill(
-                label = "Спереди",
-                selected = facing == MuscleMapFacing.FRONT,
-                tag = "muscle-map-facing-front",
-                onClick = { onSelectFacing(MuscleMapFacing.FRONT) },
-            )
-            ViewportFacingPill(
-                label = "Сзади",
-                selected = facing == MuscleMapFacing.BACK,
-                tag = "muscle-map-facing-back",
-                onClick = { onSelectFacing(MuscleMapFacing.BACK) },
-            )
-        }
+        MuscleMapFacingToggle(
+            facing = facing,
+            onSelectFacing = onSelectFacing,
+            modifier = Modifier.align(Alignment.TopStart),
+        )
 
         ViewportControlButton(
             label = if (isFullscreen) "⤡" else "⤢",
@@ -540,42 +556,6 @@ private fun MuscleMapControlOverlay(
                 onClick = onReset,
             )
         }
-    }
-}
-
-@Composable
-private fun ViewportFacingPill(
-    label: String,
-    selected: Boolean,
-    tag: String,
-    onClick: () -> Unit,
-) {
-    val background by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        label = "viewport-facing-bg",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-        label = "viewport-facing-fg",
-    )
-    Box(
-        modifier = Modifier
-            .testTag(tag)
-            .clip(CircleShape)
-            .background(background)
-            .clickable(onClick = onClick)
-            .semantics {
-                this.role = Role.Tab
-                this.selected = selected
-            }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = contentColor,
-        )
     }
 }
 
@@ -655,6 +635,8 @@ private fun MuscleMapRatingSection(
     rating: MuscleMapRatingSummary,
     filter: MuscleMapRatingFilter,
     expandedZone: MuscleMapZone?,
+    pendingScrollToZone: Pair<MuscleMapZone, Int>?,
+    onScrollHandled: (Pair<MuscleMapZone, Int>) -> Unit,
     onSelectFilter: (MuscleMapRatingFilter) -> Unit,
     onToggleZone: (MuscleMapZone) -> Unit,
     onOpenExerciseDetails: (String) -> Unit,
@@ -728,13 +710,15 @@ private fun MuscleMapRatingSection(
                         filteredEntries.forEachIndexed { index, entry ->
                             if (index > 0) {
                                 HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                    color = FittyTheme.colors.surfaceDivider,
                                 )
                             }
                             MuscleMapRatingRow(
                                 entry = entry,
                                 filter = filter,
                                 expanded = expandedZone == entry.zone,
+                                scrollRequest = pendingScrollToZone?.takeIf { it.first == entry.zone },
+                                onScrollHandled = onScrollHandled,
                                 onToggle = { onToggleZone(entry.zone) },
                                 onOpenExerciseDetails = onOpenExerciseDetails,
                             )
@@ -789,16 +773,22 @@ private fun RatingFilterPill(
     onClick: () -> Unit,
     testTag: String,
 ) {
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        },
+        label = "rating-filter-bg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        label = "rating-filter-fg",
+    )
 
     Surface(
         modifier = Modifier
@@ -826,12 +816,24 @@ private fun MuscleMapRatingRow(
     entry: MuscleMapRatingEntry,
     filter: MuscleMapRatingFilter,
     expanded: Boolean,
+    scrollRequest: Pair<MuscleMapZone, Int>?,
+    onScrollHandled: (Pair<MuscleMapZone, Int>) -> Unit,
     onToggle: () -> Unit,
     onOpenExerciseDetails: (String) -> Unit,
 ) {
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val currentOnScrollHandled by rememberUpdatedState(onScrollHandled)
+
+    LaunchedEffect(scrollRequest) {
+        val request = scrollRequest ?: return@LaunchedEffect
+        bringIntoViewRequester.bringIntoView()
+        currentOnScrollHandled(request)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester)
             .testTag("rating-row-${entry.zone.name}"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -849,7 +851,7 @@ private fun MuscleMapRatingRow(
                     .width(4.dp)
                     .height(34.dp)
                     .clip(CircleShape)
-                    .background(loadLevelColor(entry.loadLevel)),
+                    .background(FittyTheme.colors.colorFor(entry.loadLevel)),
             )
 
             Column(
@@ -886,7 +888,7 @@ private fun MuscleMapRatingRow(
                 if (filter != MuscleMapRatingFilter.PRIMARY && entry.assistingSets > 0) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     ) {
                         Text(
                             text = "+${entry.assistingSets} всп.",
@@ -965,15 +967,6 @@ private fun MuscleMapInlineExerciseRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-@Composable
-private fun loadLevelColor(level: MuscleLoadLevel): Color = when (level) {
-    MuscleLoadLevel.HIGH -> FittyTheme.colors.muscleLoadHigh
-    MuscleLoadLevel.MODERATE -> FittyTheme.colors.muscleLoadModerate
-    MuscleLoadLevel.LOW -> FittyTheme.colors.muscleLoadLow
-    MuscleLoadLevel.ASSISTING_ONLY -> FittyTheme.colors.muscleLoadAssisting
-    MuscleLoadLevel.NEUTRAL -> FittyTheme.colors.muscleLoadNeutral
 }
 
 private fun zoneDisplayName(zone: MuscleMapZone): String = when (zone) {
