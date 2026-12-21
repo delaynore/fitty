@@ -27,6 +27,7 @@ import com.delaynore.fitty.domain.ExerciseVariant
 import com.delaynore.fitty.domain.ExerciseVariantPrSummary
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.MergeMappingValidationResult
+import com.delaynore.fitty.domain.MilestonesSummary
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.OverridableProperty
 import com.delaynore.fitty.domain.PersonalPropertyOverride
@@ -36,6 +37,7 @@ import com.delaynore.fitty.domain.StorageException
 import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.VariantPropertyOverride
 import com.delaynore.fitty.domain.calculateExerciseVariantPrs
+import com.delaynore.fitty.domain.calculateVariantMilestones
 import com.delaynore.fitty.domain.compatibleMergeTargets
 import com.delaynore.fitty.domain.compatibleTargetVariantsForSameExercise
 import com.delaynore.fitty.domain.defaultExerciseMergeMappings
@@ -155,6 +157,7 @@ internal data class ExerciseCardUiState(
     val exercise: CatalogExercise? = null,
     val domainExercise: Exercise? = null,
     val prSummaryByVariantId: Map<String, ExerciseVariantPrSummary> = emptyMap(),
+    val milestonesByVariantId: Map<String, MilestonesSummary> = emptyMap(),
     val checkingUsage: Boolean = false,
     val deleteSheet: ExerciseDeleteSheet? = null,
     val mergeSheet: ExerciseMergeSheetState? = null,
@@ -181,20 +184,28 @@ internal class ExerciseCardViewModel(
     ) { domainExercise, legacyExercises, completedWorkouts, formula, local ->
         val legacyExercise = domainExercise?.toLegacyCatalogExercise()
             ?: legacyExercises.find { it.id == exerciseId }
-        val prSummaries = domainExercise?.resolveAllVariants()
-            ?.associate { variant ->
+        val allVariants = domainExercise?.resolveAllVariants().orEmpty()
+        val prSummaries = allVariants
+            .associate { variant ->
                 variant.variantId to calculateExerciseVariantPrs(
                     completed = completedWorkouts,
                     target = variant.toPrTarget(),
                     oneRmFormula = formula,
                 )
             }
-            .orEmpty()
+        val milestonesSummaries = allVariants
+            .associate { variant ->
+                variant.variantId to calculateVariantMilestones(
+                    completed = completedWorkouts,
+                    target = variant.toPrTarget(),
+                )
+            }
         ExerciseCardUiState(
             loaded = true,
             exercise = legacyExercise,
             domainExercise = domainExercise,
             prSummaryByVariantId = prSummaries,
+            milestonesByVariantId = milestonesSummaries,
             checkingUsage = local.checkingUsage,
             deleteSheet = local.deleteSheet,
             mergeSheet = local.mergeSheet,

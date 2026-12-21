@@ -18,12 +18,16 @@ import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.AchievedMilestone
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExercisePrMetric
 import com.delaynore.fitty.domain.ExerciseVariant
 import com.delaynore.fitty.domain.ExerciseVariantPrSummary
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
+import com.delaynore.fitty.domain.MilestoneMetric
+import com.delaynore.fitty.domain.MilestoneMetricProgress
+import com.delaynore.fitty.domain.MilestonesSummary
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.RepMaxRecord
 import com.delaynore.fitty.domain.WeightRecordingMethod
@@ -406,5 +410,53 @@ class ExerciseCardContentTest {
         }
 
         compose.onNodeWithTag("exercise-card-rep-max-table").assertDoesNotExist()
+    }
+
+    @Test
+    fun variantMilestonesCardShowsAchievedBadgesAndProgressToNext() {
+        val exercise = CatalogExercise(
+            id = "barbell-bench-press",
+            name = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val milestones = MilestonesSummary(
+            progress = listOf(
+                MilestoneMetricProgress(
+                    metric = MilestoneMetric.EXTERNAL_TONNAGE_TONS,
+                    currentValue = 1.2,
+                    achieved = listOf(
+                        AchievedMilestone(
+                            metric = MilestoneMetric.EXTERNAL_TONNAGE_TONS,
+                            threshold = 1L,
+                            sessionId = 1L,
+                            finishedAtMillis = 1_700_000_000_000L,
+                            isCelebrationTarget = true,
+                        ),
+                    ),
+                    nextThreshold = 10L,
+                    progressFraction = 0.12f,
+                    remainingValue = 8.8,
+                ),
+            ),
+            events = emptyList(),
+            eventsBySession = emptyMap(),
+        )
+
+        compose.setContent {
+            FittyTheme {
+                ExerciseCardContent(
+                    exercise = exercise,
+                    mode = ExerciseCardMode.SettingsBrowse,
+                    milestonesSummary = milestones,
+                    onBack = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("exercise-card-milestones").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Рубежи варианта").assertIsDisplayed()
+        compose.onNodeWithText("Тоннаж").assertIsDisplayed()
+        compose.onNodeWithText("1 т").assertIsDisplayed()
+        compose.onNodeWithText("Осталось: 8,8 т").assertIsDisplayed()
     }
 }

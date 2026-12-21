@@ -22,6 +22,7 @@ import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExercisePersonalOverrides
 import com.delaynore.fitty.domain.ExercisePrMetric
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.MilestoneMetric
 import com.delaynore.fitty.domain.Movement
 import com.delaynore.fitty.domain.MovementSelection
 import com.delaynore.fitty.domain.MuscleId
@@ -539,6 +540,91 @@ class ExerciseCardViewModelTest {
         val updatedBase = requireNotNull(viewModel.uiState.value.prSummaryByVariantId[baseVariantId])
         assertEquals(113.0, updatedBase.currentRecords[ExercisePrMetric.ESTIMATED_ONE_RM]?.value!!, 1e-9)
 
+        collector.cancel()
+    }
+
+    @Test
+    fun milestonesByVariantIdRecomputePerVariantAndOnWorkoutDeletion() = runTest(mainDispatcher) {
+        val repo = FakeExerciseCatalogRepository()
+        val created = repo.createCustomExercise(
+            CreateCustomExerciseDraft(
+                name = "Жим лёжа",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+                weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            ),
+        )
+        val baseVariantId = created.baseVariant.id
+        val namedVariant = repo.createCustomVariant(
+            exerciseId = created.id,
+            draft = CreateCustomVariantDraft(name = "Узким хватом"),
+        )
+        val namedVariantId = (namedVariant as com.delaynore.fitty.data.exercises.SaveCustomVariantResult.Saved).variant.id
+
+        val workouts = FakeWorkoutsRepository(
+            trainingDays = mapOf(
+                1L to WorkoutSession(
+                    summary = WorkoutSummary(id = 1L, programName = "Силовая", dayName = "День А", finishedAtMillis = null),
+                    exercises = listOf(
+                        WorkoutExercise(
+                            id = 10L,
+                            name = created.name,
+                            sets = emptyList(),
+                            catalogExerciseId = created.id,
+                            catalogVariantId = baseVariantId,
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            snapshot = WorkoutExerciseSnapshot(
+                                exerciseName = created.name,
+                                type = ExerciseType.WEIGHT_AND_REPS,
+                                weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                            ),
+                        ),
+                        WorkoutExercise(
+                            id = 11L,
+                            name = "${created.name} — Узким хватом",
+                            sets = emptyList(),
+                            catalogExerciseId = created.id,
+                            catalogVariantId = namedVariantId,
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            snapshot = WorkoutExerciseSnapshot(
+                                exerciseName = created.name,
+                                variantName = "Узким хватом",
+                                type = ExerciseType.WEIGHT_AND_REPS,
+                                weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val s1 = requireNotNull(workouts.startWorkout(1L))
+        val exs1 = requireNotNull(workouts.observeWorkout(s1).first()).exercises
+        // 100 kg * 12 reps = 1200 kg = 1.2 t -> crosses 1 t milestone for base variant
+        workouts.logSet(s1, exs1[0], LoggedSet(1, SetResult.WeightAndReps(100.0, 12)))
+        workouts.logSet(s1, exs1[1], LoggedSet(1, SetResult.WeightAndReps(50.0, 10)))
+        workouts.finishWorkout(s1)
+
+        val viewModel = ExerciseCardViewModel(created.id, repo, workouts)
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val baseMilestones = requireNotNull(viewModel.uiState.value.milestonesByVariantId[baseVariantId])
+        val namedMilestones = requireNotNull(viewModel.uiState.value.milestonesByVariantId[namedVariantId])
+
+        assertEquals(listOf(1L), baseMilestones.progressFor(MilestoneMetric.EXTERNAL_TONNAGE_TONS).achieved.map { it.threshold })
+        assertEquals(1.2, baseMilestones.progressFor(MilestoneMetric.EXTERNAL_TONNAGE_TONS).currentValue, 1e-9)
+        assertTrue(namedMilestones.progressFor(MilestoneMetric.EXTERNAL_TONNAGE_TONS).achieved.isEmpty())
+        assertEquals(0.5, namedMilestones.progressFor(MilestoneMetric.EXTERNAL_TONNAGE_TONS).currentValue, 1e-9)
+
+        // Delete workout -> achieved milestone disappears dynamically
+        workouts.deleteCompletedWorkout(s1)
+        advanceUntilIdle()
+
+        val afterDelete = requireNotNull(viewModel.uiState.value.milestonesByVariantId[baseVariantId])
+        assertTrue(afterDelete.progressFor(MilestoneMetric.EXTERNAL_TONNAGE_TONS).achieved.isEmpty())
+        assertEquals(0.0, afterDelete.progressFor(MilestoneMetric.EXTERNAL_TONNAGE_TONS).currentValue, 1e-9)
         collector.cancel()
     }
 }
