@@ -22,7 +22,10 @@ import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.MuscleId
+import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMarkup
+import com.delaynore.fitty.domain.MuscleParticipationSummary
+import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.calendarWeekStart
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -84,7 +87,7 @@ class MuscleMapScreenTest {
             repo.logSet(sessionId, exercise, LoggedSet(1, SetResult.WeightAndReps(60.0, 10)))
             repo.finishWorkout(sessionId)
             val completed = repo.completedWorkouts.first().first()
-            Instant.ofEpochMilli(completed.summary.startedAtMillis ?: 0L).atZone(zoneId).toLocalDate()
+            Instant.ofEpochMilli(completed.summary.finishedAtMillis ?: 0L).atZone(zoneId).toLocalDate()
         }
         return repo to workoutDate
     }
@@ -263,7 +266,7 @@ class MuscleMapScreenTest {
             repo.logSet(sessionId, exercise, LoggedSet(2, SetResult.WeightAndReps(60.0, 10)))
             repo.finishWorkout(sessionId)
             val completed = repo.completedWorkouts.first().first()
-            Instant.ofEpochMilli(completed.summary.startedAtMillis ?: 0L).atZone(zoneId).toLocalDate()
+            Instant.ofEpochMilli(completed.summary.finishedAtMillis ?: 0L).atZone(zoneId).toLocalDate()
         }
         val weekSelection = AnalyticsWeekSelection().apply {
             select(calendarWeekStart(workoutDate))
@@ -327,68 +330,50 @@ class MuscleMapScreenTest {
 
     @Test
     fun muscleMapScreen_showsUnmarkedAndDistanceFootnotesWhenPresent() {
-        val session = WorkoutSession(
-            summary = WorkoutSummary(
-                id = 0L,
-                programName = "Микс",
-                dayName = "Разное",
-                finishedAtMillis = null,
-                programId = 1L,
-                trainingDayId = 1L,
-            ),
-            exercises = listOf(
-                WorkoutExercise(
-                    id = 1L,
-                    name = "Без мышц",
-                    catalogExerciseId = "custom",
-                    type = ExerciseType.WEIGHT_AND_REPS,
-                    sets = emptyList(),
-                    snapshot = WorkoutExerciseSnapshot(
-                        exerciseName = "Без мышц",
-                        type = ExerciseType.WEIGHT_AND_REPS,
-                        weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
-                        muscles = MuscleMarkup.EMPTY,
-                    ),
+        val weekStart = calendarWeekStart(today)
+        val state = AnalyticsUiState(
+            isLoading = false,
+            hasCompletedWorkouts = true,
+            selectedWeekStart = weekStart,
+            currentWeekStart = weekStart,
+            weeklySummary = WeeklyLoadSummary(
+                weekStart = weekStart,
+                weekEnd = weekStart.plusDays(6),
+                isCurrentWeek = true,
+                completedWorkoutsCount = 1,
+                totalWorkoutDurationMillis = 0L,
+                workoutsWithDurationCount = 0,
+                totalLoggedSets = 2,
+                weightedReps = 10,
+                externalTonnageKg = 200.0,
+                bodyweightReps = null,
+                durationExerciseSeconds = null,
+                distanceMeters = 1000.0,
+                uniqueExercisesCount = 2,
+                muscleParticipation = MuscleParticipationSummary(
+                    totalStrengthSets = 1,
+                    unmarkedSets = 1,
+                    excludedDistanceSets = 1,
+                    anatomical = emptyMap(),
+                    functionalGroups = emptyMap(),
+                    chestAccents = emptyMap(),
                 ),
-                WorkoutExercise(
-                    id = 2L,
-                    name = "Бег",
-                    catalogExerciseId = "run",
-                    type = ExerciseType.DISTANCE,
-                    sets = emptyList(),
-                    snapshot = WorkoutExerciseSnapshot(
-                        exerciseName = "Бег",
-                        type = ExerciseType.DISTANCE,
-                        weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
-                    ),
-                ),
+                workouts = emptyList(),
             ),
-        )
-        val repo = FakeWorkoutsRepository(trainingDays = mapOf(1L to session))
-        val workoutDate = runBlocking {
-            val sessionId = checkNotNull(repo.startWorkout(1L))
-            val started = checkNotNull(repo.observeWorkout(sessionId).first())
-            repo.logSet(sessionId, started.exercises[0], LoggedSet(1, SetResult.WeightAndReps(20.0, 10)))
-            repo.logSet(sessionId, started.exercises[1], LoggedSet(1, SetResult.Distance(1000.0)))
-            repo.finishWorkout(sessionId)
-            val completed = repo.completedWorkouts.first().first()
-            Instant.ofEpochMilli(completed.summary.startedAtMillis ?: 0L).atZone(zoneId).toLocalDate()
-        }
-        val weekSelection = AnalyticsWeekSelection().apply {
-            select(calendarWeekStart(workoutDate))
-        }
-        val viewModel = AnalyticsViewModel(
-            workouts = repo,
-            weekSelection = weekSelection,
-            today = { workoutDate },
-            zoneId = { zoneId },
+            muscleMapRating = MuscleMapRatingSummary(
+                entries = emptyList(),
+                hasUnmarkedStrengthExercises = true,
+                hasDistanceExercises = true,
+            ),
         )
 
         composeRule.setContent {
             FittyTheme {
-                MuscleMapScreen(
-                    viewModel = viewModel,
+                MuscleMapContent(
+                    state = state,
                     onBack = {},
+                    onPreviousWeek = {},
+                    onNextWeek = {},
                     muscleMapViewport = { _, _, _, modifier ->
                         Box(modifier = modifier.testTag("fake-viewport"))
                     },
@@ -397,9 +382,6 @@ class MuscleMapScreenTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.waitUntil(timeoutMillis = 3_000) {
-            composeRule.onAllNodesWithText("Без группы мышц").fetchSemanticsNodes().isNotEmpty()
-        }
         composeRule.onNodeWithText("Без группы мышц").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Упражнения типа Distance учтены в итогах недели вне карты мышц.")
             .performScrollTo()
