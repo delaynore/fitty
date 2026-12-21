@@ -32,6 +32,12 @@ internal enum class BottomTabIcon(val outline: String, val filled: String) {
         filled = "M12 2.1a9.9 9.9 0 1 0 0 19.8 9.9 9.9 0 0 0 0-19.8z" +
             "m.9 4.9a.9.9 0 0 0-1.8 0v5c0 .3.15.58.4.75l3 2a.9.9 0 0 0 1-1.5l-2.6-1.73z",
     ),
+    Analytics(
+        outline = "M5 20v-7 M12 20V5 M19 20v-10",
+        filled = "M3.2 13a1.8 1.8 0 0 1 3.6 0v7a1.8 1.8 0 0 1-3.6 0z" +
+            " M10.2 5a1.8 1.8 0 0 1 3.6 0v15a1.8 1.8 0 0 1-3.6 0z" +
+            " M17.2 10a1.8 1.8 0 0 1 3.6 0v10a1.8 1.8 0 0 1-3.6 0z",
+    ),
     Settings(outline = GearPath + GearHole, filled = GearPath + GearHole),
 }
 

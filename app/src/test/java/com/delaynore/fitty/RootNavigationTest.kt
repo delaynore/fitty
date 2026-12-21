@@ -81,6 +81,16 @@ class RootNavigationTest {
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
         compose.onNodeWithContentDescription("История").assertIsSelected()
 
+        compose.onNodeWithContentDescription("Аналитика").assertIsNotSelected().performClick()
+        compose.awaitNode(hasTestTag("analytics-empty-state"))
+        compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
+        compose.onNodeWithContentDescription("Аналитика").assertIsSelected()
+
+        // Back from Analytics returns directly to Home
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.awaitText("Fitty")
+        compose.onNodeWithContentDescription("Главная").assertIsSelected()
+
         compose.onNodeWithContentDescription("Настройки").assertIsNotSelected().performClick()
         compose.awaitText("О приложении")
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
@@ -205,7 +215,7 @@ class RootNavigationTest {
         compose.awaitText("Fitty")
         val home = compose.onNodeWithContentDescription("Главная")
         val history = compose.onNodeWithContentDescription("История")
-        val settings = compose.onNodeWithContentDescription("Настройки")
+        val analytics = compose.onNodeWithContentDescription("Аналитика")
         val bar = compose.onNodeWithTag("bottom-nav-bar")
         compose.mainClock.autoAdvance = false
 
@@ -217,13 +227,13 @@ class RootNavigationTest {
         bar.performTouchInput { swipeLeft(durationMillis = 100) }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(48)
-        settings.assertIsSelected()
+        analytics.assertIsSelected()
 
         home.performClick()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(400)
         home.assertIsSelected()
-        settings.assertIsNotSelected()
+        analytics.assertIsNotSelected()
         compose.onNodeWithText("Fitty").assertIsDisplayed()
 
         history.performClick()
@@ -243,7 +253,7 @@ class RootNavigationTest {
         }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(350)
-        settings.assertIsSelected()
+        analytics.assertIsSelected()
     }
 
     @Test
@@ -347,6 +357,42 @@ class RootNavigationTest {
         compose.awaitNode(hasTestTag("history-calendar-zone"))
 
         assertEquals(topAfterLeaving, zone.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h230dp")
+    fun analyticsSwipeOrderScrollPreservationAndRetapToTop() {
+        compose.awaitText("Fitty")
+        val bar = compose.onNodeWithTag("bottom-nav-bar")
+        val history = compose.onNodeWithContentDescription("История")
+        val analytics = compose.onNodeWithContentDescription("Аналитика")
+        val settings = compose.onNodeWithContentDescription("Настройки")
+
+        history.performClick()
+        compose.awaitNode(hasTestTag("history-calendar-zone"))
+
+        bar.performTouchInput { swipeLeft() }
+        compose.awaitNode(hasTestTag("analytics-empty-state"))
+        analytics.assertIsSelected()
+
+        val emptyState = compose.onNodeWithTag("analytics-empty-state")
+        val initialTop = emptyState.getUnclippedBoundsInRoot().top
+        bar.performTouchInput { swipe(center, center.copy(y = -height.toFloat())) }
+        val scrolledTop = emptyState.getUnclippedBoundsInRoot().top
+        assertTrue("Expected bottom bar vertical swipe to scroll Analytics", scrolledTop < initialTop)
+
+        bar.performTouchInput { swipeLeft() }
+        compose.awaitText("О приложении")
+        settings.assertIsSelected()
+
+        bar.performTouchInput { swipeRight() }
+        compose.awaitNode(hasTestTag("analytics-empty-state"))
+        analytics.assertIsSelected()
+        assertEquals(scrolledTop, emptyState.getUnclippedBoundsInRoot().top)
+
+        analytics.performClick()
+        compose.waitForIdle()
+        assertEquals(initialTop, emptyState.getUnclippedBoundsInRoot().top)
     }
 }
 

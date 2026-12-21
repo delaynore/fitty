@@ -88,6 +88,7 @@ internal fun PageHeader(
 internal enum class FittyIcon {
     Home,
     History,
+    Analytics,
     Settings,
     Back,
     ArrowForward,
@@ -149,6 +150,14 @@ internal fun FittyGlyph(
                 path.moveTo(12 * scale, 7 * scale)
                 path.lineTo(12 * scale, 12 * scale)
                 path.lineTo(15 * scale, 14 * scale)
+            }
+            FittyIcon.Analytics -> {
+                path.moveTo(5 * scale, 20 * scale)
+                path.lineTo(5 * scale, 13 * scale)
+                path.moveTo(12 * scale, 20 * scale)
+                path.lineTo(12 * scale, 5 * scale)
+                path.moveTo(19 * scale, 20 * scale)
+                path.lineTo(19 * scale, 10 * scale)
             }
             FittyIcon.Settings -> {
                 path.moveTo(4 * scale, 7 * scale)

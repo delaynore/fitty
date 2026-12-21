@@ -72,6 +72,8 @@ import com.delaynore.fitty.ui.BottomTabItem
 import com.delaynore.fitty.ui.FittyBottomBar
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.UiEventEffect
+import com.delaynore.fitty.ui.analytics.AnalyticsScreen
+import com.delaynore.fitty.ui.analytics.AnalyticsViewModel
 import com.delaynore.fitty.ui.documents.OfflineLegalDocumentScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCardMode
 import com.delaynore.fitty.ui.exercises.ExerciseCardScreen
@@ -123,7 +125,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
-internal enum class RootTab { Home, History, Settings }
+internal enum class RootTab { Home, History, Analytics, Settings }
 
 // SavedState serialization looks up NavKey serializers and object instances reflectively on the JVM.
 @Serializable internal data object HomeRoute : NavKey
@@ -222,6 +224,7 @@ internal fun FittyNavigation(
     val homeScroll = rememberScrollState()
     val historyListState = rememberLazyListState()
     val historyCalendarListState = rememberLazyListState()
+    val analyticsScroll = rememberScrollState()
     val settingsScroll = rememberScrollState()
     val workoutPreferences by container.workoutPreferences.preferences.collectAsStateWithLifecycle()
     val activeHistoryScrollState = if (workoutPreferences.historyViewMode == HistoryViewMode.CALENDAR) {
@@ -229,13 +232,16 @@ internal fun FittyNavigation(
     } else {
         historyListState
     }
-    val bottomTabs = remember(homeScroll, activeHistoryScrollState, settingsScroll) {
+    val bottomTabs = remember(homeScroll, activeHistoryScrollState, analyticsScroll, settingsScroll) {
         listOf(
             BottomTab(BottomTabItem("Главная", BottomTabIcon.Home), homeScroll) {
                 homeScroll.animateScrollTo(0)
             },
             BottomTab(BottomTabItem("История", BottomTabIcon.History), activeHistoryScrollState) {
                 activeHistoryScrollState.animateScrollToItem(0)
+            },
+            BottomTab(BottomTabItem("Аналитика", BottomTabIcon.Analytics), analyticsScroll) {
+                analyticsScroll.animateScrollTo(0)
             },
             BottomTab(BottomTabItem("Настройки", BottomTabIcon.Settings), settingsScroll) {
                 settingsScroll.animateScrollTo(0)
@@ -347,6 +353,16 @@ internal fun FittyNavigation(
                                     ) {
                                         if (selectedTab == tab) backStack.add(WorkoutDetailsRoute(it))
                                     }
+                                }
+                                RootTab.Analytics -> {
+                                    val analytics = viewModel {
+                                        AnalyticsViewModel(container.workouts)
+                                    }
+                                    AnalyticsScreen(
+                                        viewModel = analytics,
+                                        scrollState = analyticsScroll,
+                                        bottomContentPadding = BottomBarContentPadding,
+                                    )
                                 }
                                 RootTab.Settings -> {
                                     val settings = viewModel {
