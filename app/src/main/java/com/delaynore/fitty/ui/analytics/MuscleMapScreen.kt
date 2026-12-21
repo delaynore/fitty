@@ -3,9 +3,14 @@ package com.delaynore.fitty.ui.analytics
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,11 +31,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,13 +47,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -63,8 +73,11 @@ import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.filterMuscleMapRating
 import com.delaynore.fitty.domain.formatWeeklyRangeLabel
+import com.delaynore.fitty.ui.FittyGlyph
+import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.theme.FittyTheme
 import java.time.DayOfWeek
+import kotlin.math.abs
 
 @Composable
 internal fun MuscleMapScreen(
@@ -125,7 +138,8 @@ internal fun MuscleMapContent(
     val onSelectFacing: (MuscleMapFacing) -> Unit = { target ->
         facing = target
         cameraState = cameraState.copy(
-            yawDegrees = if (target == MuscleMapFacing.FRONT) 0f else 180f,
+            yawDegrees = shortestYawTarget(cameraState.yawDegrees, target),
+            animateYaw = true,
         )
     }
     val onCameraChange: (MuscleMapCameraState) -> Unit = { next ->
@@ -168,7 +182,12 @@ internal fun MuscleMapContent(
     }
     val onReset: () -> Unit = {
         facing = MuscleMapFacing.FRONT
-        cameraState = MuscleMapCameraState()
+        cameraState = MuscleMapCameraState(
+            yawDegrees = shortestYawTarget(cameraState.yawDegrees, MuscleMapFacing.FRONT),
+            zoom = 1f,
+            verticalPan = 0f,
+            animateYaw = true,
+        )
     }
 
     val hasWorkouts = state.weeklySummary?.let { !it.isEmpty } == true
@@ -277,6 +296,7 @@ internal fun MuscleMapContent(
                         facing = facing,
                         cameraState = cameraState,
                         selectedZone = selectedZone,
+                        allowVerticalScrollPassThrough = false,
                         onNodePicked = onSelectZoneFromViewport,
                         onCameraChange = onCameraChange,
                         muscleMapViewport = muscleMapViewport,
@@ -314,19 +334,20 @@ private fun MuscleMapHeader(
         Surface(
             modifier = Modifier
                 .size(48.dp)
-                .testTag("muscle-map-back"),
+                .testTag("muscle-map-back")
+                .clip(CircleShape)
+                .clickable(onClick = onBack)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "Назад"
+                },
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surface,
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.semantics { contentDescription = "Назад" },
-            ) {
-                Text(
-                    text = "←",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+            Box(contentAlignment = Alignment.Center) {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                    FittyGlyph(FittyIcon.Back, size = 20.dp)
+                }
             }
         }
 
@@ -345,39 +366,55 @@ private fun MuscleMapHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                IconButton(
+                HeaderChevronButton(
+                    contentDescription = "Предыдущая неделя",
+                    enabled = true,
+                    mirror = true,
                     onClick = onPreviousWeek,
-                    modifier = Modifier.semantics { contentDescription = "Предыдущая неделя" },
-                ) {
-                    Text(
-                        text = "‹",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+                )
                 Text(
                     text = rangeLabel,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                IconButton(
-                    onClick = onNextWeek,
+                HeaderChevronButton(
+                    contentDescription = "Следующая неделя",
                     enabled = canGoNextWeek,
-                    modifier = Modifier.semantics { contentDescription = "Следующая неделя" },
-                ) {
-                    Text(
-                        text = "›",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = if (canGoNextWeek) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            FittyTheme.colors.textDisabled
-                        },
-                    )
-                }
+                    mirror = false,
+                    onClick = onNextWeek,
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun HeaderChevronButton(
+    contentDescription: String,
+    enabled: Boolean,
+    mirror: Boolean,
+    onClick: () -> Unit,
+) {
+    val tint = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDisabled
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics {
+                role = Role.Button
+                this.contentDescription = contentDescription
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides tint) {
+            FittyGlyph(
+                icon = FittyIcon.ChevronRight,
+                size = 18.dp,
+                modifier = if (mirror) Modifier.graphicsLayer { scaleX = -1f } else Modifier,
+            )
         }
     }
 }
@@ -437,10 +474,13 @@ private fun MuscleMapViewportCard(
                     facing = facing,
                     cameraState = cameraState,
                     selectedZone = selectedZone,
+                    allowVerticalScrollPassThrough = true,
                     onNodePicked = onNodePicked,
                     onCameraChange = onCameraChange,
                     muscleMapViewport = muscleMapViewport,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(MaterialTheme.shapes.medium),
                 )
             } else {
                 Box(modifier = Modifier.fillMaxSize())
@@ -465,6 +505,7 @@ private fun InteractiveViewportBox(
     facing: MuscleMapFacing,
     cameraState: MuscleMapCameraState,
     selectedZone: MuscleMapZone?,
+    allowVerticalScrollPassThrough: Boolean,
     onNodePicked: (String) -> Unit,
     onCameraChange: (MuscleMapCameraState) -> Unit,
     muscleMapViewport: InteractiveMuscleMapViewportSlot,
@@ -472,41 +513,119 @@ private fun InteractiveViewportBox(
 ) {
     val currentCameraState by rememberUpdatedState(cameraState)
     val currentOnCameraChange by rememberUpdatedState(onCameraChange)
+    val currentAllowVerticalScroll by rememberUpdatedState(allowVerticalScrollPassThrough)
+    val pickController = remember { MuscleMapPickController() }
 
-    Box(
-        modifier = modifier.pointerInput(Unit) {
-            detectTransformGestures { _, pan, zoomChange, _ ->
-                val current = currentCameraState
-                val nextZoom = (current.zoom * zoomChange).coerceIn(
-                    MUSCLE_MAP_MIN_ZOOM,
-                    MUSCLE_MAP_MAX_ZOOM,
-                )
-                val nextYaw = current.yawDegrees + pan.x * 0.45f
-                val nextPan = if (nextZoom > 1f) {
-                    (current.verticalPan - pan.y * 0.002f).coerceIn(
-                        -MUSCLE_MAP_MAX_VERTICAL_PAN,
-                        MUSCLE_MAP_MAX_VERTICAL_PAN,
-                    )
-                } else {
-                    0f
-                }
-                currentOnCameraChange(
-                    current.copy(
-                        yawDegrees = nextYaw,
-                        zoom = nextZoom,
-                        verticalPan = nextPan,
-                    ),
-                )
-            }
-        },
-    ) {
-        muscleMapViewport(
-            zoneLoads,
-            facing,
-            cameraState,
-            selectedZone,
-            onNodePicked,
-            Modifier.fillMaxSize(),
+    Box(modifier = modifier.clipToBounds()) {
+        CompositionLocalProvider(LocalMuscleMapPickController provides pickController) {
+            muscleMapViewport(
+                zoneLoads,
+                facing,
+                cameraState,
+                selectedZone,
+                onNodePicked,
+                Modifier.fillMaxSize(),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val touchSlop = viewConfiguration.touchSlop
+                        var totalDx = 0f
+                        var totalDy = 0f
+                        var lockedTo3D = false
+                        var yieldedToScroll = false
+                        var hadMultiTouch = false
+                        var lastPos = down.position
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) {
+                                if (!lockedTo3D && !yieldedToScroll && !hadMultiTouch) {
+                                    pickController.pick(
+                                        x = lastPos.x,
+                                        y = lastPos.y,
+                                        width = size.width,
+                                        height = size.height,
+                                    )
+                                }
+                                break
+                            }
+
+                            if (pressed.size > 1) {
+                                hadMultiTouch = true
+                                lockedTo3D = true
+                                val zoomChange = event.calculateZoom()
+                                val pan = event.calculatePan()
+                                val current = currentCameraState
+                                val nextZoom = (current.zoom * zoomChange).coerceIn(
+                                    MUSCLE_MAP_MIN_ZOOM,
+                                    MUSCLE_MAP_MAX_ZOOM,
+                                )
+                                val nextPan = if (nextZoom > 1.02f) {
+                                    (current.verticalPan - pan.y * 0.0025f).coerceIn(
+                                        -MUSCLE_MAP_MAX_VERTICAL_PAN,
+                                        MUSCLE_MAP_MAX_VERTICAL_PAN,
+                                    )
+                                } else {
+                                    0f
+                                }
+                                currentOnCameraChange(
+                                    current.copy(
+                                        zoom = nextZoom,
+                                        verticalPan = nextPan,
+                                        animateYaw = false,
+                                    ),
+                                )
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                continue
+                            }
+
+                            val change = pressed.first()
+                            lastPos = change.position
+                            val delta = change.position - change.previousPosition
+                            totalDx += delta.x
+                            totalDy += delta.y
+
+                            if (!lockedTo3D && !yieldedToScroll) {
+                                val dist = kotlin.math.hypot(totalDx, totalDy)
+                                if (dist > touchSlop) {
+                                    val isZoomed = currentCameraState.zoom > 1.02f
+                                    if (abs(totalDx) >= abs(totalDy) || isZoomed || !currentAllowVerticalScroll) {
+                                        lockedTo3D = true
+                                    } else {
+                                        yieldedToScroll = true
+                                    }
+                                }
+                            }
+
+                            if (lockedTo3D) {
+                                val current = currentCameraState
+                                val nextYaw = current.yawDegrees + delta.x * 0.55f
+                                val nextPan = if (current.zoom > 1.02f) {
+                                    (current.verticalPan - delta.y * 0.0025f).coerceIn(
+                                        -MUSCLE_MAP_MAX_VERTICAL_PAN,
+                                        MUSCLE_MAP_MAX_VERTICAL_PAN,
+                                    )
+                                } else {
+                                    current.verticalPan
+                                }
+                                currentOnCameraChange(
+                                    current.copy(
+                                        yawDegrees = nextYaw,
+                                        verticalPan = nextPan,
+                                        animateYaw = false,
+                                    ),
+                                )
+                                if (change.positionChanged()) change.consume()
+                            }
+                        }
+                    }
+                },
         )
     }
 }
@@ -530,7 +649,8 @@ private fun MuscleMapControlOverlay(
         )
 
         ViewportControlButton(
-            label = if (isFullscreen) "⤡" else "⤢",
+            icon = if (isFullscreen) FittyIcon.Collapse else FittyIcon.Expand,
+            contentDescription = if (isFullscreen) "Свернуть" else "На весь экран",
             tag = if (isFullscreen) "muscle-map-fullscreen-close" else "muscle-map-fullscreen-open",
             onClick = onToggleFullscreen,
             modifier = Modifier.align(Alignment.TopEnd),
@@ -541,17 +661,20 @@ private fun MuscleMapControlOverlay(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ViewportControlButton(
-                label = "＋",
+                icon = FittyIcon.Plus,
+                contentDescription = "Приблизить",
                 tag = "muscle-map-zoom-in",
                 onClick = onZoomIn,
             )
             ViewportControlButton(
-                label = "－",
+                icon = FittyIcon.Minus,
+                contentDescription = "Отдалить",
                 tag = "muscle-map-zoom-out",
                 onClick = onZoomOut,
             )
             ViewportControlButton(
-                label = "⟲",
+                icon = FittyIcon.Reset,
+                contentDescription = "Сбросить вид",
                 tag = "muscle-map-reset",
                 onClick = onReset,
             )
@@ -561,26 +684,30 @@ private fun MuscleMapControlOverlay(
 
 @Composable
 private fun ViewportControlButton(
-    label: String,
+    icon: FittyIcon,
+    contentDescription: String,
     tag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
         modifier = modifier
-            .size(36.dp)
+            .size(40.dp)
             .testTag(tag)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics {
+                role = Role.Button
+                this.contentDescription = contentDescription
+            },
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        border = BorderStroke(1.dp, FittyTheme.colors.surfaceDivider),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                FittyGlyph(icon = icon, size = 18.dp)
+            }
         }
     }
 }

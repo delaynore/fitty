@@ -2,10 +2,8 @@ package com.delaynore.fitty.ui.analytics
 
 import android.os.Handler
 import android.os.Looper
-import android.view.MotionEvent
-import android.view.ViewConfiguration
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,8 +15,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,9 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -44,25 +44,37 @@ import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.ui.theme.FittyExtendedColors
 import com.delaynore.fitty.ui.theme.FittyTheme
 import dev.romainguy.kotlin.math.Float3
-import io.github.sceneview.Scene
+import io.github.sceneview.SceneView
+import io.github.sceneview.SurfaceType
 import io.github.sceneview.node.ModelNode
 import io.github.sceneview.rememberCameraNode
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelLoader
-import io.github.sceneview.rememberNodes
 import io.github.sceneview.rememberView
-import kotlin.math.hypot
 
-internal const val MUSCLE_MAP_MIN_ZOOM = 0.75f
-internal const val MUSCLE_MAP_MAX_ZOOM = 2.5f
+internal const val MUSCLE_MAP_MIN_ZOOM = 0.8f
+internal const val MUSCLE_MAP_MAX_ZOOM = 2.4f
 internal const val MUSCLE_MAP_ZOOM_STEP = 0.25f
-internal const val MUSCLE_MAP_MAX_VERTICAL_PAN = 0.7f
+internal const val MUSCLE_MAP_MAX_VERTICAL_PAN = 0.65f
+private const val MUSCLE_MAP_BASE_CAMERA_Z = 3.2f
+private const val MUSCLE_MAP_MODEL_SCALE_UNITS = 1.65f
 
 internal data class MuscleMapCameraState(
     val yawDegrees: Float = 0f,
     val zoom: Float = 1f,
     val verticalPan: Float = 0f,
+    val animateYaw: Boolean = false,
 )
+
+internal class MuscleMapPickController {
+    var onPickRequest: ((x: Float, y: Float, width: Int, height: Int) -> Unit)? = null
+
+    fun pick(x: Float, y: Float, width: Int, height: Int) {
+        onPickRequest?.invoke(x, y, width, height)
+    }
+}
+
+internal val LocalMuscleMapPickController = compositionLocalOf<MuscleMapPickController?> { null }
 
 internal fun facingForYaw(yawDegrees: Float): MuscleMapFacing {
     val normalizedYaw = ((yawDegrees % 360f) + 360f) % 360f
@@ -71,6 +83,15 @@ internal fun facingForYaw(yawDegrees: Float): MuscleMapFacing {
     } else {
         MuscleMapFacing.FRONT
     }
+}
+
+internal fun shortestYawTarget(currentYaw: Float, targetFacing: MuscleMapFacing): Float {
+    val desiredMod = if (targetFacing == MuscleMapFacing.FRONT) 0f else 180f
+    val currentMod = ((currentYaw % 360f) + 360f) % 360f
+    var delta = desiredMod - currentMod
+    if (delta > 180f) delta -= 360f
+    if (delta < -180f) delta += 360f
+    return currentYaw + delta
 }
 
 internal fun FittyExtendedColors.colorFor(level: MuscleLoadLevel): Color = when (level) {
@@ -174,6 +195,7 @@ internal fun MuscleMapViewport(
     modifier: Modifier = Modifier,
     cameraState: MuscleMapCameraState = MuscleMapCameraState(
         yawDegrees = if (facing == MuscleMapFacing.FRONT) 0f else 180f,
+        animateYaw = true,
     ),
     selectedZone: MuscleMapZone? = null,
     onNodePicked: ((String) -> Unit)? = null,
@@ -182,57 +204,54 @@ internal fun MuscleMapViewport(
     val view = rememberView(engine)
     val modelLoader = rememberModelLoader(engine)
     val cameraNode = rememberCameraNode(engine) {
-        position = Float3(x = 0f, y = 0.05f, z = 2.5f)
+        position = Float3(x = 0f, y = 0f, z = MUSCLE_MAP_BASE_CAMERA_Z)
         lookAt(Float3(x = 0f, y = 0f, z = 0f))
     }
-    val childNodes = rememberNodes()
-    var modelNode by remember { mutableStateOf<ModelNode?>(null) }
+    var modelInstance by remember { mutableStateOf<com.google.android.filament.gltfio.FilamentInstance?>(null) }
 
     LaunchedEffect(modelLoader) {
-        val instance = modelLoader.createModelInstance(assetFileLocation = "good-15.glb")
-        val node = ModelNode(
-            modelInstance = instance,
-            scaleToUnits = 1.8f,
-        )
-        modelNode?.let { previous ->
-            childNodes.remove(previous)
-            previous.destroy()
-        }
-        childNodes.add(node)
-        modelNode = node
+        modelInstance = modelLoader.createModelInstance(assetFileLocation = "good-15.glb")
     }
 
     val fittyColors = FittyTheme.colors
     val currentOnNodePicked by rememberUpdatedState(onNodePicked)
-    val animatedYaw by animateFloatAsState(
-        targetValue = cameraState.yawDegrees,
-        animationSpec = tween(durationMillis = 280),
-        label = "muscleMapYaw",
-    )
+    val yawAnimatable = remember { Animatable(cameraState.yawDegrees) }
+
+    LaunchedEffect(cameraState.yawDegrees, cameraState.animateYaw) {
+        if (cameraState.animateYaw) {
+            yawAnimatable.animateTo(
+                targetValue = cameraState.yawDegrees,
+                animationSpec = tween(durationMillis = 260),
+            )
+        } else {
+            yawAnimatable.snapTo(cameraState.yawDegrees)
+        }
+    }
+
+    val displayedYaw = yawAnimatable.value
 
     SideEffect {
-        modelNode?.rotation = Float3(
-            x = 0f,
-            y = animatedYaw,
-            z = 0f,
-        )
         val clampedZoom = cameraState.zoom.coerceIn(MUSCLE_MAP_MIN_ZOOM, MUSCLE_MAP_MAX_ZOOM)
         val clampedPan = cameraState.verticalPan.coerceIn(
             -MUSCLE_MAP_MAX_VERTICAL_PAN,
             MUSCLE_MAP_MAX_VERTICAL_PAN,
         )
-        cameraNode.position = Float3(x = 0f, y = 0.05f + clampedPan, z = 2.5f / clampedZoom)
+        cameraNode.position = Float3(
+            x = 0f,
+            y = clampedPan,
+            z = MUSCLE_MAP_BASE_CAMERA_Z / clampedZoom,
+        )
         cameraNode.lookAt(Float3(x = 0f, y = clampedPan, z = 0f))
     }
 
     LaunchedEffect(
-        modelNode,
+        modelInstance,
         zoneLoads,
         selectedZone,
         fittyColors,
     ) {
-        val node = modelNode ?: return@LaunchedEffect
-        val asset = node.modelInstance.asset
+        val instance = modelInstance ?: return@LaunchedEffect
+        val asset = instance.asset
         val renderableManager = engine.renderableManager
         val zonesByNodeName = MuscleMapZone.entries.associateBy { it.gltfNodeName }
 
@@ -260,78 +279,51 @@ internal fun MuscleMapViewport(
         }
     }
 
-    val context = LocalContext.current
-    val touchSlop = remember(context) { ViewConfiguration.get(context).scaledTouchSlop.toFloat() }
-    val tapTracker = remember { TapPickTracker() }
+    val pickController = LocalMuscleMapPickController.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
-    Scene(
-        modifier = modifier,
+    DisposableEffect(pickController, view, modelInstance) {
+        val handler: (Float, Float, Int, Int) -> Unit = { x, y, boxW, boxH ->
+            val viewport = view.viewport
+            if (viewport.width > 0 && viewport.height > 0 && boxW > 0 && boxH > 0) {
+                val scaledX = (x / boxW * viewport.width).toInt().coerceIn(0, viewport.width - 1)
+                val scaledY = (y / boxH * viewport.height).toInt().coerceIn(0, viewport.height - 1)
+                val pickY = (viewport.height - 1 - scaledY).coerceIn(0, viewport.height - 1)
+                view.pick(scaledX, pickY, mainHandler) { result ->
+                    val asset = modelInstance?.asset ?: return@pick
+                    val nodeName = asset.getName(result.renderable) ?: return@pick
+                    currentOnNodePicked?.invoke(nodeName)
+                }
+            }
+        }
+        pickController?.onPickRequest = handler
+        onDispose {
+            if (pickController?.onPickRequest === handler) {
+                pickController.onPickRequest = null
+            }
+        }
+    }
+
+    SceneView(
+        modifier = modifier.clipToBounds(),
+        surfaceType = SurfaceType.TextureSurface,
         engine = engine,
         view = view,
         modelLoader = modelLoader,
         cameraNode = cameraNode,
         cameraManipulator = null,
-        childNodes = childNodes,
         isOpaque = false,
-        onTouchEvent = { event, _ ->
-            val onPick = currentOnNodePicked
-            if (onPick != null && tapTracker.onTouchEvent(event, touchSlop)) {
-                val viewport = view.viewport
-                if (viewport.width > 0 && viewport.height > 0) {
-                    val pickX = event.x.toInt().coerceIn(0, viewport.width - 1)
-                    val pickY = (viewport.height - 1 - event.y.toInt()).coerceIn(0, viewport.height - 1)
-                    view.pick(pickX, pickY, mainHandler) { result ->
-                        val asset = modelNode?.modelInstance?.asset ?: return@pick
-                        val nodeName = asset.getName(result.renderable) ?: return@pick
-                        currentOnNodePicked?.invoke(nodeName)
-                    }
-                }
-            }
-            false
-        },
-    )
-}
-
-private class TapPickTracker {
-    private var downX = 0f
-    private var downY = 0f
-    private var pointerId = MotionEvent.INVALID_POINTER_ID
-    private var isTapCandidate = false
-
-    fun onTouchEvent(event: MotionEvent, touchSlop: Float): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                downX = event.x
-                downY = event.y
-                pointerId = event.getPointerId(0)
-                isTapCandidate = true
-            }
-            MotionEvent.ACTION_POINTER_DOWN,
-            MotionEvent.ACTION_CANCEL,
-            -> {
-                isTapCandidate = false
-                pointerId = MotionEvent.INVALID_POINTER_ID
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (isTapCandidate && event.pointerCount == 1 && event.getPointerId(0) == pointerId) {
-                    if (hypot(event.x - downX, event.y - downY) > touchSlop) {
-                        isTapCandidate = false
-                    }
-                } else {
-                    isTapCandidate = false
-                }
-            }
-            MotionEvent.ACTION_UP -> {
-                val shouldPick = isTapCandidate &&
-                    event.pointerCount == 1 &&
-                    event.getPointerId(0) == pointerId &&
-                    hypot(event.x - downX, event.y - downY) <= touchSlop
-                isTapCandidate = false
-                pointerId = MotionEvent.INVALID_POINTER_ID
-                return shouldPick
-            }
+        disallowParentIntercept = false,
+        onTouchEvent = { _, _ -> false },
+    ) {
+        val instance = modelInstance
+        if (instance != null) {
+            ModelNode(
+                modelInstance = instance,
+                scaleToUnits = MUSCLE_MAP_MODEL_SCALE_UNITS,
+                centerOrigin = Float3(0f, 0f, 0f),
+                rotation = Float3(0f, displayedYaw, 0f),
+            )
         }
-        return false
     }
 }

@@ -793,7 +793,9 @@ private fun AnalyticsMuscleMapPreviewCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(260.dp),
+                    .height(260.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
                 muscleMapViewport(
                     zoneLoads,
