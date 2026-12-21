@@ -411,34 +411,42 @@ private fun AnalyticsWeekSelectorBar(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Box(
-                    modifier = Modifier.height(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(18.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Crossfade(
                         targetState = isCurrentWeek,
+                        modifier = Modifier.fillMaxWidth(),
                         label = "analytics-week-subtitle",
                     ) { showingCurrent ->
-                        if (showingCurrent) {
-                            Text(
-                                text = "Текущая неделя",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = FittyTheme.colors.textDim,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        } else {
-                            Text(
-                                text = "К текущей",
-                                modifier = Modifier
-                                    .testTag("analytics-week-return-current")
-                                    .clip(CircleShape)
-                                    .clickable(onClick = onReturnToCurrentWeek)
-                                    .padding(horizontal = 8.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (showingCurrent) {
+                                Text(
+                                    text = "Текущая неделя",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = FittyTheme.colors.textDim,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            } else {
+                                Text(
+                                    text = "К текущей",
+                                    modifier = Modifier
+                                        .testTag("analytics-week-return-current")
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onReturnToCurrentWeek)
+                                        .padding(horizontal = 8.dp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                 }
