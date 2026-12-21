@@ -441,13 +441,17 @@ private fun InteractiveViewportBox(
                         var lockedTo3D = false
                         var yieldedToScroll = false
                         var hadMultiTouch = false
+                        var anyConsumed = down.isConsumed
                         var lastPos = down.position
 
                         while (true) {
                             val event = awaitPointerEvent()
+                            if (event.changes.any { it.isConsumed }) {
+                                anyConsumed = true
+                            }
                             val pressed = event.changes.filter { it.pressed }
                             if (pressed.isEmpty()) {
-                                if (!lockedTo3D && !yieldedToScroll && !hadMultiTouch) {
+                                if (!lockedTo3D && !yieldedToScroll && !hadMultiTouch && !anyConsumed) {
                                     pickController.pick(
                                         x = lastPos.x,
                                         y = lastPos.y,
