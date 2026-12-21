@@ -103,6 +103,17 @@ android {
         resValues = true
     }
 
+    if (providers.gradleProperty("fittyAbiSplits").orNull == "true") {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "armeabi-v7a")
+                isUniversalApk = true
+            }
+        }
+    }
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {

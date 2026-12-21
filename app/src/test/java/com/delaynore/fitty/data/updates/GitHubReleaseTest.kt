@@ -158,4 +158,83 @@ class GitHubReleaseTest {
             checkLatestRelease(101, UpdateChannel.Prerelease) { GitHubReleaseResponse(200, "[]") },
         )
     }
+
+    @Test
+    fun selectsBestMatchingAbiApkAndFallsBackToUniversal() {
+        val arm64Url = "https://github.com/delaynore/fitty/releases/download/v1.0-build-8/fitty-8-arm64-v8a.apk"
+        val armv7Url = "https://github.com/delaynore/fitty/releases/download/v1.0-build-8/fitty-8-armeabi-v7a.apk"
+        val splitRelease = """
+            {
+                "tag_name": "v1.0-build-8",
+                "name": "1.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                    { "name": "fitty-8-armeabi-v7a.apk", "state": "uploaded", "size": 13000000, "browser_download_url": "$armv7Url" },
+                    { "name": "fitty-8-arm64-v8a.apk", "state": "uploaded", "size": 14000000, "browser_download_url": "$arm64Url" },
+                    { "name": "fitty-8.apk", "state": "uploaded", "size": 35000000, "browser_download_url": "$apkUrl" }
+                ]
+            }
+        """.trimIndent()
+        val fetchRelease = { GitHubReleaseResponse(200, splitRelease) }
+
+        assertEquals(
+            UpdateCheckResult.Available(FittyUpdate("1.0", 8, arm64Url, 14_000_000)),
+            checkLatestRelease(7, UpdateChannel.Stable, listOf("arm64-v8a", "armeabi-v7a"), fetchRelease),
+        )
+        assertEquals(
+            UpdateCheckResult.Available(FittyUpdate("1.0", 8, armv7Url, 13_000_000)),
+            checkLatestRelease(7, UpdateChannel.Stable, listOf("armeabi-v7a"), fetchRelease),
+        )
+        assertEquals(
+            UpdateCheckResult.Available(FittyUpdate("1.0", 8, apkUrl, 35_000_000)),
+            checkLatestRelease(7, UpdateChannel.Stable, listOf("x86_64", "x86"), fetchRelease),
+        )
+    }
+
+    @Test
+    fun failsWhenOnlyNonMatchingAbiApksExistWithoutUniversalFallback() {
+        val arm64Url = "https://github.com/delaynore/fitty/releases/download/v1.0-build-8/fitty-8-arm64-v8a.apk"
+        val arm64OnlyRelease = """
+            {
+                "tag_name": "v1.0-build-8",
+                "name": "1.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                    { "name": "fitty-8-arm64-v8a.apk", "state": "uploaded", "browser_download_url": "$arm64Url" }
+                ]
+            }
+        """.trimIndent()
+
+        assertEquals(
+            UpdateCheckResult.Failed(UpdateCheckFailure.MissingApk),
+            checkLatestRelease(7, UpdateChannel.Stable, listOf("x86_64")) { GitHubReleaseResponse(200, arm64OnlyRelease) },
+        )
+    }
+
+    @Test
+    fun prereleaseChannelSelectsMatchingAbiApk() {
+        val preArm64Url = "https://github.com/delaynore/fitty/releases/download/pre-build-105/fitty-prerelease-105-arm64-v8a.apk"
+        val preUniversalUrl = "https://github.com/delaynore/fitty/releases/download/pre-build-105/fitty-prerelease-105.apk"
+        val listBody = """
+            [
+                {
+                    "tag_name": "pre-build-105",
+                    "name": "1.2.0-test.105",
+                    "draft": false,
+                    "prerelease": true,
+                    "assets": [
+                        { "name": "fitty-prerelease-105-arm64-v8a.apk", "state": "uploaded", "browser_download_url": "$preArm64Url" },
+                        { "name": "fitty-prerelease-105.apk", "state": "uploaded", "browser_download_url": "$preUniversalUrl" }
+                    ]
+                }
+            ]
+        """.trimIndent()
+
+        assertEquals(
+            UpdateCheckResult.Available(FittyUpdate("1.2.0-test.105", 105, preArm64Url)),
+            checkLatestRelease(101, UpdateChannel.Prerelease, listOf("arm64-v8a")) { GitHubReleaseResponse(200, listBody) },
+        )
+    }
 }

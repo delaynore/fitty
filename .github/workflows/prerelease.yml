@@ -73,39 +73,62 @@ jobs:
           node .github/scripts/notes/build-prerelease-history.mjs
           cp app/build/generated/prerelease-history/prerelease.json "$RUNNER_TEMP/prerelease-history.json"
 
-      - name: Build unsigned prerelease APK
+      - name: Build unsigned prerelease APKs
         run: |
           bash ./gradlew :app:assemblePrerelease --build-cache \
             "-PfittyVersionCode=${{ steps.meta.outputs.version_code }}" \
             "-PfittyVersionName=${{ steps.meta.outputs.version_name }}" \
-            -PfittyPrereleaseHistory=true
+            -PfittyPrereleaseHistory=true \
+            -PfittyAbiSplits=true
 
-      - name: Sign and verify prerelease APK
+      - name: Sign and verify prerelease APKs
         id: sign
         env:
           KEYSTORE_B64: ${{ secrets.PRERELEASE_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.PRERELEASE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.PRERELEASE_KEY_ALIAS }}
         run: |
+          set -euo pipefail
           keystore="$RUNNER_TEMP/prerelease.p12"
           echo "$KEYSTORE_B64" | base64 --decode > "$keystore"
           alias_arg=()
           if [[ -n "$KEY_ALIAS" ]]; then
             alias_arg=(--ks-key-alias "$KEY_ALIAS")
           fi
-          apk="app/build/outputs/apk/prerelease/fitty-prerelease-${{ steps.meta.outputs.version_code }}.apk"
           apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          "$apksigner" sign --ks "$keystore" --ks-pass "env:KEYSTORE_PASS" "${alias_arg[@]}" \
-            --out "$apk" app/build/outputs/apk/prerelease/app-prerelease-unsigned.apk
-          "$apksigner" verify --print-certs "$apk"
+          version_code="${{ steps.meta.outputs.version_code }}"
+          out_dir="app/build/outputs/apk/prerelease"
+
+          sign_apk() {
+            local src="$1"
+            local dst="$2"
+            "$apksigner" sign --ks "$keystore" --ks-pass "env:KEYSTORE_PASS" "${alias_arg[@]}" \
+              --out "$dst" "$src"
+            "$apksigner" verify --print-certs "$dst"
+          }
+
+          apk_universal="$out_dir/fitty-prerelease-${version_code}.apk"
+          apk_arm64="$out_dir/fitty-prerelease-${version_code}-arm64-v8a.apk"
+          apk_armv7="$out_dir/fitty-prerelease-${version_code}-armeabi-v7a.apk"
+
+          sign_apk "$out_dir/app-universal-prerelease-unsigned.apk" "$apk_universal"
+          sign_apk "$out_dir/app-arm64-v8a-prerelease-unsigned.apk" "$apk_arm64"
+          sign_apk "$out_dir/app-armeabi-v7a-prerelease-unsigned.apk" "$apk_armv7"
+
           rm -f "$keystore"
-          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+          echo "apk_universal=$apk_universal" >> "$GITHUB_OUTPUT"
+          echo "apk_arm64=$apk_arm64" >> "$GITHUB_OUTPUT"
+          echo "apk_armv7=$apk_armv7" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.meta.outputs.tag }}" "${{ steps.sign.outputs.apk }}" "$RUNNER_TEMP/prerelease-history.json" \
+          gh release create "${{ steps.meta.outputs.tag }}" \
+            "${{ steps.sign.outputs.apk_arm64 }}" \
+            "${{ steps.sign.outputs.apk_armv7 }}" \
+            "${{ steps.sign.outputs.apk_universal }}" \
+            "$RUNNER_TEMP/prerelease-history.json" \
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "${{ steps.meta.outputs.version_name }}" \

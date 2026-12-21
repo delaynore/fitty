@@ -89,10 +89,13 @@ jobs:
       - uses: ./.github/actions/android-gradle-check
         with:
           name: Release build
-          task: ':app:assembleRelease'
-      - name: Check licenses in the release APK
+          task: ':app:assembleRelease -PfittyAbiSplits=true'
+      - name: Check licenses in the release APKs
         shell: pwsh
-        run: ./gradle/tests/check-apk-licenses.ps1 app/build/outputs/apk/release/app-release-unsigned.apk
+        run: |
+          ./gradle/tests/check-apk-licenses.ps1 app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
+          ./gradle/tests/check-apk-licenses.ps1 app/build/outputs/apk/release/app-armeabi-v7a-release-unsigned.apk
+          ./gradle/tests/check-apk-licenses.ps1 app/build/outputs/apk/release/app-universal-release-unsigned.apk
       - name: Verify that an unknown license blocks APK packaging
         shell: bash
         run: |
