@@ -51,15 +51,17 @@ internal class FakeWorkoutsRepository(
             )
         }
     }
-    override val history = sessions.map { saved ->
+    override val completedWorkouts = sessions.map { saved ->
         saved.values
             .filter { it.summary.finishedAtMillis != null }
             .sortedWith(compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }.thenByDescending { it.summary.id })
-            .map { session ->
-                session.summary.copy(
-                    tonnageKg = session.summary.tonnageKg ?: calculateHistoryWorkoutTonnage(session.exercises),
-                )
-            }
+    }
+    override val history = completedWorkouts.map { completed ->
+        completed.map { session ->
+            session.summary.copy(
+                tonnageKg = session.summary.tonnageKg ?: calculateHistoryWorkoutTonnage(session.exercises),
+            )
+        }
     }
     override val completedHistoryChanges = sessions
         .map { saved ->

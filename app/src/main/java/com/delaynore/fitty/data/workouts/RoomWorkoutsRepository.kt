@@ -93,10 +93,13 @@ internal class RoomWorkoutsRepository(
         }
     }
 
-    override val history = workouts.observeCompletedWorkouts().map { completed ->
-        completed.map { stored ->
-            val session = stored.toWorkoutSession()
-            stored.session.toSummary(tonnageKg = calculateWorkoutExternalTonnageKg(session.exercises))
+    override val completedWorkouts = workouts.observeCompletedWorkouts().map { completed ->
+        completed.map { it.toWorkoutSession() }
+    }
+
+    override val history = completedWorkouts.map { completed ->
+        completed.map { session ->
+            session.summary.copy(tonnageKg = calculateWorkoutExternalTonnageKg(session.exercises))
         }
     }
 

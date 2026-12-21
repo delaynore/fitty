@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,13 +19,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -32,23 +37,40 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.delaynore.fitty.domain.WeeklyLoadSummary
+import com.delaynore.fitty.domain.formatHistoryGroupedNumber
+import com.delaynore.fitty.domain.formatTotalWorkoutDuration
+import com.delaynore.fitty.domain.formatWeeklyDistance
+import com.delaynore.fitty.domain.formatWeeklyDurationSeconds
+import com.delaynore.fitty.domain.formatWeeklyRangeLabel
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.screenContentPadding
 import com.delaynore.fitty.ui.theme.FittyTheme
+
+private data class WeeklyKpiMetric(
+    val tag: String,
+    val label: String,
+    val value: String,
+    val unit: String? = null,
+)
 
 @Composable
 internal fun AnalyticsScreen(
@@ -60,6 +82,9 @@ internal fun AnalyticsScreen(
     AnalyticsContent(
         state = state,
         onSelectMode = viewModel::selectMode,
+        onPreviousWeek = viewModel::selectPreviousWeek,
+        onNextWeek = viewModel::selectNextWeek,
+        onReturnToCurrentWeek = viewModel::returnToCurrentWeek,
         scrollState = scrollState,
         bottomContentPadding = bottomContentPadding,
     )
@@ -69,6 +94,9 @@ internal fun AnalyticsScreen(
 internal fun AnalyticsContent(
     state: AnalyticsUiState,
     onSelectMode: (AnalyticsMode) -> Unit,
+    onPreviousWeek: () -> Unit = {},
+    onNextWeek: () -> Unit = {},
+    onReturnToCurrentWeek: () -> Unit = {},
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
 ) {
@@ -124,7 +152,14 @@ internal fun AnalyticsContent(
         )
         Crossfade(targetState = state.mode, label = "analytics-mode") { mode ->
             when (mode) {
-                AnalyticsMode.WEEK -> AnalyticsWeekShell(horizontalPadding = horizontalPadding)
+                AnalyticsMode.WEEK -> AnalyticsWeekSection(
+                    state = state,
+                    horizontalPadding = horizontalPadding,
+                    onPreviousWeek = onPreviousWeek,
+                    onNextWeek = onNextWeek,
+                    onReturnToCurrentWeek = onReturnToCurrentWeek,
+                    onOpenDynamics = { onSelectMode(AnalyticsMode.DYNAMICS) },
+                )
                 AnalyticsMode.DYNAMICS -> AnalyticsDynamicsPlaceholder(horizontalPadding = horizontalPadding)
             }
         }
@@ -258,34 +293,371 @@ private fun AnalyticsEmptyHistoryState(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun AnalyticsWeekShell(horizontalPadding: Dp) {
+private fun AnalyticsWeekSection(
+    state: AnalyticsUiState,
+    horizontalPadding: Dp,
+    onPreviousWeek: () -> Unit,
+    onNextWeek: () -> Unit,
+    onReturnToCurrentWeek: () -> Unit,
+    onOpenDynamics: () -> Unit,
+) {
+    val summary = state.weeklySummary
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = horizontalPadding, vertical = 16.dp)
+            .padding(horizontal = horizontalPadding, vertical = 12.dp)
             .testTag("analytics-week-content"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(
+        AnalyticsWeekSelectorBar(
+            rangeLabel = formatWeeklyRangeLabel(state.selectedWeekStart),
+            isCurrentWeek = !state.canGoNextWeek,
+            canGoNextWeek = state.canGoNextWeek,
+            onPreviousWeek = onPreviousWeek,
+            onNextWeek = onNextWeek,
+            onReturnToCurrentWeek = onReturnToCurrentWeek,
+        )
+
+        if (summary == null || summary.isEmpty) {
+            AnalyticsEmptyWeekState(
+                showReturnToCurrent = state.canGoNextWeek,
+                onReturnToCurrentWeek = onReturnToCurrentWeek,
+                onOpenDynamics = onOpenDynamics,
+            )
+        } else {
+            AnalyticsWeeklyKpiCard(summary = summary)
+        }
+    }
+}
+
+@Composable
+private fun AnalyticsWeekSelectorBar(
+    rangeLabel: String,
+    isCurrentWeek: Boolean,
+    canGoNextWeek: Boolean,
+    onPreviousWeek: () -> Unit,
+    onNextWeek: () -> Unit,
+    onReturnToCurrentWeek: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .testTag("analytics-week-bar"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .testTag("analytics-week-slot"),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
+                .fillMaxSize()
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
+            WeekArrowButton(
+                tag = "analytics-week-prev",
+                contentDescription = "Предыдущая неделя",
+                enabled = true,
+                mirror = true,
+                onClick = onPreviousWeek,
+            )
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    text = "Недельная сводка",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = rangeLabel,
+                    modifier = Modifier.testTag("analytics-week-label"),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Box(
+                    modifier = Modifier.height(18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isCurrentWeek) {
+                        Text(
+                            text = "Текущая неделя",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FittyTheme.colors.textDim,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    } else {
+                        Text(
+                            text = "К текущей",
+                            modifier = Modifier
+                                .testTag("analytics-week-return-current")
+                                .clip(CircleShape)
+                                .clickable(onClick = onReturnToCurrentWeek)
+                                .padding(horizontal = 8.dp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+            WeekArrowButton(
+                tag = "analytics-week-next",
+                contentDescription = "Следующая неделя",
+                enabled = canGoNextWeek,
+                mirror = false,
+                onClick = onNextWeek,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WeekArrowButton(
+    tag: String,
+    contentDescription: String,
+    enabled: Boolean,
+    mirror: Boolean,
+    onClick: () -> Unit,
+) {
+    val iconTint = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDim.copy(alpha = 0.4f)
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .testTag(tag)
+            .clip(CircleShape)
+            .semantics { this.contentDescription = contentDescription }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides iconTint) {
+            FittyGlyph(
+                icon = FittyIcon.ChevronRight,
+                modifier = if (mirror) Modifier.graphicsLayer { scaleX = -1f } else Modifier,
+                size = 20.dp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AnalyticsWeeklyKpiCard(summary: WeeklyLoadSummary) {
+    val metrics = buildWeeklyKpiMetrics(summary)
+    val rows = metrics.chunked(3)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("analytics-week-slot"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+                .testTag("analytics-week-kpi"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            rows.forEachIndexed { rowIndex, rowMetrics ->
+                if (rowIndex > 0) {
+                    HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    for (metric in rowMetrics) {
+                        WeeklyKpiCell(
+                            metric = metric,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(3 - rowMetrics.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyKpiCell(
+    metric: WeeklyKpiMetric,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.testTag(metric.tag),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        FittyMetricText(
+            value = metric.value,
+            unit = metric.unit,
+            valueStyle = FittyTheme.typography.metric.copy(fontSize = 20.sp, lineHeight = 22.sp),
+            unitStyle = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = metric.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = FittyTheme.colors.textDim,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun buildWeeklyKpiMetrics(summary: WeeklyLoadSummary): List<WeeklyKpiMetric> = buildList {
+    add(
+        WeeklyKpiMetric(
+            tag = "analytics-kpi-workouts",
+            label = "Тренировки",
+            value = summary.completedWorkoutsCount.toString(),
+        ),
+    )
+    if (summary.workoutsWithDurationCount > 0) {
+        add(
+            WeeklyKpiMetric(
+                tag = "analytics-kpi-workout-duration",
+                label = "Время трен.",
+                value = formatTotalWorkoutDuration(summary.totalWorkoutDurationMillis),
+            ),
+        )
+    }
+    add(
+        WeeklyKpiMetric(
+            tag = "analytics-kpi-sets",
+            label = "Подходы",
+            value = summary.totalLoggedSets.toString(),
+        ),
+    )
+    add(
+        WeeklyKpiMetric(
+            tag = "analytics-kpi-exercises",
+            label = "Упражнения",
+            value = summary.uniqueExercisesCount.toString(),
+        ),
+    )
+    if (summary.hasExternalTonnage) {
+        add(
+            WeeklyKpiMetric(
+                tag = "analytics-kpi-tonnage",
+                label = "Тоннаж",
+                value = formatHistoryGroupedNumber(summary.externalTonnageKg),
+                unit = "кг",
+            ),
+        )
+    }
+    if (summary.hasWeightedExercises) {
+        add(
+            WeeklyKpiMetric(
+                tag = "analytics-kpi-weighted-reps",
+                label = "Повт. с весом",
+                value = summary.weightedReps.toString(),
+            ),
+        )
+    }
+    if (summary.hasBodyweightRepsExercises) {
+        add(
+            WeeklyKpiMetric(
+                tag = "analytics-kpi-bodyweight-reps",
+                label = "Повт. без веса",
+                value = summary.bodyweightReps.toString(),
+            ),
+        )
+    }
+    if (summary.hasDurationExercises) {
+        add(
+            WeeklyKpiMetric(
+                tag = "analytics-kpi-exercise-duration",
+                label = "Время упр.",
+                value = formatWeeklyDurationSeconds(summary.durationExerciseSeconds),
+            ),
+        )
+    }
+    if (summary.hasDistanceExercises) {
+        val (distanceValue, distanceUnit) = formatWeeklyDistance(summary.distanceMeters)
+        add(
+            WeeklyKpiMetric(
+                tag = "analytics-kpi-distance",
+                label = "Дистанция",
+                value = distanceValue,
+                unit = distanceUnit,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun AnalyticsEmptyWeekState(
+    showReturnToCurrent: Boolean,
+    onReturnToCurrentWeek: () -> Unit,
+    onOpenDynamics: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 28.dp)
+            .testTag("analytics-empty-week-state"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.textDim) {
+                FittyGlyph(FittyIcon.History, size = 22.dp)
+            }
+        }
+        Text(
+            text = "За эту неделю тренировок нет",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = "Выберите другую неделю или посмотрите динамику за всё время.",
+            modifier = Modifier.widthIn(max = 280.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = FittyTheme.colors.textDim,
+            textAlign = TextAlign.Center,
+        )
+        Row(
+            modifier = Modifier.padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showReturnToCurrent) {
+                OutlinedButton(
+                    onClick = onReturnToCurrentWeek,
+                    modifier = Modifier.testTag("analytics-empty-week-return"),
+                    shape = MaterialTheme.shapes.small,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                ) {
+                    Text(
+                        text = "К текущей неделе",
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            TextButton(
+                onClick = onOpenDynamics,
+                modifier = Modifier.testTag("analytics-empty-week-dynamics"),
+            ) {
                 Text(
-                    text = "Здесь появятся выбор недели и показатели выполненной работы.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = FittyTheme.colors.textDim,
+                    text = "Динамика",
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

@@ -356,7 +356,10 @@ internal fun FittyNavigation(
                                 }
                                 RootTab.Analytics -> {
                                     val analytics = viewModel {
-                                        AnalyticsViewModel(container.workouts)
+                                        AnalyticsViewModel(
+                                            workouts = container.workouts,
+                                            weekSelection = container.analyticsWeekSelection,
+                                        )
                                     }
                                     AnalyticsScreen(
                                         viewModel = analytics,

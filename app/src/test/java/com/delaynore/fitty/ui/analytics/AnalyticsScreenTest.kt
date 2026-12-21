@@ -1,6 +1,7 @@
 package com.delaynore.fitty.ui.analytics
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -9,28 +10,37 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.height
+import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class AnalyticsScreenTest {
     @get:Rule
     val compose = createComposeRule()
+
+    private val utc: ZoneId = ZoneId.of("UTC")
+    private val epochWeekToday: LocalDate = LocalDate.of(1970, 1, 2)
 
     @Test
     fun emptyHistoryWithActiveWorkoutShowsCalmPlaceholderWithoutModeSwitcherOrBanner() {
@@ -39,7 +49,11 @@ class AnalyticsScreenTest {
         )
         runBlocking { workouts.startWorkout(1L) }
 
-        val viewModel = AnalyticsViewModel(workouts)
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
         compose.setContent {
             FittyTheme {
                 AnalyticsScreen(viewModel)
@@ -69,7 +83,11 @@ class AnalyticsScreenTest {
             workouts.startWorkout(1L)
         }
 
-        val viewModel = AnalyticsViewModel(workouts)
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
         compose.setContent {
             FittyTheme {
                 AnalyticsScreen(viewModel)
@@ -84,7 +102,15 @@ class AnalyticsScreenTest {
         weekTab.assertIsDisplayed().assertIsSelected()
         dynamicsTab.assertIsDisplayed().assertIsNotSelected()
         compose.onNodeWithTag("analytics-week-content").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-week-bar").assertIsDisplayed()
         compose.onNodeWithTag("analytics-week-slot").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-week-kpi").assertIsDisplayed()
+        // Absent exercise types are hidden
+        compose.onNodeWithTag("analytics-kpi-tonnage").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-kpi-weighted-reps").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-kpi-bodyweight-reps").assertDoesNotExist()
+        compose.onNodeWithTag("analytics-kpi-exercise-duration").assertDoesNotExist()
+        compose.onNodeWithTag("analytics-kpi-distance").assertDoesNotExist()
         compose.onNodeWithText("Продолжить тренировку").assertDoesNotExist()
         val weekHeaderHeight = header.getUnclippedBoundsInRoot().height
 
@@ -103,6 +129,168 @@ class AnalyticsScreenTest {
         compose.onNodeWithTag("analytics-week-content").assertIsDisplayed()
     }
 
+    @Test
+    fun weekSelectorBarKeepsConstantHeightAndEmptyWeekButtonsWork() {
+        val workouts = FakeWorkoutsRepository(
+            trainingDays = mapOf(1L to sampleDay()),
+        )
+        runBlocking {
+            val sessionId = checkNotNull(workouts.startWorkout(1L))
+            val session = checkNotNull(workouts.observeWorkout(sessionId).first())
+            val exercise = session.exercises.first()
+            assertTrue(workouts.logSet(sessionId, exercise, LoggedSet(1, SetResult.WeightAndReps(80.0, 5))))
+            assertTrue(workouts.finishWorkout(sessionId))
+        }
+
+        val weekSelection = AnalyticsWeekSelection()
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            weekSelection = weekSelection,
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(viewModel)
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        val weekBar = compose.onNodeWithTag("analytics-week-bar")
+        val initialHeight = weekBar.getUnclippedBoundsInRoot().height
+        compose.onNodeWithTag("analytics-week-next").assertIsNotEnabled()
+        compose.onNodeWithTag("analytics-week-return-current").assertDoesNotExist()
+
+        // Navigate to previous (empty) week
+        compose.onNodeWithTag("analytics-week-prev").performClick()
+        compose.waitForIdle()
+        assertEquals(initialHeight, weekBar.getUnclippedBoundsInRoot().height)
+        compose.onNodeWithTag("analytics-week-return-current").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-empty-week-state").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-week-kpi").assertDoesNotExist()
+
+        // Return to current week via empty-week button
+        compose.onNodeWithTag("analytics-empty-week-return").performClick()
+        compose.waitForIdle()
+        assertEquals(initialHeight, weekBar.getUnclippedBoundsInRoot().height)
+        compose.onNodeWithTag("analytics-week-return-current").assertDoesNotExist()
+        compose.onNodeWithTag("analytics-week-kpi").assertIsDisplayed()
+
+        // Navigate back to empty week and switch to Dynamics via empty-week button
+        compose.onNodeWithTag("analytics-week-prev").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("analytics-empty-week-dynamics").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("analytics-dynamics-placeholder").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-mode-dynamics").assertIsSelected()
+    }
+
+    @Test
+    fun selectedWeekPersistsAcrossViewModelRecreationAndResetsOnNewWorkoutFinish() {
+        val workouts = FakeWorkoutsRepository(
+            trainingDays = mapOf(1L to sampleDay()),
+        )
+        runBlocking {
+            val sessionId = checkNotNull(workouts.startWorkout(1L))
+            val session = checkNotNull(workouts.observeWorkout(sessionId).first())
+            val exercise = session.exercises.first()
+            assertTrue(workouts.logSet(sessionId, exercise, LoggedSet(1, SetResult.WeightAndReps(50.0, 8))))
+            assertTrue(workouts.finishWorkout(sessionId))
+        }
+
+        val weekSelection = AnalyticsWeekSelection()
+        val firstVm = AnalyticsViewModel(
+            workouts = workouts,
+            weekSelection = weekSelection,
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
+        firstVm.selectPreviousWeek()
+        val expectedPastWeek = LocalDate.of(1969, 12, 22)
+        assertEquals(expectedPastWeek, weekSelection.selectedWeekStart.value)
+
+        // Simulate switching tabs / opening child screen and recreating ViewModel
+        val recreatedVm = AnalyticsViewModel(
+            workouts = workouts,
+            weekSelection = weekSelection,
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(recreatedVm)
+            }
+        }
+        compose.waitUntil(2_000) { !recreatedVm.uiState.value.isLoading }
+        assertEquals(expectedPastWeek, recreatedVm.uiState.value.selectedWeekStart)
+        compose.onNodeWithTag("analytics-empty-week-state").assertIsDisplayed()
+
+        // Simulate finishing a new workout -> resetToCurrent()
+        weekSelection.resetToCurrent()
+        compose.waitUntil(2_000) { recreatedVm.uiState.value.selectedWeekStart == LocalDate.of(1969, 12, 29) }
+        compose.onNodeWithTag("analytics-week-kpi").assertIsDisplayed()
+    }
+
+    @Test
+    fun inProgressWorkoutIsExcludedAndHistoryEditsAndDeletesRecalculateDynamically() {
+        val workouts = FakeWorkoutsRepository(
+            trainingDays = mapOf(1L to sampleDay()),
+        )
+        val firstSessionId = runBlocking {
+            val sessionId = checkNotNull(workouts.startWorkout(1L))
+            val session = checkNotNull(workouts.observeWorkout(sessionId).first())
+            val exercise = session.exercises.first()
+            assertTrue(workouts.logSet(sessionId, exercise, LoggedSet(1, SetResult.WeightAndReps(60.0, 10))))
+            assertTrue(workouts.finishWorkout(sessionId))
+            sessionId
+        }
+
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(viewModel)
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        assertEquals(600.0, checkNotNull(viewModel.uiState.value.weeklySummary).externalTonnageKg, 1e-6)
+
+        // Start in-progress workout and log a set -> KPIs must NOT change
+        val setId = runBlocking {
+            val completed = checkNotNull(workouts.observeWorkout(firstSessionId).first())
+            val firstSetId = completed.exercises.first().sets.first().id
+            val activeId = checkNotNull(workouts.startWorkout(1L))
+            val active = checkNotNull(workouts.observeWorkout(activeId).first())
+            assertTrue(workouts.logSet(activeId, active.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(100.0, 10))))
+            firstSetId
+        }
+        compose.waitForIdle()
+        assertEquals(600.0, checkNotNull(viewModel.uiState.value.weeklySummary).externalTonnageKg, 1e-6)
+
+        // Edit completed set -> tonnage recalculates dynamically
+        runBlocking {
+            assertTrue(workouts.updateCompletedSet(firstSessionId, setId, SetResult.WeightAndReps(70.0, 10)))
+        }
+        compose.waitUntil(2_000) { viewModel.uiState.value.weeklySummary?.externalTonnageKg == 700.0 }
+
+        // Delete completed workout -> entire history becomes empty -> calm empty state
+        runBlocking {
+            assertTrue(workouts.deleteCompletedWorkout(firstSessionId))
+        }
+        val remainingCompleted = runBlocking { workouts.completedWorkouts.first() }
+        assertTrue("Expected no completed workouts, got: $remainingCompleted", remainingCompleted.isEmpty())
+        compose.waitUntil(2_000) {
+            compose.waitForIdle()
+            !viewModel.uiState.value.hasCompletedWorkouts
+        }
+        assertFalse(viewModel.uiState.value.hasCompletedWorkouts)
+        compose.onNodeWithTag("analytics-empty-state").assertIsDisplayed()
+    }
+
     private fun sampleDay() = WorkoutSession(
         summary = WorkoutSummary(
             id = 0L,
@@ -113,7 +301,18 @@ class AnalyticsScreenTest {
             trainingDayId = 1L,
         ),
         exercises = listOf(
-            WorkoutExercise(id = 1L, name = "Жим лёжа", sets = emptyList()),
+            WorkoutExercise(
+                id = 1L,
+                name = "Жим лёжа",
+                catalogExerciseId = "bench",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                sets = emptyList(),
+                snapshot = WorkoutExerciseSnapshot(
+                    exerciseName = "Жим лёжа",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                ),
+            ),
         ),
     )
 }
