@@ -44,6 +44,7 @@ internal data class WeeklyBalanceSummary(
     val unmarkedPrimarySets: Int,
     val pressPull: PressPullBalance,
     val dailyActivity: WeeklyDailyActivity,
+    val muscleFrequencies: List<MuscleGroupWeeklyFrequency> = emptyList(),
 ) {
     val isEmpty: Boolean
         get() = completedWorkoutsCount == 0
@@ -203,6 +204,13 @@ internal fun calculateWeeklyBalanceSummary(
         zoneId = zoneId,
     )
 
+    val muscleFrequencies = calculateMuscleGroupWeeklyFrequencies(
+        completedWorkouts = completedWorkouts,
+        weekStart = normalizedStart,
+        effectiveEnd = effectiveEnd,
+        zoneId = zoneId,
+    )
+
     return WeeklyBalanceSummary(
         weekStart = normalizedStart,
         weekEnd = weekEnd,
@@ -215,6 +223,7 @@ internal fun calculateWeeklyBalanceSummary(
         unmarkedPrimarySets = unmarkedPrimarySets,
         pressPull = pressPull,
         dailyActivity = dailyActivity,
+        muscleFrequencies = muscleFrequencies,
     )
 }
 

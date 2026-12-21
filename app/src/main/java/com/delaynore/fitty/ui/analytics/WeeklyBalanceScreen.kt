@@ -201,6 +201,10 @@ internal fun WeeklyBalanceContent(
             BodyZonesBalanceCard(balance = balance)
             PressPullBalanceCard(pressPull = balance.pressPull)
             WeeklyDailyActivityCard(dailyActivity = balance.dailyActivity)
+            MuscleFrequencyBalanceCard(
+                frequencies = balance.muscleFrequencies,
+                isCurrentWeek = balance.isCurrentWeek,
+            )
         }
     }
 }

@@ -65,18 +65,6 @@ internal fun calculateWeeklyDailyActivity(
     )
 }
 
-internal fun formatWeeklyBalanceDaysCount(count: Int): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    val word = when {
-        mod100 in 11..14 -> "дней"
-        mod10 == 1 -> "день"
-        mod10 in 2..4 -> "дня"
-        else -> "дней"
-    }
-    return "$count $word"
-}
-
 internal fun DayOfWeek.shortRuLabel(): String = when (this) {
     DayOfWeek.MONDAY -> "Пн"
     DayOfWeek.TUESDAY -> "Вт"
