@@ -6,8 +6,10 @@ import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMapZone
+import com.delaynore.fitty.domain.WeeklyBalanceSummary
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.calculateMuscleMapRating
+import com.delaynore.fitty.domain.calculateWeeklyBalanceSummary
 import com.delaynore.fitty.domain.calculateWeeklyLoadSummary
 import com.delaynore.fitty.domain.calendarWeekStart
 import com.delaynore.fitty.domain.toZoneLoads
@@ -31,6 +33,7 @@ internal data class AnalyticsUiState(
     val selectedWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val currentWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val weeklySummary: WeeklyLoadSummary? = null,
+    val weeklyBalance: WeeklyBalanceSummary? = null,
     val muscleMapZones: Map<MuscleMapZone, MuscleLoadLevel> = emptyMap(),
     val muscleMapRating: MuscleMapRatingSummary? = null,
 ) {
@@ -70,6 +73,12 @@ internal class AnalyticsViewModel(
             today = currentDate,
             zoneId = currentZone,
         )
+        val weeklyBalance = calculateWeeklyBalanceSummary(
+            completedWorkouts = completedWorkouts,
+            weekStart = effectiveWeekStart,
+            today = currentDate,
+            zoneId = currentZone,
+        )
         AnalyticsUiState(
             isLoading = false,
             hasCompletedWorkouts = hasCompleted,
@@ -77,6 +86,7 @@ internal class AnalyticsViewModel(
             selectedWeekStart = effectiveWeekStart,
             currentWeekStart = currentWeekStart,
             weeklySummary = summary,
+            weeklyBalance = weeklyBalance,
             muscleMapZones = muscleMapRating.toZoneLoads(),
             muscleMapRating = muscleMapRating,
         )
