@@ -567,7 +567,7 @@ private fun InteractiveViewportBox(
                                     MUSCLE_MAP_MAX_ZOOM,
                                 )
                                 val nextPan = if (nextZoom > 1.02f) {
-                                    (current.verticalPan - pan.y * 0.0025f).coerceIn(
+                                    (current.verticalPan + pan.y * 0.0025f).coerceIn(
                                         -MUSCLE_MAP_MAX_VERTICAL_PAN,
                                         MUSCLE_MAP_MAX_VERTICAL_PAN,
                                     )
@@ -607,7 +607,7 @@ private fun InteractiveViewportBox(
                                 val current = currentCameraState
                                 val nextYaw = current.yawDegrees + delta.x * 0.55f
                                 val nextPan = if (current.zoom > 1.02f) {
-                                    (current.verticalPan - delta.y * 0.0025f).coerceIn(
+                                    (current.verticalPan + delta.y * 0.0025f).coerceIn(
                                         -MUSCLE_MAP_MAX_VERTICAL_PAN,
                                         MUSCLE_MAP_MAX_VERTICAL_PAN,
                                     )
