@@ -100,34 +100,52 @@ jobs:
             -f tag_name="$RELEASE_TAG" -f target_commitish="$GITHUB_SHA" \
             -f previous_tag_name="$PREVIOUS_TAG" --jq .body >> "$notes_file"
           cp app/build/generated/release-history/stable.json "$RUNNER_TEMP/stable-history.json"
-      - name: Build unsigned release APK
+      - name: Build unsigned release APKs
         env:
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
         run: |
           bash ./gradlew :app:assembleRelease --build-cache \
             "-PfittyVersionCode=${{ steps.meta.outputs.version_code }}" \
             "-PfittyVersionName=$VERSION_NAME" \
-            -PfittyReleaseHistory=true
+            -PfittyReleaseHistory=true \
+            -PfittyAbiSplits=true
 
-      - name: Sign and verify release APK
+      - name: Sign and verify release APKs
         id: sign
         env:
           KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
+          set -euo pipefail
           keystore="$RUNNER_TEMP/release.p12"
           echo "$KEYSTORE_B64" | base64 --decode > "$keystore"
           alias_name="${KEY_ALIAS:-fitty}"
-          apk="app/build/outputs/apk/release/fitty-${{ steps.meta.outputs.version_code }}.apk"
           build_tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$build_tools/apksigner" sign --ks "$keystore" --ks-pass "env:KEYSTORE_PASS" \
-            --ks-key-alias "$alias_name" \
-            --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
-          "$build_tools/apksigner" verify --print-certs "$apk"
-          "$build_tools/aapt" dump badging "$apk" | grep '^package:'
+          version_code="${{ steps.meta.outputs.version_code }}"
+          out_dir="app/build/outputs/apk/release"
+
+          sign_apk() {
+            local src="$1"
+            local dst="$2"
+            "$build_tools/apksigner" sign --ks "$keystore" --ks-pass "env:KEYSTORE_PASS" \
+              --ks-key-alias "$alias_name" --out "$dst" "$src"
+            "$build_tools/apksigner" verify --print-certs "$dst"
+            "$build_tools/aapt" dump badging "$dst" | grep '^package:'
+          }
+
+          apk_universal="$out_dir/fitty-${version_code}.apk"
+          apk_arm64="$out_dir/fitty-${version_code}-arm64-v8a.apk"
+          apk_armv7="$out_dir/fitty-${version_code}-armeabi-v7a.apk"
+
+          sign_apk "$out_dir/app-universal-release-unsigned.apk" "$apk_universal"
+          sign_apk "$out_dir/app-arm64-v8a-release-unsigned.apk" "$apk_arm64"
+          sign_apk "$out_dir/app-armeabi-v7a-release-unsigned.apk" "$apk_armv7"
+
           rm -f "$keystore"
-          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+          echo "apk_universal=$apk_universal" >> "$GITHUB_OUTPUT"
+          echo "apk_arm64=$apk_arm64" >> "$GITHUB_OUTPUT"
+          echo "apk_armv7=$apk_armv7" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub release
         env:
@@ -135,7 +153,11 @@ jobs:
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          gh release create "$RELEASE_TAG" "${{ steps.sign.outputs.apk }}" "$RUNNER_TEMP/stable-history.json" \
+          gh release create "$RELEASE_TAG" \
+            "${{ steps.sign.outputs.apk_arm64 }}" \
+            "${{ steps.sign.outputs.apk_armv7 }}" \
+            "${{ steps.sign.outputs.apk_universal }}" \
+            "$RUNNER_TEMP/stable-history.json" \
             --target "$GITHUB_SHA" \
             --latest \
             --title "$VERSION_NAME" \

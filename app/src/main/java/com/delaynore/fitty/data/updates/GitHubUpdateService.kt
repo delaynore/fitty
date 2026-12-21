@@ -1,6 +1,7 @@
 package com.delaynore.fitty.data.updates
 
 import android.content.Context
+import android.os.Build
 import com.delaynore.fitty.BuildConfig
 import java.io.EOFException
 import java.io.File
@@ -33,8 +34,16 @@ private const val REQUEST_TIMEOUT_MILLIS = 10_000
 internal const val MAX_DOWNLOAD_REDIRECTS = 5
 
 internal enum class UpdateChannel(val releaseUrl: String, val apkRegex: Regex, val historyFileStem: String) {
-    Stable(LATEST_RELEASE_URL, Regex("""fitty-([1-9][0-9]*)\.apk"""), "stable"),
-    Prerelease(RELEASES_LIST_URL, Regex("""fitty-prerelease-([1-9][0-9]*)\.apk"""), "prerelease"),
+    Stable(
+        LATEST_RELEASE_URL,
+        Regex("""fitty-([1-9][0-9]*)(?:-(arm64-v8a|armeabi-v7a|x86_64|x86))?\.apk"""),
+        "stable",
+    ),
+    Prerelease(
+        RELEASES_LIST_URL,
+        Regex("""fitty-prerelease-([1-9][0-9]*)(?:-(arm64-v8a|armeabi-v7a|x86_64|x86))?\.apk"""),
+        "prerelease",
+    ),
 }
 
 internal val currentUpdateChannel: UpdateChannel =
@@ -45,6 +54,7 @@ internal data class GitHubReleaseResponse(val status: Int, val body: String = ""
 internal class GitHubUpdateService(
     context: Context,
     private val channel: UpdateChannel = currentUpdateChannel,
+    private val supportedAbis: () -> List<String> = { Build.SUPPORTED_ABIS.toList() },
     private val fetchApk: suspend (FittyUpdate, File, (Int) -> Unit) -> Unit = { update, file, progress ->
         downloadReleaseApk(update, file, progress)
     },
@@ -53,7 +63,9 @@ internal class GitHubUpdateService(
 
     override suspend fun checkForUpdate(installedVersionCode: Long): UpdateCheckResult =
         withContext(Dispatchers.IO) {
-            checkLatestRelease(installedVersionCode, channel) { requestRelease(channel.releaseUrl) }
+            checkLatestRelease(installedVersionCode, channel, supportedAbis()) {
+                requestRelease(channel.releaseUrl)
+            }
         }
 
     override suspend fun pruneAbandonedDownloads(pendingPermissionApk: File?) =
@@ -73,11 +85,12 @@ internal class GitHubUpdateService(
 internal fun checkLatestRelease(
     installedVersionCode: Long,
     fetchLatestRelease: () -> GitHubReleaseResponse,
-): UpdateCheckResult = checkLatestRelease(installedVersionCode, UpdateChannel.Stable, fetchLatestRelease)
+): UpdateCheckResult = checkLatestRelease(installedVersionCode, UpdateChannel.Stable, emptyList(), fetchLatestRelease)
 
 internal fun checkLatestRelease(
     installedVersionCode: Long,
     channel: UpdateChannel,
+    supportedAbis: List<String> = emptyList(),
     fetchLatestRelease: () -> GitHubReleaseResponse,
 ): UpdateCheckResult {
     val response = try {
@@ -87,21 +100,26 @@ internal fun checkLatestRelease(
     }
     return when (response.status) {
         HttpURLConnection.HTTP_OK -> when (channel) {
-            UpdateChannel.Stable -> parseRelease(response.body, installedVersionCode, channel)
-            UpdateChannel.Prerelease -> parsePrereleaseList(response.body, installedVersionCode, channel)
+            UpdateChannel.Stable -> parseRelease(response.body, installedVersionCode, channel, supportedAbis)
+            UpdateChannel.Prerelease -> parsePrereleaseList(response.body, installedVersionCode, channel, supportedAbis)
         }
         HttpURLConnection.HTTP_NOT_FOUND -> UpdateCheckResult.NoStableRelease
         else -> UpdateCheckResult.Failed(UpdateCheckFailure.GitHub)
     }
 }
 
-private fun parsePrereleaseList(body: String, installedVersionCode: Long, channel: UpdateChannel): UpdateCheckResult {
+private fun parsePrereleaseList(
+    body: String,
+    installedVersionCode: Long,
+    channel: UpdateChannel,
+    supportedAbis: List<String>,
+): UpdateCheckResult {
     return try {
         val releases = JSONArray(body)
         for (i in 0 until releases.length()) {
             val release = releases.getJSONObject(i)
             if (!release.getBoolean("draft") && release.getBoolean("prerelease")) {
-                return parseReleaseObject(release, installedVersionCode, channel)
+                return parseReleaseObject(release, installedVersionCode, channel, supportedAbis)
             }
         }
         UpdateCheckResult.NoStableRelease
@@ -110,27 +128,51 @@ private fun parsePrereleaseList(body: String, installedVersionCode: Long, channe
     }
 }
 
-private fun parseRelease(body: String, installedVersionCode: Long, channel: UpdateChannel): UpdateCheckResult {
+private fun parseRelease(
+    body: String,
+    installedVersionCode: Long,
+    channel: UpdateChannel,
+    supportedAbis: List<String>,
+): UpdateCheckResult {
     return try {
         val release = JSONObject(body)
         if (release.getBoolean("draft") || release.getBoolean("prerelease")) {
             return UpdateCheckResult.NoStableRelease
         }
-        parseReleaseObject(release, installedVersionCode, channel)
+        parseReleaseObject(release, installedVersionCode, channel, supportedAbis)
     } catch (_: JSONException) {
         UpdateCheckResult.Failed(UpdateCheckFailure.GitHub)
     }
 }
 
-private fun parseReleaseObject(release: JSONObject, installedVersionCode: Long, channel: UpdateChannel): UpdateCheckResult {
+private fun parseReleaseObject(
+    release: JSONObject,
+    installedVersionCode: Long,
+    channel: UpdateChannel,
+    supportedAbis: List<String>,
+): UpdateCheckResult {
     val assets = release.getJSONArray("assets")
-    val apk = (0 until assets.length()).mapNotNull { parseApk(assets.getJSONObject(it), channel.apkRegex) }.singleOrNull()
+    val candidates = (0 until assets.length()).mapNotNull { parseApk(assets.getJSONObject(it), channel.apkRegex) }
+    val apk = selectApkForDevice(candidates, supportedAbis)
         ?: return UpdateCheckResult.Failed(UpdateCheckFailure.MissingApk)
     if (apk.versionCode <= installedVersionCode) return UpdateCheckResult.UpToDate
 
     val versionName = (release.opt("name") as? String)?.takeIf { it.isNotBlank() }
         ?: return UpdateCheckResult.Failed(UpdateCheckFailure.GitHub)
     return UpdateCheckResult.Available(FittyUpdate(versionName, apk.versionCode, apk.url, apk.sizeBytes))
+}
+
+private fun selectApkForDevice(candidates: List<ReleaseApk>, supportedAbis: List<String>): ReleaseApk? {
+    if (candidates.isEmpty()) return null
+    if (candidates.mapTo(mutableSetOf()) { it.versionCode }.size != 1) return null
+    val byAbi = LinkedHashMap<String?, ReleaseApk>(candidates.size)
+    for (candidate in candidates) {
+        if (byAbi.put(candidate.abi, candidate) != null) return null
+    }
+    for (abi in supportedAbis) {
+        byAbi[abi]?.let { return it }
+    }
+    return byAbi[null]
 }
 
 internal suspend fun downloadReleaseApk(
@@ -218,16 +260,18 @@ internal fun transferFailure(failure: IOException): UpdateDownloadFailure = when
     else -> UpdateDownloadFailure.Network
 }
 
-private data class ReleaseApk(val versionCode: Long, val url: String, val sizeBytes: Long?)
+private data class ReleaseApk(val versionCode: Long, val abi: String?, val url: String, val sizeBytes: Long?)
 
 private fun parseApk(asset: JSONObject, apkName: Regex): ReleaseApk? {
     val name = asset.optString("name")
-    val versionCode = apkName.matchEntire(name)?.groupValues?.get(1)?.toLongOrNull() ?: return null
+    val match = apkName.matchEntire(name) ?: return null
+    val versionCode = match.groupValues[1].toLongOrNull() ?: return null
+    val abi = match.groupValues[2].ifEmpty { null }
     if (asset.optString("state") != "uploaded") return null
 
     val apkUrl = releaseDownloadUrl(asset, name) ?: return null
     val sizeBytes = (asset.opt("size") as? Number)?.toLong()?.takeIf { it > 0 }
-    return ReleaseApk(versionCode, apkUrl, sizeBytes)
+    return ReleaseApk(versionCode, abi, apkUrl, sizeBytes)
 }
 
 internal fun releaseDownloadUrl(asset: JSONObject, name: String): String? {
