@@ -451,6 +451,124 @@ class PersonalRecordsTest {
         assertEquals(1L, afterDelete.repMaxTable.single().sessionId)
     }
 
+    @Test
+    fun preliminarySetPrsReturnEmptyOnFirstComparableWorkout() {
+        val active = exercise(
+            id = 1L,
+            catalogExerciseId = "bench",
+            sets = listOf(
+                weightSet(1L, 1, 60.0, 10),
+                weightSet(2L, 2, 80.0, 8),
+                weightSet(3L, 3, 100.0, 5),
+            ),
+        )
+        val marks = calculatePreliminarySetPrs(
+            completed = emptyList(),
+            exercise = active,
+            currentSessionId = 99L,
+        )
+        assertTrue(marks.isEmpty())
+    }
+
+    @Test
+    fun preliminarySetPrsDetectNewRecordRepeatAndChainAcrossSetsInSameWorkout() {
+        val history = listOf(
+            session(
+                id = 1L,
+                finishedAtMillis = 1_000L,
+                exercises = listOf(
+                    exercise(10L, "bench", sets = listOf(weightSet(1L, 1, 80.0, 8))),
+                ),
+            ),
+        )
+        val active = exercise(
+            id = 20L,
+            catalogExerciseId = "bench",
+            sets = listOf(
+                // Set 1: exact repeat of history
+                weightSet(2L, 1, 80.0, 8),
+                // Set 2: beats weight, e1RM, set tonnage, max weight for 8 reps
+                weightSet(3L, 2, 85.0, 8),
+                // Set 3: beats Set 2 even further
+                weightSet(4L, 3, 90.0, 8),
+                // Set 4: below best
+                weightSet(5L, 4, 70.0, 5),
+            ),
+        )
+
+        val marks = calculatePreliminarySetPrs(history, active, currentSessionId = 2L)
+
+        assertEquals(RecordStatus.REPEAT, marks[1]?.status)
+        assertTrue(marks[1]?.metrics?.any { it.metric == ExercisePrMetric.MAX_WEIGHT && it.value == 80.0 } == true)
+
+        assertEquals(RecordStatus.PERSONAL_RECORD, marks[2]?.status)
+        val set2Weight = marks[2]?.metrics?.firstOrNull { it.metric == ExercisePrMetric.MAX_WEIGHT }
+        assertEquals(85.0, set2Weight?.value!!, 1e-9)
+        assertEquals(80.0, set2Weight.previousBestValue!!, 1e-9)
+
+        assertEquals(RecordStatus.PERSONAL_RECORD, marks[3]?.status)
+        val set3Weight = marks[3]?.metrics?.firstOrNull { it.metric == ExercisePrMetric.MAX_WEIGHT }
+        assertEquals(90.0, set3Weight?.value!!, 1e-9)
+        assertEquals(85.0, set3Weight.previousBestValue!!, 1e-9)
+
+        assertNull(marks[4])
+    }
+
+    @Test
+    fun preliminarySetPrsSupportAssistanceDurationDistanceAndReps() {
+        val assistanceHistory = listOf(
+            session(
+                1L,
+                1_000L,
+                listOf(exercise(10L, "assisted-pullup", weightRecordingMethod = WeightRecordingMethod.ASSISTANCE, sets = listOf(weightSet(1L, 1, 30.0, 8)))),
+            ),
+        )
+        val assistanceActive = exercise(
+            20L,
+            "assisted-pullup",
+            weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+            sets = listOf(weightSet(2L, 1, 20.0, 8)),
+        )
+        val assistanceMarks = calculatePreliminarySetPrs(assistanceHistory, assistanceActive, currentSessionId = 2L)
+        assertEquals(RecordStatus.PERSONAL_RECORD, assistanceMarks[1]?.status)
+        assertEquals(20.0, assistanceMarks[1]?.metrics?.single { it.metric == ExercisePrMetric.MAX_WEIGHT }?.value!!, 1e-9)
+        assertEquals(30.0, assistanceMarks[1]?.metrics?.single { it.metric == ExercisePrMetric.MAX_WEIGHT }?.previousBestValue!!, 1e-9)
+
+        val durHistory = listOf(
+            session(1L, 1_000L, listOf(exercise(10L, "plank", type = ExerciseType.DURATION, weightRecordingMethod = null, sets = listOf(durSet(1L, 1, 60))))),
+        )
+        val durActive = exercise(20L, "plank", type = ExerciseType.DURATION, weightRecordingMethod = null, sets = listOf(durSet(2L, 1, 90)))
+        val durMarks = calculatePreliminarySetPrs(durHistory, durActive, currentSessionId = 2L)
+        assertEquals(RecordStatus.PERSONAL_RECORD, durMarks[1]?.status)
+        assertEquals(90.0, durMarks[1]?.metrics?.single()?.value!!, 1e-9)
+
+        val distHistory = listOf(
+            session(1L, 1_000L, listOf(exercise(10L, "run", type = ExerciseType.DISTANCE, weightRecordingMethod = null, sets = listOf(distSet(1L, 1, 400.0))))),
+        )
+        val distActive = exercise(20L, "run", type = ExerciseType.DISTANCE, weightRecordingMethod = null, sets = listOf(distSet(2L, 1, 400.0)))
+        val distMarks = calculatePreliminarySetPrs(distHistory, distActive, currentSessionId = 2L)
+        assertEquals(RecordStatus.REPEAT, distMarks[1]?.status)
+
+        val repsHistory = listOf(
+            session(1L, 1_000L, listOf(exercise(10L, "pushup", type = ExerciseType.REPS, weightRecordingMethod = null, sets = listOf(repsSet(1L, 1, 15))))),
+        )
+        val repsActive = exercise(20L, "pushup", type = ExerciseType.REPS, weightRecordingMethod = null, sets = listOf(repsSet(2L, 1, 20)))
+        val repsMarks = calculatePreliminarySetPrs(repsHistory, repsActive, currentSessionId = 2L)
+        assertEquals(RecordStatus.PERSONAL_RECORD, repsMarks[1]?.status)
+    }
+
+    @Test
+    fun preliminarySetPrsExcludeCurrentSessionFromHistory() {
+        val currentSession = session(
+            id = 5L,
+            finishedAtMillis = 5_000L,
+            exercises = listOf(exercise(10L, "bench", sets = listOf(weightSet(1L, 1, 100.0, 5)))),
+        )
+        val active = exercise(10L, "bench", sets = listOf(weightSet(1L, 1, 100.0, 5)))
+        val marks = calculatePreliminarySetPrs(listOf(currentSession), active, currentSessionId = 5L)
+        assertTrue(marks.isEmpty())
+    }
+
     private fun session(
         id: Long,
         finishedAtMillis: Long,

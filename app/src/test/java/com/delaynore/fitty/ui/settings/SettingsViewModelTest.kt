@@ -78,6 +78,7 @@ class SettingsViewModelTest {
         assertEquals(SystemSoundMode.NORMAL, viewModel.uiState.value.systemSoundMode)
         assertTrue(viewModel.uiState.value.readinessCheckInEnabled)
         assertTrue(viewModel.uiState.value.loadPromptsEnabled)
+        assertTrue(viewModel.uiState.value.celebrateAchievementsEnabled)
         assertEquals(InstalledApp("2.0", 20), viewModel.uiState.value.installedApp)
     }
 
@@ -141,19 +142,25 @@ class SettingsViewModelTest {
 
         viewModel.setReadinessCheckInEnabled(false)
         viewModel.setLoadPromptsEnabled(false)
+        viewModel.setCelebrateAchievementsEnabled(false)
         advanceUntilIdle()
 
         assertFalse(store.preferences.value.readinessCheckInEnabled)
         assertFalse(store.preferences.value.loadPromptsEnabled)
+        assertFalse(store.preferences.value.celebrateAchievementsEnabled)
         assertFalse(viewModel.uiState.value.readinessCheckInEnabled)
         assertFalse(viewModel.uiState.value.loadPromptsEnabled)
+        assertFalse(viewModel.uiState.value.celebrateAchievementsEnabled)
 
         viewModel.setReadinessCheckInEnabled(true)
+        viewModel.setCelebrateAchievementsEnabled(true)
         advanceUntilIdle()
 
         assertTrue(store.preferences.value.readinessCheckInEnabled)
         assertTrue(viewModel.uiState.value.readinessCheckInEnabled)
         assertFalse(viewModel.uiState.value.loadPromptsEnabled)
+        assertTrue(store.preferences.value.celebrateAchievementsEnabled)
+        assertTrue(viewModel.uiState.value.celebrateAchievementsEnabled)
 
         collectJob.cancel()
     }

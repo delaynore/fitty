@@ -56,6 +56,7 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.DistanceUnit
+import com.delaynore.fitty.domain.PreliminarySetPr
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.formatResult
@@ -117,6 +118,7 @@ private class WorkoutCallbacks(
     val onToggleCalculatorPlatesOnly: (Boolean) -> Unit = {},
     val onApplyWeightCalculator: () -> Unit = {},
     val onSetExercisePlatesOnlyMode: (WorkoutExercise, Boolean) -> Unit = { _, _ -> },
+    val onConsumePrCelebration: (Long) -> Unit = {},
     val calibration: WorkoutCalibrationCallbacks,
 )
 
@@ -240,6 +242,7 @@ internal fun WorkoutScreen(
         onSetExercisePlatesOnlyMode = { currentExercise, platesOnly ->
             activeWorkout.setExercisePlatesOnlyMode(id, currentExercise, platesOnly)
         },
+        onConsumePrCelebration = activeWorkout::consumePrCelebration,
         calibration = WorkoutCalibrationCallbacks(
             onOpen = activeWorkout::openCalibration,
             onClose = activeWorkout::closeCalibration,
@@ -288,6 +291,23 @@ private fun WorkoutContent(
     var showFinishZero by remember { mutableStateOf(false) }
     var showLighten by remember { mutableStateOf(false) }
     var showProgressionPromptDetail by remember { mutableStateOf(false) }
+    var selectedPrDetails by remember { mutableStateOf<PreliminarySetPr?>(null) }
+    var prPulseTarget by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    val context = LocalContext.current
+    val animationsAllowed = remember(context) { areSystemAnimationsEnabled(context) }
+    val celebration = uiState.pendingPrCelebration
+    LaunchedEffect(celebration?.token) {
+        val pending = celebration ?: return@LaunchedEffect
+        callbacks.onConsumePrCelebration(pending.token)
+        if (uiState.celebrateAchievementsEnabled && areSystemAnimationsEnabled(context)) {
+            triggerAchievementVibration(context)
+            prPulseTarget = pending.exerciseId to pending.position
+            delay(650L)
+            if (prPulseTarget == (pending.exerciseId to pending.position)) {
+                prPulseTarget = null
+            }
+        }
+    }
     val focus = LocalFocusManager.current
     val triggerFinish: () -> Unit = {
         focus.clearFocus()
@@ -427,6 +447,13 @@ private fun WorkoutContent(
                             onAddSetRow = { callbacks.onAddSetRow(exercise.id, it) },
                             onOpenWeightCalculator = { position -> callbacks.onOpenWeightCalculator(exercise, position) },
                             onTogglePlatesOnly = { platesOnly -> callbacks.onSetExercisePlatesOnlyMode(exercise, platesOnly) },
+                            preliminaryPrs = uiState.preliminaryPrsByExercise[exercise.id].orEmpty(),
+                            celebratePosition = prPulseTarget?.takeIf { it.first == exercise.id }?.second,
+                            celebrateAnimationsEnabled = uiState.celebrateAchievementsEnabled && animationsAllowed,
+                            onOpenPreliminaryPr = { _, mark ->
+                                focus.clearFocus()
+                                selectedPrDetails = mark
+                            },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -534,6 +561,13 @@ private fun WorkoutContent(
                 ProgressionPromptDetailSheet(
                     prompt = activeProgressionPrompt,
                     onDismiss = { showProgressionPromptDetail = false },
+                )
+            }
+            selectedPrDetails?.let { pr ->
+                PreliminaryPrDetailsSheet(
+                    pr = pr,
+                    distanceUnit = distanceUnit,
+                    onDismiss = { selectedPrDetails = null },
                 )
             }
             if (showTechnique) {
