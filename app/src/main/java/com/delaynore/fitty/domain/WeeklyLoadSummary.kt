@@ -30,16 +30,11 @@ internal data class WeeklyLoadSummary(
     val totalWorkoutDurationMillis: Long,
     val workoutsWithDurationCount: Int,
     val totalLoggedSets: Int,
-    val hasWeightedExercises: Boolean,
-    val weightedReps: Int,
-    val hasExternalTonnage: Boolean,
-    val externalTonnageKg: Double,
-    val hasBodyweightRepsExercises: Boolean,
-    val bodyweightReps: Int,
-    val hasDurationExercises: Boolean,
-    val durationExerciseSeconds: Int,
-    val hasDistanceExercises: Boolean,
-    val distanceMeters: Double,
+    val weightedReps: Int?,
+    val externalTonnageKg: Double?,
+    val bodyweightReps: Int?,
+    val durationExerciseSeconds: Int?,
+    val distanceMeters: Double?,
     val uniqueExercisesCount: Int,
     val muscleParticipation: MuscleParticipationSummary,
     val workouts: List<WeeklyWorkoutEntry>,
@@ -100,16 +95,13 @@ internal fun calculateWeeklyLoadSummary(
 
             val type = exercise.type
             val isPerSideSet = exercise.snapshot?.isPerSideSet == true && isPerSideSetAllowed(type)
-            val weightMethod = if (type == ExerciseType.WEIGHT_AND_REPS) {
-                exercise.snapshot?.weightRecordingMethod ?: WeightRecordingMethod.TOTAL_WEIGHT
-            } else {
-                null
-            }
+            val weightMethod = exercise.effectiveWeightRecordingMethod()
             val markup = exercise.snapshot?.muscles ?: MuscleMarkup.EMPTY
             val canonicalKey = exercise.catalogExerciseId
                 ?.trim()
                 ?.takeIf(String::isNotEmpty)
-                ?: exercise.name.trim().lowercase()
+                ?.let { "id:$it" }
+                ?: "name:${normalizeExerciseName(exercise.name)}"
             uniqueExerciseKeys.add(canonicalKey)
 
             when (type) {
@@ -181,16 +173,11 @@ internal fun calculateWeeklyLoadSummary(
         totalWorkoutDurationMillis = totalWorkoutDurationMillis,
         workoutsWithDurationCount = workoutsWithDurationCount,
         totalLoggedSets = totalLoggedSets,
-        hasWeightedExercises = hasWeighted,
-        weightedReps = weightedReps,
-        hasExternalTonnage = hasExternalTonnage,
-        externalTonnageKg = externalTonnageKg,
-        hasBodyweightRepsExercises = hasBodyweightReps,
-        bodyweightReps = bodyweightReps,
-        hasDurationExercises = hasDuration,
-        durationExerciseSeconds = durationExerciseSeconds,
-        hasDistanceExercises = hasDistance,
-        distanceMeters = distanceMeters,
+        weightedReps = if (hasWeighted) weightedReps else null,
+        externalTonnageKg = if (hasExternalTonnage) externalTonnageKg else null,
+        bodyweightReps = if (hasBodyweightReps) bodyweightReps else null,
+        durationExerciseSeconds = if (hasDuration) durationExerciseSeconds else null,
+        distanceMeters = if (hasDistance) distanceMeters else null,
         uniqueExercisesCount = uniqueExerciseKeys.size,
         muscleParticipation = calculateMuscleParticipation(muscleRecords),
         workouts = workoutEntries.sortedWith(
@@ -209,18 +196,21 @@ internal fun formatWeeklyRangeLabel(weekStart: LocalDate): String {
     }
 }
 
-internal fun formatTotalWorkoutDuration(totalMillis: Long): String {
+internal fun formatTotalWorkoutDurationPairs(totalMillis: Long): List<Pair<String, String>> {
     val safeMillis = totalMillis.coerceAtLeast(0L)
     val totalMinutes = (safeMillis / 60_000L).toInt()
-    if (totalMinutes < 1) return "< 1 мин"
+    if (totalMinutes < 1) return listOf("< 1" to "мин")
     val hours = totalMinutes / 60
     val minutes = totalMinutes % 60
     return when {
-        hours == 0 -> "$minutes мин"
-        minutes == 0 -> "$hours ч"
-        else -> "$hours ч $minutes мин"
+        hours == 0 -> listOf(minutes.toString() to "мин")
+        minutes == 0 -> listOf(hours.toString() to "ч")
+        else -> listOf(hours.toString() to "ч", minutes.toString() to "мин")
     }
 }
+
+internal fun formatTotalWorkoutDuration(totalMillis: Long): String =
+    formatTotalWorkoutDurationPairs(totalMillis).joinToString(" ") { (value, unit) -> "$value $unit" }
 
 internal fun formatWeeklyDistance(meters: Double): Pair<String, String> =
     if (meters >= 1000.0) {
@@ -228,8 +218,6 @@ internal fun formatWeeklyDistance(meters: Double): Pair<String, String> =
     } else {
         formatHistoryGroupedNumber(meters) to "м"
     }
-
-internal fun formatWeeklyDurationSeconds(seconds: Int): String = formatMinSec(seconds)
 
 private fun formatShortMonthLower(month: Month): String = when (month) {
     Month.JANUARY -> "янв"

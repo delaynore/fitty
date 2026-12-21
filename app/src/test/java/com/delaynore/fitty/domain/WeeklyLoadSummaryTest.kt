@@ -9,6 +9,7 @@ import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -102,16 +103,11 @@ class WeeklyLoadSummaryTest {
         assertEquals(75L * 60_000L, summary.totalWorkoutDurationMillis)
         assertEquals(1, summary.workoutsWithDurationCount)
         assertEquals(5, summary.totalLoggedSets)
-        assertTrue(summary.hasWeightedExercises)
         assertEquals(18, summary.weightedReps)
-        assertTrue(summary.hasExternalTonnage)
-        assertEquals(1440.0, summary.externalTonnageKg, 1e-6)
-        assertTrue(summary.hasBodyweightRepsExercises)
+        assertEquals(1440.0, checkNotNull(summary.externalTonnageKg), 1e-6)
         assertEquals(20, summary.bodyweightReps)
-        assertTrue(summary.hasDurationExercises)
         assertEquals(90, summary.durationExerciseSeconds)
-        assertTrue(summary.hasDistanceExercises)
-        assertEquals(1500.0, summary.distanceMeters, 1e-6)
+        assertEquals(1500.0, checkNotNull(summary.distanceMeters), 1e-6)
         assertEquals(4, summary.uniqueExercisesCount)
         assertEquals(1, summary.muscleParticipation.excludedDistanceSets)
         assertEquals(0, summary.muscleParticipation.unmarkedSets)
@@ -183,7 +179,7 @@ class WeeklyLoadSummaryTest {
         assertFalse(summary.isCurrentWeek)
         assertEquals(3, summary.totalLoggedSets)
         assertEquals(20, summary.weightedReps)
-        assertEquals(400.0, summary.externalTonnageKg, 1e-6)
+        assertEquals(400.0, checkNotNull(summary.externalTonnageKg), 1e-6)
         assertEquals(16, summary.bodyweightReps)
         assertEquals(90, summary.durationExerciseSeconds)
         assertEquals(1, summary.muscleParticipation.countForAnatomical(MuscleId.LATISSIMUS_DORSI).primarySets)
@@ -225,13 +221,11 @@ class WeeklyLoadSummaryTest {
             zoneId = zone,
         )
 
-        assertTrue(summary.hasWeightedExercises)
         assertEquals(12, summary.weightedReps)
-        assertFalse(summary.hasExternalTonnage)
-        assertEquals(0.0, summary.externalTonnageKg, 1e-6)
-        assertFalse(summary.hasBodyweightRepsExercises)
-        assertFalse(summary.hasDurationExercises)
-        assertFalse(summary.hasDistanceExercises)
+        assertNull(summary.externalTonnageKg)
+        assertNull(summary.bodyweightReps)
+        assertNull(summary.durationExerciseSeconds)
+        assertNull(summary.distanceMeters)
     }
 
     @Test
@@ -391,7 +385,7 @@ class WeeklyLoadSummaryTest {
         assertEquals(2, summary.completedWorkoutsCount)
         assertEquals(1, summary.uniqueExercisesCount)
         // Heavy: 100*5 = 500; Light lightened (actual work, no adjustments, dumbbell * 2): 30*2*10 = 600
-        assertEquals(1100.0, summary.externalTonnageKg, 1e-6)
+        assertEquals(1100.0, checkNotNull(summary.externalTonnageKg), 1e-6)
         assertEquals(2, summary.workouts.size)
         val heavyEntry = summary.workouts.first { it.sessionId == 5L }
         val lightEntry = summary.workouts.first { it.sessionId == 6L }
@@ -453,10 +447,67 @@ class WeeklyLoadSummaryTest {
     }
 
     @Test
+    fun normalizesLegacyExerciseNamesWithYoAndIsolatesCatalogNamespace() {
+        val monday = LocalDate.of(2026, 4, 13)
+        val session = WorkoutSession(
+            summary = WorkoutSummary(
+                id = 11L,
+                programName = "P",
+                dayName = "Day",
+                finishedAtMillis = millis("2026-04-14T10:00:00"),
+            ),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 110L,
+                    name = "  Жим Лёжа  ",
+                    catalogExerciseId = null,
+                    type = ExerciseType.REPS,
+                    sets = listOf(LoggedSet(1, SetResult.Reps(10))),
+                ),
+                WorkoutExercise(
+                    id = 111L,
+                    name = "жим лежа",
+                    catalogExerciseId = null,
+                    type = ExerciseType.REPS,
+                    sets = listOf(LoggedSet(1, SetResult.Reps(12))),
+                ),
+                WorkoutExercise(
+                    id = 112L,
+                    name = "Custom Bench",
+                    catalogExerciseId = "bench",
+                    type = ExerciseType.REPS,
+                    sets = listOf(LoggedSet(1, SetResult.Reps(8))),
+                ),
+                WorkoutExercise(
+                    id = 113L,
+                    name = "bench",
+                    catalogExerciseId = null,
+                    type = ExerciseType.REPS,
+                    sets = listOf(LoggedSet(1, SetResult.Reps(6))),
+                ),
+            ),
+        )
+
+        val summary = calculateWeeklyLoadSummary(
+            completedWorkouts = listOf(session),
+            weekStart = monday,
+            today = LocalDate.of(2026, 4, 15),
+            zoneId = zone,
+        )
+
+        // "Жим Лёжа" & "жим лежа" collapse to 1 legacy key; id:"bench" & name:"bench" stay distinct
+        assertEquals(3, summary.uniqueExercisesCount)
+    }
+
+    @Test
     fun formatsWeeklyRangeAndDurationsAndDistances() {
         assertEquals("13–19 апр", formatWeeklyRangeLabel(LocalDate.of(2026, 4, 13)))
         assertEquals("27 апр – 3 мая", formatWeeklyRangeLabel(LocalDate.of(2026, 4, 27)))
         assertEquals("28 дек – 3 янв", formatWeeklyRangeLabel(LocalDate.of(2026, 12, 28)))
+        assertEquals(listOf("1" to "ч", "15" to "мин"), formatTotalWorkoutDurationPairs(75L * 60_000L))
+        assertEquals(listOf("45" to "мин"), formatTotalWorkoutDurationPairs(45L * 60_000L))
+        assertEquals(listOf("2" to "ч"), formatTotalWorkoutDurationPairs(120L * 60_000L))
+        assertEquals(listOf("< 1" to "мин"), formatTotalWorkoutDurationPairs(30_000L))
         assertEquals("1 ч 15 мин", formatTotalWorkoutDuration(75L * 60_000L))
         assertEquals("45 мин", formatTotalWorkoutDuration(45L * 60_000L))
         assertEquals("2 ч", formatTotalWorkoutDuration(120L * 60_000L))

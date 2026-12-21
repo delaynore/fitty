@@ -47,10 +47,7 @@ internal class AnalyticsViewModel(
         val currentDate = today()
         val currentZone = zoneId()
         val currentWeekStart = calendarWeekStart(currentDate)
-        val effectiveWeekStart = chosenWeekStart
-            ?.let(::calendarWeekStart)
-            ?.takeIf { !it.isAfter(currentWeekStart) }
-            ?: currentWeekStart
+        val effectiveWeekStart = resolveEffectiveWeekStart(chosenWeekStart, currentWeekStart)
         val summary = calculateWeeklyLoadSummary(
             completedWorkouts = completedWorkouts,
             weekStart = effectiveWeekStart,
@@ -101,11 +98,17 @@ internal class AnalyticsViewModel(
         weekSelection.resetToCurrent()
     }
 
-    private fun currentEffectiveWeekStart(): LocalDate {
-        val currentWeekStart = calendarWeekStart(today())
-        return weekSelection.selectedWeekStart.value
-            ?.let(::calendarWeekStart)
-            ?.takeIf { !it.isAfter(currentWeekStart) }
-            ?: currentWeekStart
-    }
+    private fun currentEffectiveWeekStart(): LocalDate =
+        resolveEffectiveWeekStart(
+            chosenWeekStart = weekSelection.selectedWeekStart.value,
+            currentWeekStart = calendarWeekStart(today()),
+        )
+
+    private fun resolveEffectiveWeekStart(
+        chosenWeekStart: LocalDate?,
+        currentWeekStart: LocalDate,
+    ): LocalDate = chosenWeekStart
+        ?.let(::calendarWeekStart)
+        ?.takeIf { !it.isAfter(currentWeekStart) }
+        ?: currentWeekStart
 }

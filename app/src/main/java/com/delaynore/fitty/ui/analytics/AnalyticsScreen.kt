@@ -2,6 +2,7 @@ package com.delaynore.fitty.ui.analytics
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,9 +55,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.formatHistoryGroupedNumber
-import com.delaynore.fitty.domain.formatTotalWorkoutDuration
+import com.delaynore.fitty.domain.formatMinSec
+import com.delaynore.fitty.domain.formatTotalWorkoutDurationPairs
 import com.delaynore.fitty.domain.formatWeeklyDistance
-import com.delaynore.fitty.domain.formatWeeklyDurationSeconds
 import com.delaynore.fitty.domain.formatWeeklyRangeLabel
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -68,8 +69,9 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 private data class WeeklyKpiMetric(
     val tag: String,
     val label: String,
-    val value: String,
+    val value: String? = null,
     val unit: String? = null,
+    val pairs: List<Pair<String, String>>? = null,
 )
 
 @Composable
@@ -318,14 +320,20 @@ private fun AnalyticsWeekSection(
             onReturnToCurrentWeek = onReturnToCurrentWeek,
         )
 
-        if (summary == null || summary.isEmpty) {
-            AnalyticsEmptyWeekState(
-                showReturnToCurrent = state.canGoNextWeek,
-                onReturnToCurrentWeek = onReturnToCurrentWeek,
-                onOpenDynamics = onOpenDynamics,
-            )
-        } else {
-            AnalyticsWeeklyKpiCard(summary = summary)
+        Crossfade(
+            targetState = state.selectedWeekStart to summary?.takeUnless { it.isEmpty },
+            modifier = Modifier.animateContentSize(),
+            label = "analytics-week-body",
+        ) { (_, displayedSummary) ->
+            if (displayedSummary == null) {
+                AnalyticsEmptyWeekState(
+                    showReturnToCurrent = state.canGoNextWeek,
+                    onReturnToCurrentWeek = onReturnToCurrentWeek,
+                    onOpenDynamics = onOpenDynamics,
+                )
+            } else {
+                AnalyticsWeeklyKpiCard(summary = displayedSummary)
+            }
         }
     }
 }
@@ -379,27 +387,32 @@ private fun AnalyticsWeekSelectorBar(
                     modifier = Modifier.height(18.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (isCurrentWeek) {
-                        Text(
-                            text = "Текущая неделя",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = FittyTheme.colors.textDim,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    } else {
-                        Text(
-                            text = "К текущей",
-                            modifier = Modifier
-                                .testTag("analytics-week-return-current")
-                                .clip(CircleShape)
-                                .clickable(onClick = onReturnToCurrentWeek)
-                                .padding(horizontal = 8.dp),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                    Crossfade(
+                        targetState = isCurrentWeek,
+                        label = "analytics-week-subtitle",
+                    ) { showingCurrent ->
+                        if (showingCurrent) {
+                            Text(
+                                text = "Текущая неделя",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FittyTheme.colors.textDim,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        } else {
+                            Text(
+                                text = "К текущей",
+                                modifier = Modifier
+                                    .testTag("analytics-week-return-current")
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onReturnToCurrentWeek)
+                                    .padding(horizontal = 8.dp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             }
@@ -422,7 +435,7 @@ private fun WeekArrowButton(
     mirror: Boolean,
     onClick: () -> Unit,
 ) {
-    val iconTint = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDim.copy(alpha = 0.4f)
+    val iconTint = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDisabled
     Box(
         modifier = Modifier
             .size(40.dp)
@@ -492,13 +505,24 @@ private fun WeeklyKpiCell(
         modifier = modifier.testTag(metric.tag),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        FittyMetricText(
-            value = metric.value,
-            unit = metric.unit,
-            valueStyle = FittyTheme.typography.metric.copy(fontSize = 20.sp, lineHeight = 22.sp),
-            unitStyle = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        val valueStyle = FittyTheme.typography.metric.copy(fontSize = 20.sp, lineHeight = 22.sp)
+        val unitStyle = MaterialTheme.typography.labelSmall
+        if (metric.pairs != null) {
+            FittyMetricText(
+                metrics = metric.pairs,
+                valueStyle = valueStyle,
+                unitStyle = unitStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        } else {
+            FittyMetricText(
+                value = checkNotNull(metric.value),
+                unit = metric.unit,
+                valueStyle = valueStyle,
+                unitStyle = unitStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
         Text(
             text = metric.label,
             style = MaterialTheme.typography.labelSmall,
@@ -523,7 +547,7 @@ private fun buildWeeklyKpiMetrics(summary: WeeklyLoadSummary): List<WeeklyKpiMet
             WeeklyKpiMetric(
                 tag = "analytics-kpi-workout-duration",
                 label = "Время трен.",
-                value = formatTotalWorkoutDuration(summary.totalWorkoutDurationMillis),
+                pairs = formatTotalWorkoutDurationPairs(summary.totalWorkoutDurationMillis),
             ),
         )
     }
@@ -541,45 +565,45 @@ private fun buildWeeklyKpiMetrics(summary: WeeklyLoadSummary): List<WeeklyKpiMet
             value = summary.uniqueExercisesCount.toString(),
         ),
     )
-    if (summary.hasExternalTonnage) {
+    summary.externalTonnageKg?.let { tonnage ->
         add(
             WeeklyKpiMetric(
                 tag = "analytics-kpi-tonnage",
                 label = "Тоннаж",
-                value = formatHistoryGroupedNumber(summary.externalTonnageKg),
+                value = formatHistoryGroupedNumber(tonnage),
                 unit = "кг",
             ),
         )
     }
-    if (summary.hasWeightedExercises) {
+    summary.weightedReps?.let { reps ->
         add(
             WeeklyKpiMetric(
                 tag = "analytics-kpi-weighted-reps",
                 label = "Повт. с весом",
-                value = summary.weightedReps.toString(),
+                value = reps.toString(),
             ),
         )
     }
-    if (summary.hasBodyweightRepsExercises) {
+    summary.bodyweightReps?.let { reps ->
         add(
             WeeklyKpiMetric(
                 tag = "analytics-kpi-bodyweight-reps",
                 label = "Повт. без веса",
-                value = summary.bodyweightReps.toString(),
+                value = reps.toString(),
             ),
         )
     }
-    if (summary.hasDurationExercises) {
+    summary.durationExerciseSeconds?.let { seconds ->
         add(
             WeeklyKpiMetric(
                 tag = "analytics-kpi-exercise-duration",
                 label = "Время упр.",
-                value = formatWeeklyDurationSeconds(summary.durationExerciseSeconds),
+                value = formatMinSec(seconds),
             ),
         )
     }
-    if (summary.hasDistanceExercises) {
-        val (distanceValue, distanceUnit) = formatWeeklyDistance(summary.distanceMeters)
+    summary.distanceMeters?.let { meters ->
+        val (distanceValue, distanceUnit) = formatWeeklyDistance(meters)
         add(
             WeeklyKpiMetric(
                 tag = "analytics-kpi-distance",

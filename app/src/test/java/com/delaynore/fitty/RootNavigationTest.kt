@@ -48,8 +48,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
+import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.theme.FittyTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -393,6 +396,60 @@ class RootNavigationTest {
         analytics.performClick()
         compose.waitForIdle()
         assertEquals(initialTop, emptyState.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun analyticsSelectedWeekPersistsAcrossRootTabsAndChildNavigation() {
+        val container = ApplicationProvider.getApplicationContext<FittyApplication>().appContainer(null)
+        runBlocking {
+            container.programs.saveProgram(
+                TrainingProgram(
+                    id = 0,
+                    name = "Strength",
+                    days = listOf(TrainingDay(0, "Day 1", listOf(TrainingExercise(0, "Bench press", null, null)))),
+                ),
+            )
+            val savedProgram = checkNotNull(container.programs.homeProgram.first())
+            val sessionId = checkNotNull(container.workouts.startWorkout(savedProgram.days.first().id))
+            val session = checkNotNull(container.workouts.observeWorkout(sessionId).first())
+            assertTrue(
+                container.workouts.logSet(
+                    sessionId,
+                    session.exercises.first(),
+                    LoggedSet(1, SetResult.WeightAndReps(60.0, 10)),
+                ),
+            )
+            assertTrue(container.workouts.finishWorkout(sessionId))
+        }
+
+        compose.awaitText("Fitty")
+        compose.onNodeWithContentDescription("Аналитика").performClick()
+        compose.awaitNode(hasTestTag("analytics-week-kpi"))
+        val currentWeekLabel = compose.onNodeWithTag("analytics-week-label")
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+
+        compose.onNodeWithTag("analytics-week-prev").performClick()
+        compose.awaitNode(hasTestTag("analytics-empty-week-state"))
+        val pastWeekLabel = compose.onNodeWithTag("analytics-week-label")
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        assertTrue("Expected week label to change after tapping previous week", pastWeekLabel != currentWeekLabel)
+
+        // Switch through root tabs and open/close a child screen
+        compose.onNodeWithContentDescription("Главная").performClick()
+        compose.awaitText("Fitty")
+        compose.onNodeWithContentDescription("История").performClick()
+        compose.awaitNode(hasTestTag("history-calendar-zone"))
+        compose.onNodeWithContentDescription("Настройки").performClick()
+        compose.awaitText("О приложении")
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
+        compose.awaitText("Каталог упражнений")
+        compose.onNodeWithContentDescription("Назад").performClick()
+        compose.awaitText("О приложении")
+
+        // Return to Analytics -> previously selected past week is still active
+        compose.onNodeWithContentDescription("Аналитика").performClick()
+        compose.awaitNode(hasTestTag("analytics-empty-week-state"))
+        compose.onNodeWithTag("analytics-week-label").assertTextEquals(pastWeekLabel)
     }
 }
 

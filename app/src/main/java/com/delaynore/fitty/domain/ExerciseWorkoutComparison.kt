@@ -123,29 +123,31 @@ internal fun compareExerciseWorkouts(
     val totalKind = totalMetricKind(targetType, targetMethod)
     val normalHistory = mutableListOf<ExerciseWorkoutPoint>()
 
+    fun buildComparison(
+        point: ExerciseWorkoutPoint,
+        status: ExerciseComparisonStatus,
+        baselineSessionId: Long? = null,
+        peak: ExercisePeakComparison = ExercisePeakComparison(kind = peakKind, bestSet = point.bestSet),
+        total: ExerciseTotalComparison = ExerciseTotalComparison(kind = totalKind, value = point.totalValue),
+    ) = ExerciseWorkoutComparison(
+        sessionId = point.summary.id,
+        finishedAtMillis = point.finishedAtMillis,
+        weekVariant = point.summary.weekVariant,
+        isLightened = point.summary.isLightened,
+        type = targetType,
+        weightRecordingMethod = targetMethod,
+        isPerSideSet = targetIsPerSide,
+        machineStartingResistanceMode = targetResistanceMode,
+        setCount = point.setCount,
+        status = status,
+        baselineSessionId = baselineSessionId,
+        peak = peak,
+        total = total,
+    )
+
     return points.map { point ->
         if (point.summary.isLightened) {
-            return@map ExerciseWorkoutComparison(
-                sessionId = point.summary.id,
-                finishedAtMillis = point.finishedAtMillis,
-                weekVariant = point.summary.weekVariant,
-                isLightened = true,
-                type = targetType,
-                weightRecordingMethod = targetMethod,
-                isPerSideSet = targetIsPerSide,
-                machineStartingResistanceMode = targetResistanceMode,
-                setCount = point.setCount,
-                status = ExerciseComparisonStatus.LIGHTENED,
-                baselineSessionId = null,
-                peak = ExercisePeakComparison(
-                    kind = peakKind,
-                    bestSet = point.bestSet,
-                ),
-                total = ExerciseTotalComparison(
-                    kind = totalKind,
-                    value = point.totalValue,
-                ),
-            )
+            return@map buildComparison(point = point, status = ExerciseComparisonStatus.LIGHTENED)
         }
 
         val sameVariantHistory = normalHistory.filter { it.summary.weekVariant == point.summary.weekVariant }
@@ -155,27 +157,7 @@ internal fun compareExerciseWorkouts(
         normalHistory.add(point)
 
         if (baseline == null) {
-            return@map ExerciseWorkoutComparison(
-                sessionId = point.summary.id,
-                finishedAtMillis = point.finishedAtMillis,
-                weekVariant = point.summary.weekVariant,
-                isLightened = false,
-                type = targetType,
-                weightRecordingMethod = targetMethod,
-                isPerSideSet = targetIsPerSide,
-                machineStartingResistanceMode = targetResistanceMode,
-                setCount = point.setCount,
-                status = ExerciseComparisonStatus.FIRST_RECORD,
-                baselineSessionId = null,
-                peak = ExercisePeakComparison(
-                    kind = peakKind,
-                    bestSet = point.bestSet,
-                ),
-                total = ExerciseTotalComparison(
-                    kind = totalKind,
-                    value = point.totalValue,
-                ),
-            )
+            return@map buildComparison(point = point, status = ExerciseComparisonStatus.FIRST_RECORD)
         }
 
         val peak = comparePeak(
@@ -191,16 +173,8 @@ internal fun compareExerciseWorkouts(
             baseline = baseline.totalValue,
         )
 
-        ExerciseWorkoutComparison(
-            sessionId = point.summary.id,
-            finishedAtMillis = point.finishedAtMillis,
-            weekVariant = point.summary.weekVariant,
-            isLightened = false,
-            type = targetType,
-            weightRecordingMethod = targetMethod,
-            isPerSideSet = targetIsPerSide,
-            machineStartingResistanceMode = targetResistanceMode,
-            setCount = point.setCount,
+        buildComparison(
+            point = point,
             status = ExerciseComparisonStatus.COMPARED,
             baselineSessionId = baseline.summary.id,
             peak = peak,
@@ -276,11 +250,19 @@ private fun selectBestSet(
             -> {
                 val eligibleForOneRm = weighted.filter { it.repetitions <= COMPARISON_ONE_RM_MAX_REPS }
                 if (eligibleForOneRm.isNotEmpty()) {
-                    eligibleForOneRm.maxWith(
-                        compareBy<SetResult.WeightAndReps> {
-                            oneRmFormula.calculateOneRm(it.weightKg, it.repetitions)
-                                ?: Double.NEGATIVE_INFINITY
+                    val oneRmComparator = Comparator<SetResult.WeightAndReps> { a, b ->
+                        val aOneRm = oneRmFormula.calculateOneRm(a.weightKg, a.repetitions)
+                            ?: Double.NEGATIVE_INFINITY
+                        val bOneRm = oneRmFormula.calculateOneRm(b.weightKg, b.repetitions)
+                            ?: Double.NEGATIVE_INFINITY
+                        when {
+                            abs(aOneRm - bOneRm) <= COMPARISON_EPSILON -> 0
+                            aOneRm > bOneRm -> 1
+                            else -> -1
                         }
+                    }
+                    eligibleForOneRm.maxWith(
+                        oneRmComparator
                             .thenBy { it.weightKg }
                             .thenBy { it.repetitions },
                     )

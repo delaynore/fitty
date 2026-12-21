@@ -171,9 +171,9 @@ class WorkoutHistoryNavigationTest {
             calendarZone.performTouchInput { swipeRight() }
             compose.onNodeWithContentDescription("История").assertIsSelected()
 
-            // Swiping left outside the calendar (on the workout card) still switches to Settings
+            // Swiping left outside the calendar (on the workout card) switches to Analytics
             compose.onNodeWithTag("history-card-$id").performTouchInput { swipeLeft() }
-            compose.onNodeWithContentDescription("Настройки").assertIsSelected()
+            compose.onNodeWithContentDescription("Аналитика").assertIsSelected()
         }
     }
 

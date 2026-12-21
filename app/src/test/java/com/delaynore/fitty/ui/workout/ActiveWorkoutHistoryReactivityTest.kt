@@ -17,6 +17,8 @@ import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WorkoutPreferences
+import com.delaynore.fitty.ui.analytics.AnalyticsWeekSelection
+import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
@@ -282,6 +284,39 @@ class ActiveWorkoutHistoryReactivityTest {
         active.logSet(activeId, exercise, 1)
         runCurrent()
         assertEquals(SetResult.Distance(500.0), requireNotNull(active.uiState.value.session).exercises.single().sets.single().result)
+    }
+
+    @Test
+    fun finishingWorkoutResetsAnalyticsWeekSelectionToCurrentWeek() = runTest {
+        val workouts = FakeWorkoutsRepository(mapOf(10L to dayTemplate()))
+        val weekSelection = AnalyticsWeekSelection()
+        weekSelection.select(LocalDate.of(2026, 4, 6))
+        assertEquals(LocalDate.of(2026, 4, 6), weekSelection.selectedWeekStart.value)
+
+        val activeId = requireNotNull(workouts.startWorkout(10L))
+        val active = ActiveWorkoutState(
+            workouts = workouts,
+            bootCount = 1,
+            timerClock = { testScheduler.currentTime },
+            setTimerSignals = NoTimerSignals,
+            scope = backgroundScope,
+            timerStore = NoopWorkoutTimerStore,
+            preferencesStore = InMemoryWorkoutPreferencesStore(WorkoutPreferences()),
+            onWorkoutFinished = weekSelection::resetToCurrent,
+        )
+        active.open(activeId)
+        runCurrent()
+
+        val bench = requireNotNull(active.uiState.value.session).exercises.first()
+        active.changeDraft(bench, 1, SetInputField.Weight, "60")
+        active.changeDraft(bench, 1, SetInputField.Measure, "10")
+        active.logSet(activeId, bench, 1)
+        runCurrent()
+
+        active.finish(activeId)
+        runCurrent()
+
+        assertNull(weekSelection.selectedWeekStart.value)
     }
 
     private fun dayTemplate() = WorkoutSession(

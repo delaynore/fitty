@@ -257,7 +257,7 @@ class AnalyticsScreenTest {
         }
 
         compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
-        assertEquals(600.0, checkNotNull(viewModel.uiState.value.weeklySummary).externalTonnageKg, 1e-6)
+        assertEquals(600.0, checkNotNull(checkNotNull(viewModel.uiState.value.weeklySummary).externalTonnageKg), 1e-6)
 
         // Start in-progress workout and log a set -> KPIs must NOT change
         val setId = runBlocking {
@@ -269,7 +269,7 @@ class AnalyticsScreenTest {
             firstSetId
         }
         compose.waitForIdle()
-        assertEquals(600.0, checkNotNull(viewModel.uiState.value.weeklySummary).externalTonnageKg, 1e-6)
+        assertEquals(600.0, checkNotNull(checkNotNull(viewModel.uiState.value.weeklySummary).externalTonnageKg), 1e-6)
 
         // Edit completed set -> tonnage recalculates dynamically
         runBlocking {
@@ -288,6 +288,62 @@ class AnalyticsScreenTest {
             !viewModel.uiState.value.hasCompletedWorkouts
         }
         assertFalse(viewModel.uiState.value.hasCompletedWorkouts)
+        compose.onNodeWithTag("analytics-empty-state").assertIsDisplayed()
+    }
+
+    @Test
+    fun deletingAllSetsFromWorkoutRemovesItFromWeeklySummaryDynamically() {
+        val workouts = FakeWorkoutsRepository(
+            trainingDays = mapOf(1L to sampleDay()),
+        )
+        val (sessionId, setIds) = runBlocking {
+            val id = checkNotNull(workouts.startWorkout(1L))
+            val session = checkNotNull(workouts.observeWorkout(id).first())
+            val exercise = session.exercises.first()
+            assertTrue(workouts.logSet(id, exercise, LoggedSet(1, SetResult.WeightAndReps(60.0, 10))))
+            assertTrue(workouts.logSet(id, exercise, LoggedSet(2, SetResult.WeightAndReps(80.0, 5))))
+            assertTrue(workouts.finishWorkout(id))
+            val finished = checkNotNull(workouts.observeWorkout(id).first())
+            id to finished.exercises.first().sets.map { it.id }
+        }
+
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(viewModel)
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        assertEquals(1000.0, checkNotNull(viewModel.uiState.value.weeklySummary?.externalTonnageKg), 1e-6)
+
+        runBlocking {
+            assertTrue(workouts.deleteCompletedSet(sessionId, setIds[0]))
+        }
+        compose.waitUntil(2_000) { viewModel.uiState.value.weeklySummary?.externalTonnageKg == 400.0 }
+        assertEquals(1, viewModel.uiState.value.weeklySummary?.completedWorkoutsCount)
+
+        // Repository invariant prevents deleting the sole remaining set of a completed workout
+        runBlocking {
+            assertFalse(workouts.deleteCompletedSet(sessionId, setIds[1]))
+        }
+        compose.waitForIdle()
+        assertEquals(1, viewModel.uiState.value.weeklySummary?.completedWorkoutsCount)
+        assertEquals(400.0, checkNotNull(viewModel.uiState.value.weeklySummary?.externalTonnageKg), 1e-6)
+
+        // Deleting the workout removes it dynamically and returns to the calm empty state
+        runBlocking {
+            assertTrue(workouts.deleteCompletedWorkout(sessionId))
+        }
+        compose.waitUntil(2_000) {
+            compose.waitForIdle()
+            !viewModel.uiState.value.hasCompletedWorkouts
+        }
+        assertTrue(viewModel.uiState.value.weeklySummary?.isEmpty == true)
         compose.onNodeWithTag("analytics-empty-state").assertIsDisplayed()
     }
 

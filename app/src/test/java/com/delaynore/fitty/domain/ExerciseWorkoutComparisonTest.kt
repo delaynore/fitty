@@ -381,6 +381,42 @@ class ExerciseWorkoutComparisonTest {
         )
         val assistanceBest = compareExerciseWorkouts(listOf(assistance), assistance.exercises.single())[0].peak.bestSet
         assertEquals(SetResult.WeightAndReps(30.0, 8), assistanceBest)
+
+        // IEEE-754 tie-break regression: Epley 100x3 = 110.00000000000001 vs 110x1 = 110.0 -> heavier weight wins
+        val ieeeTieFirst = session(
+            id = 5L,
+            finishedAtMillis = 5_000L,
+            exercises = listOf(
+                exercise(
+                    id = 50L,
+                    sets = listOf(
+                        weightSet(1, 100.0, 3),
+                        weightSet(2, 110.0, 1),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            SetResult.WeightAndReps(110.0, 1),
+            compareExerciseWorkouts(listOf(ieeeTieFirst), ieeeTieFirst.exercises.single())[0].peak.bestSet,
+        )
+        val ieeeTieReversed = session(
+            id = 6L,
+            finishedAtMillis = 6_000L,
+            exercises = listOf(
+                exercise(
+                    id = 60L,
+                    sets = listOf(
+                        weightSet(1, 110.0, 1),
+                        weightSet(2, 100.0, 3),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            SetResult.WeightAndReps(110.0, 1),
+            compareExerciseWorkouts(listOf(ieeeTieReversed), ieeeTieReversed.exercises.single())[0].peak.bestSet,
+        )
     }
 
     @Test
