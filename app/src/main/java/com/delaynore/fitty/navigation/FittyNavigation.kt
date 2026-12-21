@@ -767,6 +767,9 @@ internal fun FittyNavigation(
                     MuscleMapScreen(
                         viewModel = analytics,
                         onBack = back,
+                        onOpenExerciseDetails = { exerciseId ->
+                            backStack.navigateSingleTop(ExerciseCardRoute(exerciseId))
+                        },
                     )
                 }
                 entry<BodyMeasurementsRoute> {
