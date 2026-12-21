@@ -74,6 +74,7 @@ import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.analytics.AnalyticsScreen
 import com.delaynore.fitty.ui.analytics.AnalyticsViewModel
+import com.delaynore.fitty.ui.analytics.MuscleMapScreen
 import com.delaynore.fitty.ui.documents.OfflineLegalDocumentScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCardMode
 import com.delaynore.fitty.ui.exercises.ExerciseCardScreen
@@ -129,6 +130,7 @@ internal enum class RootTab { Home, History, Analytics, Settings }
 
 // SavedState serialization looks up NavKey serializers and object instances reflectively on the JVM.
 @Serializable internal data object HomeRoute : NavKey
+@Serializable internal data object MuscleMapRoute : NavKey
 @Serializable internal data object ProgramsRoute : NavKey
 @Serializable internal data class ProgramEditorRoute(val programId: Long? = null) : NavKey
 @Serializable internal data class DayEditorRoute(val dayId: Long) : NavKey
@@ -365,6 +367,9 @@ internal fun FittyNavigation(
                                         viewModel = analytics,
                                         scrollState = analyticsScroll,
                                         bottomContentPadding = BottomBarContentPadding,
+                                        onOpenMuscleMap = {
+                                            if (selectedTab == tab) backStack.add(MuscleMapRoute)
+                                        },
                                     )
                                 }
                                 RootTab.Settings -> {
@@ -751,6 +756,18 @@ internal fun FittyNavigation(
                     val id = route.workoutId
                     val details = viewModel { WorkoutDetailsViewModel(id, container.workouts, container.catalog) }
                     WorkoutDetailsScreen(id, details, back)
+                }
+                entry<MuscleMapRoute> {
+                    val analytics = viewModel {
+                        AnalyticsViewModel(
+                            workouts = container.workouts,
+                            weekSelection = container.analyticsWeekSelection,
+                        )
+                    }
+                    MuscleMapScreen(
+                        viewModel = analytics,
+                        onBack = back,
+                    )
                 }
                 entry<BodyMeasurementsRoute> {
                     val bodyMeasurements = viewModel {

@@ -25,9 +25,22 @@ internal enum class MuscleMapFacing {
     BACK,
 }
 
+internal data class MuscleMapCameraState(
+    val yawDegrees: Float = 0f,
+    val zoom: Float = 1f,
+    val verticalPan: Float = 0f,
+)
+
 internal typealias MuscleMapViewportSlot = @Composable (
     zoneLoads: Map<MuscleMapZone, MuscleLoadLevel>,
     facing: MuscleMapFacing,
+    modifier: Modifier,
+) -> Unit
+
+internal typealias InteractiveMuscleMapViewportSlot = @Composable (
+    zoneLoads: Map<MuscleMapZone, MuscleLoadLevel>,
+    facing: MuscleMapFacing,
+    cameraState: MuscleMapCameraState,
     modifier: Modifier,
 ) -> Unit
 
@@ -36,6 +49,9 @@ internal fun MuscleMapViewport(
     zoneLoads: Map<MuscleMapZone, MuscleLoadLevel>,
     facing: MuscleMapFacing,
     modifier: Modifier = Modifier,
+    cameraState: MuscleMapCameraState = MuscleMapCameraState(
+        yawDegrees = if (facing == MuscleMapFacing.FRONT) 0f else 180f,
+    ),
 ) {
     val engine = rememberEngine()
     val modelLoader = rememberModelLoader(engine)
@@ -60,13 +76,21 @@ internal fun MuscleMapViewport(
     val highColor = FittyTheme.colors.muscleLoadHigh
     val assistingColor = FittyTheme.colors.muscleLoadAssisting
 
-    LaunchedEffect(modelNode, facing) {
+    LaunchedEffect(modelNode, cameraState.yawDegrees) {
         val node = modelNode ?: return@LaunchedEffect
         node.rotation = Float3(
             x = 0f,
-            y = if (facing == MuscleMapFacing.FRONT) 0f else 180f,
+            y = cameraState.yawDegrees,
             z = 0f,
         )
+    }
+
+    LaunchedEffect(cameraNode, cameraState.zoom, cameraState.verticalPan) {
+        val clampedZoom = cameraState.zoom.coerceIn(0.75f, 2.5f)
+        val z = 2.5f / clampedZoom
+        val y = 0.05f + cameraState.verticalPan.coerceIn(-0.7f, 0.7f)
+        cameraNode.position = Float3(x = 0f, y = y, z = z)
+        cameraNode.lookAt(Float3(x = 0f, y = cameraState.verticalPan.coerceIn(-0.7f, 0.7f), z = 0f))
     }
 
     LaunchedEffect(modelNode, zoneLoads, neutralColor, lowColor, moderateColor, highColor, assistingColor) {
