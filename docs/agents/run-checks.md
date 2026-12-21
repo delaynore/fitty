@@ -14,6 +14,12 @@ Put Node.js 22 or later on `PATH` so Gradle can generate the bundled [legal docu
 
 When working in a separate Git worktree on Windows, create it under a short path with `.\scripts\new-worktree.ps1 -Path <short-path> -Branch <branch> -BaseRef <base>` (it applies `core.longpaths=true` and copies `local.properties` automatically; deep paths under `%APPDATA%` hit Windows path limits on nested skill reference files). Before removing the worktree, check `git status --short` there and preserve any uncommitted work. Run `.\gradlew.bat :app:clean` from that worktree's root to clear long paths under `app/build`, then run `git worktree remove <path>` from the main checkout (if Windows still fails to delete leftover long-path directories, run `cmd /c "rmdir /s /q \\?\<path>"`).
 
+Windows shell notes (PowerShell 5.1):
+- Use `git grep` for recursive code search (`rg` and `python` are not installed, and PowerShell 5.1 `Select-String -Path **\*` does not recurse).
+- Never redirect binary files with PowerShell `>` (it writes UTF-16 LE with a BOM and corrupts `.glb`/`.apk`/images); use `cmd /c "git show <ref>:<path> > <out>"` or `[IO.File]::WriteAllBytes` and verify the magic bytes.
+- Run `javap` from the installed JDK 21 (`$env:USERPROFILE\.jdks\*\bin\javap.exe`) rather than relying on `PATH`.
+- Run one `.\gradlew.bat` command at a time per worktree and finish file edits before compiling.
+
 From the repository root, run one JVM class while you work. This example reruns the Robolectric cursor test on API 36. A targeted run should take at most 15 seconds once Gradle is warm.
 
 ```powershell

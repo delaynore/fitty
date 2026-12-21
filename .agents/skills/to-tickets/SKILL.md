@@ -18,7 +18,7 @@ Work from whatever is already in the conversation context. If the user passes a 
 
 ### 2. Explore the codebase (optional)
 
-If you have not already explored the codebase, do so to understand the current state of the code. Ticket titles and descriptions should use the project's domain glossary vocabulary, and respect ADRs in the area you're touching.
+If you have not already explored the codebase, do so to understand the current state of the code. Ticket titles and descriptions should use the project's domain glossary vocabulary, respect ADRs in the area you're touching, and verify existing repository/DAO invariants before writing acceptance criteria that depend on them.
 
 Look for opportunities to prefactor the code to make the implementation easier. "Make the change easy, then make the easy change."
 
@@ -26,7 +26,7 @@ Look for opportunities to prefactor the code to make the implementation easier. 
 
 Break the work into **tracer bullet** tickets.
 
-Write acceptance criteria from the user's entry point. For each condition that changes the outcome, name the starting screen or precondition, the actions that reach it, and the visible result. Example: open Settings from a program editor with unsaved changes, start an update, dismiss the warning, and return to the same draft.
+Write acceptance criteria from the user's entry point. For each condition that changes the outcome, name the starting screen or precondition, the actions that reach it, and the visible result. Example: open Settings from a program editor with unsaved changes, start an update, dismiss the warning, and return to the same draft. When a feature adds a new screen or data model, include updating demo data (`DemoDatasetSeeder`) in the relevant slice so manual testing in Demo mode covers it.
 
 <vertical-slice-rules>
 
@@ -34,6 +34,7 @@ Write acceptance criteria from the user's entry point. For each condition that c
 - A completed slice is demoable or verifiable on its own
 - Each slice is sized to fit in a single fresh context window
 - Any prefactoring should be done first
+- Avoid placing multiple parallel (unblocked) tickets on the same hub files; sequence them or extract a shared prefactoring slice first
 
 </vertical-slice-rules>
 

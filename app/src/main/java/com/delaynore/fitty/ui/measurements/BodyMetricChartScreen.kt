@@ -56,6 +56,7 @@ import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.ScreenColumn
 import com.delaynore.fitty.ui.UiEventEffect
+import com.delaynore.fitty.ui.consumeSheetVerticalNestedScroll
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId

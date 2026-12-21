@@ -96,6 +96,22 @@ jobs:
           ./gradle/tests/check-apk-licenses.ps1 app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
           ./gradle/tests/check-apk-licenses.ps1 app/build/outputs/apk/release/app-armeabi-v7a-release-unsigned.apk
           ./gradle/tests/check-apk-licenses.ps1 app/build/outputs/apk/release/app-universal-release-unsigned.apk
+      - name: Check release APK sizes
+        shell: pwsh
+        run: |
+          $limits = [ordered]@{
+            'app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk'   = 20
+            'app/build/outputs/apk/release/app-armeabi-v7a-release-unsigned.apk' = 20
+            'app/build/outputs/apk/release/app-universal-release-unsigned.apk'   = 45
+          }
+          foreach ($entry in $limits.GetEnumerator()) {
+            $apk = Get-Item -LiteralPath $entry.Key
+            $sizeMiB = [math]::Round($apk.Length / 1MB, 2)
+            Write-Host ("{0}: {1} MiB (limit {2} MiB)" -f $apk.Name, $sizeMiB, $entry.Value)
+            if ($sizeMiB -gt $entry.Value) {
+              throw "$($apk.Name) is $sizeMiB MiB, exceeding the $($entry.Value) MiB budget."
+            }
+          }
       - name: Verify that an unknown license blocks APK packaging
         shell: bash
         run: |
