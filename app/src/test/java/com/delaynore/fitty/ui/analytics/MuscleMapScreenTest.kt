@@ -22,6 +22,7 @@ import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.MuscleId
+import com.delaynore.fitty.domain.MuscleMapFacing
 import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMarkup
 import com.delaynore.fitty.domain.MuscleParticipationSummary
@@ -108,7 +109,7 @@ class MuscleMapScreenTest {
                 MuscleMapScreen(
                     viewModel = viewModel,
                     onBack = {},
-                    muscleMapViewport = { _, _, _, modifier ->
+                    muscleMapViewport = { _, _, _, _, _, modifier ->
                         Box(modifier = modifier.testTag("fake-muscle-viewport"))
                     },
                 )
@@ -138,7 +139,7 @@ class MuscleMapScreenTest {
                 MuscleMapScreen(
                     viewModel = viewModel,
                     onBack = {},
-                    muscleMapViewport = { _, _, _, modifier ->
+                    muscleMapViewport = { _, _, _, _, _, modifier ->
                         Box(modifier = modifier.testTag("fake-muscle-viewport"))
                     },
                 )
@@ -188,7 +189,7 @@ class MuscleMapScreenTest {
                 MuscleMapScreen(
                     viewModel = viewModel,
                     onBack = {},
-                    muscleMapViewport = { _, facing, camera, modifier ->
+                    muscleMapViewport = { _, facing, camera, _, _, modifier ->
                         lastFacing = facing
                         lastCamera = camera
                         Box(modifier = modifier.testTag("fake-muscle-viewport")) {
@@ -285,7 +286,7 @@ class MuscleMapScreenTest {
                     viewModel = viewModel,
                     onBack = {},
                     onOpenExerciseDetails = { openedExerciseId = it },
-                    muscleMapViewport = { _, _, _, modifier ->
+                    muscleMapViewport = { _, _, _, _, _, modifier ->
                         Box(modifier = modifier.testTag("fake-viewport"))
                     },
                 )
@@ -374,7 +375,7 @@ class MuscleMapScreenTest {
                     onBack = {},
                     onPreviousWeek = {},
                     onNextWeek = {},
-                    muscleMapViewport = { _, _, _, modifier ->
+                    muscleMapViewport = { _, _, _, _, _, modifier ->
                         Box(modifier = modifier.testTag("fake-viewport"))
                     },
                 )
@@ -386,5 +387,137 @@ class MuscleMapScreenTest {
         composeRule.onNodeWithText("Упражнения типа Distance учтены в итогах недели вне карты мышц.")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    private fun ratingStateForSyncTests(): AnalyticsUiState {
+        val weekStart = calendarWeekStart(today)
+        return AnalyticsUiState(
+            isLoading = false,
+            hasCompletedWorkouts = true,
+            selectedWeekStart = weekStart,
+            currentWeekStart = weekStart,
+            weeklySummary = WeeklyLoadSummary(
+                weekStart = weekStart,
+                weekEnd = weekStart.plusDays(6),
+                isCurrentWeek = true,
+                completedWorkoutsCount = 1,
+                totalWorkoutDurationMillis = 0L,
+                workoutsWithDurationCount = 0,
+                totalLoggedSets = 3,
+                weightedReps = 30,
+                externalTonnageKg = 1800.0,
+                bodyweightReps = null,
+                durationExerciseSeconds = null,
+                distanceMeters = 0.0,
+                uniqueExercisesCount = 1,
+                muscleParticipation = MuscleParticipationSummary(
+                    totalStrengthSets = 3,
+                    unmarkedSets = 0,
+                    excludedDistanceSets = 0,
+                    anatomical = emptyMap(),
+                    functionalGroups = emptyMap(),
+                    chestAccents = emptyMap(),
+                ),
+                workouts = emptyList(),
+            ),
+            muscleMapRating = MuscleMapRatingSummary(
+                entries = listOf(
+                    com.delaynore.fitty.domain.MuscleMapRatingEntry(
+                        zone = com.delaynore.fitty.domain.MuscleMapZone.CHEST,
+                        loadLevel = com.delaynore.fitty.domain.MuscleLoadLevel.LOW,
+                        primarySets = 3,
+                        assistingSets = 0,
+                        exercises = listOf(
+                            com.delaynore.fitty.domain.MuscleMapExerciseEntry(
+                                exerciseId = "bench",
+                                exerciseName = "Жим лёжа",
+                                role = com.delaynore.fitty.domain.MuscleExerciseRole.PRIMARY,
+                                setsCount = 3,
+                                weekdays = listOf(java.time.DayOfWeek.MONDAY),
+                            ),
+                        ),
+                        weekdays = listOf(java.time.DayOfWeek.MONDAY),
+                    ),
+                ),
+                hasUnmarkedStrengthExercises = false,
+                hasDistanceExercises = false,
+            ),
+        )
+    }
+
+    @Test
+    fun muscleMapScreen_3dPickSyncsRatingAndFacing_andIgnoresBodyBase() {
+        val state = ratingStateForSyncTests()
+
+        var lastFacing: MuscleMapFacing? = null
+        var lastSelectedZone: com.delaynore.fitty.domain.MuscleMapZone? = null
+        var triggerPick: ((String) -> Unit)? = null
+
+        composeRule.setContent {
+            FittyTheme {
+                MuscleMapContent(
+                    state = state,
+                    onBack = {},
+                    onPreviousWeek = {},
+                    onNextWeek = {},
+                    muscleMapViewport = { _, facing, _, selectedZone, onNodePicked, modifier ->
+                        lastFacing = facing
+                        lastSelectedZone = selectedZone
+                        triggerPick = onNodePicked
+                        Box(modifier = modifier.testTag("fake-viewport"))
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Pick TRICEPS on 3D model -> selects TRICEPS, rotates to BACK
+        composeRule.runOnIdle { triggerPick?.invoke("TRICEPS") }
+        composeRule.waitForIdle()
+        assertEquals(com.delaynore.fitty.domain.MuscleMapZone.TRICEPS, lastSelectedZone)
+        assertEquals(MuscleMapFacing.BACK, lastFacing)
+
+        // Pick BODY_BASE -> ignored completely, keeps TRICEPS selected & BACK facing
+        composeRule.runOnIdle { triggerPick?.invoke("BODY_BASE") }
+        composeRule.waitForIdle()
+        assertEquals(com.delaynore.fitty.domain.MuscleMapZone.TRICEPS, lastSelectedZone)
+        assertEquals(MuscleMapFacing.BACK, lastFacing)
+
+        // Tap CHEST row in rating -> highlights CHEST on 3D model, rotates to FRONT, expands CHEST row
+        composeRule.onNodeWithTag("rating-row-CHEST").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(com.delaynore.fitty.domain.MuscleMapZone.CHEST, lastSelectedZone)
+        assertEquals(MuscleMapFacing.FRONT, lastFacing)
+        composeRule.onNodeWithTag("rating-exercises-CHEST").assertExists()
+    }
+
+    @Test
+    fun muscleMapScreen_preselectedZone_opensSelectedRotatedAndExpanded() {
+        val state = ratingStateForSyncTests()
+
+        var lastFacing: MuscleMapFacing? = null
+        var lastSelectedZone: com.delaynore.fitty.domain.MuscleMapZone? = null
+
+        composeRule.setContent {
+            FittyTheme {
+                MuscleMapContent(
+                    state = state,
+                    onBack = {},
+                    onPreviousWeek = {},
+                    onNextWeek = {},
+                    initialSelectedZone = com.delaynore.fitty.domain.MuscleMapZone.CHEST,
+                    muscleMapViewport = { _, facing, _, selectedZone, _, modifier ->
+                        lastFacing = facing
+                        lastSelectedZone = selectedZone
+                        Box(modifier = modifier.testTag("fake-viewport"))
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(com.delaynore.fitty.domain.MuscleMapZone.CHEST, lastSelectedZone)
+        assertEquals(MuscleMapFacing.FRONT, lastFacing)
+        composeRule.onNodeWithTag("rating-exercises-CHEST").assertExists()
     }
 }

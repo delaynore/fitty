@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.MuscleExerciseRole
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapExerciseEntry
+import com.delaynore.fitty.domain.MuscleMapFacing
 import com.delaynore.fitty.domain.MuscleMapRatingEntry
 import com.delaynore.fitty.domain.MuscleMapRatingFilter
 import com.delaynore.fitty.domain.MuscleMapRatingSummary
@@ -70,12 +71,15 @@ internal fun MuscleMapScreen(
     viewModel: AnalyticsViewModel,
     onBack: () -> Unit,
     onOpenExerciseDetails: (String) -> Unit = {},
-    muscleMapViewport: InteractiveMuscleMapViewportSlot = { zoneLoads, facing, cameraState, modifier ->
+    initialSelectedZone: MuscleMapZone? = null,
+    muscleMapViewport: InteractiveMuscleMapViewportSlot = { zoneLoads, facing, cameraState, selectedZone, onNodePicked, modifier ->
         MuscleMapViewport(
             zoneLoads = zoneLoads,
             facing = facing,
             modifier = modifier,
             cameraState = cameraState,
+            selectedZone = selectedZone,
+            onNodePicked = onNodePicked,
         )
     },
 ) {
@@ -87,6 +91,7 @@ internal fun MuscleMapScreen(
         onPreviousWeek = viewModel::selectPreviousWeek,
         onNextWeek = viewModel::selectNextWeek,
         onOpenExerciseDetails = onOpenExerciseDetails,
+        initialSelectedZone = initialSelectedZone,
         muscleMapViewport = muscleMapViewport,
     )
 }
@@ -98,19 +103,36 @@ internal fun MuscleMapContent(
     onPreviousWeek: () -> Unit,
     onNextWeek: () -> Unit,
     onOpenExerciseDetails: (String) -> Unit = {},
+    initialSelectedZone: MuscleMapZone? = null,
     muscleMapViewport: InteractiveMuscleMapViewportSlot,
 ) {
-    var facing by remember { mutableStateOf(MuscleMapFacing.FRONT) }
-    var cameraState by remember { mutableStateOf(MuscleMapCameraState()) }
+    val initialFacing = initialSelectedZone?.preferredFacing ?: MuscleMapFacing.FRONT
+    var facing by remember(initialSelectedZone) { mutableStateOf(initialFacing) }
+    var cameraState by remember(initialSelectedZone) {
+        mutableStateOf(
+            MuscleMapCameraState(
+                yawDegrees = if (initialFacing == MuscleMapFacing.FRONT) 0f else 180f,
+            ),
+        )
+    }
     var isFullscreen by remember { mutableStateOf(false) }
     var ratingFilter by remember { mutableStateOf(MuscleMapRatingFilter.ALL) }
-    var expandedZone by remember { mutableStateOf<MuscleMapZone?>(null) }
+    var selectedZone by remember(initialSelectedZone) { mutableStateOf(initialSelectedZone) }
+    var expandedZone by remember(initialSelectedZone) { mutableStateOf(initialSelectedZone) }
 
     val onSelectFacing: (MuscleMapFacing) -> Unit = { target ->
         facing = target
         cameraState = cameraState.copy(
             yawDegrees = if (target == MuscleMapFacing.FRONT) 0f else 180f,
         )
+    }
+    val onSelectZoneFromViewport: (String) -> Unit = { nodeName ->
+        val zone = MuscleMapZone.entries.firstOrNull { it.gltfNodeName == nodeName }
+        if (zone != null) {
+            selectedZone = zone
+            expandedZone = zone
+            onSelectFacing(zone.preferredFacing)
+        }
     }
     val onZoomIn: () -> Unit = {
         cameraState = cameraState.copy(
@@ -160,6 +182,8 @@ internal fun MuscleMapContent(
                 zoneLoads = state.muscleMapZones,
                 facing = facing,
                 cameraState = cameraState,
+                selectedZone = selectedZone,
+                onNodePicked = onSelectZoneFromViewport,
                 onCameraChange = { next ->
                     cameraState = next
                     val normalizedYaw = ((next.yawDegrees % 360f) + 360f) % 360f
@@ -196,7 +220,9 @@ internal fun MuscleMapContent(
                         expandedZone = null
                     },
                     onToggleZone = { zone ->
+                        selectedZone = zone
                         expandedZone = if (expandedZone == zone) null else zone
+                        onSelectFacing(zone.preferredFacing)
                     },
                     onOpenExerciseDetails = onOpenExerciseDetails,
                 )
@@ -225,6 +251,8 @@ internal fun MuscleMapContent(
                         zoneLoads = state.muscleMapZones,
                         facing = facing,
                         cameraState = cameraState,
+                        selectedZone = selectedZone,
+                        onNodePicked = onSelectZoneFromViewport,
                         onCameraChange = { next ->
                             cameraState = next
                             val normalizedYaw = ((next.yawDegrees % 360f) + 360f) % 360f
@@ -364,6 +392,8 @@ private fun MuscleMapViewportCard(
     zoneLoads: Map<MuscleMapZone, MuscleLoadLevel>,
     facing: MuscleMapFacing,
     cameraState: MuscleMapCameraState,
+    selectedZone: MuscleMapZone?,
+    onNodePicked: (String) -> Unit,
     onCameraChange: (MuscleMapCameraState) -> Unit,
     onSelectFacing: (MuscleMapFacing) -> Unit,
     onZoomIn: () -> Unit,
@@ -387,6 +417,8 @@ private fun MuscleMapViewportCard(
                 zoneLoads = zoneLoads,
                 facing = facing,
                 cameraState = cameraState,
+                selectedZone = selectedZone,
+                onNodePicked = onNodePicked,
                 onCameraChange = onCameraChange,
                 muscleMapViewport = muscleMapViewport,
                 modifier = Modifier.fillMaxSize(),
@@ -410,6 +442,8 @@ private fun InteractiveViewportBox(
     zoneLoads: Map<MuscleMapZone, MuscleLoadLevel>,
     facing: MuscleMapFacing,
     cameraState: MuscleMapCameraState,
+    selectedZone: MuscleMapZone?,
+    onNodePicked: (String) -> Unit,
     onCameraChange: (MuscleMapCameraState) -> Unit,
     muscleMapViewport: InteractiveMuscleMapViewportSlot,
     modifier: Modifier = Modifier,
@@ -438,6 +472,8 @@ private fun InteractiveViewportBox(
             zoneLoads,
             facing,
             cameraState,
+            selectedZone,
+            onNodePicked,
             Modifier.fillMaxSize(),
         )
     }

@@ -21,6 +21,7 @@ import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.MuscleLoadLevel
+import com.delaynore.fitty.domain.MuscleMapFacing
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.ui.theme.FittyTheme

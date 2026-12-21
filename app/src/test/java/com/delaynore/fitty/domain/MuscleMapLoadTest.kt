@@ -87,4 +87,34 @@ class MuscleMapLoadTest {
         assertEquals(MuscleLoadLevel.LOW, map[MuscleMapZone.UPPER_TRAPS])
         assertEquals(MuscleLoadLevel.ASSISTING_ONLY, map[MuscleMapZone.LOWER_BACK])
     }
+
+    @Test
+    fun `each of the 14 muscle map zones has a preferred facing`() {
+        val frontZones = setOf(
+            MuscleMapZone.ABS,
+            MuscleMapZone.BICEPS,
+            MuscleMapZone.CHEST,
+            MuscleMapZone.FOREARMS,
+            MuscleMapZone.HIP_FLEXORS,
+            MuscleMapZone.QUADRICEPS,
+            MuscleMapZone.SHOULDERS,
+        )
+        val backZones = setOf(
+            MuscleMapZone.BACK,
+            MuscleMapZone.CALVES,
+            MuscleMapZone.GLUTES,
+            MuscleMapZone.HAMSTRINGS,
+            MuscleMapZone.LOWER_BACK,
+            MuscleMapZone.TRICEPS,
+            MuscleMapZone.UPPER_TRAPS,
+        )
+
+        assertEquals(14, frontZones.size + backZones.size)
+        frontZones.forEach { zone ->
+            assertEquals(MuscleMapFacing.FRONT, zone.preferredFacing)
+        }
+        backZones.forEach { zone ->
+            assertEquals(MuscleMapFacing.BACK, zone.preferredFacing)
+        }
+    }
 }

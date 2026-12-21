@@ -1,20 +1,28 @@
 package com.delaynore.fitty.domain
 
-internal enum class MuscleMapZone(val gltfNodeName: String) {
-    ABS("ABS"),
-    BACK("BACK"),
-    BICEPS("BICEPS"),
-    CALVES("CALVES"),
-    CHEST("CHEST"),
-    FOREARMS("FOREARMS"),
-    GLUTES("GLUTES"),
-    HAMSTRINGS("HAMSTRINGS"),
-    HIP_FLEXORS("HIP_FLEXORS"),
-    LOWER_BACK("LOWER_BACK"),
-    QUADRICEPS("QUADRICEPS"),
-    SHOULDERS("SHOULDERS"),
-    TRICEPS("TRICEPS"),
-    UPPER_TRAPS("UPPER_TRAPS"),
+internal enum class MuscleMapFacing {
+    FRONT,
+    BACK,
+}
+
+internal enum class MuscleMapZone(
+    val gltfNodeName: String,
+    val preferredFacing: MuscleMapFacing,
+) {
+    ABS("ABS", MuscleMapFacing.FRONT),
+    BACK("BACK", MuscleMapFacing.BACK),
+    BICEPS("BICEPS", MuscleMapFacing.FRONT),
+    CALVES("CALVES", MuscleMapFacing.BACK),
+    CHEST("CHEST", MuscleMapFacing.FRONT),
+    FOREARMS("FOREARMS", MuscleMapFacing.FRONT),
+    GLUTES("GLUTES", MuscleMapFacing.BACK),
+    HAMSTRINGS("HAMSTRINGS", MuscleMapFacing.BACK),
+    HIP_FLEXORS("HIP_FLEXORS", MuscleMapFacing.FRONT),
+    LOWER_BACK("LOWER_BACK", MuscleMapFacing.BACK),
+    QUADRICEPS("QUADRICEPS", MuscleMapFacing.FRONT),
+    SHOULDERS("SHOULDERS", MuscleMapFacing.FRONT),
+    TRICEPS("TRICEPS", MuscleMapFacing.BACK),
+    UPPER_TRAPS("UPPER_TRAPS", MuscleMapFacing.BACK),
 }
 
 internal enum class MuscleLoadLevel {
