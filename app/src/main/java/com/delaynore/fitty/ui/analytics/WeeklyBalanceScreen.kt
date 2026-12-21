@@ -196,9 +196,11 @@ internal fun WeeklyBalanceContent(
                 message = "За эту неделю записаны только тренировки на дистанцию — данных для мышечного баланса нет.",
                 tag = "weekly-balance-distance-only",
             )
+            WeeklyDailyActivityCard(dailyActivity = balance.dailyActivity)
         } else if (balance != null) {
             BodyZonesBalanceCard(balance = balance)
             PressPullBalanceCard(pressPull = balance.pressPull)
+            WeeklyDailyActivityCard(dailyActivity = balance.dailyActivity)
         }
     }
 }

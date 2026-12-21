@@ -331,4 +331,129 @@ class WeeklyBalanceModelTest {
         assertEquals(75, summary.pressPull.pressPercent)
         assertEquals(25, summary.pressPull.pullPercent)
     }
+
+    @Test
+    fun dailyActivitySumsMultipleWorkoutsOnSameDayIncludingDistanceAndMultiMuscleOncePerSet() {
+        val pastToday = LocalDate.of(2026, 4, 22) // Next week -> weekStart is a completed past week
+        val workouts = listOf(
+            session(
+                id = 1L,
+                date = weekStart, // Monday, workout 1
+                exercises = listOf(
+                    exercise(
+                        id = 1L,
+                        name = "Жим лёжа",
+                        sets = weightSets(3),
+                        muscles = MuscleMarkup(
+                            primary = setOf(MuscleId.CHEST, MuscleId.TRICEPS),
+                            assisting = setOf(MuscleId.SHOULDERS),
+                        ),
+                        primaryMovement = MovementSelection.Specific(Movement.HORIZONTAL_PRESS),
+                    ),
+                ),
+            ),
+            session(
+                id = 2L,
+                date = weekStart, // Monday, workout 2
+                exercises = listOf(
+                    exercise(
+                        id = 2L,
+                        name = "Бег",
+                        type = ExerciseType.DISTANCE,
+                        sets = distanceSets(2),
+                        muscles = MuscleMarkup(primary = setOf(MuscleId.QUADRICEPS)),
+                    ),
+                ),
+            ),
+            session(
+                id = 3L,
+                date = weekStart.plusDays(2), // Wednesday
+                exercises = listOf(exercise(id = 3L, sets = weightSets(4))),
+            ),
+            session(
+                id = 4L,
+                date = weekStart.plusDays(4), // Friday
+                exercises = listOf(exercise(id = 4L, sets = weightSets(1))),
+            ),
+        )
+
+        val summary = calculateWeeklyBalanceSummary(
+            completedWorkouts = workouts,
+            weekStart = weekStart,
+            today = pastToday,
+            zoneId = utc,
+        )
+
+        val activity = summary.dailyActivity
+        assertEquals(7, activity.days.size)
+        assertEquals(listOf(5, 0, 4, 0, 1, 0, 0), activity.days.map { it.loggedSets })
+        assertTrue(activity.days.none { it.isFuture })
+        assertEquals(3, activity.trainingDaysCount)
+        assertEquals(4, activity.restDaysCount)
+    }
+
+    @Test
+    fun dailyActivityExcludesFutureDaysOfCurrentWeekFromBarsAndCounters() {
+        val wednesday = weekStart.plusDays(2) // 2026-04-15 (Wednesday)
+        val workouts = listOf(
+            session(
+                id = 1L,
+                date = weekStart, // Monday
+                exercises = listOf(exercise(id = 1L, sets = weightSets(3))),
+            ),
+            session(
+                id = 2L,
+                date = wednesday, // Wednesday
+                exercises = listOf(exercise(id = 2L, sets = weightSets(2))),
+            ),
+        )
+
+        val summary = calculateWeeklyBalanceSummary(
+            completedWorkouts = workouts,
+            weekStart = weekStart,
+            today = wednesday,
+            zoneId = utc,
+        )
+
+        val activity = summary.dailyActivity
+        assertEquals(7, activity.days.size)
+        assertEquals(listOf(3, 0, 2, 0, 0, 0, 0), activity.days.map { it.loggedSets })
+        assertEquals(
+            listOf(false, false, false, true, true, true, true),
+            activity.days.map { it.isFuture },
+        )
+        assertEquals(2, activity.trainingDaysCount)
+        assertEquals(1, activity.restDaysCount)
+    }
+
+    @Test
+    fun distanceOnlyWeekStillPopulatesDailyActivityAndCounters() {
+        val pastToday = LocalDate.of(2026, 4, 22)
+        val workouts = listOf(
+            session(
+                id = 1L,
+                date = weekStart.plusDays(1), // Tuesday
+                exercises = listOf(
+                    exercise(
+                        id = 1L,
+                        name = "Бег",
+                        type = ExerciseType.DISTANCE,
+                        sets = distanceSets(4),
+                    ),
+                ),
+            ),
+        )
+
+        val summary = calculateWeeklyBalanceSummary(
+            completedWorkouts = workouts,
+            weekStart = weekStart,
+            today = pastToday,
+            zoneId = utc,
+        )
+
+        assertTrue(summary.isDistanceOnly)
+        assertEquals(listOf(0, 4, 0, 0, 0, 0, 0), summary.dailyActivity.days.map { it.loggedSets })
+        assertEquals(1, summary.dailyActivity.trainingDaysCount)
+        assertEquals(6, summary.dailyActivity.restDaysCount)
+    }
 }

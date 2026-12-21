@@ -43,6 +43,7 @@ internal data class WeeklyBalanceSummary(
     val totalZoneSets: Int,
     val unmarkedPrimarySets: Int,
     val pressPull: PressPullBalance,
+    val dailyActivity: WeeklyDailyActivity,
 ) {
     val isEmpty: Boolean
         get() = completedWorkoutsCount == 0
@@ -195,6 +196,13 @@ internal fun calculateWeeklyBalanceSummary(
         pullPercent = if (pressPullTotal > 0) ((pullSets * 100.0) / pressPullTotal).roundToInt() else null,
     )
 
+    val dailyActivity = calculateWeeklyDailyActivity(
+        completedWorkouts = completedWorkouts,
+        weekStart = normalizedStart,
+        today = today,
+        zoneId = zoneId,
+    )
+
     return WeeklyBalanceSummary(
         weekStart = normalizedStart,
         weekEnd = weekEnd,
@@ -206,6 +214,7 @@ internal fun calculateWeeklyBalanceSummary(
         totalZoneSets = totalZoneSets,
         unmarkedPrimarySets = unmarkedPrimarySets,
         pressPull = pressPull,
+        dailyActivity = dailyActivity,
     )
 }
 

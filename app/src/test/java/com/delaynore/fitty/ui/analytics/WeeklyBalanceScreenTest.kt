@@ -345,4 +345,221 @@ class WeeklyBalanceScreenTest {
         compose.waitUntil(2_000) { viewModel.uiState.value.weeklyBalance?.isEmpty == true }
         compose.onNodeWithTag("weekly-balance-empty").assertIsDisplayed()
     }
+
+    @Test
+    fun dailyActivityCardSumsSameDayWorkoutsIncludingDistanceAndShowsDayCounters() {
+        val repo = FakeWorkoutsRepository(
+            trainingDays = mapOf(
+                1L to trainingDayTemplate(
+                    listOf(
+                        exerciseTemplate(
+                            id = 1L,
+                            name = "Жим лёжа",
+                            muscles = MuscleMarkup(
+                                primary = setOf(MuscleId.CHEST, MuscleId.TRICEPS),
+                                assisting = setOf(MuscleId.SHOULDERS),
+                            ),
+                        ),
+                    ),
+                ),
+                2L to trainingDayTemplate(
+                    listOf(
+                        exerciseTemplate(
+                            id = 2L,
+                            name = "Бег",
+                            type = ExerciseType.DISTANCE,
+                            muscles = MuscleMarkup(primary = setOf(MuscleId.QUADRICEPS)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        runBlocking {
+            val firstId = checkNotNull(repo.startWorkout(1L))
+            val first = checkNotNull(repo.observeWorkout(firstId).first())
+            repeat(3) { idx ->
+                repo.logSet(firstId, first.exercises.first(), LoggedSet(idx + 1, SetResult.WeightAndReps(60.0, 10)))
+            }
+            repo.finishWorkout(firstId)
+
+            val secondId = checkNotNull(repo.startWorkout(2L))
+            val second = checkNotNull(repo.observeWorkout(secondId).first())
+            repeat(2) { idx ->
+                repo.logSet(secondId, second.exercises.first(), LoggedSet(idx + 1, SetResult.Distance(1000.0)))
+            }
+            repo.finishWorkout(secondId)
+        }
+
+        val viewModel = AnalyticsViewModel(
+            workouts = repo,
+            weekSelection = AnalyticsWeekSelection(LocalDate.of(1969, 12, 29)),
+            today = { LocalDate.of(1970, 1, 8) },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                WeeklyBalanceScreen(viewModel = viewModel, onBack = {})
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("weekly-balance-daily-activity-card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Активность по дням").assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-day-monday").assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-day-thursday").assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-day-sunday").assertIsDisplayed()
+        compose.onNodeWithText("5").assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-training-days").assertIsDisplayed()
+        compose.onNodeWithText("1 день").assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-rest-days").assertIsDisplayed()
+        compose.onNodeWithText("Без тренировок").assertIsDisplayed()
+        compose.onNodeWithText("6 дней").assertIsDisplayed()
+    }
+
+    @Test
+    fun dailyActivityCardExcludesFutureDaysInCurrentWeek() {
+        val repo = FakeWorkoutsRepository(
+            trainingDays = mapOf(
+                1L to trainingDayTemplate(
+                    listOf(
+                        exerciseTemplate(
+                            id = 1L,
+                            name = "Жим лёжа",
+                            muscles = MuscleMarkup(primary = setOf(MuscleId.CHEST)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        runBlocking {
+            val sessionId = checkNotNull(repo.startWorkout(1L))
+            val session = checkNotNull(repo.observeWorkout(sessionId).first())
+            repo.logSet(sessionId, session.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(60.0, 10)))
+            repo.finishWorkout(sessionId)
+        }
+
+        // 1970-01-01 is Thursday: Mon-Wed are past rest days (3), Thu is training day (1), Fri-Sun are future
+        val viewModel = AnalyticsViewModel(
+            workouts = repo,
+            today = { LocalDate.of(1970, 1, 1) },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                WeeklyBalanceScreen(viewModel = viewModel, onBack = {})
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("weekly-balance-daily-activity-card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("1 день").assertIsDisplayed()
+        compose.onNodeWithText("3 дня").assertIsDisplayed()
+    }
+
+    @Test
+    fun distanceOnlyWeekShowsDailyActivityAlongsideMuscleBalanceExplanation() {
+        val repo = FakeWorkoutsRepository(
+            trainingDays = mapOf(
+                1L to trainingDayTemplate(
+                    listOf(
+                        exerciseTemplate(
+                            id = 1L,
+                            name = "Бег",
+                            type = ExerciseType.DISTANCE,
+                            muscles = MuscleMarkup(primary = setOf(MuscleId.QUADRICEPS)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        runBlocking {
+            val sessionId = checkNotNull(repo.startWorkout(1L))
+            val session = checkNotNull(repo.observeWorkout(sessionId).first())
+            repeat(2) { idx ->
+                repo.logSet(sessionId, session.exercises.first(), LoggedSet(idx + 1, SetResult.Distance(2000.0)))
+            }
+            repo.finishWorkout(sessionId)
+        }
+
+        val viewModel = AnalyticsViewModel(
+            workouts = repo,
+            today = { LocalDate.of(1970, 1, 1) },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                WeeklyBalanceScreen(viewModel = viewModel, onBack = {})
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("weekly-balance-distance-only").assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-daily-activity-card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("2").assertIsDisplayed()
+        compose.onNodeWithText("1 день").assertIsDisplayed()
+        compose.onNodeWithText("3 дня").assertIsDisplayed()
+    }
+
+    @Test
+    fun deletingWorkoutImmediatelyRecalculatesDailyActivitySets() {
+        val repo = FakeWorkoutsRepository(
+            trainingDays = mapOf(
+                1L to trainingDayTemplate(
+                    listOf(
+                        exerciseTemplate(
+                            id = 1L,
+                            name = "Жим лёжа",
+                            muscles = MuscleMarkup(primary = setOf(MuscleId.CHEST)),
+                        ),
+                    ),
+                ),
+                2L to trainingDayTemplate(
+                    listOf(
+                        exerciseTemplate(
+                            id = 2L,
+                            name = "Бег",
+                            type = ExerciseType.DISTANCE,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val secondSessionId = runBlocking {
+            val firstId = checkNotNull(repo.startWorkout(1L))
+            val first = checkNotNull(repo.observeWorkout(firstId).first())
+            repeat(3) { idx ->
+                repo.logSet(firstId, first.exercises.first(), LoggedSet(idx + 1, SetResult.WeightAndReps(60.0, 10)))
+            }
+            repo.finishWorkout(firstId)
+
+            val secondId = checkNotNull(repo.startWorkout(2L))
+            val second = checkNotNull(repo.observeWorkout(secondId).first())
+            repeat(2) { idx ->
+                repo.logSet(secondId, second.exercises.first(), LoggedSet(idx + 1, SetResult.Distance(1000.0)))
+            }
+            repo.finishWorkout(secondId)
+            secondId
+        }
+
+        val viewModel = AnalyticsViewModel(
+            workouts = repo,
+            today = { LocalDate.of(1970, 1, 1) },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                WeeklyBalanceScreen(viewModel = viewModel, onBack = {})
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("weekly-balance-daily-activity-card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("5").assertIsDisplayed()
+
+        runBlocking { repo.deleteCompletedWorkout(secondSessionId) }
+        compose.waitUntil(2_000) {
+            viewModel.uiState.value.weeklyBalance?.dailyActivity?.maxSets == 3
+        }
+        compose.onNodeWithText("3").assertIsDisplayed()
+    }
 }
