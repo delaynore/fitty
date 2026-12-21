@@ -65,6 +65,8 @@ class MainActivity : ComponentActivity() {
                                 onResetDemoData = {
                                     restartAfterDemoChange { fitty.resetDemoData() }
                                 },
+                                muscleMapPreviewViewport = fitty.muscleMapPreviewViewport,
+                                muscleMapInteractiveViewport = fitty.muscleMapInteractiveViewport,
                             )
                         }
                     } else {

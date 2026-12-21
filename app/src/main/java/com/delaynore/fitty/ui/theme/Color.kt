@@ -139,3 +139,10 @@ internal val SummaryProgressCardBorder = Color(0xFF2A381D)
 
 // Workout history surface tokens
 internal val HistoryHeroStart = Color(0xFF192116)
+
+// Muscle map "Тихий светофор" palette tokens
+internal val MuscleLoadNeutral = Color(0xFF3A3D42)
+internal val MuscleLoadLow = Color(0xFF5E8C76)
+internal val MuscleLoadModerate = Color(0xFFB5845E)
+internal val MuscleLoadHigh = Color(0xFFA85858)
+internal val MuscleLoadAssisting = Color(0xFF5D7A9C)

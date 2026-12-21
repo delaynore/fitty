@@ -34,12 +34,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import com.delaynore.fitty.domain.MuscleMapFacing
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -53,6 +57,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.delaynore.fitty.domain.MuscleLoadLevel
+import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.formatHistoryGroupedNumber
 import com.delaynore.fitty.domain.formatMinSec
@@ -79,6 +85,10 @@ internal fun AnalyticsScreen(
     viewModel: AnalyticsViewModel,
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
+    onOpenMuscleMap: () -> Unit = {},
+    muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
+        MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
+    },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     AnalyticsContent(
@@ -87,6 +97,8 @@ internal fun AnalyticsScreen(
         onPreviousWeek = viewModel::selectPreviousWeek,
         onNextWeek = viewModel::selectNextWeek,
         onReturnToCurrentWeek = viewModel::returnToCurrentWeek,
+        onOpenMuscleMap = onOpenMuscleMap,
+        muscleMapViewport = muscleMapViewport,
         scrollState = scrollState,
         bottomContentPadding = bottomContentPadding,
     )
@@ -99,6 +111,10 @@ internal fun AnalyticsContent(
     onPreviousWeek: () -> Unit = {},
     onNextWeek: () -> Unit = {},
     onReturnToCurrentWeek: () -> Unit = {},
+    onOpenMuscleMap: () -> Unit = {},
+    muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
+        MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
+    },
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
 ) {
@@ -161,6 +177,8 @@ internal fun AnalyticsContent(
                     onNextWeek = onNextWeek,
                     onReturnToCurrentWeek = onReturnToCurrentWeek,
                     onOpenDynamics = { onSelectMode(AnalyticsMode.DYNAMICS) },
+                    onOpenMuscleMap = onOpenMuscleMap,
+                    muscleMapViewport = muscleMapViewport,
                 )
                 AnalyticsMode.DYNAMICS -> AnalyticsDynamicsPlaceholder(horizontalPadding = horizontalPadding)
             }
@@ -302,6 +320,8 @@ private fun AnalyticsWeekSection(
     onNextWeek: () -> Unit,
     onReturnToCurrentWeek: () -> Unit,
     onOpenDynamics: () -> Unit,
+    onOpenMuscleMap: () -> Unit,
+    muscleMapViewport: MuscleMapViewportSlot,
 ) {
     val summary = state.weeklySummary
     Column(
@@ -332,7 +352,14 @@ private fun AnalyticsWeekSection(
                     onOpenDynamics = onOpenDynamics,
                 )
             } else {
-                AnalyticsWeeklyKpiCard(summary = displayedSummary)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AnalyticsMuscleMapPreviewCard(
+                        zoneLoads = state.muscleMapZones,
+                        onOpenMuscleMap = onOpenMuscleMap,
+                        muscleMapViewport = muscleMapViewport,
+                    )
+                    AnalyticsWeeklyKpiCard(summary = displayedSummary)
+                }
             }
         }
     }
@@ -384,34 +411,42 @@ private fun AnalyticsWeekSelectorBar(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Box(
-                    modifier = Modifier.height(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(18.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Crossfade(
                         targetState = isCurrentWeek,
+                        modifier = Modifier.fillMaxWidth(),
                         label = "analytics-week-subtitle",
                     ) { showingCurrent ->
-                        if (showingCurrent) {
-                            Text(
-                                text = "Текущая неделя",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = FittyTheme.colors.textDim,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        } else {
-                            Text(
-                                text = "К текущей",
-                                modifier = Modifier
-                                    .testTag("analytics-week-return-current")
-                                    .clip(CircleShape)
-                                    .clickable(onClick = onReturnToCurrentWeek)
-                                    .padding(horizontal = 8.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (showingCurrent) {
+                                Text(
+                                    text = "Текущая неделя",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = FittyTheme.colors.textDim,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            } else {
+                                Text(
+                                    text = "К текущей",
+                                    modifier = Modifier
+                                        .testTag("analytics-week-return-current")
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onReturnToCurrentWeek)
+                                        .padding(horizontal = 8.dp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                 }
@@ -722,5 +757,67 @@ private fun AnalyticsDynamicsPlaceholder(horizontalPadding: Dp) {
             color = FittyTheme.colors.textDim,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+@Composable
+private fun AnalyticsMuscleMapPreviewCard(
+    zoneLoads: Map<MuscleMapZone, MuscleLoadLevel>,
+    onOpenMuscleMap: () -> Unit,
+    muscleMapViewport: MuscleMapViewportSlot,
+) {
+    var facing by remember { mutableStateOf(MuscleMapFacing.FRONT) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("analytics-muscle-map-card")
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onOpenMuscleMap),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Карта мышц",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                MuscleMapFacingToggle(
+                    facing = facing,
+                    onSelectFacing = { facing = it },
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                muscleMapViewport(
+                    zoneLoads,
+                    facing,
+                    Modifier
+                        .fillMaxSize()
+                        .testTag("muscle-map-viewport"),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(onClick = onOpenMuscleMap),
+                )
+            }
+        }
     }
 }

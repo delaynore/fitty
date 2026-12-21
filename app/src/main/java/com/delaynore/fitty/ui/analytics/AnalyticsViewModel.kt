@@ -3,9 +3,14 @@ package com.delaynore.fitty.ui.analytics
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.MuscleLoadLevel
+import com.delaynore.fitty.domain.MuscleMapRatingSummary
+import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyLoadSummary
+import com.delaynore.fitty.domain.calculateMuscleMapRating
 import com.delaynore.fitty.domain.calculateWeeklyLoadSummary
 import com.delaynore.fitty.domain.calendarWeekStart
+import com.delaynore.fitty.domain.toZoneLoads
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +31,8 @@ internal data class AnalyticsUiState(
     val selectedWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val currentWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val weeklySummary: WeeklyLoadSummary? = null,
+    val muscleMapZones: Map<MuscleMapZone, MuscleLoadLevel> = emptyMap(),
+    val muscleMapRating: MuscleMapRatingSummary? = null,
 ) {
     val canGoNextWeek: Boolean
         get() = selectedWeekStart.isBefore(currentWeekStart)
@@ -57,6 +64,12 @@ internal class AnalyticsViewModel(
         val hasCompleted = completedWorkouts.any { session ->
             session.exercises.any { exercise -> exercise.sets.any { it.result.isValid() } }
         }
+        val muscleMapRating = calculateMuscleMapRating(
+            completedWorkouts = completedWorkouts,
+            weekStart = effectiveWeekStart,
+            today = currentDate,
+            zoneId = currentZone,
+        )
         AnalyticsUiState(
             isLoading = false,
             hasCompletedWorkouts = hasCompleted,
@@ -64,6 +77,8 @@ internal class AnalyticsViewModel(
             selectedWeekStart = effectiveWeekStart,
             currentWeekStart = currentWeekStart,
             weeklySummary = summary,
+            muscleMapZones = muscleMapRating.toZoneLoads(),
+            muscleMapRating = muscleMapRating,
         )
     }.stateIn(
         scope = viewModelScope,

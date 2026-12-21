@@ -117,6 +117,11 @@ internal enum class FittyIcon {
     Close,
     Edit,
     Trash,
+    Plus,
+    Minus,
+    Reset,
+    Expand,
+    Collapse,
 }
 
 @Composable
@@ -419,6 +424,49 @@ internal fun FittyGlyph(
                 path.lineTo(17.5f * scale, 6.5f * scale)
                 drawLine(color, Offset(10 * scale, 10.5f * scale), Offset(10 * scale, 16 * scale), stroke.width, StrokeCap.Round)
                 drawLine(color, Offset(14 * scale, 10.5f * scale), Offset(14 * scale, 16 * scale), stroke.width, StrokeCap.Round)
+            }
+            FittyIcon.Plus -> {
+                drawLine(color, Offset(12 * scale, 6 * scale), Offset(12 * scale, 18 * scale), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(6 * scale, 12 * scale), Offset(18 * scale, 12 * scale), stroke.width, StrokeCap.Round)
+            }
+            FittyIcon.Minus -> {
+                drawLine(color, Offset(6 * scale, 12 * scale), Offset(18 * scale, 12 * scale), stroke.width, StrokeCap.Round)
+            }
+            FittyIcon.Reset -> {
+                drawArc(
+                    color = color,
+                    startAngle = -50f,
+                    sweepAngle = 290f,
+                    useCenter = false,
+                    topLeft = Offset(5.5f * scale, 5.5f * scale),
+                    size = Size(13 * scale, 13 * scale),
+                    style = stroke,
+                )
+                path.moveTo(15.5f * scale, 5 * scale)
+                path.lineTo(18.5f * scale, 8 * scale)
+                path.lineTo(14.5f * scale, 9.2f * scale)
+            }
+            FittyIcon.Expand -> {
+                path.moveTo(14 * scale, 5 * scale)
+                path.lineTo(19 * scale, 5 * scale)
+                path.lineTo(19 * scale, 10 * scale)
+                drawLine(color, Offset(19 * scale, 5 * scale), Offset(13.5f * scale, 10.5f * scale), stroke.width, StrokeCap.Round)
+                path.moveTo(10 * scale, 19 * scale)
+                path.lineTo(5 * scale, 19 * scale)
+                path.lineTo(5 * scale, 14 * scale)
+                drawLine(color, Offset(5 * scale, 19 * scale), Offset(10.5f * scale, 13.5f * scale), stroke.width, StrokeCap.Round)
+            }
+            FittyIcon.Collapse -> {
+                path.moveTo(14 * scale, 10 * scale)
+                path.lineTo(14 * scale, 5 * scale)
+                path.moveTo(14 * scale, 10 * scale)
+                path.lineTo(19 * scale, 10 * scale)
+                drawLine(color, Offset(19 * scale, 5 * scale), Offset(14 * scale, 10 * scale), stroke.width, StrokeCap.Round)
+                path.moveTo(10 * scale, 14 * scale)
+                path.lineTo(10 * scale, 19 * scale)
+                path.moveTo(10 * scale, 14 * scale)
+                path.lineTo(5 * scale, 14 * scale)
+                drawLine(color, Offset(5 * scale, 19 * scale), Offset(10 * scale, 14 * scale), stroke.width, StrokeCap.Round)
             }
         }
         drawPath(path, color, style = stroke)

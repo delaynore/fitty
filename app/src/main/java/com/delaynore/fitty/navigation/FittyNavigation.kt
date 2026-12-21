@@ -74,6 +74,11 @@ import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.analytics.AnalyticsScreen
 import com.delaynore.fitty.ui.analytics.AnalyticsViewModel
+import com.delaynore.fitty.domain.MuscleMapZone
+import com.delaynore.fitty.ui.analytics.InteractiveMuscleMapViewportSlot
+import com.delaynore.fitty.ui.analytics.MuscleMapScreen
+import com.delaynore.fitty.ui.analytics.MuscleMapViewport
+import com.delaynore.fitty.ui.analytics.MuscleMapViewportSlot
 import com.delaynore.fitty.ui.documents.OfflineLegalDocumentScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCardMode
 import com.delaynore.fitty.ui.exercises.ExerciseCardScreen
@@ -129,6 +134,9 @@ internal enum class RootTab { Home, History, Analytics, Settings }
 
 // SavedState serialization looks up NavKey serializers and object instances reflectively on the JVM.
 @Serializable internal data object HomeRoute : NavKey
+@Serializable internal data class MuscleMapRoute(
+    val preselectedZone: MuscleMapZone? = null,
+) : NavKey
 @Serializable internal data object ProgramsRoute : NavKey
 @Serializable internal data class ProgramEditorRoute(val programId: Long? = null) : NavKey
 @Serializable internal data class DayEditorRoute(val dayId: Long) : NavKey
@@ -204,6 +212,19 @@ internal fun FittyNavigation(
     onToggleDemoMode: (Boolean) -> Unit = {},
     onResetDemoData: () -> Unit = {},
     onEraseLocalData: () -> Unit = {},
+    muscleMapPreviewViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
+        MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
+    },
+    muscleMapInteractiveViewport: InteractiveMuscleMapViewportSlot = { zoneLoads, facing, cameraState, selectedZone, onNodePicked, modifier ->
+        MuscleMapViewport(
+            zoneLoads = zoneLoads,
+            facing = facing,
+            modifier = modifier,
+            cameraState = cameraState,
+            selectedZone = selectedZone,
+            onNodePicked = onNodePicked,
+        )
+    },
 ) {
     val backStack = rememberNavBackStack(HomeRoute)
     val currentRoute = backStack.lastOrNull()
@@ -365,6 +386,10 @@ internal fun FittyNavigation(
                                         viewModel = analytics,
                                         scrollState = analyticsScroll,
                                         bottomContentPadding = BottomBarContentPadding,
+                                        onOpenMuscleMap = {
+                                            if (selectedTab == tab) backStack.add(MuscleMapRoute())
+                                        },
+                                        muscleMapViewport = muscleMapPreviewViewport,
                                     )
                                 }
                                 RootTab.Settings -> {
@@ -751,6 +776,23 @@ internal fun FittyNavigation(
                     val id = route.workoutId
                     val details = viewModel { WorkoutDetailsViewModel(id, container.workouts, container.catalog) }
                     WorkoutDetailsScreen(id, details, back)
+                }
+                entry<MuscleMapRoute> { route ->
+                    val analytics = viewModel {
+                        AnalyticsViewModel(
+                            workouts = container.workouts,
+                            weekSelection = container.analyticsWeekSelection,
+                        )
+                    }
+                    MuscleMapScreen(
+                        viewModel = analytics,
+                        onBack = back,
+                        onOpenExerciseDetails = { exerciseId ->
+                            backStack.navigateSingleTop(ExerciseCardRoute(exerciseId))
+                        },
+                        initialSelectedZone = route.preselectedZone,
+                        muscleMapViewport = muscleMapInteractiveViewport,
+                    )
                 }
                 entry<BodyMeasurementsRoute> {
                     val bodyMeasurements = viewModel {
