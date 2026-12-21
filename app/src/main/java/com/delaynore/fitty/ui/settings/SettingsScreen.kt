@@ -82,6 +82,7 @@ internal fun SettingsScreen(
         onDismissTimerSignalSheet = viewModel::stopTimerSoundPreview,
         onToggleReadinessCheckIn = viewModel::setReadinessCheckInEnabled,
         onToggleLoadPrompts = viewModel::setLoadPromptsEnabled,
+        onToggleCelebrateAchievements = viewModel::setCelebrateAchievementsEnabled,
         onBrowseExercises = onBrowseExercises,
         onOpenBodyMeasurements = onOpenBodyMeasurements,
         onOpenData = onOpenData,
@@ -104,6 +105,7 @@ internal fun SettingsContent(
     onDismissTimerSignalSheet: () -> Unit,
     onToggleReadinessCheckIn: (Boolean) -> Unit,
     onToggleLoadPrompts: (Boolean) -> Unit,
+    onToggleCelebrateAchievements: (Boolean) -> Unit = {},
     onBrowseExercises: () -> Unit,
     onOpenData: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -210,6 +212,13 @@ internal fun SettingsContent(
                         title = "Подсказки по нагрузке",
                         checked = state.loadPromptsEnabled,
                         onCheckedChange = onToggleLoadPrompts,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    SettingsToggleRow(
+                        icon = FittyIcon.Trophy,
+                        title = "Праздновать достижения",
+                        checked = state.celebrateAchievementsEnabled,
+                        onCheckedChange = onToggleCelebrateAchievements,
                     )
                 }
             }

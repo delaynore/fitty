@@ -146,3 +146,9 @@ internal val MuscleLoadLow = Color(0xFF5E8C76)
 internal val MuscleLoadModerate = Color(0xFFB5845E)
 internal val MuscleLoadHigh = Color(0xFFA85858)
 internal val MuscleLoadAssisting = Color(0xFF5D7A9C)
+
+// Personal record & achievement celebration tokens
+internal val PrGold = Color(0xFFFFCA45)
+internal val PrGoldContainer = Color(0xFF33280E)
+internal val PrGoldBorder = Color(0xFF6B531A)
+internal val PrOnGoldContainer = Color(0xFFFFE599)

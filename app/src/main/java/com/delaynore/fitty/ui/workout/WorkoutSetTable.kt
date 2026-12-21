@@ -102,6 +102,7 @@ import com.delaynore.fitty.domain.BAND_LOAD_WARNING
 import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
+import com.delaynore.fitty.domain.PreliminarySetPr
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
@@ -191,6 +192,10 @@ internal fun WorkoutSetList(
     onAddSetRow: (Int) -> Unit,
     onOpenWeightCalculator: (Int) -> Unit = {},
     onTogglePlatesOnly: (Boolean) -> Unit = {},
+    preliminaryPrs: Map<Int, PreliminarySetPr> = emptyMap(),
+    celebratePosition: Int? = null,
+    celebrateAnimationsEnabled: Boolean = true,
+    onOpenPreliminaryPr: (Int, PreliminarySetPr) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val isSingleMeasureTable = !exercise.type.hasWeightField
@@ -390,6 +395,7 @@ internal fun WorkoutSetList(
                         0 -> {
                             val currentLogged = loggedSet
                             if (currentLogged != null) {
+                                val prMark = preliminaryPrs[position]
                                 LoggedSetRow(
                                     number = number,
                                     set = currentLogged,
@@ -397,6 +403,11 @@ internal fun WorkoutSetList(
                                     distanceUnit = distanceUnit,
                                     singleMeasureCentered = isSingleMeasureTable,
                                     metrics = metrics,
+                                    preliminaryPr = prMark,
+                                    animatePrPulse = celebrateAnimationsEnabled && celebratePosition == position,
+                                    onOpenPreliminaryPr = prMark?.let { mark ->
+                                        { onOpenPreliminaryPr(number, mark) }
+                                    },
                                 ) {
                                     focus.clearFocus()
                                     onOpenSetEditor(number, currentLogged)
@@ -1256,6 +1267,9 @@ private fun LoggedSetRow(
     distanceUnit: DistanceUnit,
     singleMeasureCentered: Boolean,
     metrics: SetTableMetrics,
+    preliminaryPr: PreliminarySetPr? = null,
+    animatePrPulse: Boolean = false,
+    onOpenPreliminaryPr: (() -> Unit)? = null,
     onEdit: () -> Unit,
 ) {
     Surface(
@@ -1264,14 +1278,15 @@ private fun LoggedSetRow(
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.semantics { contentDescription = "Изменить подход $number" },
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
+            ) {
             Box(modifier = Modifier.width(metrics.numberColWidth), contentAlignment = Alignment.Center) {
                 SetNumberBadge(number = number, style = SetNumberStyle.Done)
             }
@@ -1384,6 +1399,23 @@ private fun LoggedSetRow(
                     CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.doneCheckTint) {
                         FittyGlyph(FittyIcon.Check)
                     }
+                }
+            }
+            }
+            if (preliminaryPr != null && onOpenPreliminaryPr != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = metrics.rowPadStart + metrics.numberColWidth + metrics.colGap, end = metrics.rowPadEnd, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PreliminaryPrBadge(
+                        number = number,
+                        pr = preliminaryPr,
+                        animatePulse = animatePrPulse,
+                        onClick = onOpenPreliminaryPr,
+                    )
                 }
             }
         }

@@ -27,6 +27,7 @@ internal class SharedPreferencesWorkoutPreferencesStore(
             .putBoolean(KEY_TIMER_VIBRATION_ENABLED, next.timerVibrationEnabled)
             .putBoolean(KEY_READINESS_CHECK_IN_ENABLED, next.readinessCheckInEnabled)
             .putBoolean(KEY_LOAD_PROMPTS_ENABLED, next.loadPromptsEnabled)
+            .putBoolean(KEY_CELEBRATE_ACHIEVEMENTS_ENABLED, next.celebrateAchievementsEnabled)
             .putBoolean(KEY_DURATION_MANUAL_MODE, next.durationManualMode)
             .putString(KEY_HISTORY_VIEW_MODE, next.historyViewMode.name)
             .putString(KEY_CHART_PERIOD_TYPE, next.chartPeriodSelection.type.name)
@@ -50,6 +51,10 @@ internal class SharedPreferencesWorkoutPreferencesStore(
             timerVibrationEnabled = readBoolean(KEY_TIMER_VIBRATION_ENABLED, defaults.timerVibrationEnabled),
             readinessCheckInEnabled = readBoolean(KEY_READINESS_CHECK_IN_ENABLED, defaults.readinessCheckInEnabled),
             loadPromptsEnabled = readBoolean(KEY_LOAD_PROMPTS_ENABLED, defaults.loadPromptsEnabled),
+            celebrateAchievementsEnabled = readBoolean(
+                KEY_CELEBRATE_ACHIEVEMENTS_ENABLED,
+                defaults.celebrateAchievementsEnabled,
+            ),
             durationManualMode = readBoolean(KEY_DURATION_MANUAL_MODE, defaults.durationManualMode),
             historyViewMode = readEnum(KEY_HISTORY_VIEW_MODE, defaults.historyViewMode),
             chartPeriodSelection = ChartPeriodSelection(
@@ -85,6 +90,7 @@ internal class SharedPreferencesWorkoutPreferencesStore(
         private const val KEY_TIMER_VIBRATION_ENABLED = "workout.timerVibrationEnabled"
         private const val KEY_READINESS_CHECK_IN_ENABLED = "workout.readinessCheckInEnabled"
         private const val KEY_LOAD_PROMPTS_ENABLED = "workout.loadPromptsEnabled"
+        private const val KEY_CELEBRATE_ACHIEVEMENTS_ENABLED = "workout.celebrateAchievementsEnabled"
         private const val KEY_DURATION_MANUAL_MODE = "workout.durationManualMode"
         private const val KEY_HISTORY_VIEW_MODE = "history.viewMode"
         private const val KEY_CHART_PERIOD_TYPE = "bodyMeasurements.chartPeriod.type"

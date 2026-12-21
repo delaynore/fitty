@@ -517,4 +517,227 @@ private data class SessionSets(
     val sets: List<LoggedSet>,
 )
 
+internal data class PreliminarySetPr(
+    val status: RecordStatus,
+    val metrics: List<ExercisePrEvent>,
+)
+
+internal fun calculatePreliminarySetPrs(
+    completed: List<WorkoutSession>,
+    exercise: WorkoutExercise,
+    oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
+    currentSessionId: Long = 0L,
+    nowMillis: Long = 0L,
+): Map<Int, PreliminarySetPr> {
+    val validSets = exercise.sets
+        .filter { it.result.isValid() }
+        .sortedBy { it.position }
+    if (validSets.isEmpty()) return emptyMap()
+
+    val history = completed.filter { it.summary.finishedAtMillis != null && it.summary.id != currentSessionId }
+    val historySummary = calculateExerciseVariantPrs(history, exercise, oneRmFormula)
+    if (!historySummary.hasComparableHistory) return emptyMap()
+
+    val targetType = exercise.type
+    val method = exercise.effectiveWeightRecordingMethod() ?: WeightRecordingMethod.TOTAL_WEIGHT
+    val isPerSide = exercise.snapshot?.isPerSideSet ?: false
+    val isFullWeighted = supportsFullWeightedPrs(targetType, method)
+    val isAssistance = targetType == ExerciseType.WEIGHT_AND_REPS && method == WeightRecordingMethod.ASSISTANCE
+
+    val bestSingle = historySummary.currentRecords.toMutableMap()
+    val bestRepsAtWeight = historySummary.currentRepsAtWeight.toMutableMap()
+    val bestWeightForReps = historySummary.repMaxTable.associateTo(mutableMapOf()) { record ->
+        record.reps to ExercisePrEvent(
+            sessionId = record.sessionId,
+            finishedAtMillis = record.finishedAtMillis,
+            metric = ExercisePrMetric.MAX_WEIGHT_FOR_REPS,
+            status = RecordStatus.BASELINE,
+            value = record.weightKg,
+            setId = record.setId,
+            qualifierReps = record.reps,
+        )
+    }
+
+    val result = linkedMapOf<Int, PreliminarySetPr>()
+
+    fun evaluateSingle(
+        metric: ExercisePrMetric,
+        candidateValue: Double,
+        logged: LoggedSet,
+        lowerIsBetter: Boolean = false,
+    ): ExercisePrEvent? {
+        val current = bestSingle[metric] ?: return null
+        val diff = if (lowerIsBetter) current.value - candidateValue else candidateValue - current.value
+        val status = when {
+            diff > PR_EPSILON -> RecordStatus.PERSONAL_RECORD
+            abs(diff) <= PR_EPSILON -> RecordStatus.REPEAT
+            else -> return null
+        }
+        val event = ExercisePrEvent(
+            sessionId = currentSessionId,
+            finishedAtMillis = nowMillis,
+            metric = metric,
+            status = status,
+            value = candidateValue,
+            previousBestValue = current.value,
+            setId = logged.id,
+            setResult = logged.result,
+        )
+        if (status == RecordStatus.PERSONAL_RECORD) {
+            bestSingle[metric] = event
+        }
+        return event
+    }
+
+    for (logged in validSets) {
+        val prEvents = mutableListOf<ExercisePrEvent>()
+        val repeatEvents = mutableListOf<ExercisePrEvent>()
+
+        fun collect(event: ExercisePrEvent?) {
+            if (event == null) return
+            when (event.status) {
+                RecordStatus.PERSONAL_RECORD -> prEvents.add(event)
+                RecordStatus.REPEAT -> repeatEvents.add(event)
+                RecordStatus.BASELINE -> Unit
+            }
+        }
+
+        when (val res = logged.result) {
+            is SetResult.WeightAndReps -> {
+                if (targetType != ExerciseType.WEIGHT_AND_REPS) continue
+                collect(
+                    evaluateSingle(
+                        metric = ExercisePrMetric.MAX_WEIGHT,
+                        candidateValue = res.weightKg,
+                        logged = logged,
+                        lowerIsBetter = isAssistance,
+                    ),
+                )
+                if (isFullWeighted) {
+                    if (res.repetitions <= COMPARISON_ONE_RM_MAX_REPS) {
+                        val oneRm = oneRmFormula.calculateOneRm(res.weightKg, res.repetitions)
+                        if (oneRm != null) {
+                            collect(
+                                evaluateSingle(
+                                    metric = ExercisePrMetric.ESTIMATED_ONE_RM,
+                                    candidateValue = oneRm.roundToInt().toDouble(),
+                                    logged = logged,
+                                ),
+                            )
+                        }
+                    }
+                    val tonnage = calculateExternalTonnageKg(res, method, isPerSide)
+                    collect(
+                        evaluateSingle(
+                            metric = ExercisePrMetric.SET_TONNAGE,
+                            candidateValue = tonnage,
+                            logged = logged,
+                        ),
+                    )
+                    val existingForReps = bestWeightForReps[res.repetitions]
+                    if (existingForReps != null) {
+                        val diff = res.weightKg - existingForReps.value
+                        val status = when {
+                            diff > PR_EPSILON -> RecordStatus.PERSONAL_RECORD
+                            abs(diff) <= PR_EPSILON -> RecordStatus.REPEAT
+                            else -> null
+                        }
+                        if (status != null) {
+                            val event = ExercisePrEvent(
+                                sessionId = currentSessionId,
+                                finishedAtMillis = nowMillis,
+                                metric = ExercisePrMetric.MAX_WEIGHT_FOR_REPS,
+                                status = status,
+                                value = res.weightKg,
+                                previousBestValue = existingForReps.value,
+                                setId = logged.id,
+                                setResult = res,
+                                qualifierReps = res.repetitions,
+                            )
+                            if (status == RecordStatus.PERSONAL_RECORD) {
+                                bestWeightForReps[res.repetitions] = event
+                            }
+                            collect(event)
+                        }
+                    }
+                }
+                val weightKey = canonicalWeightKey(res.weightKg)
+                val existingAtWeight = bestRepsAtWeight[weightKey]
+                if (existingAtWeight != null) {
+                    val diff = res.repetitions - existingAtWeight.value
+                    val status = when {
+                        diff > PR_EPSILON -> RecordStatus.PERSONAL_RECORD
+                        abs(diff) <= PR_EPSILON -> RecordStatus.REPEAT
+                        else -> null
+                    }
+                    if (status != null) {
+                        val event = ExercisePrEvent(
+                            sessionId = currentSessionId,
+                            finishedAtMillis = nowMillis,
+                            metric = ExercisePrMetric.REPS_AT_WEIGHT,
+                            status = status,
+                            value = res.repetitions.toDouble(),
+                            previousBestValue = existingAtWeight.value,
+                            setId = logged.id,
+                            setResult = res,
+                            qualifierWeightKg = res.weightKg,
+                        )
+                        if (status == RecordStatus.PERSONAL_RECORD) {
+                            bestRepsAtWeight[weightKey] = event
+                        }
+                        collect(event)
+                    }
+                }
+            }
+
+            is SetResult.Reps -> {
+                if (targetType != ExerciseType.REPS) continue
+                collect(
+                    evaluateSingle(
+                        metric = ExercisePrMetric.MAX_REPS,
+                        candidateValue = res.repetitions.toDouble(),
+                        logged = logged,
+                    ),
+                )
+            }
+
+            is SetResult.Duration -> {
+                if (targetType != ExerciseType.DURATION) continue
+                collect(
+                    evaluateSingle(
+                        metric = ExercisePrMetric.MAX_DURATION_SECONDS,
+                        candidateValue = res.seconds.toDouble(),
+                        logged = logged,
+                    ),
+                )
+            }
+
+            is SetResult.Distance -> {
+                if (targetType != ExerciseType.DISTANCE) continue
+                collect(
+                    evaluateSingle(
+                        metric = ExercisePrMetric.MAX_DISTANCE_METERS,
+                        candidateValue = res.meters,
+                        logged = logged,
+                    ),
+                )
+            }
+        }
+
+        if (prEvents.isNotEmpty()) {
+            result[logged.position] = PreliminarySetPr(
+                status = RecordStatus.PERSONAL_RECORD,
+                metrics = prEvents,
+            )
+        } else if (repeatEvents.isNotEmpty()) {
+            result[logged.position] = PreliminarySetPr(
+                status = RecordStatus.REPEAT,
+                metrics = repeatEvents,
+            )
+        }
+    }
+
+    return result
+}
+
 private const val PR_EPSILON = 1e-9

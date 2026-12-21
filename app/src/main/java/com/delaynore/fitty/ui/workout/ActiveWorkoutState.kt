@@ -17,8 +17,10 @@ import com.delaynore.fitty.domain.LiveExerciseNotification
 import com.delaynore.fitty.domain.LiveRestNotification
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.OneRmFormula
+import com.delaynore.fitty.domain.PreliminarySetPr
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.ProgressionPrompt
+import com.delaynore.fitty.domain.RecordStatus
 import com.delaynore.fitty.domain.RepMaxCalibrationResult
 import com.delaynore.fitty.domain.SavedRestTimer
 import com.delaynore.fitty.domain.SavedSessionState
@@ -37,6 +39,7 @@ import com.delaynore.fitty.domain.adjustSessionDurationTarget
 import com.delaynore.fitty.domain.applyQuickAdjust
 import com.delaynore.fitty.domain.calculateLightenedFirstSetSuggestion
 import com.delaynore.fitty.domain.calculateLightenedSessionTarget
+import com.delaynore.fitty.domain.calculatePreliminarySetPrs
 import com.delaynore.fitty.domain.canCalibrateExercise
 import com.delaynore.fitty.domain.isOneRmCalibrationAllowed
 import com.delaynore.fitty.domain.convertDistanceDraft
@@ -152,6 +155,12 @@ internal data class CalibrationSnackbar(
     val message: String,
 )
 
+internal data class PreliminaryPrCelebration(
+    val exerciseId: Long,
+    val position: Int,
+    val token: Long,
+)
+
 private data class CalibrationSnackbarDraft(
     val key: Long,
     val exerciseId: Long,
@@ -181,7 +190,10 @@ internal data class WorkoutUiState(
     val restAutoStart: Boolean = true,
     val oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
     val loadPromptsEnabled: Boolean = true,
+    val celebrateAchievementsEnabled: Boolean = true,
     val durationManualMode: Boolean = false,
+    val preliminaryPrsByExercise: Map<Long, Map<Int, PreliminarySetPr>> = emptyMap(),
+    val pendingPrCelebration: PreliminaryPrCelebration? = null,
     val sessionDurationTargets: Map<Long, Int?> = emptyMap(),
     val distanceUnitsByExercise: Map<Long, DistanceUnit> = emptyMap(),
     val firstSetSuggestions: Map<Long, SetResult> = emptyMap(),
@@ -205,6 +217,9 @@ internal data class WorkoutUiState(
         get() = activeLighteningMode != null || isSessionLightened
 
     fun rows(exerciseId: Long) = rowsByExercise[exerciseId] ?: WorkoutRowDrafts()
+
+    fun preliminaryPrFor(exerciseId: Long, position: Int): PreliminarySetPr? =
+        preliminaryPrsByExercise[exerciseId]?.get(position)
 
     fun effectiveTarget(exercise: WorkoutExercise): LightenedSessionTarget =
         calculateLightenedSessionTarget(
@@ -332,6 +347,7 @@ internal class ActiveWorkoutState(
             restAutoStart = preferencesStore.preferences.value.restAutoStart,
             oneRmFormula = preferencesStore.preferences.value.oneRmFormula,
             loadPromptsEnabled = preferencesStore.preferences.value.loadPromptsEnabled,
+            celebrateAchievementsEnabled = preferencesStore.preferences.value.celebrateAchievementsEnabled,
             durationManualMode = preferencesStore.preferences.value.durationManualMode,
         ),
     )
@@ -344,6 +360,8 @@ internal class ActiveWorkoutState(
     private var pendingFocusExerciseId: Long? = null
     private var nextEditVersion = 0L
     private var nextCalibrationSnackbarKey = 0L
+    private var nextPrCelebrationToken = 1L
+    private var completedWorkoutsCache: List<WorkoutSession> = emptyList()
     private val cachedVariantCalculatorBases = mutableMapOf<String, Double>()
 
     init {
@@ -357,14 +375,51 @@ internal class ActiveWorkoutState(
         scope.launch {
             preferencesStore.preferences.collect { prefs ->
                 state.update {
+                    val formulaChanged = it.oneRmFormula != prefs.oneRmFormula
+                    val nextPrs = if (formulaChanged) {
+                        computePreliminaryPrs(it.session, prefs.oneRmFormula)
+                    } else {
+                        it.preliminaryPrsByExercise
+                    }
                     it.copy(
                         restDefaultSeconds = prefs.restDefaultSeconds,
                         restAutoStart = prefs.restAutoStart,
                         oneRmFormula = prefs.oneRmFormula,
                         loadPromptsEnabled = prefs.loadPromptsEnabled,
+                        celebrateAchievementsEnabled = prefs.celebrateAchievementsEnabled,
                         durationManualMode = prefs.durationManualMode,
+                        preliminaryPrsByExercise = nextPrs,
                     )
                 }
+            }
+        }
+    }
+
+    fun consumePrCelebration(token: Long) {
+        state.update { current ->
+            if (current.pendingPrCelebration?.token == token) {
+                current.copy(pendingPrCelebration = null)
+            } else {
+                current
+            }
+        }
+    }
+
+    private fun computePreliminaryPrs(
+        workout: WorkoutSession?,
+        oneRmFormula: OneRmFormula,
+    ): Map<Long, Map<Int, PreliminarySetPr>> {
+        if (workout == null || completedWorkoutsCache.isEmpty()) return emptyMap()
+        val sessionId = workout.summary.id
+        return buildMap {
+            for (exercise in workout.exercises) {
+                val marks = calculatePreliminarySetPrs(
+                    completed = completedWorkoutsCache,
+                    exercise = exercise,
+                    oneRmFormula = oneRmFormula,
+                    currentSessionId = sessionId,
+                )
+                if (marks.isNotEmpty()) put(exercise.id, marks)
             }
         }
     }
@@ -393,6 +448,7 @@ internal class ActiveWorkoutState(
             restAutoStart = prefs.restAutoStart,
             oneRmFormula = prefs.oneRmFormula,
             loadPromptsEnabled = prefs.loadPromptsEnabled,
+            celebrateAchievementsEnabled = prefs.celebrateAchievementsEnabled,
             durationManualMode = prefs.durationManualMode,
             sessionDurationTargets = restoredSession?.durationTargets.orEmpty(),
             setTimer = timer,
@@ -408,6 +464,27 @@ internal class ActiveWorkoutState(
         }
         requestHistoryRefresh(id)
         sessionJob = scope.launch {
+            launch {
+                workouts.completedWorkouts
+                    .retryWhen { failure, _ ->
+                        if (failure !is StorageException) return@retryWhen false
+                        delay(1_000)
+                        true
+                    }
+                    .collect { completed ->
+                        completedWorkoutsCache = completed
+                        if (state.value.sessionId == id) {
+                            state.update { current ->
+                                current.copy(
+                                    preliminaryPrsByExercise = computePreliminaryPrs(
+                                        workout = current.session,
+                                        oneRmFormula = current.oneRmFormula,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+            }
             launch {
                 workouts.completedHistoryChanges
                     .retryWhen { failure, _ ->
@@ -530,6 +607,7 @@ internal class ActiveWorkoutState(
                 calibratedSuggestions = nextCalibratedSuggestions,
                 calibration = activeCalibration,
                 calibrationSnackbar = nextSnackbar,
+                preliminaryPrsByExercise = computePreliminaryPrs(workout, it.oneRmFormula),
             )
         }
         if (targetsChanged || focusedIndex != null) {
@@ -1133,8 +1211,28 @@ internal class ActiveWorkoutState(
     }
 
     private suspend fun persistSet(sessionId: Long, exercise: WorkoutExercise, set: LoggedSet): Boolean {
+        val currentSession = state.value.session
+        val latestExercise = currentSession?.exercises?.firstOrNull { it.id == exercise.id } ?: exercise
+        val projectedSets = latestExercise.sets.filterNot { it.position == set.position } + set
+        val projectedPr = calculatePreliminarySetPrs(
+            completed = completedWorkoutsCache,
+            exercise = latestExercise.copy(sets = projectedSets),
+            oneRmFormula = preferencesStore.preferences.value.oneRmFormula,
+            currentSessionId = sessionId,
+        )[set.position]
         if (!workouts.logSet(sessionId, exercise, set)) return false
         if (state.value.sessionId == sessionId) {
+            val celebrate = projectedPr?.status == RecordStatus.PERSONAL_RECORD &&
+                preferencesStore.preferences.value.celebrateAchievementsEnabled
+            val celebration = if (celebrate) {
+                PreliminaryPrCelebration(
+                    exerciseId = exercise.id,
+                    position = set.position,
+                    token = nextPrCelebrationToken++,
+                )
+            } else {
+                null
+            }
             updateStateSyncingCalibrationSnackbar { current ->
                 val rows = current.rows(exercise.id)
                 current.copy(
@@ -1147,6 +1245,7 @@ internal class ActiveWorkoutState(
                     calibratedSuggestions = current.calibratedSuggestions - exercise.id,
                     calibration = current.calibration?.takeUnless { it.exerciseId == exercise.id },
                     calibrationSnackbar = current.calibrationSnackbar?.takeUnless { it.exerciseId == exercise.id },
+                    pendingPrCelebration = celebration ?: current.pendingPrCelebration,
                 )
             }
             if (preferencesStore.preferences.value.restAutoStart) {
