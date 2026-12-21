@@ -59,10 +59,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapZone
+import com.delaynore.fitty.domain.WeeklyBalanceSummary
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.formatHistoryGroupedNumber
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatTotalWorkoutDurationPairs
+import com.delaynore.fitty.domain.formatWeeklyBalanceSetsCount
 import com.delaynore.fitty.domain.formatWeeklyDistance
 import com.delaynore.fitty.domain.formatWeeklyRangeLabel
 import com.delaynore.fitty.ui.FittyGlyph
@@ -86,6 +88,7 @@ internal fun AnalyticsScreen(
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
     onOpenMuscleMap: () -> Unit = {},
+    onOpenWeeklyBalance: () -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
     },
@@ -98,6 +101,7 @@ internal fun AnalyticsScreen(
         onNextWeek = viewModel::selectNextWeek,
         onReturnToCurrentWeek = viewModel::returnToCurrentWeek,
         onOpenMuscleMap = onOpenMuscleMap,
+        onOpenWeeklyBalance = onOpenWeeklyBalance,
         muscleMapViewport = muscleMapViewport,
         scrollState = scrollState,
         bottomContentPadding = bottomContentPadding,
@@ -112,6 +116,7 @@ internal fun AnalyticsContent(
     onNextWeek: () -> Unit = {},
     onReturnToCurrentWeek: () -> Unit = {},
     onOpenMuscleMap: () -> Unit = {},
+    onOpenWeeklyBalance: () -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
     },
@@ -178,6 +183,7 @@ internal fun AnalyticsContent(
                     onReturnToCurrentWeek = onReturnToCurrentWeek,
                     onOpenDynamics = { onSelectMode(AnalyticsMode.DYNAMICS) },
                     onOpenMuscleMap = onOpenMuscleMap,
+                    onOpenWeeklyBalance = onOpenWeeklyBalance,
                     muscleMapViewport = muscleMapViewport,
                 )
                 AnalyticsMode.DYNAMICS -> AnalyticsDynamicsPlaceholder(horizontalPadding = horizontalPadding)
@@ -321,6 +327,7 @@ private fun AnalyticsWeekSection(
     onReturnToCurrentWeek: () -> Unit,
     onOpenDynamics: () -> Unit,
     onOpenMuscleMap: () -> Unit,
+    onOpenWeeklyBalance: () -> Unit,
     muscleMapViewport: MuscleMapViewportSlot,
 ) {
     val summary = state.weeklySummary
@@ -358,6 +365,12 @@ private fun AnalyticsWeekSection(
                         onOpenMuscleMap = onOpenMuscleMap,
                         muscleMapViewport = muscleMapViewport,
                     )
+                    state.weeklyBalance?.let { balance ->
+                        AnalyticsWeeklyBalanceCard(
+                            balance = balance,
+                            onOpenWeeklyBalance = onOpenWeeklyBalance,
+                        )
+                    }
                     AnalyticsWeeklyKpiCard(summary = displayedSummary)
                 }
             }
