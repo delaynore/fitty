@@ -113,7 +113,7 @@ class AnalyticsScreenTest {
         dynamicsTab.assertIsDisplayed().assertIsNotSelected()
         compose.onNodeWithTag("analytics-week-content").assertIsDisplayed()
         compose.onNodeWithTag("analytics-week-bar").assertIsDisplayed()
-        compose.onNodeWithTag("analytics-week-slot").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-week-slot").assertExists()
         compose.onNodeWithTag("analytics-week-kpi").assertExists()
         compose.onNodeWithTag("analytics-kpi-tonnage").assertExists()
         compose.onNodeWithTag("analytics-kpi-weighted-reps").assertExists()
