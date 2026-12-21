@@ -41,6 +41,7 @@ import com.delaynore.fitty.domain.formatBodyMetricUnitSuffix
 import com.delaynore.fitty.ui.DragReorderColumn
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyModalSheet
+import com.delaynore.fitty.ui.consumeSheetVerticalNestedScroll
 
 private val DragHandleWidth = 44.dp
 private val ReorderRowMinHeight = 52.dp

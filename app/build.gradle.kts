@@ -191,14 +191,11 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
     if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
         // Keep Robolectric SQLite temp paths well below Windows MAX_PATH even in nested worktrees.
+        // Avoid probing or creating the directory at configuration time so Gradle's configuration cache stays valid.
         val rootPath = rootProject.projectDir.toPath().toAbsolutePath().normalize()
         val pathHash = Integer.toHexString(rootPath.toString().lowercase().hashCode())
-        val candidateTmp = rootPath.root?.toFile()?.resolve(".ft")?.resolve(pathHash)
-        val shortTmpDir = if (candidateTmp != null && (candidateTmp.isDirectory || candidateTmp.mkdirs())) {
-            candidateTmp
-        } else {
-            rootProject.layout.buildDirectory.dir("t").get().asFile
-        }
+        val shortTmpDir = rootPath.root?.toFile()?.resolve(".ft")?.resolve(pathHash)
+            ?: rootProject.layout.buildDirectory.dir("t").get().asFile
         doFirst { shortTmpDir.mkdirs() }
         systemProperty("java.io.tmpdir", shortTmpDir.absolutePath)
         environment("TEMP", shortTmpDir.absolutePath)

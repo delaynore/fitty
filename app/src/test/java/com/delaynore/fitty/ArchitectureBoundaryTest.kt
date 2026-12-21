@@ -238,6 +238,108 @@ class ArchitectureBoundaryTest {
         )
     }
 
+    @Test
+    fun glbAssetsHaveValidBinaryMagicHeader() {
+        val assetsDir = appRoot().resolve("src/main/assets")
+        if (!assetsDir.isDirectory) return
+        val expectedMagic = byteArrayOf(0x67, 0x6C, 0x54, 0x46) // ASCII "glTF"
+        val violations = assetsDir.walkTopDown()
+            .filter { it.isFile && it.extension.equals("glb", ignoreCase = true) }
+            .mapNotNull { file ->
+                val header = file.inputStream().use { stream ->
+                    val buffer = ByteArray(4)
+                    val read = stream.read(buffer)
+                    if (read < 4) ByteArray(0) else buffer
+                }
+                if (!header.contentEquals(expectedMagic)) {
+                    val hex = header.joinToString(" ") { "%02X".format(it) }
+                    "${file.name}: expected glTF magic (67 6C 54 46), got [$hex] (check for text redirection/BOM corruption)"
+                } else {
+                    null
+                }
+            }
+            .toList()
+        assertTrue(
+            "Invalid binary .glb assets:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun uiPackageDoesNotUseSurfaceTonalElevation() {
+        val tonalElevationCall = Regex("""\btonalElevation\s*=""")
+        val violations = sourceRoot().resolve("ui").walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { index, rawLine ->
+                    val line = rawLine.substringBefore("//")
+                    if (tonalElevationCall.containsMatchIn(line)) {
+                        "${file.name}:${index + 1}: ${rawLine.trim()}"
+                    } else {
+                        null
+                    }
+                }.asSequence()
+            }
+            .toList()
+        assertTrue(
+            "tonalElevation in ui/ (use explicit MaterialTheme.colorScheme.surfaceContainer* roles instead):\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun uiPackageDoesNotCallSystemCurrentTimeMillisDirectly() {
+        val directTimeCall = Regex("""\bSystem\.currentTimeMillis\s*\(""")
+        val violations = sourceRoot().resolve("ui").walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { index, rawLine ->
+                    val line = rawLine.substringBefore("//")
+                    if (directTimeCall.containsMatchIn(line)) {
+                        "${file.name}:${index + 1}: ${rawLine.trim()}"
+                    } else {
+                        null
+                    }
+                }.asSequence()
+            }
+            .toList()
+        assertTrue(
+            "Direct System.currentTimeMillis() call in ui/ (inject a clock lambda instead):\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun newTextInputsUseDraftTextFieldInsteadOfOutlinedTextField() {
+        val outlinedCall = Regex("""\bOutlinedTextField\s*\(""")
+        val legacyAllowlist = setOf(
+            "/ui/SetFields.kt",
+            "/ui/history/HistoryExerciseCorrectionSheets.kt",
+            "/ui/settings/DataManagementScreen.kt",
+        )
+        val violations = sourceRoot().resolve("ui").walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filterNot { file ->
+                val normalized = file.invariantSeparatorsPath
+                legacyAllowlist.any(normalized::endsWith)
+            }
+            .flatMap { file ->
+                file.readLines().mapIndexedNotNull { index, rawLine ->
+                    val line = rawLine.substringBefore("//")
+                    if (outlinedCall.containsMatchIn(line)) {
+                        "${file.name}:${index + 1}: ${rawLine.trim()}"
+                    } else {
+                        null
+                    }
+                }.asSequence()
+            }
+            .toList()
+        assertTrue(
+            "Direct OutlinedTextField(...) outside legacy allowlist (use DraftTextField per ADR-0002):\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     private fun appRoot(): File =
         listOf(File("."), File("app"))
             .first { it.resolve("src/main/java/com/delaynore/fitty").isDirectory }

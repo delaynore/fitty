@@ -36,15 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.delaynore.fitty.domain.MILLIS_PER_MINUTE
@@ -66,26 +61,6 @@ private val PICKER_TIME_FORMAT =
 
 private val StepperControlHeight = 44.dp
 private val StepperButtonWidth = 48.dp
-
-private val ConsumeVerticalPostScrollConnection = object : NestedScrollConnection {
-    override fun onPostScroll(
-        consumed: Offset,
-        available: Offset,
-        source: NestedScrollSource,
-    ): Offset = Offset(0f, available.y)
-
-    override suspend fun onPostFling(
-        consumed: Velocity,
-        available: Velocity,
-    ): Velocity = Velocity(0f, available.y)
-}
-
-/**
- * Prevents vertical overscroll inside a scrollable modal sheet body from bubbling up
- * to ModalBottomSheet's dismiss drag gesture. Dragging the sheet handle/header still dismisses it.
- */
-internal fun Modifier.consumeSheetVerticalNestedScroll(): Modifier =
-    nestedScroll(ConsumeVerticalPostScrollConnection)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
