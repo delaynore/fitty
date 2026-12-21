@@ -126,7 +126,9 @@ import com.delaynore.fitty.ui.settings.UpdateInstallerEffect
 import com.delaynore.fitty.ui.workout.WorkoutScreen
 import com.delaynore.fitty.ui.workout.WorkoutSummaryScreen
 import com.delaynore.fitty.ui.workout.WorkoutSummaryViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -582,7 +584,14 @@ internal fun FittyNavigation(
                             ?.toSet()
                             .orEmpty()
                     }
-                    val card = viewModel { ExerciseCardViewModel(exerciseId, container.catalog, container.workouts) }
+                    val oneRmFormula = remember(container.workoutPreferences) {
+                        container.workoutPreferences.preferences
+                            .map { it.oneRmFormula }
+                            .distinctUntilChanged()
+                    }
+                    val card = viewModel {
+                        ExerciseCardViewModel(exerciseId, container.catalog, container.workouts, oneRmFormula)
+                    }
                     val mode = if (replaceId != null) {
                         val preview = replaceSlot?.let { slot ->
                             DayReplacePreview(
@@ -755,7 +764,14 @@ internal fun FittyNavigation(
                     val slot = remember(session, exerciseId) {
                         session?.exercises?.find { it.id == exerciseId }
                     }
-                    val card = viewModel { ExerciseCardViewModel(catalogExerciseId, container.catalog, container.workouts) }
+                    val oneRmFormula = remember(container.workoutPreferences) {
+                        container.workoutPreferences.preferences
+                            .map { it.oneRmFormula }
+                            .distinctUntilChanged()
+                    }
+                    val card = viewModel {
+                        ExerciseCardViewModel(catalogExerciseId, container.catalog, container.workouts, oneRmFormula)
+                    }
                     ExerciseCardScreen(
                         viewModel = card,
                         mode = ExerciseCardMode.WorkoutReplace(
@@ -949,7 +965,14 @@ internal fun FittyNavigation(
                     }
                 }
                 entry<ExerciseCardRoute> { route ->
-                    val card = viewModel { ExerciseCardViewModel(route.exerciseId, container.catalog, container.workouts) }
+                    val oneRmFormula = remember(container.workoutPreferences) {
+                        container.workoutPreferences.preferences
+                            .map { it.oneRmFormula }
+                            .distinctUntilChanged()
+                    }
+                    val card = viewModel {
+                        ExerciseCardViewModel(route.exerciseId, container.catalog, container.workouts, oneRmFormula)
+                    }
                     ExerciseCardScreen(
                         viewModel = card,
                         mode = ExerciseCardMode.SettingsBrowse,

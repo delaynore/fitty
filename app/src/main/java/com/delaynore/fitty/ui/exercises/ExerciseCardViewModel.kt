@@ -15,13 +15,19 @@ import com.delaynore.fitty.data.exercises.MergeVariantResult
 import com.delaynore.fitty.data.exercises.SaveCustomVariantResult
 import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.data.workouts.VariantMarkupUpdate
+import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseMergeCompatibility
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.ExerciseVariantPrSummary
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.MergeMappingValidationResult
+import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.OverridableProperty
 import com.delaynore.fitty.domain.PersonalPropertyOverride
 import com.delaynore.fitty.domain.PrimaryEquipment
@@ -29,6 +35,7 @@ import com.delaynore.fitty.domain.PropertyOrigin
 import com.delaynore.fitty.domain.StorageException
 import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.VariantPropertyOverride
+import com.delaynore.fitty.domain.calculateExerciseVariantPrs
 import com.delaynore.fitty.domain.compatibleMergeTargets
 import com.delaynore.fitty.domain.compatibleTargetVariantsForSameExercise
 import com.delaynore.fitty.domain.defaultExerciseMergeMappings
@@ -39,11 +46,13 @@ import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.domain.resolveExerciseRemovalAction
 import com.delaynore.fitty.domain.validateExerciseMergeMappings
 import com.delaynore.fitty.ui.consumePendingEvent
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -145,6 +154,7 @@ internal data class ExerciseCardUiState(
     val loaded: Boolean = false,
     val exercise: CatalogExercise? = null,
     val domainExercise: Exercise? = null,
+    val prSummaryByVariantId: Map<String, ExerciseVariantPrSummary> = emptyMap(),
     val checkingUsage: Boolean = false,
     val deleteSheet: ExerciseDeleteSheet? = null,
     val mergeSheet: ExerciseMergeSheetState? = null,
@@ -158,20 +168,33 @@ internal class ExerciseCardViewModel(
     private val exerciseId: String,
     private val catalog: ExerciseCatalogRepository,
     private val workouts: WorkoutsRepository,
+    private val oneRmFormula: Flow<OneRmFormula> = flowOf(OneRmFormula.DEFAULT),
 ) : ViewModel() {
     private val localState = MutableStateFlow(LocalState())
 
     val uiState: StateFlow<ExerciseCardUiState> = combine(
         catalog.observeExercise(exerciseId),
         catalog.allExercises,
+        workouts.completedWorkouts,
+        oneRmFormula,
         localState,
-    ) { domainExercise, legacyExercises, local ->
+    ) { domainExercise, legacyExercises, completedWorkouts, formula, local ->
         val legacyExercise = domainExercise?.toLegacyCatalogExercise()
             ?: legacyExercises.find { it.id == exerciseId }
+        val prSummaries = domainExercise?.resolveAllVariants()
+            ?.associate { variant ->
+                variant.variantId to calculateExerciseVariantPrs(
+                    completed = completedWorkouts,
+                    target = variant.toPrTarget(),
+                    oneRmFormula = formula,
+                )
+            }
+            .orEmpty()
         ExerciseCardUiState(
             loaded = true,
             exercise = legacyExercise,
             domainExercise = domainExercise,
+            prSummaryByVariantId = prSummaries,
             checkingUsage = local.checkingUsage,
             deleteSheet = local.deleteSheet,
             mergeSheet = local.mergeSheet,
@@ -988,3 +1011,20 @@ internal class ExerciseCardViewModel(
         val pendingEvent: ExerciseCardEvent? = null,
     )
 }
+
+private fun EffectiveExerciseVariant.toPrTarget(): WorkoutExercise = WorkoutExercise(
+    id = 0L,
+    name = displayName,
+    sets = emptyList(),
+    catalogExerciseId = exerciseId,
+    catalogVariantId = variantId,
+    type = type,
+    snapshot = WorkoutExerciseSnapshot(
+        exerciseName = exerciseName,
+        variantName = variantName,
+        type = type,
+        weightRecordingMethod = weightRecordingMethod,
+        isPerSideSet = isPerSideSet,
+        machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+    ),
+)

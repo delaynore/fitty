@@ -56,20 +56,25 @@ import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExercisePrMetric
 import com.delaynore.fitty.domain.ExerciseRemovalAction
+import com.delaynore.fitty.domain.ExerciseVariantPrSummary
 import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.OverridableProperty
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.PropertyOrigin
+import com.delaynore.fitty.domain.RepMaxRecord
 import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.defaultProgressionEnabled
 import com.delaynore.fitty.domain.hasAnyPersonalOverrides
 import com.delaynore.fitty.domain.isCompatibleForDayReplacement
 import com.delaynore.fitty.domain.propertyOrigin
+import com.delaynore.fitty.domain.supportsFullWeightedPrs
 import com.delaynore.fitty.ui.AnchoredMenuAction
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyAnchoredMenu
 import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FittySheetContent
 import com.delaynore.fitty.ui.FullWrapText
@@ -78,6 +83,7 @@ import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.theme.FittyTheme
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 
 internal sealed interface ExerciseCardMode {
     data object SettingsBrowse : ExerciseCardMode
@@ -161,13 +167,16 @@ internal fun ExerciseCardScreen(
     val displayedExercise = remember(activeVariant, exercise) {
         activeVariant?.toLegacyCatalogExercise() ?: exercise
     }
+    val activeVariantId = activeVariant?.variantId ?: selectedVariantId
+    val activePrSummary = state.prSummaryByVariantId[activeVariantId]
 
     ExerciseCardContent(
         exercise = displayedExercise,
         mode = mode,
         domainExercise = state.domainExercise,
         variants = variants,
-        selectedVariantId = activeVariant?.variantId ?: selectedVariantId,
+        selectedVariantId = activeVariantId,
+        prSummary = activePrSummary,
         onSelectVariant = { selectedVariantId = it },
         isExerciseArchived = state.domainExercise?.isArchived == true,
         deleteSheet = state.deleteSheet,
@@ -223,6 +232,7 @@ internal fun ExerciseCardContent(
     domainExercise: Exercise? = null,
     variants: List<EffectiveExerciseVariant> = emptyList(),
     selectedVariantId: String = exercise.effectiveVariantId,
+    prSummary: ExerciseVariantPrSummary? = null,
     onSelectVariant: (String) -> Unit = {},
     isExerciseArchived: Boolean = false,
     deleteSheet: ExerciseDeleteSheet? = null,
@@ -496,6 +506,13 @@ internal fun ExerciseCardContent(
             }
 
             ExercisePassportCard(exercise = exercise)
+
+            if (prSummary != null &&
+                supportsFullWeightedPrs(prSummary.type, prSummary.weightRecordingMethod) &&
+                prSummary.repMaxTable.isNotEmpty()
+            ) {
+                ExerciseRepMaxTableCard(prSummary = prSummary)
+            }
 
             if (showBrowseActions && domainExercise != null) {
                 OutlinedButton(
@@ -1484,5 +1501,116 @@ private fun HistoryMarkupRefreshModalSheet(
                 Text("Отмена")
             }
         }
+    }
+}
+
+@Composable
+private fun ExerciseRepMaxTableCard(prSummary: ExerciseVariantPrSummary) {
+    val dateFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.forLanguageTag("ru")) }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.testTag("exercise-card-rep-max-table"),
+    ) {
+        Text(
+            text = "Рекорды по повторениям",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.large,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Один подход может удерживать сразу несколько рекордов.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FittyTheme.colors.textDim,
+                )
+                prSummary.repMaxTable.forEachIndexed { index, record ->
+                    if (index > 0) {
+                        HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
+                    }
+                    RepMaxTableRow(
+                        record = record,
+                        formattedDate = dateFormat.format(Date(record.finishedAtMillis)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepMaxTableRow(
+    record: RepMaxRecord,
+    formattedDate: String,
+) {
+    val badgeLabels = remember(record.sharedMetrics) {
+        buildList {
+            if (ExercisePrMetric.MAX_WEIGHT in record.sharedMetrics) add("Макс. вес")
+            if (ExercisePrMetric.ESTIMATED_ONE_RM in record.sharedMetrics) add("e1RM")
+            if (ExercisePrMetric.SET_TONNAGE in record.sharedMetrics) add("Тоннаж")
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("exercise-rep-max-row-${record.reps}"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FittyMetricText(
+                value = record.reps.toString(),
+                unit = "повт.",
+                valueStyle = FittyTheme.typography.metric,
+                unitStyle = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            FittyMetricText(
+                value = formatPrWeightKg(record.weightKg),
+                unit = "кг",
+                valueStyle = FittyTheme.typography.metric,
+                unitStyle = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = formattedDate,
+                style = MaterialTheme.typography.bodySmall,
+                color = FittyTheme.colors.textDim,
+            )
+        }
+        if (badgeLabels.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                badgeLabels.forEach { label ->
+                    CardQuietBadge(
+                        text = label,
+                        containerColor = FittyTheme.colors.badgeDone,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatPrWeightKg(weightKg: Double): String {
+    val rounded = kotlin.math.round(weightKg * 100.0) / 100.0
+    return if (rounded % 1.0 == 0.0) {
+        rounded.toLong().toString()
+    } else {
+        rounded.toString().trimEnd('0').trimEnd('.').replace('.', ',')
     }
 }
