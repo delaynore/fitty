@@ -16,7 +16,7 @@ See the [glossary](../GLOSSARY.md) for domain terms and the [Android feature spe
 Keep Fitty in one Gradle module, `:app`, built with Kotlin, Jetpack Compose, and Room:
 
 - `domain/` — Android-free business rules, progression/lightening calculations, and value types.
-- `ui/` — screens, components, and screen `ViewModel`s grouped by feature (`ui/home/`, `ui/programs/`, `ui/workout/`, `ui/history/`, `ui/exercises/`, `ui/measurements/`, `ui/settings/`) plus design tokens in `ui/theme/`.
+- `ui/` — screens, components, and screen `ViewModel`s grouped by feature (`ui/home/`, `ui/programs/`, `ui/workout/`, `ui/history/`, `ui/analytics/`, `ui/exercises/`, `ui/measurements/`, `ui/settings/`) plus design tokens in `ui/theme/`.
 - `navigation/` — route graph and back-stack coordination.
 - `data/` — Room entities, DAOs, and migrations (baseline Room v1) in `data/local/`; repositories in `data/programs/`, `data/workouts/`, `data/exercises/`, and `data/measurements/`; GitHub release checks and APK cache in `data/updates/`.
 - `platform/` — Android system adapters (clocks, preferences, foreground services, notifications, and `PackageInstaller` wrappers) in `platform/workout/` and `platform/updates/`.

@@ -93,10 +93,13 @@ internal class RoomWorkoutsRepository(
         }
     }
 
-    override val history = workouts.observeCompletedWorkouts().map { completed ->
-        completed.map { stored ->
-            val session = stored.toWorkoutSession()
-            stored.session.toSummary(tonnageKg = calculateWorkoutExternalTonnageKg(session.exercises))
+    override val completedWorkouts = workouts.observeCompletedWorkouts().map { completed ->
+        completed.map { it.toWorkoutSession() }
+    }
+
+    override val history = completedWorkouts.map { completed ->
+        completed.map { session ->
+            session.summary.copy(tonnageKg = calculateWorkoutExternalTonnageKg(session.exercises))
         }
     }
 
@@ -900,24 +903,6 @@ internal class RoomWorkoutsRepository(
             exerciseId = exerciseId,
         )
 
-    private fun EffectiveExerciseVariant.toStoredSnapshot(): StoredWorkoutExerciseSnapshot =
-        StoredWorkoutExerciseSnapshot(
-            exerciseName = exerciseName,
-            variantName = variantName,
-            primaryEquipment = primaryEquipment.encode(),
-            additionalEquipment = additionalEquipment.encodeEquipmentSet(),
-            weightRecordingMethod = weightRecordingMethod,
-            primaryMovement = movementClassification.primary?.encode(),
-            additionalMovements = movementClassification.additional.encodeMovementSet(),
-            primaryMuscles = muscles.primary.encodeEnumSet(),
-            assistingMuscles = muscles.assisting.encodeEnumSet(),
-            chestAccents = muscles.chestAccents.encodeEnumSet(),
-            difficulty = difficulty,
-            technique = technique,
-            isPerSideSet = isPerSideSet,
-            machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
-        )
-
     private fun StoredWorkoutExerciseSnapshot.toDomain(type: ExerciseType): WorkoutExerciseSnapshot =
         WorkoutExerciseSnapshot(
             exerciseName = exerciseName,
@@ -953,3 +938,21 @@ internal class RoomWorkoutsRepository(
         tonnageKg = tonnageKg,
     )
 }
+
+internal fun EffectiveExerciseVariant.toStoredSnapshot(): StoredWorkoutExerciseSnapshot =
+    StoredWorkoutExerciseSnapshot(
+        exerciseName = exerciseName,
+        variantName = variantName,
+        primaryEquipment = primaryEquipment.encode(),
+        additionalEquipment = additionalEquipment.encodeEquipmentSet(),
+        weightRecordingMethod = weightRecordingMethod,
+        primaryMovement = movementClassification.primary?.encode(),
+        additionalMovements = movementClassification.additional.encodeMovementSet(),
+        primaryMuscles = muscles.primary.encodeEnumSet(),
+        assistingMuscles = muscles.assisting.encodeEnumSet(),
+        chestAccents = muscles.chestAccents.encodeEnumSet(),
+        difficulty = difficulty,
+        technique = technique,
+        isPerSideSet = isPerSideSet,
+        machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+    )

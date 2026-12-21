@@ -8,7 +8,7 @@ import kotlin.math.abs
 
 private const val COMPARISON_EPSILON = 1e-6
 private const val MINUS_SIGN = "−"
-private const val MAX_WORKOUT_DURATION_MILLIS = 8L * 60L * 60L * 1_000L
+internal const val MAX_WORKOUT_DURATION_MILLIS = 8L * 60L * 60L * 1_000L
 
 internal enum class SummarySetTone {
     NEUTRAL,

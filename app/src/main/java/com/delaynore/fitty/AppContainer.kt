@@ -7,6 +7,7 @@ import com.delaynore.fitty.data.exercises.RoomExerciseCatalogRepository
 import com.delaynore.fitty.data.measurements.RoomBodyMeasurementsRepository
 import com.delaynore.fitty.data.programs.RoomProgramsRepository
 import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
+import com.delaynore.fitty.ui.analytics.AnalyticsWeekSelection
 import com.delaynore.fitty.ui.settings.InstalledApp
 import com.delaynore.fitty.ui.settings.UpdateCoordinator
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState
@@ -28,6 +29,7 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
     val workouts = RoomWorkoutsRepository(application.database)
     val catalog = RoomExerciseCatalogRepository(application.database)
     val bodyMeasurements = RoomBodyMeasurementsRepository(application.database)
+    val analyticsWeekSelection = AnalyticsWeekSelection()
     val workoutPreferences: WorkoutPreferencesStore =
         SharedPreferencesWorkoutPreferencesStore(application, application.activeDatabaseName)
     val timerSignalPlayer: TimerSignalPlayer = application.createTimerSignalPlayer(scope)
@@ -57,6 +59,7 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
         scope = scope,
         timerStore = SharedPreferencesWorkoutTimerStore(application, application.activeDatabaseName),
         preferencesStore = workoutPreferences,
+        onWorkoutFinished = analyticsWeekSelection::resetToCurrent,
     )
 
     fun saveState() = Bundle().apply {

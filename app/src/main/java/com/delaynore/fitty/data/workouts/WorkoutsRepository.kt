@@ -142,6 +142,8 @@ internal data class VariantMarkupUpdate(
 internal interface WorkoutsRepository {
     val inProgressWorkout: Flow<InProgressWorkout?>
     val history: Flow<List<WorkoutSummary>>
+    val completedWorkouts: Flow<List<WorkoutSession>>
+        get() = emptyFlow()
     val completedHistoryChanges: Flow<Unit>
         get() = emptyFlow()
     suspend fun hasInProgressWorkout(): Boolean

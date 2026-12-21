@@ -48,8 +48,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
+import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.theme.FittyTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -80,6 +83,16 @@ class RootNavigationTest {
         compose.awaitNode(hasTestTag("history-calendar-zone"))
         compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
         compose.onNodeWithContentDescription("История").assertIsSelected()
+
+        compose.onNodeWithContentDescription("Аналитика").assertIsNotSelected().performClick()
+        compose.awaitNode(hasTestTag("analytics-empty-state"))
+        compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
+        compose.onNodeWithContentDescription("Аналитика").assertIsSelected()
+
+        // Back from Analytics returns directly to Home
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.awaitText("Fitty")
+        compose.onNodeWithContentDescription("Главная").assertIsSelected()
 
         compose.onNodeWithContentDescription("Настройки").assertIsNotSelected().performClick()
         compose.awaitText("О приложении")
@@ -205,7 +218,7 @@ class RootNavigationTest {
         compose.awaitText("Fitty")
         val home = compose.onNodeWithContentDescription("Главная")
         val history = compose.onNodeWithContentDescription("История")
-        val settings = compose.onNodeWithContentDescription("Настройки")
+        val analytics = compose.onNodeWithContentDescription("Аналитика")
         val bar = compose.onNodeWithTag("bottom-nav-bar")
         compose.mainClock.autoAdvance = false
 
@@ -217,13 +230,13 @@ class RootNavigationTest {
         bar.performTouchInput { swipeLeft(durationMillis = 100) }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(48)
-        settings.assertIsSelected()
+        analytics.assertIsSelected()
 
         home.performClick()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(400)
         home.assertIsSelected()
-        settings.assertIsNotSelected()
+        analytics.assertIsNotSelected()
         compose.onNodeWithText("Fitty").assertIsDisplayed()
 
         history.performClick()
@@ -243,7 +256,7 @@ class RootNavigationTest {
         }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(350)
-        settings.assertIsSelected()
+        analytics.assertIsSelected()
     }
 
     @Test
@@ -347,6 +360,96 @@ class RootNavigationTest {
         compose.awaitNode(hasTestTag("history-calendar-zone"))
 
         assertEquals(topAfterLeaving, zone.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h230dp")
+    fun analyticsSwipeOrderScrollPreservationAndRetapToTop() {
+        compose.awaitText("Fitty")
+        val bar = compose.onNodeWithTag("bottom-nav-bar")
+        val history = compose.onNodeWithContentDescription("История")
+        val analytics = compose.onNodeWithContentDescription("Аналитика")
+        val settings = compose.onNodeWithContentDescription("Настройки")
+
+        history.performClick()
+        compose.awaitNode(hasTestTag("history-calendar-zone"))
+
+        bar.performTouchInput { swipeLeft() }
+        compose.awaitNode(hasTestTag("analytics-empty-state"))
+        analytics.assertIsSelected()
+
+        val emptyState = compose.onNodeWithTag("analytics-empty-state")
+        val initialTop = emptyState.getUnclippedBoundsInRoot().top
+        bar.performTouchInput { swipe(center, center.copy(y = -height.toFloat())) }
+        val scrolledTop = emptyState.getUnclippedBoundsInRoot().top
+        assertTrue("Expected bottom bar vertical swipe to scroll Analytics", scrolledTop < initialTop)
+
+        bar.performTouchInput { swipeLeft() }
+        compose.awaitText("О приложении")
+        settings.assertIsSelected()
+
+        bar.performTouchInput { swipeRight() }
+        compose.awaitNode(hasTestTag("analytics-empty-state"))
+        analytics.assertIsSelected()
+        assertEquals(scrolledTop, emptyState.getUnclippedBoundsInRoot().top)
+
+        analytics.performClick()
+        compose.waitForIdle()
+        assertEquals(initialTop, emptyState.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun analyticsSelectedWeekPersistsAcrossRootTabsAndChildNavigation() {
+        val container = ApplicationProvider.getApplicationContext<FittyApplication>().appContainer(null)
+        runBlocking {
+            container.programs.saveProgram(
+                TrainingProgram(
+                    id = 0,
+                    name = "Strength",
+                    days = listOf(TrainingDay(0, "Day 1", listOf(TrainingExercise(0, "Bench press", null, null)))),
+                ),
+            )
+            val savedProgram = checkNotNull(container.programs.homeProgram.first())
+            val sessionId = checkNotNull(container.workouts.startWorkout(savedProgram.days.first().id))
+            val session = checkNotNull(container.workouts.observeWorkout(sessionId).first())
+            assertTrue(
+                container.workouts.logSet(
+                    sessionId,
+                    session.exercises.first(),
+                    LoggedSet(1, SetResult.WeightAndReps(60.0, 10)),
+                ),
+            )
+            assertTrue(container.workouts.finishWorkout(sessionId))
+        }
+
+        compose.awaitText("Fitty")
+        compose.onNodeWithContentDescription("Аналитика").performClick()
+        compose.awaitNode(hasTestTag("analytics-week-kpi"))
+        val currentWeekLabel = compose.onNodeWithTag("analytics-week-label")
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+
+        compose.onNodeWithTag("analytics-week-prev").performClick()
+        compose.awaitNode(hasTestTag("analytics-empty-week-state"))
+        val pastWeekLabel = compose.onNodeWithTag("analytics-week-label")
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        assertTrue("Expected week label to change after tapping previous week", pastWeekLabel != currentWeekLabel)
+
+        // Switch through root tabs and open/close a child screen
+        compose.onNodeWithContentDescription("Главная").performClick()
+        compose.awaitText("Fitty")
+        compose.onNodeWithContentDescription("История").performClick()
+        compose.awaitNode(hasTestTag("history-calendar-zone"))
+        compose.onNodeWithContentDescription("Настройки").performClick()
+        compose.awaitText("О приложении")
+        compose.scrollAboveBottomBar("Каталог упражнений").performClick()
+        compose.awaitText("Каталог упражнений")
+        compose.onNodeWithContentDescription("Назад").performClick()
+        compose.awaitText("О приложении")
+
+        // Return to Analytics -> previously selected past week is still active
+        compose.onNodeWithContentDescription("Аналитика").performClick()
+        compose.awaitNode(hasTestTag("analytics-empty-week-state"))
+        compose.onNodeWithTag("analytics-week-label").assertTextEquals(pastWeekLabel)
     }
 }
 

@@ -323,6 +323,7 @@ internal class ActiveWorkoutState(
     private val timerStore: WorkoutTimerStore,
     private val preferencesStore: WorkoutPreferencesStore,
     private val tokenGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val onWorkoutFinished: () -> Unit = {},
 ) {
     private var timers = timerStore.read()
     private val state = MutableStateFlow(
@@ -1852,6 +1853,7 @@ internal class ActiveWorkoutState(
     fun finish(sessionId: Long) {
         save("Не удалось завершить тренировку") {
             if (!workouts.finishWorkout(sessionId)) return@save false
+            onWorkoutFinished()
             clear(
                 sessionId,
                 WorkoutUiState(

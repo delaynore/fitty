@@ -1,14 +1,19 @@
 package com.delaynore.fitty.data.local
 
 import androidx.room.withTransaction
+import com.delaynore.fitty.data.exercises.BuiltInExercises
 import com.delaynore.fitty.data.exercises.CUSTOM_EXERCISE_ID_PREFIX
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.exercises.toEntity
+import com.delaynore.fitty.data.workouts.toStoredSnapshot
+import com.delaynore.fitty.domain.BodyMetricKind
+import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseOverridableProperties
 import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.domain.Movement
 import com.delaynore.fitty.domain.MovementSelection
 import com.delaynore.fitty.domain.MuscleId
@@ -18,6 +23,9 @@ import com.delaynore.fitty.domain.TrainingWeekDayStatus
 import com.delaynore.fitty.domain.TrainingWeekPass
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.WeightRecordingMethod
+import com.delaynore.fitty.domain.calendarWeekStart
+import com.delaynore.fitty.domain.normalizeToMinuteMillis
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -34,26 +42,52 @@ internal object DemoDatasetSeeder {
             val trainingWeeks = database.trainingWeeks()
             val workouts = database.workouts()
             val customExercises = database.customExercises()
+            val bodyMeasurements = database.bodyMeasurements()
 
-            // 1. Custom exercise in catalog
-            val demoCustomId = "${CUSTOM_EXERCISE_ID_PREFIX}demo-face-pull"
-            customExercises.insert(
-                Exercise.Custom(
-                    id = demoCustomId,
-                    name = "Тяга резины к лицу (демо)",
-                    type = ExerciseType.REPS,
-                    primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BAND),
-                    primaryMovement = MovementSelection.Specific(Movement.HORIZONTAL_PULL),
-                    properties = ExerciseOverridableProperties(
-                        muscles = MuscleMarkup(
-                            primary = setOf(MuscleId.DELTOID_POSTERIOR, MuscleId.SHOULDERS),
-                            assisting = setOf(MuscleId.BACK),
-                        ),
-                        difficulty = TechniqueDifficulty.BEGINNER,
-                        technique = "Тяни резину к уровню лба, разводя локти в стороны и сводя лопатки.",
+            // 1. Custom exercises in catalog (REPS + ASSISTANCE gravitron for analytics coverage)
+            val demoCustomFacePullId = "${CUSTOM_EXERCISE_ID_PREFIX}demo-face-pull"
+            val demoFacePull = Exercise.Custom(
+                id = demoCustomFacePullId,
+                name = "Тяга резины к лицу (демо)",
+                type = ExerciseType.REPS,
+                primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BAND),
+                primaryMovement = MovementSelection.Specific(Movement.HORIZONTAL_PULL),
+                properties = ExerciseOverridableProperties(
+                    muscles = MuscleMarkup(
+                        primary = setOf(MuscleId.DELTOID_POSTERIOR, MuscleId.SHOULDERS),
+                        assisting = setOf(MuscleId.BACK),
                     ),
-                ).toEntity(),
+                    difficulty = TechniqueDifficulty.BEGINNER,
+                    technique = "Тяни резину к уровню лба, разводя локти в стороны и сводя лопатки.",
+                ),
             )
+            customExercises.insert(demoFacePull.toEntity())
+
+            val demoGravitronId = "${CUSTOM_EXERCISE_ID_PREFIX}demo-gravitron-pull-up"
+            val demoGravitron = Exercise.Custom(
+                id = demoGravitronId,
+                name = "Подтягивания в гравитроне (демо)",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.GRAVITRON),
+                weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+                primaryMovement = MovementSelection.Specific(Movement.VERTICAL_PULL),
+                properties = ExerciseOverridableProperties(
+                    muscles = MuscleMarkup(
+                        primary = setOf(MuscleId.LATISSIMUS_DORSI),
+                        assisting = setOf(MuscleId.BICEPS, MuscleId.FOREARMS),
+                    ),
+                    difficulty = TechniqueDifficulty.BEGINNER,
+                    technique = "Выбери противовес так, чтобы выполнить подход чисто и без рывков.",
+                ),
+            )
+            customExercises.insert(demoGravitron.toEntity())
+
+            val catalogById: Map<String, Exercise> =
+                BuiltInExercises.exercises.associateBy { it.id } +
+                    mapOf(
+                        demoCustomFacePullId to demoFacePull,
+                        demoGravitronId to demoGravitron,
+                    )
 
             // 2. Active alternating-week program (4 days covering all 4 exercise types)
             val upperLowerId = programs.insertProgram(
@@ -72,15 +106,16 @@ internal object DemoDatasetSeeder {
 
             listOf(
                 TrainingExerciseEntity(day1Id, "Жим штанги лёжа", 4, 6, position = 0, catalogExerciseId = "barbell-bench-press", type = ExerciseType.WEIGHT_AND_REPS, recommendedRepetitionsMax = 8),
-                TrainingExerciseEntity(day1Id, "Тяга штанги в наклоне", 3, 8, position = 1, catalogExerciseId = "barbell-bent-over-row", type = ExerciseType.WEIGHT_AND_REPS, recommendedRepetitionsMax = 10),
-                TrainingExerciseEntity(day1Id, "Жим гантелей сидя", 3, 10, position = 2, catalogExerciseId = "dumbbell-shoulder-press", type = ExerciseType.WEIGHT_AND_REPS, recommendedRepetitionsMax = 12),
+                TrainingExerciseEntity(day1Id, "Тяга штанги в наклоне", 3, 8, position = 1, catalogExerciseId = "barbell-row", type = ExerciseType.WEIGHT_AND_REPS, recommendedRepetitionsMax = 10),
+                TrainingExerciseEntity(day1Id, "Тяга гантели в наклоне", 3, 10, position = 2, catalogExerciseId = "dumbbell-row", type = ExerciseType.WEIGHT_AND_REPS, recommendedRepetitionsMax = 12),
+                TrainingExerciseEntity(day1Id, "Жим гантелей над головой", 3, 10, position = 3, catalogExerciseId = "dumbbell-shoulder-press", type = ExerciseType.WEIGHT_AND_REPS, recommendedRepetitionsMax = 12),
                 TrainingExerciseEntity(day2Id, "Приседания со штангой", 4, 6, position = 0, catalogExerciseId = "barbell-squat", type = ExerciseType.WEIGHT_AND_REPS, recommendedRepetitionsMax = 8),
-                TrainingExerciseEntity(day2Id, "Румынская тяга", 3, 8, position = 1, catalogExerciseId = "romanian-deadlift", type = ExerciseType.WEIGHT_AND_REPS, recommendedRepetitionsMax = 10),
+                TrainingExerciseEntity(day2Id, "Румынская тяга со штангой", 3, 8, position = 1, catalogExerciseId = "romanian-deadlift", type = ExerciseType.WEIGHT_AND_REPS, recommendedRepetitionsMax = 10),
                 TrainingExerciseEntity(day3Id, "Подтягивания", 3, 8, position = 0, catalogExerciseId = "pull-up", type = ExerciseType.REPS, recommendedRepetitionsMax = 12),
-                TrainingExerciseEntity(day3Id, "Тяга резины к лицу (демо)", 3, 15, position = 1, catalogExerciseId = demoCustomId, type = ExerciseType.REPS),
+                TrainingExerciseEntity(day3Id, "Тяга резины к лицу (демо)", 3, 15, position = 1, catalogExerciseId = demoCustomFacePullId, type = ExerciseType.REPS),
                 TrainingExerciseEntity(day3Id, "Планка на предплечьях", 3, null, position = 2, catalogExerciseId = "plank", type = ExerciseType.DURATION, recommendedDurationSeconds = 60),
-                TrainingExerciseEntity(day4Id, "Гребной тренажёр", 2, null, position = 0, type = ExerciseType.DISTANCE, recommendedDistanceMeters = 2000.0),
-                TrainingExerciseEntity(day4Id, "Боковая планка", 2, null, position = 1, type = ExerciseType.DURATION, recommendedDurationSeconds = 45),
+                TrainingExerciseEntity(day4Id, "Бег", 2, null, position = 0, catalogExerciseId = "running", type = ExerciseType.DISTANCE, recommendedDistanceMeters = 2000.0),
+                TrainingExerciseEntity(day4Id, "Боковая планка", 2, null, position = 1, catalogExerciseId = "side-plank", type = ExerciseType.DURATION, recommendedDurationSeconds = 45),
             ).forEach { programs.insertExercise(it) }
 
             // Active training week pass: day 1 completed, day 2 skipped, days 3 & 4 todo
@@ -107,7 +142,7 @@ internal object DemoDatasetSeeder {
             val bwDay1Id = programs.insertDay(TrainingDayEntity(bodyweightId, "Турник, брусья и кор", position = 0))
             listOf(
                 TrainingExerciseEntity(bwDay1Id, "Подтягивания", 4, 10, position = 0, catalogExerciseId = "pull-up", type = ExerciseType.REPS),
-                TrainingExerciseEntity(bwDay1Id, "Отжимания на брусьях", 3, 12, position = 1, catalogExerciseId = "dips", type = ExerciseType.REPS),
+                TrainingExerciseEntity(bwDay1Id, "Отжимания", 3, 15, position = 1, catalogExerciseId = "push-up", type = ExerciseType.REPS),
                 TrainingExerciseEntity(bwDay1Id, "Планка на предплечьях", 3, null, position = 2, catalogExerciseId = "plank", type = ExerciseType.DURATION, recommendedDurationSeconds = 60),
             ).forEach { programs.insertExercise(it) }
 
@@ -141,12 +176,16 @@ internal object DemoDatasetSeeder {
                 )
                 workouts.insertExercises(
                     exercises.mapIndexed { pos, ex ->
+                        val resolved = ex.catalogId?.let { catalogById[it] }?.resolveBaseVariant()
                         WorkoutExerciseEntity(
                             sessionId = sessionId,
                             position = pos,
                             name = ex.name,
+                            catalogExerciseId = ex.catalogId,
+                            catalogVariantId = resolved?.variantId,
                             type = ex.type,
                             hasEverLoggedSet = true,
+                            snapshot = resolved?.toStoredSnapshot(),
                         )
                     },
                 )
@@ -168,7 +207,8 @@ internal object DemoDatasetSeeder {
                 }
             }
 
-            // ===== CURRENT MONTH (anchored to today) =====
+            // ===== CURRENT WEEK (anchored to today; covers all 4 ExerciseTypes, Per-side set & Assistance) =====
+            val currentWeekStart = calendarWeekStart(today)
             // Today: 2 workouts -> heavy + lightened regular (badge "2", amber + lavender dot, today outline + lime)
             val todayEveningEnd = millis(today, 19, 20)
             insertCompleted(
@@ -179,160 +219,160 @@ internal object DemoDatasetSeeder {
                 weekVariant = WeekVariant.HEAVY,
                 isLightened = false,
                 exercises = listOf(
-                    DemoExercise.weighted("Жим штанги лёжа", listOf(80.0 to 6, 80.0 to 6, 80.0 to 5, 75.0 to 7)),
-                    DemoExercise.weighted("Тяга штанги в наклоне", listOf(70.0 to 8, 70.0 to 8, 70.0 to 8)),
-                    DemoExercise.weighted("Жим гантелей сидя", listOf(22.5 to 10, 22.5 to 10, 22.5 to 9)),
+                    DemoExercise.weighted("Жим штанги лёжа", listOf(80.0 to 6, 80.0 to 6, 80.0 to 5, 75.0 to 7), "barbell-bench-press"),
+                    DemoExercise.weighted("Тяга штанги в наклоне", listOf(70.0 to 8, 70.0 to 8, 70.0 to 8), "barbell-row"),
+                    DemoExercise.weighted("Тяга гантели в наклоне", listOf(28.0 to 10, 28.0 to 10, 28.0 to 10), "dumbbell-row"),
+                    DemoExercise.weighted("Подтягивания в гравитроне (демо)", listOf(20.0 to 10, 20.0 to 10), demoGravitronId),
                 ),
             )
             val todayMorningEnd = millis(today, 8, 15)
             insertCompleted(
                 programName = "Свой вес на улице",
-                dayName = "Кор и мобильность · Утро",
-                startedAt = todayMorningEnd - 26 * 60_000L,
+                dayName = "Кор, турник и пробежка · Утро",
+                startedAt = todayMorningEnd - 32 * 60_000L,
                 finishedAt = todayMorningEnd,
                 weekVariant = WeekVariant.REGULAR,
                 isLightened = true,
                 programId = bodyweightId,
                 dayId = bwDay1Id,
                 exercises = listOf(
-                    DemoExercise.duration("Планка на предплечьях", listOf(60, 60, 50)),
-                    DemoExercise.reps("Подтягивания", listOf(8, 8, 7)),
+                    DemoExercise.reps("Подтягивания", listOf(9, 8, 8), "pull-up"),
+                    DemoExercise.duration("Планка на предплечьях", listOf(60, 60, 50), "plank"),
+                    DemoExercise.duration("Боковая планка", listOf(45, 45), "side-plank"),
+                    DemoExercise.distance("Бег", listOf(2500.0, 1000.0), "running"),
                 ),
             )
 
-            // Spread additional edge-case sessions earlier in the current month (or previous month if today is day 1)
-            val currentMonth = YearMonth.from(today)
-            fun earlierDay(offset: Int): LocalDate {
-                val candidate = today.minusDays(offset.toLong())
-                return if (YearMonth.from(candidate) == currentMonth) candidate else currentMonth.atDay(1)
-            }
-
-            // Heavy + Lightened
-            if (today.dayOfMonth >= 3) {
-                val d = earlierDay(2)
-                val end = millis(d, 12, 10)
+            // Earlier in current week (if today is Wed or later): Heavy + Lightened lower body
+            if (today.isAfter(currentWeekStart.plusDays(1))) {
+                val d = currentWeekStart
+                val end = millis(d, 18, 15)
                 insertCompleted(
                     programName = "Верх / Низ 4 дня",
                     dayName = "Низ тела · Присед и тяга",
-                    startedAt = end - 60 * 60_000L,
+                    startedAt = end - 62 * 60_000L,
                     finishedAt = end,
                     weekVariant = WeekVariant.HEAVY,
                     isLightened = true,
                     dayId = day2Id,
                     exercises = listOf(
-                        DemoExercise.weighted("Приседания со штангой", listOf(85.0 to 6, 85.0 to 6, 85.0 to 6)),
-                        DemoExercise.weighted("Румынская тяга", listOf(75.0 to 8, 75.0 to 8, 75.0 to 8)),
+                        DemoExercise.weighted("Приседания со штангой", listOf(90.0 to 6, 90.0 to 6, 90.0 to 6), "barbell-squat"),
+                        DemoExercise.weighted("Румынская тяга со штангой", listOf(80.0 to 8, 80.0 to 8, 80.0 to 8), "romanian-deadlift"),
                     ),
                 )
             }
 
-            // Midnight crossing (23:30 -> 00:45)
-            if (today.dayOfMonth >= 5) {
-                val d = earlierDay(4)
-                val start = millis(d.minusDays(1), 23, 30)
-                val end = millis(d, 0, 45)
-                insertCompleted(
-                    programName = "Верх / Низ 4 дня",
-                    dayName = "Фуллбоди · Поздняя сессия (23:30 → 00:45)",
-                    startedAt = start,
-                    finishedAt = end,
-                    weekVariant = WeekVariant.REGULAR,
-                    exercises = listOf(
-                        DemoExercise.weighted("Жим гантелей на наклонной", listOf(26.0 to 10, 26.0 to 10, 26.0 to 9)),
-                        DemoExercise.weighted("Тяга верхнего блока", listOf(55.0 to 10, 55.0 to 10, 55.0 to 10)),
-                    ),
-                )
-            }
+            // ===== PREVIOUS WEEK (WEIGHT_AND_REPS + REPS only -> Duration & Distance KPIs hidden) =====
+            val prevWeekStart = currentWeekStart.minusWeeks(1)
+            insertCompleted(
+                programName = "Верх / Низ 4 дня",
+                dayName = "Верх тела · Жим и спина",
+                startedAt = millis(prevWeekStart.plusDays(1), 18, 10),
+                finishedAt = millis(prevWeekStart.plusDays(1), 19, 5),
+                weekVariant = WeekVariant.HEAVY,
+                dayId = day1Id,
+                exercises = listOf(
+                    DemoExercise.weighted("Жим штанги лёжа", listOf(77.5 to 6, 77.5 to 6, 77.5 to 6, 75.0 to 6), "barbell-bench-press"),
+                    DemoExercise.weighted("Тяга штанги в наклоне", listOf(67.5 to 8, 67.5 to 8, 67.5 to 8), "barbell-row"),
+                    DemoExercise.weighted("Жим гантелей над головой", listOf(20.0 to 10, 20.0 to 10, 20.0 to 9), "dumbbell-shoulder-press"),
+                ),
+            )
+            // Midnight crossing (23:30 -> 00:45) inside previous week
+            val midnightTarget = prevWeekStart.plusDays(3)
+            insertCompleted(
+                programName = "Верх / Низ 4 дня",
+                dayName = "Фуллбоди · Поздняя сессия (23:30 → 00:45)",
+                startedAt = millis(midnightTarget.minusDays(1), 23, 30),
+                finishedAt = millis(midnightTarget, 0, 45),
+                weekVariant = WeekVariant.REGULAR,
+                exercises = listOf(
+                    DemoExercise.weighted("Жим гантелей лёжа", listOf(26.0 to 10, 26.0 to 10, 26.0 to 9), "dumbbell-bench-press"),
+                    DemoExercise.weighted("Тяга верхнего блока", listOf(55.0 to 10, 55.0 to 10, 55.0 to 10), "lat-pulldown"),
+                    DemoExercise.reps("Тяга резины к лицу (демо)", listOf(15, 15, 14), demoCustomFacePullId),
+                ),
+            )
+            insertCompleted(
+                programName = "Верх / Низ 4 дня",
+                dayName = "Плечи и руки · Лёгкая",
+                startedAt = millis(prevWeekStart.plusDays(5), 19, 5),
+                finishedAt = millis(prevWeekStart.plusDays(5), 19, 47),
+                weekVariant = WeekVariant.LIGHT,
+                isLightened = true,
+                dayId = day3Id,
+                exercises = listOf(
+                    DemoExercise.weighted("Подъём гантелей в стороны", listOf(10.0 to 15, 10.0 to 15, 10.0 to 14), "dumbbell-lateral-raise"),
+                    DemoExercise.weighted("Сгибания рук со штангой", listOf(30.0 to 12, 30.0 to 12, 30.0 to 11), "barbell-curl"),
+                ),
+            )
 
-            // Light + Lightened
-            if (today.dayOfMonth >= 7) {
-                val d = earlierDay(6)
-                val end = millis(d, 19, 47)
-                insertCompleted(
-                    programName = "Верх / Низ 4 дня",
-                    dayName = "Плечи и руки · Лёгкая",
-                    startedAt = end - 42 * 60_000L,
-                    finishedAt = end,
-                    weekVariant = WeekVariant.LIGHT,
-                    isLightened = true,
-                    dayId = day3Id,
-                    exercises = listOf(
-                        DemoExercise.weighted("Махи гантелями в стороны", listOf(10.0 to 15, 10.0 to 15, 10.0 to 14)),
-                        DemoExercise.weighted("Подъём штанги на бицепс", listOf(30.0 to 12, 30.0 to 12, 30.0 to 11)),
-                    ),
-                )
-            }
+            // ===== 2 WEEKS AGO: EMPTY CALENDAR WEEK (for testing empty-week state in Analytics) =====
 
-            // Standalone lightened (lavender)
-            if (today.dayOfMonth >= 9) {
-                val d = earlierDay(8)
-                val end = millis(d, 16, 52)
-                insertCompleted(
-                    programName = "Свой вес на улице",
-                    dayName = "Спина и кор · По самочувствию",
-                    startedAt = end - 37 * 60_000L,
-                    finishedAt = end,
-                    weekVariant = WeekVariant.REGULAR,
-                    isLightened = true,
-                    programId = bodyweightId,
-                    dayId = bwDay1Id,
-                    exercises = listOf(
-                        DemoExercise.weighted("Тяга горизонтального блока", listOf(50.0 to 12, 50.0 to 12, 50.0 to 12)),
-                        DemoExercise.duration("Боковая планка", listOf(45, 45)),
-                    ),
-                )
-            }
-
-            // Planned light (sky blue) with distance
-            if (today.dayOfMonth >= 11) {
-                val d = earlierDay(10)
-                val end = millis(d, 8, 48)
-                insertCompleted(
-                    programName = "Верх / Низ 4 дня",
-                    dayName = "Кардио и техника · Лёгкая",
-                    startedAt = end - 28 * 60_000L,
-                    finishedAt = end,
-                    weekVariant = WeekVariant.LIGHT,
-                    dayId = day4Id,
-                    exercises = listOf(
-                        DemoExercise.distance("Гребной тренажёр", listOf(2000.0, 1500.0)),
-                    ),
-                )
-            }
-
-            // Forgotten timer (> 8 hours -> duration omitted on card & excluded from monthly sum)
-            if (today.dayOfMonth >= 13) {
-                val d = currentMonth.atDay(1)
-                val start = millis(d, 9, 0)
-                val end = millis(d, 18, 15)
-                insertCompleted(
-                    programName = "Верх / Низ 4 дня",
-                    dayName = "Верх тела · Забытый таймер (> 8 ч)",
-                    startedAt = start,
-                    finishedAt = end,
-                    weekVariant = WeekVariant.REGULAR,
-                    exercises = listOf(
-                        DemoExercise.weighted("Жим гантелей лёжа", listOf(28.0 to 10, 28.0 to 10, 28.0 to 10)),
-                    ),
-                )
-            }
+            // ===== 3 WEEKS AGO: LIGHTENED + DISTANCE + FORGOTTEN TIMER (> 8h) =====
+            val threeWeeksAgoStart = currentWeekStart.minusWeeks(3)
+            insertCompleted(
+                programName = "Свой вес на улице",
+                dayName = "Спина и кор · По самочувствию",
+                startedAt = millis(threeWeeksAgoStart.plusDays(1), 16, 15),
+                finishedAt = millis(threeWeeksAgoStart.plusDays(1), 16, 52),
+                weekVariant = WeekVariant.REGULAR,
+                isLightened = true,
+                programId = bodyweightId,
+                dayId = bwDay1Id,
+                exercises = listOf(
+                    DemoExercise.weighted("Тяга нижнего блока", listOf(50.0 to 12, 50.0 to 12, 50.0 to 12), "cable-row"),
+                    DemoExercise.duration("Боковая планка", listOf(45, 45), "side-plank"),
+                ),
+            )
+            insertCompleted(
+                programName = "Верх / Низ 4 дня",
+                dayName = "Кардио и техника · Лёгкая",
+                startedAt = millis(threeWeeksAgoStart.plusDays(3), 8, 20),
+                finishedAt = millis(threeWeeksAgoStart.plusDays(3), 8, 48),
+                weekVariant = WeekVariant.LIGHT,
+                dayId = day4Id,
+                exercises = listOf(
+                    DemoExercise.distance("Бег", listOf(2000.0, 1500.0), "running"),
+                ),
+            )
+            insertCompleted(
+                programName = "Верх / Низ 4 дня",
+                dayName = "Верх тела · Забытый таймер (> 8 ч)",
+                startedAt = millis(threeWeeksAgoStart.plusDays(5), 9, 0),
+                finishedAt = millis(threeWeeksAgoStart.plusDays(5), 18, 15),
+                weekVariant = WeekVariant.REGULAR,
+                exercises = listOf(
+                    DemoExercise.weighted("Жим гантелей лёжа", listOf(28.0 to 10, 28.0 to 10, 28.0 to 10), "dumbbell-bench-press"),
+                ),
+            )
 
             // ===== 1 MONTH AGO (full span: 1st, mid, last day + < 1 min session) =====
+            val currentMonth = YearMonth.from(today)
             val prevMonth = currentMonth.minusMonths(1)
             val prevLast = prevMonth.atEndOfMonth()
+            // Avoid colliding with the intentionally empty week (2 weeks ago)
+            val emptyWeekStart = currentWeekStart.minusWeeks(2)
+            val emptyWeekEnd = emptyWeekStart.plusDays(6)
+            fun avoidEmptyWeek(date: LocalDate): LocalDate =
+                if (!date.isBefore(emptyWeekStart) && !date.isAfter(emptyWeekEnd)) {
+                    emptyWeekStart.minusDays(1)
+                } else {
+                    date
+                }
+
+            val prevLastSafe = avoidEmptyWeek(prevLast)
             insertCompleted(
                 programName = "Верх / Низ 4 дня",
                 dayName = "Ноги и спина · Финал месяца",
-                startedAt = millis(prevLast, 18, 40),
-                finishedAt = millis(prevLast, 19, 45),
+                startedAt = millis(prevLastSafe, 18, 40),
+                finishedAt = millis(prevLastSafe, 19, 45),
                 weekVariant = WeekVariant.HEAVY,
                 dayId = day2Id,
                 exercises = listOf(
-                    DemoExercise.weighted("Становая тяга", listOf(110.0 to 5, 110.0 to 5, 110.0 to 5)),
-                    DemoExercise.weighted("Жим ногами", listOf(150.0 to 10, 150.0 to 10, 150.0 to 10)),
+                    DemoExercise.weighted("Становая тяга", listOf(110.0 to 5, 110.0 to 5, 110.0 to 5), "deadlift"),
+                    DemoExercise.weighted("Жим ногами", listOf(150.0 to 10, 150.0 to 10, 150.0 to 10), "leg-press"),
                 ),
             )
-            val prevMid = prevMonth.atDay(18)
+            val prevMid = avoidEmptyWeek(prevMonth.atDay(18))
             insertCompleted(
                 programName = "Свой вес на улице",
                 dayName = "Кор и разминка (< 1 мин)",
@@ -343,10 +383,10 @@ internal object DemoDatasetSeeder {
                 programId = bodyweightId,
                 dayId = bwDay1Id,
                 exercises = listOf(
-                    DemoExercise.duration("Планка на предплечьях", listOf(42)),
+                    DemoExercise.duration("Планка на предплечьях", listOf(42), "plank"),
                 ),
             )
-            val prevLight = prevMonth.atDay(10)
+            val prevLight = avoidEmptyWeek(prevMonth.atDay(10))
             insertCompleted(
                 programName = "Верх / Низ 4 дня",
                 dayName = "Верх тела · Лёгкая неделя",
@@ -354,10 +394,10 @@ internal object DemoDatasetSeeder {
                 finishedAt = millis(prevLight, 19, 36),
                 weekVariant = WeekVariant.LIGHT,
                 exercises = listOf(
-                    DemoExercise.weighted("Жим гантелей лёжа", listOf(24.0 to 12, 24.0 to 12, 24.0 to 12)),
+                    DemoExercise.weighted("Жим гантелей лёжа", listOf(24.0 to 12, 24.0 to 12, 24.0 to 12), "dumbbell-bench-press"),
                 ),
             )
-            val prevFirst = prevMonth.atDay(1)
+            val prevFirst = avoidEmptyWeek(prevMonth.atDay(1))
             insertCompleted(
                 programName = "Верх / Низ 4 дня",
                 dayName = "Старт месяца · База",
@@ -365,7 +405,7 @@ internal object DemoDatasetSeeder {
                 finishedAt = millis(prevFirst, 18, 10),
                 weekVariant = WeekVariant.REGULAR,
                 exercises = listOf(
-                    DemoExercise.weighted("Жим штанги лёжа", listOf(72.5 to 8, 72.5 to 8, 72.5 to 8)),
+                    DemoExercise.weighted("Жим штанги лёжа", listOf(72.5 to 8, 72.5 to 8, 72.5 to 8), "barbell-bench-press"),
                 ),
             )
 
@@ -382,9 +422,9 @@ internal object DemoDatasetSeeder {
                 programId = bodyweightId,
                 dayId = bwDay1Id,
                 exercises = listOf(
-                    DemoExercise.reps("Подтягивания", listOf(10, 10, 9, 8)),
-                    DemoExercise.reps("Отжимания на брусьях", listOf(14, 14, 12)),
-                    DemoExercise.duration("Планка на предплечьях", listOf(75, 65)),
+                    DemoExercise.reps("Подтягивания", listOf(10, 10, 9, 8), "pull-up"),
+                    DemoExercise.reps("Отжимания", listOf(20, 18, 16), "push-up"),
+                    DemoExercise.duration("Планка на предплечьях", listOf(75, 65), "plank"),
                 ),
             )
             insertCompleted(
@@ -396,7 +436,7 @@ internal object DemoDatasetSeeder {
                 programId = bodyweightId,
                 dayId = bwDay1Id,
                 exercises = listOf(
-                    DemoExercise.distance("Бег на улице", listOf(5000.0)),
+                    DemoExercise.distance("Бег", listOf(5000.0), "running"),
                     DemoExercise.duration("Растяжка ног", listOf(180)),
                 ),
             )
@@ -410,11 +450,226 @@ internal object DemoDatasetSeeder {
                 finishedAt = millis(earliestMonth.atDay(15), 19, 12),
                 weekVariant = WeekVariant.REGULAR,
                 exercises = listOf(
-                    DemoExercise.weighted("Жим гантелей лёжа", listOf(14.0 to 10, 14.0 to 10, 14.0 to 10)),
-                    DemoExercise.weighted("Тяга гантели к поясу", listOf(14.0 to 10, 14.0 to 10, 14.0 to 10)),
+                    DemoExercise.weighted("Жим гантелей лёжа", listOf(14.0 to 10, 14.0 to 10, 14.0 to 10), "dumbbell-bench-press"),
+                    DemoExercise.weighted("Тяга гантели в наклоне", listOf(14.0 to 10, 14.0 to 10, 14.0 to 10), "dumbbell-row"),
                 ),
             )
+
+            // ===== 4. BODY MEASUREMENTS (built-in, paired, custom, archived, presets) =====
+            seedBodyMeasurements(
+                dao = bodyMeasurements,
+                today = today,
+                millis = ::millis,
+            )
         }
+    }
+
+    private suspend fun seedBodyMeasurements(
+        dao: BodyMeasurementsDao,
+        today: LocalDate,
+        millis: (LocalDate, Int, Int, Int) -> Long,
+    ) {
+        // Ensure built-in metrics exist even on fresh in-memory or freshly opened DBs
+        dao.insertMetricsIfMissing(
+            BuiltInBodyMetrics.ALL.map { metric ->
+                BodyMetricEntity(
+                    id = metric.id,
+                    name = metric.name,
+                    unit = metric.unit,
+                    kind = metric.kind,
+                    supportsSide = metric.supportsSide,
+                    isBuiltIn = metric.isBuiltIn,
+                    isPinned = metric.isPinned,
+                    pinnedOrder = metric.pinnedOrder,
+                    defaultOrder = metric.defaultOrder,
+                    isArchived = metric.isArchived,
+                    createdAtMillis = metric.createdAtMillis,
+                )
+            },
+        )
+
+        // Pin Waist and Bicep (paired) alongside Body Weight so the pinned section showcases both single and paired metrics
+        dao.updateMetricPin(BuiltInBodyMetrics.WAIST_ID, isPinned = true, pinnedOrder = 1)
+        dao.updateMetricPin(BuiltInBodyMetrics.BICEP_ID, isPinned = true, pinnedOrder = 2)
+
+        val customGripId = "custom_demo_grip"
+        val customRestingHrId = "custom_demo_resting_hr"
+        val baseCreatedAt = millis(today.minusDays(110), 8, 0, 0)
+        val maxDefaultOrder = dao.getMaxDefaultOrder() ?: BuiltInBodyMetrics.ALL.size
+        dao.insertMetricsIfMissing(
+            listOf(
+                BodyMetricEntity(
+                    id = customGripId,
+                    name = "Сила хвата",
+                    unit = "кг",
+                    kind = BodyMetricKind.CUSTOM,
+                    supportsSide = true,
+                    isBuiltIn = false,
+                    isPinned = false,
+                    pinnedOrder = null,
+                    defaultOrder = maxDefaultOrder + 1,
+                    isArchived = false,
+                    createdAtMillis = baseCreatedAt,
+                ),
+                BodyMetricEntity(
+                    id = customRestingHrId,
+                    name = "Пульс покоя",
+                    unit = "уд/мин",
+                    kind = BodyMetricKind.CUSTOM,
+                    supportsSide = false,
+                    isBuiltIn = false,
+                    isPinned = false,
+                    pinnedOrder = null,
+                    defaultOrder = maxDefaultOrder + 2,
+                    isArchived = true,
+                    createdAtMillis = baseCreatedAt,
+                ),
+            ),
+        )
+
+        suspend fun insertEntry(
+            daysAgo: Long,
+            hour: Int = 8,
+            minute: Int = 30,
+            values: List<Triple<String, MeasurementSide, Double>>,
+        ) {
+            val minuteMillis = normalizeToMinuteMillis(millis(today.minusDays(daysAgo), hour, minute, 0))
+            val entryId = dao.insertEntry(BodyMeasurementEntryEntity(recordedAtMinuteMillis = minuteMillis))
+            values.forEach { (metricId, side, value) ->
+                dao.insertMeasurement(
+                    BodyMeasurementEntity(
+                        entryId = entryId,
+                        metricId = metricId,
+                        side = side,
+                        value = value,
+                    ),
+                )
+            }
+        }
+
+        // 4-month realistic recomposition trend (8 entries: weight ↓, waist ↓, body fat ↓, muscle & circumferences ↑)
+        insertEntry(
+            daysAgo = 110,
+            values = listOf(
+                Triple(BuiltInBodyMetrics.BODY_WEIGHT_ID, MeasurementSide.UNSPECIFIED, 82.0),
+                Triple(BuiltInBodyMetrics.HEIGHT_ID, MeasurementSide.UNSPECIFIED, 180.0),
+                Triple(BuiltInBodyMetrics.BODY_FAT_PERCENT_ID, MeasurementSide.UNSPECIFIED, 17.6),
+                Triple(BuiltInBodyMetrics.MUSCLE_MASS_ID, MeasurementSide.UNSPECIFIED, 37.1),
+                Triple(BuiltInBodyMetrics.CHEST_ID, MeasurementSide.UNSPECIFIED, 102.0),
+                Triple(BuiltInBodyMetrics.WAIST_ID, MeasurementSide.UNSPECIFIED, 84.8),
+                Triple(BuiltInBodyMetrics.SHOULDERS_ID, MeasurementSide.UNSPECIFIED, 120.5),
+                Triple(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.LEFT, 36.6),
+                Triple(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.RIGHT, 37.0),
+                Triple(BuiltInBodyMetrics.THIGH_ID, MeasurementSide.LEFT, 57.2),
+                Triple(BuiltInBodyMetrics.THIGH_ID, MeasurementSide.RIGHT, 57.6),
+                Triple(customRestingHrId, MeasurementSide.UNSPECIFIED, 62.0),
+            ),
+        )
+        insertEntry(
+            daysAgo = 84,
+            values = listOf(
+                Triple(BuiltInBodyMetrics.BODY_WEIGHT_ID, MeasurementSide.UNSPECIFIED, 81.3),
+                Triple(BuiltInBodyMetrics.BODY_FAT_PERCENT_ID, MeasurementSide.UNSPECIFIED, 17.0),
+                Triple(BuiltInBodyMetrics.WAIST_ID, MeasurementSide.UNSPECIFIED, 83.8),
+                Triple(customGripId, MeasurementSide.LEFT, 51.5),
+                Triple(customGripId, MeasurementSide.RIGHT, 53.0),
+                Triple(customRestingHrId, MeasurementSide.UNSPECIFIED, 58.0),
+            ),
+        )
+        insertEntry(
+            daysAgo = 60,
+            values = listOf(
+                Triple(BuiltInBodyMetrics.BODY_WEIGHT_ID, MeasurementSide.UNSPECIFIED, 80.5),
+                Triple(BuiltInBodyMetrics.MUSCLE_MASS_ID, MeasurementSide.UNSPECIFIED, 37.6),
+                Triple(BuiltInBodyMetrics.CHEST_ID, MeasurementSide.UNSPECIFIED, 103.0),
+                Triple(BuiltInBodyMetrics.WAIST_ID, MeasurementSide.UNSPECIFIED, 82.9),
+                Triple(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.LEFT, 37.1),
+                Triple(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.RIGHT, 37.4),
+            ),
+        )
+        insertEntry(
+            daysAgo = 42,
+            values = listOf(
+                Triple(BuiltInBodyMetrics.BODY_WEIGHT_ID, MeasurementSide.UNSPECIFIED, 80.0),
+                Triple(BuiltInBodyMetrics.BODY_FAT_PERCENT_ID, MeasurementSide.UNSPECIFIED, 16.1),
+                Triple(BuiltInBodyMetrics.WAIST_ID, MeasurementSide.UNSPECIFIED, 82.1),
+                Triple(BuiltInBodyMetrics.THIGH_ID, MeasurementSide.LEFT, 57.9),
+                Triple(BuiltInBodyMetrics.THIGH_ID, MeasurementSide.RIGHT, 58.2),
+            ),
+        )
+        insertEntry(
+            daysAgo = 26,
+            values = listOf(
+                Triple(BuiltInBodyMetrics.BODY_WEIGHT_ID, MeasurementSide.UNSPECIFIED, 79.6),
+                Triple(BuiltInBodyMetrics.MUSCLE_MASS_ID, MeasurementSide.UNSPECIFIED, 38.0),
+                Triple(BuiltInBodyMetrics.SHOULDERS_ID, MeasurementSide.UNSPECIFIED, 122.0),
+                Triple(BuiltInBodyMetrics.WAIST_ID, MeasurementSide.UNSPECIFIED, 81.6),
+                Triple(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.LEFT, 37.5),
+                Triple(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.RIGHT, 37.8),
+                Triple(customGripId, MeasurementSide.LEFT, 54.0),
+                Triple(customGripId, MeasurementSide.RIGHT, 55.5),
+            ),
+        )
+        insertEntry(
+            daysAgo = 14,
+            values = listOf(
+                Triple(BuiltInBodyMetrics.BODY_WEIGHT_ID, MeasurementSide.UNSPECIFIED, 79.1),
+                Triple(BuiltInBodyMetrics.BODY_FAT_PERCENT_ID, MeasurementSide.UNSPECIFIED, 15.4),
+                Triple(BuiltInBodyMetrics.CHEST_ID, MeasurementSide.UNSPECIFIED, 103.8),
+                Triple(BuiltInBodyMetrics.WAIST_ID, MeasurementSide.UNSPECIFIED, 81.2),
+            ),
+        )
+        insertEntry(
+            daysAgo = 6,
+            values = listOf(
+                Triple(BuiltInBodyMetrics.BODY_WEIGHT_ID, MeasurementSide.UNSPECIFIED, 78.9),
+                Triple(BuiltInBodyMetrics.MUSCLE_MASS_ID, MeasurementSide.UNSPECIFIED, 38.3),
+                Triple(BuiltInBodyMetrics.WAIST_ID, MeasurementSide.UNSPECIFIED, 80.9),
+                Triple(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.LEFT, 37.8),
+                Triple(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.RIGHT, 38.1),
+            ),
+        )
+        insertEntry(
+            daysAgo = 0,
+            hour = 7,
+            minute = 45,
+            values = listOf(
+                Triple(BuiltInBodyMetrics.BODY_WEIGHT_ID, MeasurementSide.UNSPECIFIED, 78.6),
+                Triple(BuiltInBodyMetrics.BODY_FAT_PERCENT_ID, MeasurementSide.UNSPECIFIED, 14.9),
+                Triple(BuiltInBodyMetrics.MUSCLE_MASS_ID, MeasurementSide.UNSPECIFIED, 38.6),
+                Triple(BuiltInBodyMetrics.CHEST_ID, MeasurementSide.UNSPECIFIED, 104.2),
+                Triple(BuiltInBodyMetrics.SHOULDERS_ID, MeasurementSide.UNSPECIFIED, 122.8),
+                Triple(BuiltInBodyMetrics.WAIST_ID, MeasurementSide.UNSPECIFIED, 80.6),
+                Triple(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.LEFT, 38.0),
+                Triple(BuiltInBodyMetrics.BICEP_ID, MeasurementSide.RIGHT, 38.3),
+                Triple(BuiltInBodyMetrics.THIGH_ID, MeasurementSide.LEFT, 58.6),
+                Triple(BuiltInBodyMetrics.THIGH_ID, MeasurementSide.RIGHT, 58.8),
+                Triple(customGripId, MeasurementSide.LEFT, 55.5),
+                Triple(customGripId, MeasurementSide.RIGHT, 57.0),
+            ),
+        )
+
+        // Presets for quick entry testing
+        val morningPresetId = "preset_demo_morning"
+        dao.upsertPreset(BodyMetricPresetEntity(id = morningPresetId, name = "Утренний чек-ин", sortOrder = 0))
+        dao.insertPresetItems(
+            listOf(
+                BodyMetricPresetItemEntity(morningPresetId, BuiltInBodyMetrics.BODY_WEIGHT_ID, 0),
+                BodyMetricPresetItemEntity(morningPresetId, BuiltInBodyMetrics.WAIST_ID, 1),
+                BodyMetricPresetItemEntity(morningPresetId, BuiltInBodyMetrics.BODY_FAT_PERCENT_ID, 2),
+            ),
+        )
+
+        val upperPresetId = "preset_demo_upper"
+        dao.upsertPreset(BodyMetricPresetEntity(id = upperPresetId, name = "Обхваты верха", sortOrder = 1))
+        dao.insertPresetItems(
+            listOf(
+                BodyMetricPresetItemEntity(upperPresetId, BuiltInBodyMetrics.SHOULDERS_ID, 0),
+                BodyMetricPresetItemEntity(upperPresetId, BuiltInBodyMetrics.CHEST_ID, 1),
+                BodyMetricPresetItemEntity(upperPresetId, BuiltInBodyMetrics.BICEP_ID, 2),
+                BodyMetricPresetItemEntity(upperPresetId, BuiltInBodyMetrics.WAIST_ID, 3),
+            ),
+        )
     }
 
     private data class DemoSet(
@@ -428,30 +683,35 @@ internal object DemoDatasetSeeder {
         val name: String,
         val type: ExerciseType,
         val sets: List<DemoSet>,
+        val catalogId: String? = null,
     ) {
         companion object {
-            fun weighted(name: String, sets: List<Pair<Double, Int>>) = DemoExercise(
+            fun weighted(name: String, sets: List<Pair<Double, Int>>, catalogId: String? = null) = DemoExercise(
                 name = name,
                 type = ExerciseType.WEIGHT_AND_REPS,
                 sets = sets.map { (w, r) -> DemoSet(weightKg = w, reps = r) },
+                catalogId = catalogId,
             )
 
-            fun reps(name: String, sets: List<Int>) = DemoExercise(
+            fun reps(name: String, sets: List<Int>, catalogId: String? = null) = DemoExercise(
                 name = name,
                 type = ExerciseType.REPS,
                 sets = sets.map { DemoSet(reps = it) },
+                catalogId = catalogId,
             )
 
-            fun duration(name: String, sets: List<Int>) = DemoExercise(
+            fun duration(name: String, sets: List<Int>, catalogId: String? = null) = DemoExercise(
                 name = name,
                 type = ExerciseType.DURATION,
                 sets = sets.map { DemoSet(durationSeconds = it) },
+                catalogId = catalogId,
             )
 
-            fun distance(name: String, sets: List<Double>) = DemoExercise(
+            fun distance(name: String, sets: List<Double>, catalogId: String? = null) = DemoExercise(
                 name = name,
                 type = ExerciseType.DISTANCE,
                 sets = sets.map { DemoSet(distanceMeters = it) },
+                catalogId = catalogId,
             )
         }
     }
