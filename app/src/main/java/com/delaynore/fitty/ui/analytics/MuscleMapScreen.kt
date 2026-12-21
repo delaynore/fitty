@@ -296,7 +296,7 @@ internal fun MuscleMapContent(
                         facing = facing,
                         cameraState = cameraState,
                         selectedZone = selectedZone,
-                        allowVerticalScrollPassThrough = false,
+                        isFullscreen = true,
                         onNodePicked = onSelectZoneFromViewport,
                         onCameraChange = onCameraChange,
                         muscleMapViewport = muscleMapViewport,
@@ -474,7 +474,7 @@ private fun MuscleMapViewportCard(
                     facing = facing,
                     cameraState = cameraState,
                     selectedZone = selectedZone,
-                    allowVerticalScrollPassThrough = true,
+                    isFullscreen = false,
                     onNodePicked = onNodePicked,
                     onCameraChange = onCameraChange,
                     muscleMapViewport = muscleMapViewport,
@@ -505,7 +505,7 @@ private fun InteractiveViewportBox(
     facing: MuscleMapFacing,
     cameraState: MuscleMapCameraState,
     selectedZone: MuscleMapZone?,
-    allowVerticalScrollPassThrough: Boolean,
+    isFullscreen: Boolean,
     onNodePicked: (String) -> Unit,
     onCameraChange: (MuscleMapCameraState) -> Unit,
     muscleMapViewport: InteractiveMuscleMapViewportSlot,
@@ -513,7 +513,7 @@ private fun InteractiveViewportBox(
 ) {
     val currentCameraState by rememberUpdatedState(cameraState)
     val currentOnCameraChange by rememberUpdatedState(onCameraChange)
-    val currentAllowVerticalScroll by rememberUpdatedState(allowVerticalScrollPassThrough)
+    val currentIsFullscreen by rememberUpdatedState(isFullscreen)
     val pickController = remember { MuscleMapPickController() }
 
     Box(modifier = modifier.clipToBounds()) {
@@ -556,6 +556,9 @@ private fun InteractiveViewportBox(
                                 break
                             }
 
+                            val viewportWidth = size.width.coerceAtLeast(1).toFloat()
+                            val viewportHeight = size.height.coerceAtLeast(1).toFloat()
+
                             if (pressed.size > 1) {
                                 hadMultiTouch = true
                                 lockedTo3D = true
@@ -567,7 +570,8 @@ private fun InteractiveViewportBox(
                                     MUSCLE_MAP_MAX_ZOOM,
                                 )
                                 val nextPan = if (nextZoom > 1.02f) {
-                                    (current.verticalPan + pan.y * 0.0025f).coerceIn(
+                                    val panDelta = (pan.y / viewportHeight) * (1.8f / nextZoom)
+                                    (current.verticalPan + panDelta).coerceIn(
                                         -MUSCLE_MAP_MAX_VERTICAL_PAN,
                                         MUSCLE_MAP_MAX_VERTICAL_PAN,
                                     )
@@ -595,7 +599,7 @@ private fun InteractiveViewportBox(
                                 val dist = kotlin.math.hypot(totalDx, totalDy)
                                 if (dist > touchSlop) {
                                     val isZoomed = currentCameraState.zoom > 1.02f
-                                    if (abs(totalDx) >= abs(totalDy) || isZoomed || !currentAllowVerticalScroll) {
+                                    if (abs(totalDx) >= abs(totalDy) || isZoomed || currentIsFullscreen) {
                                         lockedTo3D = true
                                     } else {
                                         yieldedToScroll = true
@@ -605,9 +609,13 @@ private fun InteractiveViewportBox(
 
                             if (lockedTo3D) {
                                 val current = currentCameraState
-                                val nextYaw = current.yawDegrees + delta.x * 0.55f
+                                val degreesPerWidth = if (currentIsFullscreen) 160f else 220f
+                                val zoomDamp = 1f / (0.65f + 0.35f * current.zoom)
+                                val nextYaw = current.yawDegrees +
+                                    (delta.x / viewportWidth) * degreesPerWidth * zoomDamp
                                 val nextPan = if (current.zoom > 1.02f) {
-                                    (current.verticalPan + delta.y * 0.0025f).coerceIn(
+                                    val panDelta = (delta.y / viewportHeight) * (1.8f / current.zoom)
+                                    (current.verticalPan + panDelta).coerceIn(
                                         -MUSCLE_MAP_MAX_VERTICAL_PAN,
                                         MUSCLE_MAP_MAX_VERTICAL_PAN,
                                     )
