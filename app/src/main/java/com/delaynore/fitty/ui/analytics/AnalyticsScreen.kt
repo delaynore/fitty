@@ -34,6 +34,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +56,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.delaynore.fitty.domain.MuscleLoadLevel
+import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.formatHistoryGroupedNumber
 import com.delaynore.fitty.domain.formatMinSec
@@ -79,6 +84,10 @@ internal fun AnalyticsScreen(
     viewModel: AnalyticsViewModel,
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
+    onOpenMuscleMap: () -> Unit = {},
+    muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
+        MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
+    },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     AnalyticsContent(
@@ -87,6 +96,8 @@ internal fun AnalyticsScreen(
         onPreviousWeek = viewModel::selectPreviousWeek,
         onNextWeek = viewModel::selectNextWeek,
         onReturnToCurrentWeek = viewModel::returnToCurrentWeek,
+        onOpenMuscleMap = onOpenMuscleMap,
+        muscleMapViewport = muscleMapViewport,
         scrollState = scrollState,
         bottomContentPadding = bottomContentPadding,
     )
@@ -99,6 +110,10 @@ internal fun AnalyticsContent(
     onPreviousWeek: () -> Unit = {},
     onNextWeek: () -> Unit = {},
     onReturnToCurrentWeek: () -> Unit = {},
+    onOpenMuscleMap: () -> Unit = {},
+    muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
+        MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
+    },
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
 ) {
@@ -161,6 +176,8 @@ internal fun AnalyticsContent(
                     onNextWeek = onNextWeek,
                     onReturnToCurrentWeek = onReturnToCurrentWeek,
                     onOpenDynamics = { onSelectMode(AnalyticsMode.DYNAMICS) },
+                    onOpenMuscleMap = onOpenMuscleMap,
+                    muscleMapViewport = muscleMapViewport,
                 )
                 AnalyticsMode.DYNAMICS -> AnalyticsDynamicsPlaceholder(horizontalPadding = horizontalPadding)
             }
@@ -302,6 +319,8 @@ private fun AnalyticsWeekSection(
     onNextWeek: () -> Unit,
     onReturnToCurrentWeek: () -> Unit,
     onOpenDynamics: () -> Unit,
+    onOpenMuscleMap: () -> Unit,
+    muscleMapViewport: MuscleMapViewportSlot,
 ) {
     val summary = state.weeklySummary
     Column(
@@ -332,7 +351,14 @@ private fun AnalyticsWeekSection(
                     onOpenDynamics = onOpenDynamics,
                 )
             } else {
-                AnalyticsWeeklyKpiCard(summary = displayedSummary)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AnalyticsMuscleMapPreviewCard(
+                        zoneLoads = state.muscleMapZones,
+                        onOpenMuscleMap = onOpenMuscleMap,
+                        muscleMapViewport = muscleMapViewport,
+                    )
+                    AnalyticsWeeklyKpiCard(summary = displayedSummary)
+                }
             }
         }
     }
@@ -721,6 +747,111 @@ private fun AnalyticsDynamicsPlaceholder(horizontalPadding: Dp) {
             style = MaterialTheme.typography.bodySmall,
             color = FittyTheme.colors.textDim,
             textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun AnalyticsMuscleMapPreviewCard(
+    zoneLoads: Map<MuscleMapZone, MuscleLoadLevel>,
+    onOpenMuscleMap: () -> Unit,
+    muscleMapViewport: MuscleMapViewportSlot,
+) {
+    var facing by remember { mutableStateOf(MuscleMapFacing.FRONT) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("analytics-muscle-map-card")
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onOpenMuscleMap),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Карта мышц",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    MuscleMapFacingPill(
+                        label = "Спереди",
+                        selected = facing == MuscleMapFacing.FRONT,
+                        tag = "muscle-map-facing-front",
+                        onClick = { facing = MuscleMapFacing.FRONT },
+                    )
+                    MuscleMapFacingPill(
+                        label = "Сзади",
+                        selected = facing == MuscleMapFacing.BACK,
+                        tag = "muscle-map-facing-back",
+                        onClick = { facing = MuscleMapFacing.BACK },
+                    )
+                }
+            }
+            muscleMapViewport(
+                zoneLoads,
+                facing,
+                Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+                    .testTag("muscle-map-viewport"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MuscleMapFacingPill(
+    label: String,
+    selected: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val background by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        label = "muscle-map-facing-bg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        label = "muscle-map-facing-fg",
+    )
+    Box(
+        modifier = Modifier
+            .testTag(tag)
+            .clip(CircleShape)
+            .background(background)
+            .clickable(onClick = onClick)
+            .semantics {
+                this.role = Role.Tab
+                this.selected = selected
+            }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

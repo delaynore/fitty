@@ -3,7 +3,10 @@ package com.delaynore.fitty.ui.analytics
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.MuscleLoadLevel
+import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyLoadSummary
+import com.delaynore.fitty.domain.calculateMuscleMapLoad
 import com.delaynore.fitty.domain.calculateWeeklyLoadSummary
 import com.delaynore.fitty.domain.calendarWeekStart
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +29,7 @@ internal data class AnalyticsUiState(
     val selectedWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val currentWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val weeklySummary: WeeklyLoadSummary? = null,
+    val muscleMapZones: Map<MuscleMapZone, MuscleLoadLevel> = emptyMap(),
 ) {
     val canGoNextWeek: Boolean
         get() = selectedWeekStart.isBefore(currentWeekStart)
@@ -64,6 +68,7 @@ internal class AnalyticsViewModel(
             selectedWeekStart = effectiveWeekStart,
             currentWeekStart = currentWeekStart,
             weeklySummary = summary,
+            muscleMapZones = calculateMuscleMapLoad(summary.muscleParticipation),
         )
     }.stateIn(
         scope = viewModelScope,

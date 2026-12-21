@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.analytics
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.height
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
@@ -18,6 +20,8 @@ import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.MuscleLoadLevel
+import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.flow.first
@@ -56,7 +60,10 @@ class AnalyticsScreenTest {
         )
         compose.setContent {
             FittyTheme {
-                AnalyticsScreen(viewModel)
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
             }
         }
 
@@ -90,7 +97,10 @@ class AnalyticsScreenTest {
         )
         compose.setContent {
             FittyTheme {
-                AnalyticsScreen(viewModel)
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
             }
         }
 
@@ -104,10 +114,9 @@ class AnalyticsScreenTest {
         compose.onNodeWithTag("analytics-week-content").assertIsDisplayed()
         compose.onNodeWithTag("analytics-week-bar").assertIsDisplayed()
         compose.onNodeWithTag("analytics-week-slot").assertIsDisplayed()
-        compose.onNodeWithTag("analytics-week-kpi").assertIsDisplayed()
-        // Absent exercise types are hidden
-        compose.onNodeWithTag("analytics-kpi-tonnage").assertIsDisplayed()
-        compose.onNodeWithTag("analytics-kpi-weighted-reps").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-week-kpi").assertExists()
+        compose.onNodeWithTag("analytics-kpi-tonnage").assertExists()
+        compose.onNodeWithTag("analytics-kpi-weighted-reps").assertExists()
         compose.onNodeWithTag("analytics-kpi-bodyweight-reps").assertDoesNotExist()
         compose.onNodeWithTag("analytics-kpi-exercise-duration").assertDoesNotExist()
         compose.onNodeWithTag("analytics-kpi-distance").assertDoesNotExist()
@@ -151,7 +160,10 @@ class AnalyticsScreenTest {
         )
         compose.setContent {
             FittyTheme {
-                AnalyticsScreen(viewModel)
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
             }
         }
 
@@ -174,10 +186,10 @@ class AnalyticsScreenTest {
         compose.waitForIdle()
         assertEquals(initialHeight, weekBar.getUnclippedBoundsInRoot().height)
         compose.onNodeWithTag("analytics-week-return-current").assertDoesNotExist()
-        compose.onNodeWithTag("analytics-week-kpi").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-week-kpi").assertExists()
 
         // Navigate back to empty week and switch to Dynamics via empty-week button
-        compose.onNodeWithTag("analytics-week-prev").performClick()
+        compose.onNodeWithTag("analytics-week-prev").performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("analytics-empty-week-dynamics").performClick()
         compose.waitForIdle()
@@ -218,7 +230,10 @@ class AnalyticsScreenTest {
         )
         compose.setContent {
             FittyTheme {
-                AnalyticsScreen(recreatedVm)
+                AnalyticsScreen(
+                    viewModel = recreatedVm,
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
             }
         }
         compose.waitUntil(2_000) { !recreatedVm.uiState.value.isLoading }
@@ -228,7 +243,7 @@ class AnalyticsScreenTest {
         // Simulate finishing a new workout -> resetToCurrent()
         weekSelection.resetToCurrent()
         compose.waitUntil(2_000) { recreatedVm.uiState.value.selectedWeekStart == LocalDate.of(1969, 12, 29) }
-        compose.onNodeWithTag("analytics-week-kpi").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-week-kpi").assertExists()
     }
 
     @Test
@@ -252,7 +267,10 @@ class AnalyticsScreenTest {
         )
         compose.setContent {
             FittyTheme {
-                AnalyticsScreen(viewModel)
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
             }
         }
 
@@ -314,7 +332,10 @@ class AnalyticsScreenTest {
         )
         compose.setContent {
             FittyTheme {
-                AnalyticsScreen(viewModel)
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
             }
         }
 
@@ -371,4 +392,58 @@ class AnalyticsScreenTest {
             ),
         ),
     )
+
+    @Test
+    fun muscleMapPreviewCardDisplaysAndSwitchesFacingAndHidesInEmptyWeek() {
+        val workouts = FakeWorkoutsRepository(
+            trainingDays = mapOf(1L to sampleDay()),
+        )
+        runBlocking {
+            val sessionId = checkNotNull(workouts.startWorkout(1L))
+            val session = checkNotNull(workouts.observeWorkout(sessionId).first())
+            val exercise = session.exercises.first()
+            assertTrue(workouts.logSet(sessionId, exercise, LoggedSet(1, SetResult.WeightAndReps(60.0, 10))))
+            assertTrue(workouts.finishWorkout(sessionId))
+        }
+
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
+        var capturedFacing: MuscleMapFacing? = null
+        var capturedZones: Map<MuscleMapZone, MuscleLoadLevel>? = null
+
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    muscleMapViewport = { zoneLoads, facing, modifier ->
+                        capturedZones = zoneLoads
+                        capturedFacing = facing
+                        Box(modifier)
+                    },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("analytics-muscle-map-card").assertIsDisplayed()
+        compose.onNodeWithTag("muscle-map-facing-front").assertIsSelected()
+        compose.onNodeWithTag("muscle-map-facing-back").assertIsNotSelected()
+        assertEquals(MuscleMapFacing.FRONT, capturedFacing)
+        assertEquals(14, capturedZones?.size)
+
+        compose.onNodeWithTag("muscle-map-facing-back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("muscle-map-facing-back").assertIsSelected()
+        compose.onNodeWithTag("muscle-map-facing-front").assertIsNotSelected()
+        assertEquals(MuscleMapFacing.BACK, capturedFacing)
+
+        // Switching to an empty week hides the preview card
+        compose.onNodeWithTag("analytics-week-prev").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("analytics-muscle-map-card").assertDoesNotExist()
+        compose.onNodeWithTag("analytics-empty-week-state").assertIsDisplayed()
+    }
 }
