@@ -95,7 +95,7 @@ internal fun MuscleId.toBodyZone(): BodyZone? = toMuscleMapZone()?.toBodyZone() 
     MuscleId.NECK_FLEXORS,
     MuscleId.NECK_EXTENSORS,
     MuscleId.NECK_LATERAL_FLEXORS,
-    -> null
+    -> BodyZone.UPPER
 
     else -> null
 }
@@ -200,6 +200,8 @@ internal fun calculateWeeklyBalanceSummary(
     val dailyActivity = calculateWeeklyDailyActivity(
         completedWorkouts = completedWorkouts,
         weekStart = normalizedStart,
+        effectiveEnd = effectiveEnd,
+        isCurrentWeek = isCurrentWeek,
         today = today,
         zoneId = zoneId,
     )
@@ -225,16 +227,4 @@ internal fun calculateWeeklyBalanceSummary(
         dailyActivity = dailyActivity,
         muscleFrequencies = muscleFrequencies,
     )
-}
-
-internal fun formatWeeklyBalanceSetsCount(count: Int): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    val word = when {
-        mod100 in 11..14 -> "подходов"
-        mod10 == 1 -> "подход"
-        mod10 in 2..4 -> "подхода"
-        else -> "подходов"
-    }
-    return "$count $word"
 }

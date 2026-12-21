@@ -16,7 +16,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.domain.MuscleGroupWeeklyFrequency
-import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.formatDirectLoadRecency
 import com.delaynore.fitty.domain.formatWeeklyBalanceDaysCount
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -80,22 +79,24 @@ private fun MuscleFrequencyRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = muscleFrequencyZoneLabel(item.zone),
+                text = item.zone.displayName(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = formatWeeklyBalanceDaysCount(item.totalDays),
+                text = if (item.totalDays > 0) formatWeeklyBalanceDaysCount(item.totalDays) else "0 дн. за неделю",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (item.totalDays > 0) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDim,
             )
         }
 
-        Text(
-            text = "Прямая: ${item.directDays} · Вспом.: ${item.assistingDays}",
-            style = MaterialTheme.typography.bodySmall,
-            color = FittyTheme.colors.textDim,
-        )
+        if (item.totalDays > 0) {
+            Text(
+                text = "Прямая: ${item.directDays} · Вспом.: ${item.assistingDays}",
+                style = MaterialTheme.typography.bodySmall,
+                color = FittyTheme.colors.textDim,
+            )
+        }
 
         val daysSince = item.daysSinceLastDirectLoad
         if (daysSince != null) {
@@ -107,21 +108,4 @@ private fun MuscleFrequencyRow(
             )
         }
     }
-}
-
-private fun muscleFrequencyZoneLabel(zone: MuscleMapZone): String = when (zone) {
-    MuscleMapZone.ABS -> "Пресс"
-    MuscleMapZone.BACK -> "Спина"
-    MuscleMapZone.BICEPS -> "Бицепсы"
-    MuscleMapZone.CALVES -> "Икры"
-    MuscleMapZone.CHEST -> "Грудь"
-    MuscleMapZone.FOREARMS -> "Предплечья"
-    MuscleMapZone.GLUTES -> "Ягодицы"
-    MuscleMapZone.HAMSTRINGS -> "Задняя поверхность бедра"
-    MuscleMapZone.HIP_FLEXORS -> "Сгибатели бедра"
-    MuscleMapZone.LOWER_BACK -> "Поясница"
-    MuscleMapZone.QUADRICEPS -> "Квадрицепсы"
-    MuscleMapZone.SHOULDERS -> "Плечи"
-    MuscleMapZone.TRICEPS -> "Трицепсы"
-    MuscleMapZone.UPPER_TRAPS -> "Верх трапеции"
 }

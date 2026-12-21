@@ -73,6 +73,7 @@ import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.filterMuscleMapRating
 import com.delaynore.fitty.domain.formatWeeklyRangeLabel
+import com.delaynore.fitty.domain.shortRuLabel
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -202,9 +203,11 @@ internal fun MuscleMapContent(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        MuscleMapHeader(
+        AnalyticsWeekChildHeader(
             rangeLabel = formatWeeklyRangeLabel(state.selectedWeekStart),
             canGoNextWeek = state.canGoNextWeek,
+            backTag = "muscle-map-back",
+            weekBarTag = "muscle-map-week-bar",
             onBack = onBack,
             onPreviousWeek = onPreviousWeek,
             onNextWeek = onNextWeek,
@@ -314,107 +317,6 @@ internal fun MuscleMapContent(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun MuscleMapHeader(
-    rangeLabel: String,
-    canGoNextWeek: Boolean,
-    onBack: () -> Unit,
-    onPreviousWeek: () -> Unit,
-    onNextWeek: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Surface(
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("muscle-map-back")
-                .clip(CircleShape)
-                .clickable(onClick = onBack)
-                .semantics {
-                    role = Role.Button
-                    contentDescription = "Назад"
-                },
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                    FittyGlyph(FittyIcon.Back, size = 20.dp)
-                }
-            }
-        }
-
-        Surface(
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .testTag("muscle-map-week-bar"),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                HeaderChevronButton(
-                    contentDescription = "Предыдущая неделя",
-                    enabled = true,
-                    mirror = true,
-                    onClick = onPreviousWeek,
-                )
-                Text(
-                    text = rangeLabel,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                HeaderChevronButton(
-                    contentDescription = "Следующая неделя",
-                    enabled = canGoNextWeek,
-                    mirror = false,
-                    onClick = onNextWeek,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeaderChevronButton(
-    contentDescription: String,
-    enabled: Boolean,
-    mirror: Boolean,
-    onClick: () -> Unit,
-) {
-    val tint = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDisabled
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .semantics {
-                role = Role.Button
-                this.contentDescription = contentDescription
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        CompositionLocalProvider(LocalContentColor provides tint) {
-            FittyGlyph(
-                icon = FittyIcon.ChevronRight,
-                size = 18.dp,
-                modifier = if (mirror) Modifier.graphicsLayer { scaleX = -1f } else Modifier,
-            )
         }
     }
 }
@@ -994,7 +896,7 @@ private fun MuscleMapRatingRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = zoneDisplayName(entry.zone),
+                    text = entry.zone.displayName(),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -1104,32 +1006,5 @@ private fun MuscleMapInlineExerciseRow(
     }
 }
 
-private fun zoneDisplayName(zone: MuscleMapZone): String = when (zone) {
-    MuscleMapZone.ABS -> "Пресс"
-    MuscleMapZone.BACK -> "Спина"
-    MuscleMapZone.BICEPS -> "Бицепсы"
-    MuscleMapZone.CALVES -> "Икры"
-    MuscleMapZone.CHEST -> "Грудь"
-    MuscleMapZone.FOREARMS -> "Предплечья"
-    MuscleMapZone.GLUTES -> "Ягодицы"
-    MuscleMapZone.HAMSTRINGS -> "Задняя поверхность бедра"
-    MuscleMapZone.HIP_FLEXORS -> "Сгибатели бедра"
-    MuscleMapZone.LOWER_BACK -> "Поясница"
-    MuscleMapZone.QUADRICEPS -> "Квадрицепсы"
-    MuscleMapZone.SHOULDERS -> "Плечи"
-    MuscleMapZone.TRICEPS -> "Трицепсы"
-    MuscleMapZone.UPPER_TRAPS -> "Верх трапеции"
-}
-
 private fun formatWeekdays(days: List<DayOfWeek>): String =
-    days.joinToString(", ") { day ->
-        when (day) {
-            DayOfWeek.MONDAY -> "Пн"
-            DayOfWeek.TUESDAY -> "Вт"
-            DayOfWeek.WEDNESDAY -> "Ср"
-            DayOfWeek.THURSDAY -> "Чт"
-            DayOfWeek.FRIDAY -> "Пт"
-            DayOfWeek.SATURDAY -> "Сб"
-            DayOfWeek.SUNDAY -> "Вс"
-        }
-    }
+    days.joinToString(", ") { it.shortRuLabel() }

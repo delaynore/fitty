@@ -646,4 +646,201 @@ class WeeklyBalanceModelTest {
         assertEquals(1, summary.dailyActivity.trainingDaysCount)
         assertEquals(6, summary.dailyActivity.restDaysCount)
     }
+
+    @Test
+    fun muscleFrequenciesIncludeAllZonesWithHistoricalRecencyRollbackAndUntouchedOmittedRecency() {
+        val twoWeeksAgo = weekStart.minusDays(10)
+        val lastWeek = weekStart.minusDays(3)
+        val currentWorkout = session(
+            id = 3L,
+            date = weekStart.plusDays(1),
+            exercises = listOf(
+                exercise(
+                    id = 3L,
+                    name = "Жим лёжа",
+                    sets = weightSets(3),
+                    muscles = MuscleMarkup(primary = setOf(MuscleId.CHEST)),
+                ),
+            ),
+        )
+        val priorWorkouts = listOf(
+            session(
+                id = 1L,
+                date = twoWeeksAgo,
+                exercises = listOf(
+                    exercise(
+                        id = 1L,
+                        name = "Жим лёжа раньше",
+                        sets = weightSets(3),
+                        muscles = MuscleMarkup(primary = setOf(MuscleId.CHEST)),
+                    ),
+                ),
+            ),
+            session(
+                id = 2L,
+                date = lastWeek,
+                exercises = listOf(
+                    exercise(
+                        id = 2L,
+                        name = "Приседания",
+                        sets = weightSets(3),
+                        muscles = MuscleMarkup(primary = setOf(MuscleId.QUADRICEPS)),
+                    ),
+                ),
+            ),
+        )
+
+        val summaryWithCurrent = calculateWeeklyBalanceSummary(
+            completedWorkouts = priorWorkouts + currentWorkout,
+            weekStart = weekStart,
+            today = today,
+            zoneId = utc,
+        )
+
+        assertEquals(MuscleMapZone.entries.size, summaryWithCurrent.muscleFrequencies.size)
+        val byZone = summaryWithCurrent.muscleFrequencies.associateBy { it.zone }
+
+        // Active this week first
+        assertEquals(MuscleMapZone.CHEST, summaryWithCurrent.muscleFrequencies[0].zone)
+        // Historical-only group next with 0 weekly days and historical recency
+        val quads = requireNotNull(byZone[MuscleMapZone.QUADRICEPS])
+        assertEquals(0, quads.directDays)
+        assertEquals(0, quads.assistingDays)
+        assertEquals(0, quads.totalDays)
+        assertEquals(lastWeek, quads.lastDirectLoadDate)
+        assertEquals(9, quads.daysSinceLastDirectLoad)
+        assertEquals(MuscleMapZone.QUADRICEPS, summaryWithCurrent.muscleFrequencies[1].zone)
+
+        // Never directly trained group has null recency
+        val calves = requireNotNull(byZone[MuscleMapZone.CALVES])
+        assertEquals(0, calves.totalDays)
+        assertNull(calves.lastDirectLoadDate)
+        assertNull(calves.daysSinceLastDirectLoad)
+
+        // Deleting current week's chest workout rolls chest recency back to twoWeeksAgo instead of vanishing
+        val summaryAfterDelete = calculateWeeklyBalanceSummary(
+            completedWorkouts = priorWorkouts,
+            weekStart = weekStart,
+            today = today,
+            zoneId = utc,
+        )
+        val chestAfterDelete = requireNotNull(summaryAfterDelete.muscleFrequencies.find { it.zone == MuscleMapZone.CHEST })
+        assertEquals(0, chestAfterDelete.totalDays)
+        assertEquals(twoWeeksAgo, chestAfterDelete.lastDirectLoadDate)
+        assertEquals(16, chestAfterDelete.daysSinceLastDirectLoad)
+    }
+
+    @Test
+    fun muscleFrequencySuppressesHierarchicalOverlapBetweenBackUpperTrapsAndLowerBackInSameSet() {
+        val workouts = listOf(
+            session(
+                id = 1L,
+                date = weekStart,
+                exercises = listOf(
+                    // BACK primary + UPPER_TRAPS / LOWER_BACK assisting -> assisting suppressed
+                    exercise(
+                        id = 1L,
+                        name = "Тяга в наклоне",
+                        sets = weightSets(3),
+                        muscles = MuscleMarkup(
+                            primary = setOf(MuscleId.BACK),
+                            assisting = setOf(MuscleId.TRAPEZIUS_UPPER, MuscleId.LOWER_BACK, MuscleId.BICEPS),
+                        ),
+                    ),
+                ),
+            ),
+            session(
+                id = 2L,
+                date = weekStart.plusDays(1),
+                exercises = listOf(
+                    // UPPER_TRAPS primary + BACK assisting -> BACK assisting suppressed
+                    exercise(
+                        id = 2L,
+                        name = "Шраги",
+                        sets = weightSets(3),
+                        muscles = MuscleMarkup(
+                            primary = setOf(MuscleId.TRAPEZIUS_UPPER),
+                            assisting = setOf(MuscleId.BACK),
+                        ),
+                    ),
+                    // LOWER_BACK primary + BACK assisting -> BACK assisting suppressed
+                    exercise(
+                        id = 3L,
+                        name = "Гиперэкстензия",
+                        sets = weightSets(3),
+                        muscles = MuscleMarkup(
+                            primary = setOf(MuscleId.LOWER_BACK),
+                            assisting = setOf(MuscleId.BACK),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val summary = calculateWeeklyBalanceSummary(
+            completedWorkouts = workouts,
+            weekStart = weekStart,
+            today = today,
+            zoneId = utc,
+        )
+        val byZone = summary.muscleFrequencies.associateBy { it.zone }
+
+        val back = requireNotNull(byZone[MuscleMapZone.BACK])
+        assertEquals(1, back.directDays)
+        assertEquals(0, back.assistingDays)
+        assertEquals(1, back.totalDays)
+
+        val upperTraps = requireNotNull(byZone[MuscleMapZone.UPPER_TRAPS])
+        assertEquals(1, upperTraps.directDays)
+        assertEquals(0, upperTraps.assistingDays)
+        assertEquals(1, upperTraps.totalDays)
+
+        val lowerBack = requireNotNull(byZone[MuscleMapZone.LOWER_BACK])
+        assertEquals(1, lowerBack.directDays)
+        assertEquals(0, lowerBack.assistingDays)
+        assertEquals(1, lowerBack.totalDays)
+
+        // Unrelated assisting muscle (BICEPS) is still counted
+        val biceps = requireNotNull(byZone[MuscleMapZone.BICEPS])
+        assertEquals(0, biceps.directDays)
+        assertEquals(1, biceps.assistingDays)
+        assertEquals(1, biceps.totalDays)
+    }
+
+    @Test
+    fun neckPrimarySetsCountTowardUpperBodyZoneAndNotUnmarkedPrimary() {
+        val workouts = listOf(
+            session(
+                id = 1L,
+                date = weekStart,
+                exercises = listOf(
+                    exercise(
+                        id = 1L,
+                        name = "Сгибания шеи",
+                        sets = weightSets(2),
+                        muscles = MuscleMarkup(primary = setOf(MuscleId.NECK_FLEXORS)),
+                    ),
+                    exercise(
+                        id = 2L,
+                        name = "Разгибания шеи",
+                        sets = weightSets(2),
+                        muscles = MuscleMarkup(primary = setOf(MuscleId.NECK)),
+                    ),
+                ),
+            ),
+        )
+
+        val summary = calculateWeeklyBalanceSummary(
+            completedWorkouts = workouts,
+            weekStart = weekStart,
+            today = today,
+            zoneId = utc,
+        )
+
+        assertEquals(4, summary.totalZoneSets)
+        assertEquals(0, summary.unmarkedPrimarySets)
+        val upper = summary.zoneShares.first { it.zone == BodyZone.UPPER }
+        assertEquals(4, upper.sets)
+        assertEquals(100, upper.percent)
+    }
 }

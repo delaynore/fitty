@@ -59,12 +59,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapZone
-import com.delaynore.fitty.domain.WeeklyBalanceSummary
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.formatHistoryGroupedNumber
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatTotalWorkoutDurationPairs
-import com.delaynore.fitty.domain.formatWeeklyBalanceSetsCount
 import com.delaynore.fitty.domain.formatWeeklyDistance
 import com.delaynore.fitty.domain.formatWeeklyRangeLabel
 import com.delaynore.fitty.ui.FittyGlyph

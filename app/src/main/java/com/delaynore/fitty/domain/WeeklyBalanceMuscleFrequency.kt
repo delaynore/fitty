@@ -6,6 +6,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 internal data class MuscleGroupWeeklyFrequency(
     val zone: MuscleMapZone,
@@ -40,7 +41,7 @@ internal fun calculateMuscleGroupWeeklyFrequencies(
             val markup = exercise.snapshot?.muscles ?: MuscleMarkup.EMPTY
             if (markup.primary.isEmpty() && markup.assisting.isEmpty()) continue
 
-            val participation = mapMarkupToMuscleMapZones(markup)
+            val participation = mapMarkupToMuscleMapZones(suppressPrimaryBranchOverlap(markup))
             for (zone in participation.primaryZones) {
                 val previous = lastDirectDateByZone[zone]
                 if (previous == null || localDate.isAfter(previous)) {
@@ -61,15 +62,13 @@ internal fun calculateMuscleGroupWeeklyFrequencies(
     }
 
     return MuscleMapZone.entries
-        .mapNotNull { zone ->
-            val totalDays = totalDaysByZone[zone]?.size ?: 0
-            if (totalDays == 0) return@mapNotNull null
+        .map { zone ->
             val lastDirectDate = lastDirectDateByZone[zone]
             MuscleGroupWeeklyFrequency(
                 zone = zone,
                 directDays = directDaysByZone[zone]?.size ?: 0,
                 assistingDays = assistingDaysByZone[zone]?.size ?: 0,
-                totalDays = totalDays,
+                totalDays = totalDaysByZone[zone]?.size ?: 0,
                 lastDirectLoadDate = lastDirectDate,
                 daysSinceLastDirectLoad = lastDirectDate?.let {
                     ChronoUnit.DAYS.between(it, effectiveEnd).toInt()
@@ -77,15 +76,34 @@ internal fun calculateMuscleGroupWeeklyFrequencies(
             )
         }
         .sortedWith(
-            compareByDescending<MuscleGroupWeeklyFrequency> { it.totalDays }
+            compareByDescending<MuscleGroupWeeklyFrequency> { it.totalDays > 0 }
                 .thenByDescending { it.directDays }
+                .thenByDescending { it.totalDays }
+                .thenBy { if (it.totalDays == 0) it.daysSinceLastDirectLoad ?: Int.MAX_VALUE else 0 }
                 .thenBy { it.zone.ordinal },
         )
 }
 
+private fun suppressPrimaryBranchOverlap(markup: MuscleMarkup): MuscleMarkup {
+    if (markup.primary.isEmpty() || markup.assisting.isEmpty()) return markup
+    val primaryBranches = buildSet {
+        for (id in markup.primary) {
+            add(id)
+            addAll(MuscleCatalog.descendantsOf(id))
+            for (ancestor in MuscleCatalog.ancestorsOf(id)) {
+                add(ancestor.id)
+            }
+        }
+    }
+    val filteredAssisting = markup.assisting.filterNotTo(linkedSetOf()) { it in primaryBranches }
+    if (filteredAssisting.size == markup.assisting.size) return markup
+    return markup.copy(assisting = filteredAssisting)
+}
+
 internal fun formatWeeklyBalanceDaysCount(count: Int): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
+    val absolute = abs(count)
+    val mod100 = absolute % 100
+    val mod10 = absolute % 10
     val word = when {
         mod100 in 11..14 -> "дней"
         mod10 == 1 -> "день"

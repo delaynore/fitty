@@ -1,8 +1,11 @@
 package com.delaynore.fitty.ui.analytics
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -676,5 +679,53 @@ class WeeklyBalanceScreenTest {
             viewModel.uiState.value.weeklyBalance?.dailyActivity?.maxSets == 3
         }
         compose.onNodeWithText("3").assertIsDisplayed()
+    }
+
+    @Test
+    fun muscleFrequencyCardShowsZeroWeeklyDaysForUntrainedGroupsAndOmitsRecency() {
+        val repo = FakeWorkoutsRepository(
+            trainingDays = mapOf(
+                1L to trainingDayTemplate(
+                    listOf(
+                        exerciseTemplate(
+                            id = 1L,
+                            name = "Жим лёжа",
+                            muscles = MuscleMarkup(primary = setOf(MuscleId.CHEST)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        runBlocking {
+            val id = checkNotNull(repo.startWorkout(1L))
+            val session = checkNotNull(repo.observeWorkout(id).first())
+            repo.logSet(id, session.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(60.0, 10)))
+            repo.finishWorkout(id)
+        }
+
+        val viewModel = AnalyticsViewModel(
+            workouts = repo,
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                WeeklyBalanceScreen(viewModel = viewModel, onBack = {})
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("weekly-balance-muscle-freq-chest")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-muscle-recency-chest")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithTag("weekly-balance-muscle-freq-calves")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assert(hasAnyDescendant(hasText("0 дн. за неделю")))
+        compose.onNodeWithTag("weekly-balance-muscle-recency-calves")
+            .assertDoesNotExist()
     }
 }

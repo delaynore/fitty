@@ -29,22 +29,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.BodyZone
 import com.delaynore.fitty.domain.BodyZoneShare
 import com.delaynore.fitty.domain.PressPullBalance
 import com.delaynore.fitty.domain.WeeklyBalanceSummary
-import com.delaynore.fitty.domain.formatWeeklyBalanceSetsCount
+import com.delaynore.fitty.domain.formatRussianSetCount
 import com.delaynore.fitty.domain.formatWeeklyRangeLabel
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -111,28 +106,22 @@ internal fun AnalyticsWeeklyBalanceCard(
                             )
                         }
                     }
-                    if (balance.pressPull.hasData) {
-                        Text(
-                            text = "Жимы ${balance.pressPull.pressPercent}% · Тяги ${balance.pressPull.pullPercent}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = FittyTheme.colors.textDim,
-                        )
-                    }
                 }
                 balance.unmarkedPrimarySets > 0 -> {
                     Text(
-                        text = "Без основной группы · ${formatWeeklyBalanceSetsCount(balance.unmarkedPrimarySets)}",
+                        text = "Без основной группы · ${formatRussianSetCount(balance.unmarkedPrimarySets)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = FittyTheme.colors.textDim,
                     )
-                    if (balance.pressPull.hasData) {
-                        Text(
-                            text = "Жимы ${balance.pressPull.pressPercent}% · Тяги ${balance.pressPull.pullPercent}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = FittyTheme.colors.textDim,
-                        )
-                    }
                 }
+            }
+
+            if (!balance.isDistanceOnly && (balance.totalZoneSets > 0 || balance.unmarkedPrimarySets > 0) && balance.pressPull.hasData) {
+                Text(
+                    text = "Жимы ${balance.pressPull.pressPercent}% · Тяги ${balance.pressPull.pullPercent}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FittyTheme.colors.textDim,
+                )
             }
         }
     }
@@ -172,9 +161,14 @@ internal fun WeeklyBalanceContent(
             .testTag("weekly-balance-screen"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        WeeklyBalanceHeader(
+        AnalyticsWeekChildHeader(
             rangeLabel = formatWeeklyRangeLabel(state.selectedWeekStart),
             canGoNextWeek = state.canGoNextWeek,
+            backTag = "weekly-balance-back",
+            weekBarTag = "weekly-balance-week-bar",
+            prevTag = "weekly-balance-week-prev",
+            labelTag = "weekly-balance-week-label",
+            nextTag = "weekly-balance-week-next",
             onBack = onBack,
             onPreviousWeek = onPreviousWeek,
             onNextWeek = onNextWeek,
@@ -204,112 +198,6 @@ internal fun WeeklyBalanceContent(
             MuscleFrequencyBalanceCard(
                 frequencies = balance.muscleFrequencies,
                 isCurrentWeek = balance.isCurrentWeek,
-            )
-        }
-    }
-}
-
-@Composable
-private fun WeeklyBalanceHeader(
-    rangeLabel: String,
-    canGoNextWeek: Boolean,
-    onBack: () -> Unit,
-    onPreviousWeek: () -> Unit,
-    onNextWeek: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Surface(
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("weekly-balance-back")
-                .clip(CircleShape)
-                .clickable(onClick = onBack)
-                .semantics {
-                    role = Role.Button
-                    contentDescription = "Назад"
-                },
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                    FittyGlyph(FittyIcon.Back, size = 20.dp)
-                }
-            }
-        }
-
-        Surface(
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .testTag("weekly-balance-week-bar"),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                BalanceHeaderChevronButton(
-                    tag = "weekly-balance-week-prev",
-                    contentDescription = "Предыдущая неделя",
-                    enabled = true,
-                    mirror = true,
-                    onClick = onPreviousWeek,
-                )
-                Text(
-                    text = rangeLabel,
-                    modifier = Modifier.testTag("weekly-balance-week-label"),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                BalanceHeaderChevronButton(
-                    tag = "weekly-balance-week-next",
-                    contentDescription = "Следующая неделя",
-                    enabled = canGoNextWeek,
-                    mirror = false,
-                    onClick = onNextWeek,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BalanceHeaderChevronButton(
-    tag: String,
-    contentDescription: String,
-    enabled: Boolean,
-    mirror: Boolean,
-    onClick: () -> Unit,
-) {
-    val tint = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDisabled
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .testTag(tag)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .semantics {
-                role = Role.Button
-                this.contentDescription = contentDescription
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        CompositionLocalProvider(LocalContentColor provides tint) {
-            FittyGlyph(
-                icon = FittyIcon.ChevronRight,
-                size = 18.dp,
-                modifier = if (mirror) Modifier.graphicsLayer { scaleX = -1f } else Modifier,
             )
         }
     }
@@ -371,7 +259,7 @@ private fun BodyZonesBalanceCard(balance: WeeklyBalanceSummary) {
                         BalanceMetricRow(
                             label = share.zone.label,
                             dotColor = bodyZoneColor(share.zone),
-                            setsText = formatWeeklyBalanceSetsCount(share.sets),
+                            setsText = formatRussianSetCount(share.sets),
                             percentText = share.percent?.let { "$it%" },
                             tag = "weekly-balance-zone-${share.zone.name.lowercase()}",
                         )
@@ -384,7 +272,7 @@ private fun BodyZonesBalanceCard(balance: WeeklyBalanceSummary) {
                     HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
                 }
                 Text(
-                    text = "Без основной группы · ${formatWeeklyBalanceSetsCount(balance.unmarkedPrimarySets)}",
+                    text = "Без основной группы · ${formatRussianSetCount(balance.unmarkedPrimarySets)}",
                     modifier = Modifier.testTag("weekly-balance-unmarked-row"),
                     style = MaterialTheme.typography.bodySmall,
                     color = FittyTheme.colors.textDim,
@@ -419,21 +307,21 @@ private fun PressPullBalanceCard(pressPull: PressPullBalance) {
                 SegmentedNeutralBar(
                     segments = listOf(
                         pressPull.pressSets to MaterialTheme.colorScheme.primary,
-                        pressPull.pullSets to FittyTheme.colors.loadLight,
+                        pressPull.pullSets to FittyTheme.colors.muscleLoadModerate,
                     ),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     BalanceMetricRow(
                         label = "Жимы",
                         dotColor = MaterialTheme.colorScheme.primary,
-                        setsText = formatWeeklyBalanceSetsCount(pressPull.pressSets),
+                        setsText = formatRussianSetCount(pressPull.pressSets),
                         percentText = pressPull.pressPercent?.let { "$it%" },
                         tag = "weekly-balance-press-row",
                     )
                     BalanceMetricRow(
                         label = "Тяги",
-                        dotColor = FittyTheme.colors.loadLight,
-                        setsText = formatWeeklyBalanceSetsCount(pressPull.pullSets),
+                        dotColor = FittyTheme.colors.muscleLoadModerate,
+                        setsText = formatRussianSetCount(pressPull.pullSets),
                         percentText = pressPull.pullPercent?.let { "$it%" },
                         tag = "weekly-balance-pull-row",
                     )
@@ -537,6 +425,6 @@ private fun BalanceMetricRow(
 @Composable
 private fun bodyZoneColor(zone: BodyZone): Color = when (zone) {
     BodyZone.UPPER -> MaterialTheme.colorScheme.primary
-    BodyZone.LOWER -> FittyTheme.colors.loadLight
-    BodyZone.CORE -> FittyTheme.colors.loadEase
+    BodyZone.LOWER -> FittyTheme.colors.muscleLoadModerate
+    BodyZone.CORE -> MaterialTheme.colorScheme.onSurfaceVariant
 }

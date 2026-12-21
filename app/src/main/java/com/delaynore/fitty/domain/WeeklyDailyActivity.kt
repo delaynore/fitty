@@ -25,19 +25,16 @@ internal data class WeeklyDailyActivity(
 internal fun calculateWeeklyDailyActivity(
     completedWorkouts: Iterable<WorkoutSession>,
     weekStart: LocalDate,
-    today: LocalDate = LocalDate.now(),
-    zoneId: ZoneId = ZoneId.systemDefault(),
+    effectiveEnd: LocalDate,
+    isCurrentWeek: Boolean,
+    today: LocalDate,
+    zoneId: ZoneId,
 ): WeeklyDailyActivity {
-    val normalizedStart = calendarWeekStart(weekStart)
-    val weekEnd = normalizedStart.plusDays(6)
-    val isCurrentWeek = normalizedStart == calendarWeekStart(today)
-    val effectiveEnd = if (isCurrentWeek && today.isBefore(weekEnd)) today else weekEnd
-
     val setsByDate = mutableMapOf<LocalDate, Int>()
     for (session in completedWorkouts) {
         val finishedAt = session.summary.finishedAtMillis ?: continue
         val localDate = Instant.ofEpochMilli(finishedAt).atZone(zoneId).toLocalDate()
-        if (localDate.isBefore(normalizedStart) || localDate.isAfter(effectiveEnd)) continue
+        if (localDate.isBefore(weekStart) || localDate.isAfter(effectiveEnd)) continue
 
         val sessionValidSets = session.exercises.sumOf { exercise ->
             exercise.sets.count { it.result.isValid() }
@@ -48,7 +45,7 @@ internal fun calculateWeeklyDailyActivity(
     }
 
     val days = (0L..6L).map { offset ->
-        val date = normalizedStart.plusDays(offset)
+        val date = weekStart.plusDays(offset)
         val isFuture = isCurrentWeek && date.isAfter(today)
         DailyActivityDay(
             dayOfWeek = date.dayOfWeek,
