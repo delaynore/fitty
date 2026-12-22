@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -57,12 +60,17 @@ import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseRemovalAction
+import com.delaynore.fitty.domain.ExerciseVariantRecordSummary
 import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.OverridableProperty
+import com.delaynore.fitty.domain.PersonalRecordMetric
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.PropertyOrigin
+import com.delaynore.fitty.domain.RepMaxEntry
 import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.defaultProgressionEnabled
+import com.delaynore.fitty.domain.formatHistoryGroupedNumber
 import com.delaynore.fitty.domain.hasAnyPersonalOverrides
 import com.delaynore.fitty.domain.isCompatibleForDayReplacement
 import com.delaynore.fitty.domain.propertyOrigin
@@ -70,14 +78,20 @@ import com.delaynore.fitty.ui.AnchoredMenuAction
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyAnchoredMenu
 import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FittySheetContent
 import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.UiEventEffect
+import com.delaynore.fitty.ui.displayName
 import com.delaynore.fitty.ui.theme.FittyTheme
 import java.text.DateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
+import java.util.Locale
 
 internal sealed interface ExerciseCardMode {
     data object SettingsBrowse : ExerciseCardMode
@@ -161,13 +175,17 @@ internal fun ExerciseCardScreen(
     val displayedExercise = remember(activeVariant, exercise) {
         activeVariant?.toLegacyCatalogExercise() ?: exercise
     }
+    val activeVariantId = activeVariant?.variantId ?: selectedVariantId
+    val activeRecordSummary = state.variantRecordSummaries[activeVariantId]
 
     ExerciseCardContent(
         exercise = displayedExercise,
         mode = mode,
         domainExercise = state.domainExercise,
         variants = variants,
-        selectedVariantId = activeVariant?.variantId ?: selectedVariantId,
+        selectedVariantId = activeVariantId,
+        recordSummary = activeRecordSummary,
+        oneRmFormula = state.oneRmFormula,
         onSelectVariant = { selectedVariantId = it },
         isExerciseArchived = state.domainExercise?.isArchived == true,
         deleteSheet = state.deleteSheet,
@@ -223,6 +241,9 @@ internal fun ExerciseCardContent(
     domainExercise: Exercise? = null,
     variants: List<EffectiveExerciseVariant> = emptyList(),
     selectedVariantId: String = exercise.effectiveVariantId,
+    recordSummary: ExerciseVariantRecordSummary? = null,
+    oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
+    recordDateZoneId: ZoneId = ZoneId.systemDefault(),
     onSelectVariant: (String) -> Unit = {},
     isExerciseArchived: Boolean = false,
     deleteSheet: ExerciseDeleteSheet? = null,
@@ -496,6 +517,14 @@ internal fun ExerciseCardContent(
             }
 
             ExercisePassportCard(exercise = exercise)
+
+            if (recordSummary != null && recordSummary.supportsRepMaxTable && recordSummary.repMaxTable.isNotEmpty()) {
+                ExerciseRepMaxSection(
+                    summary = recordSummary,
+                    oneRmFormula = oneRmFormula,
+                    zoneId = recordDateZoneId,
+                )
+            }
 
             if (showBrowseActions && domainExercise != null) {
                 OutlinedButton(
@@ -1485,4 +1514,199 @@ private fun HistoryMarkupRefreshModalSheet(
             }
         }
     }
+}
+
+private val RepMaxDateFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("d MMM uuuu", Locale.forLanguageTag("ru"))
+
+@Composable
+private fun ExerciseRepMaxSection(
+    summary: ExerciseVariantRecordSummary,
+    oneRmFormula: OneRmFormula,
+    zoneId: ZoneId,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Рекорды по повторениям",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("exercise-rep-max-card"),
+            color = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.large,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (summary.maxWeightKg != null || summary.estimatedOneRmKg != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        summary.maxWeightKg?.let { maxWeight ->
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "Макс. вес",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = FittyTheme.colors.textDim,
+                                )
+                                FittyMetricText(
+                                    value = formatHistoryGroupedNumber(maxWeight),
+                                    unit = "кг",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        summary.estimatedOneRmKg?.let { oneRm ->
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("exercise-rep-max-one-rm"),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "e1RM · ${oneRmFormula.displayName}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = FittyTheme.colors.textDim,
+                                )
+                                FittyMetricText(
+                                    value = oneRm.toString(),
+                                    unit = "кг",
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = FittyTheme.colors.surfaceDivider)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Повт.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = FittyTheme.colors.textDim,
+                        modifier = Modifier.width(56.dp),
+                    )
+                    Text(
+                        text = "Макс. вес",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = FittyTheme.colors.textDim,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "Дата",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = FittyTheme.colors.textDim,
+                    )
+                }
+
+                summary.repMaxTable.forEach { entry ->
+                    HorizontalDivider(color = FittyTheme.colors.surfaceDivider)
+                    RepMaxTableRow(entry = entry, zoneId = zoneId)
+                }
+
+                HorizontalDivider(color = FittyTheme.colors.surfaceDivider)
+                Text(
+                    text = "Один подход может удерживать сразу несколько рекордов.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FittyTheme.colors.textDim,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RepMaxTableRow(
+    entry: RepMaxEntry,
+    zoneId: ZoneId,
+) {
+    val dateText = remember(entry.achievedAtMillis, zoneId) {
+        Instant.ofEpochMilli(entry.achievedAtMillis).atZone(zoneId).format(RepMaxDateFormatter)
+    }
+    val extraMetrics = remember(entry.heldMetricKinds) {
+        entry.heldMetricKinds.filter { it != PersonalRecordMetric.MAX_WEIGHT_AT_REPS }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("exercise-rep-max-row-${entry.repetitions}"),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = entry.repetitions.toString(),
+            style = FittyTheme.typography.metric,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(56.dp),
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FittyMetricText(
+                value = formatHistoryGroupedNumber(entry.weightKg),
+                unit = "кг",
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (extraMetrics.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    extraMetrics.forEach { metric ->
+                        CardQuietBadge(
+                            text = metric.repMaxBadgeLabel(),
+                            containerColor = when (metric) {
+                                PersonalRecordMetric.MAX_WEIGHT,
+                                PersonalRecordMetric.ESTIMATED_ONE_RM,
+                                -> FittyTheme.colors.badgeDone
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            contentColor = when (metric) {
+                                PersonalRecordMetric.MAX_WEIGHT,
+                                PersonalRecordMetric.ESTIMATED_ONE_RM,
+                                -> MaterialTheme.colorScheme.onPrimaryContainer
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = dateText,
+            style = MaterialTheme.typography.bodySmall,
+            color = FittyTheme.colors.textDim,
+        )
+    }
+}
+
+private fun PersonalRecordMetric.repMaxBadgeLabel(): String = when (this) {
+    PersonalRecordMetric.MAX_WEIGHT -> "Макс. вес"
+    PersonalRecordMetric.ESTIMATED_ONE_RM -> "e1RM"
+    PersonalRecordMetric.MAX_SET_TONNAGE -> "Тоннаж подхода"
+    PersonalRecordMetric.MAX_REPS_AT_WEIGHT -> "Повт. с весом"
+    PersonalRecordMetric.MAX_WEIGHT_AT_REPS -> "Макс. для повт."
+    PersonalRecordMetric.MIN_ASSISTANCE -> "Мин. помощь"
+    PersonalRecordMetric.MAX_SET_REPS -> "Макс. повт."
+    PersonalRecordMetric.MAX_SET_DURATION -> "Макс. время"
+    PersonalRecordMetric.MAX_SET_DISTANCE -> "Макс. дистанция"
+    PersonalRecordMetric.SESSION_VOLUME -> "Объём"
 }

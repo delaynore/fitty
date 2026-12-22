@@ -37,6 +37,8 @@ import com.delaynore.fitty.domain.hasAnyPersonalOverrides
 import com.delaynore.fitty.domain.propertyOrigin
 import kotlinx.coroutines.Dispatchers
 import com.delaynore.fitty.domain.ExerciseRemovalAction
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
+import com.delaynore.fitty.domain.OneRmFormula
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -76,7 +78,7 @@ class ExerciseCardViewModelTest {
         val usages = listOf(ExerciseProgramUsage(1, "Силовая", 10, "Спина"))
         repo.usageByExerciseId[custom.id] = ExerciseUsage(programDays = usages)
 
-        val viewModel = ExerciseCardViewModel(custom.id, repo, FakeWorkoutsRepository())
+        val viewModel = ExerciseCardViewModel(custom.id, repo, FakeWorkoutsRepository(), InMemoryWorkoutPreferencesStore())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -104,7 +106,7 @@ class ExerciseCardViewModelTest {
             usedInHistory = false,
         )
 
-        val viewModel = ExerciseCardViewModel(custom.id, repo, FakeWorkoutsRepository())
+        val viewModel = ExerciseCardViewModel(custom.id, repo, FakeWorkoutsRepository(), InMemoryWorkoutPreferencesStore())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -140,7 +142,7 @@ class ExerciseCardViewModelTest {
         )
         repo.builtInDomainExercises.value = listOf(builtIn)
 
-        val viewModel = ExerciseCardViewModel(builtIn.id, repo, FakeWorkoutsRepository())
+        val viewModel = ExerciseCardViewModel(builtIn.id, repo, FakeWorkoutsRepository(), InMemoryWorkoutPreferencesStore())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -161,7 +163,7 @@ class ExerciseCardViewModelTest {
     fun confirmDeleteSwitchesToBlockedIfExerciseWasAddedToProgramConcurrently() = runTest(mainDispatcher) {
         val repo = FakeExerciseCatalogRepository()
         val custom = repo.create("Своя тяга", ExerciseType.WEIGHT_AND_REPS)
-        val viewModel = ExerciseCardViewModel(custom.id, repo, FakeWorkoutsRepository())
+        val viewModel = ExerciseCardViewModel(custom.id, repo, FakeWorkoutsRepository(), InMemoryWorkoutPreferencesStore())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -198,7 +200,7 @@ class ExerciseCardViewModelTest {
         )
         repo.builtInDomainExercises.value = listOf(builtIn)
 
-        val viewModel = ExerciseCardViewModel(builtIn.id, repo, FakeWorkoutsRepository())
+        val viewModel = ExerciseCardViewModel(builtIn.id, repo, FakeWorkoutsRepository(), InMemoryWorkoutPreferencesStore())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -233,7 +235,7 @@ class ExerciseCardViewModelTest {
         ) as com.delaynore.fitty.data.exercises.SaveCustomVariantResult.Saved
         repo.usageByVariantId[saved.variant.id] = VariantUsage(usedInPrograms = true)
 
-        val viewModel = ExerciseCardViewModel(custom.id, repo, FakeWorkoutsRepository())
+        val viewModel = ExerciseCardViewModel(custom.id, repo, FakeWorkoutsRepository(), InMemoryWorkoutPreferencesStore())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -275,7 +277,7 @@ class ExerciseCardViewModelTest {
         )
         repo.builtInDomainExercises.value = listOf(builtIn)
 
-        val viewModel = ExerciseCardViewModel(builtIn.id, repo, FakeWorkoutsRepository())
+        val viewModel = ExerciseCardViewModel(builtIn.id, repo, FakeWorkoutsRepository(), InMemoryWorkoutPreferencesStore())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -328,7 +330,7 @@ class ExerciseCardViewModelTest {
         )
         repo.builtInDomainExercises.value = listOf(builtIn)
 
-        val viewModel = ExerciseCardViewModel(builtIn.id, repo, FakeWorkoutsRepository())
+        val viewModel = ExerciseCardViewModel(builtIn.id, repo, FakeWorkoutsRepository(), InMemoryWorkoutPreferencesStore())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -357,7 +359,7 @@ class ExerciseCardViewModelTest {
             ),
         )
 
-        val viewModel = ExerciseCardViewModel(created.id, repo, FakeWorkoutsRepository())
+        val viewModel = ExerciseCardViewModel(created.id, repo, FakeWorkoutsRepository(), InMemoryWorkoutPreferencesStore())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -419,7 +421,7 @@ class ExerciseCardViewModelTest {
         workouts.logSet(session2, requireNotNull(workouts.observeWorkout(session2).first()).exercises.single(), LoggedSet(1, SetResult.WeightAndReps(22.0, 10)))
         workouts.finishWorkout(session2)
 
-        val viewModel = ExerciseCardViewModel(created.id, repo, workouts)
+        val viewModel = ExerciseCardViewModel(created.id, repo, workouts, InMemoryWorkoutPreferencesStore())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -450,6 +452,93 @@ class ExerciseCardViewModelTest {
         val untouched2 = requireNotNull(workouts.observeWorkout(session2).first()?.exercises?.single()?.snapshot)
         assertEquals(MovementSelection.Specific(Movement.ELBOW_EXTENSION), updated1.primaryMovement)
         assertNull(untouched2.primaryMovement)
+        collector.cancel()
+    }
+
+    @Test
+    fun variantRecordSummariesReactToFormulaChangesSetEditsAndDeletesAndIsolateVariants() = runTest(mainDispatcher) {
+        val repo = FakeExerciseCatalogRepository()
+        val bench = Exercise.BuiltIn(
+            id = "bench",
+            name = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            baseVariant = ExerciseVariant.Base(id = "bench:base", isBuiltIn = true),
+            namedVariants = listOf(
+                ExerciseVariant.Named.Custom(id = "bench:incline", name = "Наклонный"),
+                ExerciseVariant.Named.Custom(id = "bench:per-side", name = "По сторонам", isPerSideSet = true),
+            ),
+        )
+        repo.builtInDomainExercises.value = listOf(bench)
+        val baseSnapshot = WorkoutExerciseSnapshot(
+            exerciseName = bench.name,
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+        )
+        val workouts = FakeWorkoutsRepository(
+            trainingDays = mapOf(
+                1L to WorkoutSession(
+                    summary = WorkoutSummary(id = 0, programName = "Силовая", dayName = "День 1", finishedAtMillis = null),
+                    exercises = listOf(
+                        WorkoutExercise(
+                            id = 1,
+                            name = bench.name,
+                            sets = emptyList(),
+                            catalogExerciseId = bench.id,
+                            catalogVariantId = "bench:base",
+                            snapshot = baseSnapshot,
+                        ),
+                        WorkoutExercise(
+                            id = 2,
+                            name = "${bench.name} — Наклонный",
+                            sets = emptyList(),
+                            catalogExerciseId = bench.id,
+                            catalogVariantId = "bench:incline",
+                            snapshot = baseSnapshot,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val sessionId = requireNotNull(workouts.startWorkout(1L))
+        val exercises = requireNotNull(workouts.observeWorkout(sessionId).first()).exercises
+        workouts.logSet(sessionId, exercises[0], LoggedSet(1, SetResult.WeightAndReps(60.0, 8)))
+        workouts.logSet(sessionId, exercises[1], LoggedSet(1, SetResult.WeightAndReps(50.0, 10)))
+        workouts.finishWorkout(sessionId)
+
+        val prefs = InMemoryWorkoutPreferencesStore()
+        val viewModel = ExerciseCardViewModel(bench.id, repo, workouts, prefs)
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val baseSummary = requireNotNull(viewModel.uiState.value.variantRecordSummaries["bench:base"])
+        val inclineSummary = requireNotNull(viewModel.uiState.value.variantRecordSummaries["bench:incline"])
+        assertEquals(76, baseSummary.estimatedOneRmKg) // Epley: 60 * (1 + 8/30) = 76
+        assertEquals(listOf(8), baseSummary.repMaxTable.map { it.repetitions })
+        assertEquals(listOf(10), inclineSummary.repMaxTable.map { it.repetitions })
+        assertNull(viewModel.uiState.value.variantRecordSummaries["bench:per-side"])
+
+        // Change e1RM formula -> dynamic recalculation
+        prefs.update { it.copy(oneRmFormula = OneRmFormula.OCONNER) }
+        advanceUntilIdle()
+        assertEquals(OneRmFormula.OCONNER, viewModel.uiState.value.oneRmFormula)
+        assertEquals(72, requireNotNull(viewModel.uiState.value.variantRecordSummaries["bench:base"]).estimatedOneRmKg)
+
+        // Edit completed set -> rep-max table updates dynamically
+        val baseSetId = requireNotNull(workouts.observeWorkout(sessionId).first()).exercises[0].sets.single().id
+        assertTrue(workouts.updateCompletedSet(sessionId, baseSetId, SetResult.WeightAndReps(70.0, 5)))
+        advanceUntilIdle()
+        val editedBase = requireNotNull(viewModel.uiState.value.variantRecordSummaries["bench:base"])
+        assertEquals(listOf(5), editedBase.repMaxTable.map { it.repetitions })
+        assertEquals(70.0, editedBase.repMaxTable.single().weightKg, 1e-9)
+
+        // Delete completed set -> summary disappears cleanly
+        assertTrue(workouts.deleteCompletedSet(sessionId, baseSetId))
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.variantRecordSummaries["bench:base"])
         collector.cancel()
     }
 }

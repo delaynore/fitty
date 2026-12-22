@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -17,13 +20,23 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
+import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
+import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseRecordQuery
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.WeightRecordingMethod
+import com.delaynore.fitty.domain.calculateExercisePersonalRecords
 import com.delaynore.fitty.ui.theme.FittyTheme
+import java.time.LocalDate
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -305,5 +318,166 @@ class ExerciseCardContentTest {
 
         compose.onNodeWithTag("history-markup-confirm").performClick()
         assertTrue(confirmed)
+    }
+
+    @Test
+    fun repMaxTableShowsOnlyPerformedRepsWithDatesAndMultiRecordBadgesAndUpdatesOnVariantSwitch() {
+        val domainExercise = Exercise.BuiltIn(
+            id = "barbell-bench-press",
+            name = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            baseVariant = ExerciseVariant.Base(id = "barbell-bench-press:base", isBuiltIn = true),
+            namedVariants = listOf(
+                ExerciseVariant.Named.Custom(id = "barbell-bench-press:incline", name = "Наклонный"),
+            ),
+        )
+        val snapshot = WorkoutExerciseSnapshot(
+            exerciseName = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+        )
+        val day1Millis = LocalDate.of(2026, 3, 10).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val day2Millis = LocalDate.of(2026, 3, 17).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val sessions = listOf(
+            WorkoutSession(
+                summary = WorkoutSummary(id = 1L, programName = "Силовая", dayName = "День А", finishedAtMillis = day1Millis),
+                exercises = listOf(
+                    WorkoutExercise(
+                        id = 10L,
+                        name = "Жим штанги лёжа",
+                        catalogExerciseId = "barbell-bench-press",
+                        catalogVariantId = "barbell-bench-press:base",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        sets = listOf(LoggedSet(1, SetResult.WeightAndReps(80.0, 5), id = 101L)),
+                        snapshot = snapshot,
+                    ),
+                ),
+            ),
+            WorkoutSession(
+                summary = WorkoutSummary(id = 2L, programName = "Силовая", dayName = "День А", finishedAtMillis = day2Millis),
+                exercises = listOf(
+                    WorkoutExercise(
+                        id = 20L,
+                        name = "Жим штанги лёжа",
+                        catalogExerciseId = "barbell-bench-press",
+                        catalogVariantId = "barbell-bench-press:base",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        sets = listOf(LoggedSet(1, SetResult.WeightAndReps(60.0, 10), id = 201L)),
+                        snapshot = snapshot,
+                    ),
+                ),
+            ),
+        )
+        val history = calculateExercisePersonalRecords(sessions, OneRmFormula.EPLEY)
+        val baseSummary = history.variantSummary(
+            ExerciseRecordQuery(
+                catalogExerciseId = "barbell-bench-press",
+                catalogVariantId = "barbell-bench-press:base",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            ),
+        )
+        val variants = domainExercise.resolveAllVariants()
+        var selectedVariantId by mutableStateOf("barbell-bench-press:base")
+
+        compose.setContent {
+            val activeSummary = if (selectedVariantId == "barbell-bench-press:base") baseSummary else null
+            FittyTheme {
+                ExerciseCardContent(
+                    exercise = variants.first { it.variantId == selectedVariantId }.toLegacyCatalogExercise(),
+                    mode = ExerciseCardMode.SettingsBrowse,
+                    domainExercise = domainExercise,
+                    variants = variants,
+                    selectedVariantId = selectedVariantId,
+                    recordSummary = activeSummary,
+                    oneRmFormula = OneRmFormula.EPLEY,
+                    recordDateZoneId = ZoneOffset.UTC,
+                    onSelectVariant = { selectedVariantId = it },
+                    onBack = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Рекорды по повторениям").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("exercise-rep-max-card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("exercise-rep-max-one-rm").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("e1RM · Эпли").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("exercise-rep-max-row-5").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("exercise-rep-max-row-10").performScrollTo().assertIsDisplayed()
+        // No empty rows for unperformed reps
+        compose.onNodeWithTag("exercise-rep-max-row-6").assertDoesNotExist()
+        compose.onNodeWithTag("exercise-rep-max-row-8").assertDoesNotExist()
+        compose.onNode(
+            hasText("93 кг") and hasAnyAncestor(hasTestTag("exercise-rep-max-one-rm")),
+        ).performScrollTo().assertIsDisplayed()
+        compose.onNode(
+            hasText("80 кг") and hasAnyAncestor(hasTestTag("exercise-rep-max-row-5")),
+        ).performScrollTo().assertIsDisplayed()
+        compose.onNode(
+            hasText("2026", substring = true) and hasAnyAncestor(hasTestTag("exercise-rep-max-row-5")),
+        ).performScrollTo().assertIsDisplayed()
+        compose.onNode(
+            hasText("60 кг") and hasAnyAncestor(hasTestTag("exercise-rep-max-row-10")),
+        ).performScrollTo().assertIsDisplayed()
+        compose.onNode(
+            hasText("Тоннаж подхода") and hasAnyAncestor(hasTestTag("exercise-rep-max-row-10")),
+        ).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Один подход может удерживать сразу несколько рекордов.").performScrollTo().assertIsDisplayed()
+
+        // Switch to variant without history -> rep-max card is hidden
+        compose.onNodeWithTag("exercise-card-variant-barbell-bench-press:incline").performScrollTo().performClick()
+        compose.onNodeWithTag("exercise-rep-max-card").assertDoesNotExist()
+    }
+
+    @Test
+    fun repMaxTableIsHiddenForAddedWeightAndAssistanceAndEmptyHistory() {
+        val addedWeightExercise = CatalogExercise(
+            id = "pullups",
+            name = "Подтягивания с весом",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val sessions = listOf(
+            WorkoutSession(
+                summary = WorkoutSummary(id = 1L, programName = "P", dayName = "D", finishedAtMillis = 1_000L),
+                exercises = listOf(
+                    WorkoutExercise(
+                        id = 10L,
+                        name = "Подтягивания с весом",
+                        catalogExerciseId = "pullups",
+                        catalogVariantId = "pullups:base",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        sets = listOf(LoggedSet(1, SetResult.WeightAndReps(15.0, 8), id = 101L)),
+                        snapshot = WorkoutExerciseSnapshot(
+                            exerciseName = "Подтягивания с весом",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            weightRecordingMethod = WeightRecordingMethod.ADDED_WEIGHT,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val summary = calculateExercisePersonalRecords(sessions).variantSummary(
+            ExerciseRecordQuery(
+                catalogExerciseId = "pullups",
+                catalogVariantId = "pullups:base",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                weightRecordingMethod = WeightRecordingMethod.ADDED_WEIGHT,
+            ),
+        )
+
+        compose.setContent {
+            FittyTheme {
+                ExerciseCardContent(
+                    exercise = addedWeightExercise,
+                    mode = ExerciseCardMode.SettingsBrowse,
+                    recordSummary = summary,
+                    onBack = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("exercise-rep-max-card").assertDoesNotExist()
     }
 }

@@ -4,6 +4,7 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.ExerciseUsage
 import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
 import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseOverridableProperties
 import com.delaynore.fitty.domain.ExerciseVariant
@@ -64,7 +65,7 @@ class ExerciseMergeWizardTest {
         val catalog = FakeExerciseCatalogRepository().apply {
             customDomainExercises.value = listOf(source, target)
         }
-        val viewModel = ExerciseCardViewModel(source.id, catalog, com.delaynore.fitty.data.workouts.FakeWorkoutsRepository())
+        val viewModel = ExerciseCardViewModel(source.id, catalog, com.delaynore.fitty.data.workouts.FakeWorkoutsRepository(), InMemoryWorkoutPreferencesStore())
         val collectJob = backgroundScope.launch { viewModel.uiState.collect() }
         advanceUntilIdle()
 
@@ -112,7 +113,7 @@ class ExerciseMergeWizardTest {
             customDomainExercises.value = listOf(source, target)
             usageByExerciseId[source.id] = ExerciseUsage(usedInActiveWorkout = true)
         }
-        val viewModel = ExerciseCardViewModel(source.id, catalog, com.delaynore.fitty.data.workouts.FakeWorkoutsRepository())
+        val viewModel = ExerciseCardViewModel(source.id, catalog, com.delaynore.fitty.data.workouts.FakeWorkoutsRepository(), InMemoryWorkoutPreferencesStore())
         val collectJob = backgroundScope.launch { viewModel.uiState.collect() }
         advanceUntilIdle()
 
@@ -130,7 +131,7 @@ class ExerciseMergeWizardTest {
         val catalog = FakeExerciseCatalogRepository().apply {
             customDomainExercises.value = listOf(exercise)
         }
-        val viewModel = ExerciseCardViewModel(exercise.id, catalog, com.delaynore.fitty.data.workouts.FakeWorkoutsRepository())
+        val viewModel = ExerciseCardViewModel(exercise.id, catalog, com.delaynore.fitty.data.workouts.FakeWorkoutsRepository(), InMemoryWorkoutPreferencesStore())
         val collectJob = backgroundScope.launch { viewModel.uiState.collect() }
         advanceUntilIdle()
 

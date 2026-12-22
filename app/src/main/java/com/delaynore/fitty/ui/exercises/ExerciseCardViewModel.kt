@@ -19,9 +19,12 @@ import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseMergeCompatibility
+import com.delaynore.fitty.domain.ExerciseRecordQuery
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.ExerciseVariantRecordSummary
 import com.delaynore.fitty.domain.MergeMappingValidationResult
+import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.OverridableProperty
 import com.delaynore.fitty.domain.PersonalPropertyOverride
 import com.delaynore.fitty.domain.PrimaryEquipment
@@ -29,6 +32,8 @@ import com.delaynore.fitty.domain.PropertyOrigin
 import com.delaynore.fitty.domain.StorageException
 import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.VariantPropertyOverride
+import com.delaynore.fitty.domain.WorkoutPreferencesStore
+import com.delaynore.fitty.domain.calculateExercisePersonalRecords
 import com.delaynore.fitty.domain.compatibleMergeTargets
 import com.delaynore.fitty.domain.compatibleTargetVariantsForSameExercise
 import com.delaynore.fitty.domain.defaultExerciseMergeMappings
@@ -43,7 +48,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -145,6 +152,8 @@ internal data class ExerciseCardUiState(
     val loaded: Boolean = false,
     val exercise: CatalogExercise? = null,
     val domainExercise: Exercise? = null,
+    val variantRecordSummaries: Map<String, ExerciseVariantRecordSummary> = emptyMap(),
+    val oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
     val checkingUsage: Boolean = false,
     val deleteSheet: ExerciseDeleteSheet? = null,
     val mergeSheet: ExerciseMergeSheetState? = null,
@@ -158,20 +167,49 @@ internal class ExerciseCardViewModel(
     private val exerciseId: String,
     private val catalog: ExerciseCatalogRepository,
     private val workouts: WorkoutsRepository,
+    private val preferencesStore: WorkoutPreferencesStore,
 ) : ViewModel() {
     private val localState = MutableStateFlow(LocalState())
+    private val recordHistoryFlow = combine(
+        workouts.completedWorkouts,
+        preferencesStore.preferences.map { it.oneRmFormula }.distinctUntilChanged(),
+    ) { completed, formula ->
+        calculateExercisePersonalRecords(
+            completedSessions = completed,
+            oneRmFormula = formula,
+        )
+    }
 
     val uiState: StateFlow<ExerciseCardUiState> = combine(
         catalog.observeExercise(exerciseId),
         catalog.allExercises,
+        recordHistoryFlow,
         localState,
-    ) { domainExercise, legacyExercises, local ->
+    ) { domainExercise, legacyExercises, recordHistory, local ->
         val legacyExercise = domainExercise?.toLegacyCatalogExercise()
             ?: legacyExercises.find { it.id == exerciseId }
+        val variantRecordSummaries = domainExercise
+            ?.resolveAllVariants()
+            ?.mapNotNull { variant ->
+                val summary = recordHistory.variantSummary(
+                    ExerciseRecordQuery(
+                        catalogExerciseId = variant.exerciseId,
+                        catalogVariantId = variant.variantId,
+                        type = variant.type,
+                        weightRecordingMethod = variant.weightRecordingMethod,
+                        isPerSideSet = variant.isPerSideSet,
+                    ),
+                )
+                summary?.let { variant.variantId to it }
+            }
+            ?.toMap()
+            .orEmpty()
         ExerciseCardUiState(
             loaded = true,
             exercise = legacyExercise,
             domainExercise = domainExercise,
+            variantRecordSummaries = variantRecordSummaries,
+            oneRmFormula = recordHistory.oneRmFormula,
             checkingUsage = local.checkingUsage,
             deleteSheet = local.deleteSheet,
             mergeSheet = local.mergeSheet,
