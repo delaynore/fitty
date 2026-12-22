@@ -34,6 +34,7 @@ import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.calculateExercisePersonalRecords
+import com.delaynore.fitty.domain.calculateTrainingMilestones
 import com.delaynore.fitty.ui.theme.FittyTheme
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -479,5 +480,82 @@ class ExerciseCardContentTest {
         }
 
         compose.onNodeWithTag("exercise-rep-max-card").assertDoesNotExist()
+    }
+
+    @Test
+    fun milestonesBlockShowsAchievedAndRemainingAndRecalculatesOnVariantSwitch() {
+        val domainExercise = Exercise.BuiltIn(
+            id = "barbell-bench-press",
+            name = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            baseVariant = ExerciseVariant.Base(id = "barbell-bench-press:base", isBuiltIn = true),
+            namedVariants = listOf(
+                ExerciseVariant.Named.Custom(id = "barbell-bench-press:incline", name = "Наклонный"),
+            ),
+        )
+        val snapshot = WorkoutExerciseSnapshot(
+            exerciseName = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+        )
+        val day1Millis = LocalDate.of(2026, 3, 10).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val sessions = listOf(
+            WorkoutSession(
+                summary = WorkoutSummary(id = 1L, programName = "Силовая", dayName = "День А", finishedAtMillis = day1Millis),
+                exercises = listOf(
+                    WorkoutExercise(
+                        id = 10L,
+                        name = "Жим штанги лёжа",
+                        catalogExerciseId = "barbell-bench-press",
+                        catalogVariantId = "barbell-bench-press:base",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        sets = listOf(LoggedSet(1, SetResult.WeightAndReps(100.0, 15), id = 101L)), // 1.5 t
+                        snapshot = snapshot,
+                    ),
+                ),
+            ),
+        )
+        val milestones = calculateTrainingMilestones(sessions, ZoneOffset.UTC)
+        val baseMilestones = milestones.variantMilestones(
+            ExerciseRecordQuery(
+                catalogExerciseId = "barbell-bench-press",
+                catalogVariantId = "barbell-bench-press:base",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            ),
+        )
+        val variants = domainExercise.resolveAllVariants()
+        var selectedVariantId by mutableStateOf("barbell-bench-press:base")
+
+        compose.setContent {
+            val activeMilestones = if (selectedVariantId == "barbell-bench-press:base") baseMilestones else emptyList()
+            FittyTheme {
+                ExerciseCardContent(
+                    exercise = variants.first { it.variantId == selectedVariantId }.toLegacyCatalogExercise(),
+                    mode = ExerciseCardMode.SettingsBrowse,
+                    domainExercise = domainExercise,
+                    variants = variants,
+                    selectedVariantId = selectedVariantId,
+                    variantMilestones = activeMilestones,
+                    onSelectVariant = { selectedVariantId = it },
+                    onBack = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Рубежи варианта").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("exercise-milestones-card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("exercise-milestone-row-WORKOUTS").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("exercise-milestone-row-EXTERNAL_TONNAGE_TONNES").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("exercise-milestone-achieved-EXTERNAL_TONNAGE_TONNES-1").performScrollTo().assertIsDisplayed()
+        compose.onNode(
+            hasText("Осталось 8,5 т") and hasAnyAncestor(hasTestTag("exercise-milestone-row-EXTERNAL_TONNAGE_TONNES")),
+        ).performScrollTo().assertIsDisplayed()
+
+        // Switch to variant without history -> milestones card disappears
+        compose.onNodeWithTag("exercise-card-variant-barbell-bench-press:incline").performScrollTo().performClick()
+        compose.onNodeWithTag("exercise-milestones-card").assertDoesNotExist()
     }
 }

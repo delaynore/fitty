@@ -23,6 +23,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -62,6 +63,8 @@ import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.ExerciseVariantRecordSummary
 import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.MilestoneMetric
+import com.delaynore.fitty.domain.MilestoneProgress
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.OverridableProperty
 import com.delaynore.fitty.domain.PersonalRecordMetric
@@ -177,6 +180,7 @@ internal fun ExerciseCardScreen(
     }
     val activeVariantId = activeVariant?.variantId ?: selectedVariantId
     val activeRecordSummary = state.variantRecordSummaries[activeVariantId]
+    val activeVariantMilestones = state.variantMilestones[activeVariantId].orEmpty()
 
     ExerciseCardContent(
         exercise = displayedExercise,
@@ -185,6 +189,7 @@ internal fun ExerciseCardScreen(
         variants = variants,
         selectedVariantId = activeVariantId,
         recordSummary = activeRecordSummary,
+        variantMilestones = activeVariantMilestones,
         oneRmFormula = state.oneRmFormula,
         onSelectVariant = { selectedVariantId = it },
         isExerciseArchived = state.domainExercise?.isArchived == true,
@@ -242,6 +247,7 @@ internal fun ExerciseCardContent(
     variants: List<EffectiveExerciseVariant> = emptyList(),
     selectedVariantId: String = exercise.effectiveVariantId,
     recordSummary: ExerciseVariantRecordSummary? = null,
+    variantMilestones: List<MilestoneProgress> = emptyList(),
     oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
     recordDateZoneId: ZoneId = ZoneId.systemDefault(),
     onSelectVariant: (String) -> Unit = {},
@@ -524,6 +530,10 @@ internal fun ExerciseCardContent(
                     oneRmFormula = oneRmFormula,
                     zoneId = recordDateZoneId,
                 )
+            }
+
+            if (variantMilestones.isNotEmpty()) {
+                ExerciseMilestonesSection(milestones = variantMilestones)
             }
 
             if (showBrowseActions && domainExercise != null) {
@@ -1709,4 +1719,132 @@ private fun PersonalRecordMetric.repMaxBadgeLabel(): String = when (this) {
     PersonalRecordMetric.MAX_SET_DURATION -> "Макс. время"
     PersonalRecordMetric.MAX_SET_DISTANCE -> "Макс. дистанция"
     PersonalRecordMetric.SESSION_VOLUME -> "Объём"
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExerciseMilestonesSection(
+    milestones: List<MilestoneProgress>,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Рубежи варианта",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("exercise-milestones-card"),
+            color = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.large,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                milestones.forEachIndexed { index, progress ->
+                    if (index > 0) {
+                        HorizontalDivider(color = FittyTheme.colors.surfaceDivider)
+                    }
+                    MilestoneProgressRow(progress = progress)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MilestoneProgressRow(
+    progress: MilestoneProgress,
+) {
+    val unit = progress.metric.unitSuffix()
+    val unitSuffix = if (unit.isEmpty()) "" else " $unit"
+    val currentText = formatHistoryGroupedNumber(progress.currentValue)
+    val nextText = formatHistoryGroupedNumber(progress.nextTarget.toDouble())
+    val remainingText = formatHistoryGroupedNumber(progress.remaining)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("exercise-milestone-row-${progress.metric.name}"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = progress.metric.displayLabel(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            FittyMetricText(
+                value = "$currentText / $nextText",
+                unit = unit.ifEmpty { null },
+                valueStyle = FittyTheme.typography.metric,
+                unitStyle = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        LinearProgressIndicator(
+            progress = { progress.progressFraction },
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.extraSmall)
+                .testTag("exercise-milestone-progress-${progress.metric.name}"),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+        )
+        Text(
+            text = "Осталось $remainingText$unitSuffix",
+            style = MaterialTheme.typography.bodySmall,
+            color = FittyTheme.colors.textDim,
+        )
+        if (progress.achieved.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                progress.achieved.forEach { milestone ->
+                    val label = "${formatHistoryGroupedNumber(milestone.threshold.toDouble())}$unitSuffix"
+                    Box(
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.extraSmall)
+                            .background(FittyTheme.colors.badgeDone)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .testTag("exercise-milestone-achieved-${progress.metric.name}-${milestone.threshold}"),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun MilestoneMetric.displayLabel(): String = when (this) {
+    MilestoneMetric.WORKOUTS -> "Тренировки"
+    MilestoneMetric.TRAINING_DAYS -> "Тренировочные дни"
+    MilestoneMetric.LOGGED_SETS -> "Подходы"
+    MilestoneMetric.REPS -> "Повторения"
+    MilestoneMetric.EXTERNAL_TONNAGE_TONNES -> "Внешний тоннаж"
+    MilestoneMetric.DISTANCE_KM -> "Дистанция"
+    MilestoneMetric.DURATION_HOURS -> "Время"
+}
+
+private fun MilestoneMetric.unitSuffix(): String = when (this) {
+    MilestoneMetric.WORKOUTS,
+    MilestoneMetric.TRAINING_DAYS,
+    MilestoneMetric.LOGGED_SETS,
+    MilestoneMetric.REPS,
+    -> ""
+    MilestoneMetric.EXTERNAL_TONNAGE_TONNES -> "т"
+    MilestoneMetric.DISTANCE_KM -> "км"
+    MilestoneMetric.DURATION_HOURS -> "ч"
 }

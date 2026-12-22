@@ -24,6 +24,7 @@ import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.ExerciseVariant
 import com.delaynore.fitty.domain.ExerciseVariantRecordSummary
 import com.delaynore.fitty.domain.MergeMappingValidationResult
+import com.delaynore.fitty.domain.MilestoneProgress
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.OverridableProperty
 import com.delaynore.fitty.domain.PersonalPropertyOverride
@@ -34,6 +35,7 @@ import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.VariantPropertyOverride
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import com.delaynore.fitty.domain.calculateExercisePersonalRecords
+import com.delaynore.fitty.domain.calculateTrainingMilestones
 import com.delaynore.fitty.domain.compatibleMergeTargets
 import com.delaynore.fitty.domain.compatibleTargetVariantsForSameExercise
 import com.delaynore.fitty.domain.defaultExerciseMergeMappings
@@ -153,6 +155,7 @@ internal data class ExerciseCardUiState(
     val exercise: CatalogExercise? = null,
     val domainExercise: Exercise? = null,
     val variantRecordSummaries: Map<String, ExerciseVariantRecordSummary> = emptyMap(),
+    val variantMilestones: Map<String, List<MilestoneProgress>> = emptyMap(),
     val oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
     val checkingUsage: Boolean = false,
     val deleteSheet: ExerciseDeleteSheet? = null,
@@ -179,18 +182,22 @@ internal class ExerciseCardViewModel(
             oneRmFormula = formula,
         )
     }
+    private val milestoneHistoryFlow = workouts.completedWorkouts.map { completed ->
+        calculateTrainingMilestones(completedSessions = completed)
+    }
 
     val uiState: StateFlow<ExerciseCardUiState> = combine(
         catalog.observeExercise(exerciseId),
         catalog.allExercises,
         recordHistoryFlow,
+        milestoneHistoryFlow,
         localState,
-    ) { domainExercise, legacyExercises, recordHistory, local ->
+    ) { domainExercise, legacyExercises, recordHistory, milestoneHistory, local ->
         val legacyExercise = domainExercise?.toLegacyCatalogExercise()
             ?: legacyExercises.find { it.id == exerciseId }
-        val variantRecordSummaries = domainExercise
-            ?.resolveAllVariants()
-            ?.mapNotNull { variant ->
+        val allVariants = domainExercise?.resolveAllVariants().orEmpty()
+        val variantRecordSummaries = allVariants
+            .mapNotNull { variant ->
                 val summary = recordHistory.variantSummary(
                     ExerciseRecordQuery(
                         catalogExerciseId = variant.exerciseId,
@@ -202,13 +209,27 @@ internal class ExerciseCardViewModel(
                 )
                 summary?.let { variant.variantId to it }
             }
-            ?.toMap()
-            .orEmpty()
+            .toMap()
+        val variantMilestones = allVariants
+            .mapNotNull { variant ->
+                val milestones = milestoneHistory.variantMilestones(
+                    ExerciseRecordQuery(
+                        catalogExerciseId = variant.exerciseId,
+                        catalogVariantId = variant.variantId,
+                        type = variant.type,
+                        weightRecordingMethod = variant.weightRecordingMethod,
+                        isPerSideSet = variant.isPerSideSet,
+                    ),
+                )
+                milestones.takeIf { it.isNotEmpty() }?.let { variant.variantId to it }
+            }
+            .toMap()
         ExerciseCardUiState(
             loaded = true,
             exercise = legacyExercise,
             domainExercise = domainExercise,
             variantRecordSummaries = variantRecordSummaries,
+            variantMilestones = variantMilestones,
             oneRmFormula = recordHistory.oneRmFormula,
             checkingUsage = local.checkingUsage,
             deleteSheet = local.deleteSheet,
