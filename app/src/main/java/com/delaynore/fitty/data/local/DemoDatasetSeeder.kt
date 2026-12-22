@@ -219,7 +219,7 @@ internal object DemoDatasetSeeder {
                 weekVariant = WeekVariant.HEAVY,
                 isLightened = false,
                 exercises = listOf(
-                    DemoExercise.weighted("Жим штанги лёжа", listOf(80.0 to 6, 80.0 to 6, 80.0 to 5, 75.0 to 7), "barbell-bench-press"),
+                    DemoExercise.weighted("Жим штанги лёжа", listOf(82.5 to 6, 80.0 to 6, 80.0 to 5, 75.0 to 7), "barbell-bench-press"),
                     DemoExercise.weighted("Тяга штанги в наклоне", listOf(70.0 to 8, 70.0 to 8, 70.0 to 8), "barbell-row"),
                     DemoExercise.weighted("Тяга гантели в наклоне", listOf(28.0 to 10, 28.0 to 10, 28.0 to 10), "dumbbell-row"),
                     DemoExercise.weighted("Подтягивания в гравитроне (демо)", listOf(20.0 to 10, 20.0 to 10), demoGravitronId),
@@ -408,6 +408,72 @@ internal object DemoDatasetSeeder {
                     DemoExercise.weighted("Жим штанги лёжа", listOf(72.5 to 8, 72.5 to 8, 72.5 to 8), "barbell-bench-press"),
                 ),
             )
+
+            // ===== HISTORICAL STREAK & REP-MAX PROGRESSION (strictly inside prevMonth, preserving empty week -2w and empty month -2m) =====
+            val prevMonthFirst = prevMonth.atDay(1)
+            val prevMonthLast = prevMonth.atEndOfMonth()
+            val streakWeekCandidates = (4L..7L)
+                .map { currentWeekStart.minusWeeks(it) }
+                .sorted()
+            val repMaxBenchSteps = listOf(
+                listOf(60.0 to 12, 60.0 to 12, 60.0 to 12),
+                listOf(65.0 to 10, 65.0 to 10, 65.0 to 10),
+                listOf(82.5 to 5, 82.5 to 5, 82.5 to 5),
+                listOf(87.5 to 3, 87.5 to 3, 87.5 to 3),
+            )
+            streakWeekCandidates.forEachIndexed { idx, weekStart ->
+                val validDays = (0L..6L)
+                    .map { weekStart.plusDays(it) }
+                    .filter { day ->
+                        !day.isBefore(prevMonthFirst) &&
+                            !day.isAfter(prevMonthLast) &&
+                            (day.isBefore(emptyWeekStart) || day.isAfter(emptyWeekEnd)) &&
+                            day != prevFirst && day != prevLight && day != prevMid && day != prevLastSafe
+                    }
+                val firstDay = validDays.firstOrNull() ?: return@forEachIndexed
+                val benchSets = repMaxBenchSteps.getOrElse(idx) { repMaxBenchSteps.last() }
+                insertCompleted(
+                    programName = "Верх / Низ 4 дня",
+                    dayName = "Силовой цикл · Неделя ${idx + 1}",
+                    startedAt = millis(firstDay, 12, 0),
+                    finishedAt = millis(firstDay, 12, 52),
+                    weekVariant = if (idx % 2 == 0) WeekVariant.HEAVY else WeekVariant.LIGHT,
+                    dayId = day1Id,
+                    exercises = listOf(
+                        DemoExercise.weighted("Жим штанги лёжа", benchSets, "barbell-bench-press"),
+                        DemoExercise.weighted("Тяга штанги в наклоне", listOf(60.0 + idx * 2.5 to 8, 60.0 + idx * 2.5 to 8, 60.0 + idx * 2.5 to 8), "barbell-row"),
+                    ),
+                )
+                validDays.drop(1).firstOrNull()?.let { secondDay ->
+                    insertCompleted(
+                        programName = "Верх / Низ 4 дня",
+                        dayName = "Низ тела · Прогрессия",
+                        startedAt = millis(secondDay, 12, 10),
+                        finishedAt = millis(secondDay, 13, 0),
+                        weekVariant = WeekVariant.REGULAR,
+                        dayId = day2Id,
+                        exercises = listOf(
+                            DemoExercise.weighted("Приседания со штангой", listOf(80.0 + idx * 2.5 to 6, 80.0 + idx * 2.5 to 6, 80.0 + idx * 2.5 to 6), "barbell-squat"),
+                            DemoExercise.weighted("Румынская тяга со штангой", listOf(70.0 + idx * 2.5 to 8, 70.0 + idx * 2.5 to 8), "romanian-deadlift"),
+                        ),
+                    )
+                }
+                validDays.drop(2).firstOrNull()?.let { thirdDay ->
+                    insertCompleted(
+                        programName = "Свой вес на улице",
+                        dayName = "Подтягивания и кор · Серия",
+                        startedAt = millis(thirdDay, 11, 30),
+                        finishedAt = millis(thirdDay, 12, 5),
+                        weekVariant = WeekVariant.LIGHT,
+                        programId = bodyweightId,
+                        dayId = bwDay1Id,
+                        exercises = listOf(
+                            DemoExercise.reps("Подтягивания", listOf(7 + idx, 7 + idx, 6 + idx), "pull-up"),
+                            DemoExercise.duration("Планка на предплечьях", listOf(50 + idx * 5, 50 + idx * 5), "plank"),
+                        ),
+                    )
+                }
+            }
 
             // ===== 2 MONTHS AGO: EMPTY MONTH IN RANGE =====
 

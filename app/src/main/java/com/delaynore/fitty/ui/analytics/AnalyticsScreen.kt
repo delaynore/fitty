@@ -87,6 +87,7 @@ internal fun AnalyticsScreen(
     bottomContentPadding: Dp = 0.dp,
     onOpenMuscleMap: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
+    onOpenAchievements: () -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
     },
@@ -100,6 +101,7 @@ internal fun AnalyticsScreen(
         onReturnToCurrentWeek = viewModel::returnToCurrentWeek,
         onOpenMuscleMap = onOpenMuscleMap,
         onOpenWeeklyBalance = onOpenWeeklyBalance,
+        onOpenAchievements = onOpenAchievements,
         muscleMapViewport = muscleMapViewport,
         scrollState = scrollState,
         bottomContentPadding = bottomContentPadding,
@@ -115,6 +117,7 @@ internal fun AnalyticsContent(
     onReturnToCurrentWeek: () -> Unit = {},
     onOpenMuscleMap: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
+    onOpenAchievements: () -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
     },
@@ -182,6 +185,7 @@ internal fun AnalyticsContent(
                     onOpenDynamics = { onSelectMode(AnalyticsMode.DYNAMICS) },
                     onOpenMuscleMap = onOpenMuscleMap,
                     onOpenWeeklyBalance = onOpenWeeklyBalance,
+                    onOpenAchievements = onOpenAchievements,
                     muscleMapViewport = muscleMapViewport,
                 )
                 AnalyticsMode.DYNAMICS -> AnalyticsDynamicsPlaceholder(horizontalPadding = horizontalPadding)
@@ -326,6 +330,7 @@ private fun AnalyticsWeekSection(
     onOpenDynamics: () -> Unit,
     onOpenMuscleMap: () -> Unit,
     onOpenWeeklyBalance: () -> Unit,
+    onOpenAchievements: () -> Unit,
     muscleMapViewport: MuscleMapViewportSlot,
 ) {
     val summary = state.weeklySummary
@@ -372,6 +377,13 @@ private fun AnalyticsWeekSection(
                     AnalyticsWeeklyKpiCard(summary = displayedSummary)
                 }
             }
+        }
+
+        state.achievementsOverview?.takeIf { it.hasCompletedWorkouts }?.let { overview ->
+            AnalyticsAchievementsBentoCard(
+                overview = overview,
+                onOpenAchievements = onOpenAchievements,
+            )
         }
     }
 }

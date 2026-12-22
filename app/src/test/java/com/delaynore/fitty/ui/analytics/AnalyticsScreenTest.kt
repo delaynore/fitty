@@ -447,4 +447,48 @@ class AnalyticsScreenTest {
         compose.onNodeWithTag("analytics-muscle-map-card").assertDoesNotExist()
         compose.onNodeWithTag("analytics-empty-week-state").assertIsDisplayed()
     }
+
+    @Test
+    fun achievementsBentoTileShowsStreakNewPrAndProgressAndOpensScreen() {
+        val workouts = FakeWorkoutsRepository(
+            trainingDays = mapOf(1L to sampleDay()),
+        )
+        runBlocking {
+            val s1 = checkNotNull(workouts.startWorkout(1L))
+            val session1 = checkNotNull(workouts.observeWorkout(s1).first())
+            assertTrue(workouts.logSet(s1, session1.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(60.0, 10))))
+            assertTrue(workouts.finishWorkout(s1))
+
+            val s2 = checkNotNull(workouts.startWorkout(1L))
+            val session2 = checkNotNull(workouts.observeWorkout(s2).first())
+            assertTrue(workouts.logSet(s2, session2.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(80.0, 8))))
+            assertTrue(workouts.finishWorkout(s2))
+        }
+
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
+        var opened = false
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    onOpenAchievements = { opened = true },
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("analytics-achievements-card")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithTag("analytics-achievements-new-pr-badge", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("analytics-achievements-streak", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("analytics-achievements-milestone-progress", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("analytics-achievements-card").performScrollTo().performClick()
+        assertTrue(opened)
+    }
 }

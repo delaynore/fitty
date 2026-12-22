@@ -72,6 +72,7 @@ import com.delaynore.fitty.ui.BottomTabItem
 import com.delaynore.fitty.ui.FittyBottomBar
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.UiEventEffect
+import com.delaynore.fitty.ui.analytics.AchievementsScreen
 import com.delaynore.fitty.ui.analytics.AnalyticsScreen
 import com.delaynore.fitty.ui.analytics.AnalyticsViewModel
 import com.delaynore.fitty.domain.MuscleMapZone
@@ -127,7 +128,9 @@ import com.delaynore.fitty.ui.settings.UpdateInstallerEffect
 import com.delaynore.fitty.ui.workout.WorkoutScreen
 import com.delaynore.fitty.ui.workout.WorkoutSummaryScreen
 import com.delaynore.fitty.ui.workout.WorkoutSummaryViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -139,6 +142,7 @@ internal enum class RootTab { Home, History, Analytics, Settings }
     val preselectedZone: MuscleMapZone? = null,
 ) : NavKey
 @Serializable internal data object WeeklyBalanceRoute : NavKey
+@Serializable internal data object AchievementsRoute : NavKey
 @Serializable internal data object ProgramsRoute : NavKey
 @Serializable internal data class ProgramEditorRoute(val programId: Long? = null) : NavKey
 @Serializable internal data class DayEditorRoute(val dayId: Long) : NavKey
@@ -389,6 +393,9 @@ internal fun FittyNavigation(
                                         AnalyticsViewModel(
                                             workouts = container.workouts,
                                             weekSelection = container.analyticsWeekSelection,
+                                            oneRmFormula = container.workoutPreferences.preferences
+                                                .map { it.oneRmFormula }
+                                                .distinctUntilChanged(),
                                         )
                                     }
                                     AnalyticsScreen(
@@ -400,6 +407,9 @@ internal fun FittyNavigation(
                                         },
                                         onOpenWeeklyBalance = {
                                             if (selectedTab == tab) backStack.add(WeeklyBalanceRoute)
+                                        },
+                                        onOpenAchievements = {
+                                            if (selectedTab == tab) backStack.navigateSingleTop(AchievementsRoute)
                                         },
                                         muscleMapViewport = muscleMapPreviewViewport,
                                     )
@@ -827,6 +837,27 @@ internal fun FittyNavigation(
                     WeeklyBalanceScreen(
                         viewModel = analytics,
                         onBack = back,
+                    )
+                }
+                entry<AchievementsRoute> {
+                    val analytics = viewModel {
+                        AnalyticsViewModel(
+                            workouts = container.workouts,
+                            weekSelection = container.analyticsWeekSelection,
+                            oneRmFormula = container.workoutPreferences.preferences
+                                .map { it.oneRmFormula }
+                                .distinctUntilChanged(),
+                        )
+                    }
+                    AchievementsScreen(
+                        viewModel = analytics,
+                        onBack = back,
+                        onOpenWorkout = { workoutId ->
+                            backStack.navigateSingleTop(WorkoutDetailsRoute(workoutId))
+                        },
+                        onOpenExercise = { exerciseId ->
+                            backStack.navigateSingleTop(ExerciseCardRoute(exerciseId))
+                        },
                     )
                 }
                 entry<BodyMeasurementsRoute> {

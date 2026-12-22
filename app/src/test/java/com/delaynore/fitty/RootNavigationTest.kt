@@ -36,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -450,6 +451,65 @@ class RootNavigationTest {
         compose.onNodeWithContentDescription("Аналитика").performClick()
         compose.awaitNode(hasTestTag("analytics-empty-week-state"))
         compose.onNodeWithTag("analytics-week-label").assertTextEquals(pastWeekLabel)
+    }
+
+    @Test
+    fun achievementsTileOpensChildWithoutBottomBarPreservesWeekAndOpensWorkoutAndExercise() {
+        val container = ApplicationProvider.getApplicationContext<FittyApplication>().appContainer(null)
+        runBlocking {
+            container.programs.saveProgram(
+                TrainingProgram(
+                    id = 0,
+                    name = "Strength",
+                    days = listOf(TrainingDay(0, "Day 1", listOf(TrainingExercise(0, "Bench press", null, null, catalogExerciseId = "barbell-bench-press")))),
+                ),
+            )
+            val savedProgram = checkNotNull(container.programs.homeProgram.first())
+            val s1 = checkNotNull(container.workouts.startWorkout(savedProgram.days.first().id))
+            val session1 = checkNotNull(container.workouts.observeWorkout(s1).first())
+            assertTrue(container.workouts.logSet(s1, session1.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(60.0, 10))))
+            assertTrue(container.workouts.finishWorkout(s1))
+
+            val s2 = checkNotNull(container.workouts.startWorkout(savedProgram.days.first().id))
+            val session2 = checkNotNull(container.workouts.observeWorkout(s2).first())
+            assertTrue(container.workouts.logSet(s2, session2.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(80.0, 8))))
+            assertTrue(container.workouts.finishWorkout(s2))
+        }
+
+        compose.awaitText("Fitty")
+        compose.onNodeWithContentDescription("Аналитика").performClick()
+        compose.awaitNode(hasTestTag("analytics-week-kpi"))
+        compose.onNodeWithTag("analytics-week-prev").performClick()
+        compose.awaitNode(hasTestTag("analytics-empty-week-state"))
+        val pastWeekLabel = compose.onNodeWithTag("analytics-week-label")
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+
+        // Open Records & Achievements from the bento tile -> bottom bar hidden
+        compose.onNodeWithTag("analytics-achievements-card").performScrollTo().performClick()
+        compose.awaitNode(hasTestTag("achievements-screen"))
+        compose.onNodeWithTag("bottom-nav-bar").assertDoesNotExist()
+
+        // Tap exercise record -> opens ExerciseCardRoute, back returns to Achievements
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-best-exercise-0"))
+        compose.onNodeWithTag("achievements-best-exercise-0").performClick()
+        compose.awaitText("Жим штанги лёжа")
+        compose.onNodeWithTag("bottom-nav-bar").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Назад").performClick()
+        compose.awaitNode(hasTestTag("achievements-screen"))
+
+        // Tap session record -> opens WorkoutDetailsRoute, back returns to Achievements
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-best-session-0"))
+        compose.onNodeWithTag("achievements-best-session-0").performClick()
+        compose.awaitNode(hasTestTag("workout-details-hero"))
+        compose.onNodeWithTag("bottom-nav-bar").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Назад").performClick()
+        compose.awaitNode(hasTestTag("achievements-screen"))
+
+        // Back from Achievements returns to Analytics with preserved week and bottom bar restored
+        compose.onNodeWithTag("achievements-back").performClick()
+        compose.awaitNode(hasTestTag("analytics-empty-week-state"))
+        compose.onNodeWithTag("analytics-week-label").assertTextEquals(pastWeekLabel)
+        compose.onNodeWithTag("bottom-nav-bar").assertIsDisplayed()
     }
 }
 

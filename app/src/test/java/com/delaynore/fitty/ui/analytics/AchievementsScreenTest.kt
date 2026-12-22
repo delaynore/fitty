@@ -1,0 +1,215 @@
+package com.delaynore.fitty.ui.analytics
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
+import com.delaynore.fitty.data.workouts.LoggedSet
+import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
+import com.delaynore.fitty.data.workouts.WorkoutSession
+import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.OneRmFormula
+import com.delaynore.fitty.domain.WeightRecordingMethod
+import com.delaynore.fitty.ui.theme.FittyTheme
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class AchievementsScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val utc: ZoneId = ZoneId.of("UTC")
+    private val today: LocalDate = LocalDate.of(1970, 1, 2)
+
+    private fun benchDay() = WorkoutSession(
+        summary = WorkoutSummary(
+            id = 0L,
+            programName = "Силовая",
+            dayName = "День А",
+            finishedAtMillis = null,
+            programId = 1L,
+            trainingDayId = 1L,
+        ),
+        exercises = listOf(
+            WorkoutExercise(
+                id = 1L,
+                name = "Жим штанги лёжа",
+                catalogExerciseId = "barbell-bench-press",
+                catalogVariantId = "barbell-bench-press:base",
+                type = ExerciseType.WEIGHT_AND_REPS,
+                sets = emptyList(),
+                snapshot = WorkoutExerciseSnapshot(
+                    exerciseName = "Жим штанги лёжа",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    fun emptyHistoryShowsCalmEmptyState() {
+        val repo = FakeWorkoutsRepository()
+        val viewModel = AnalyticsViewModel(
+            workouts = repo,
+            today = { today },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                AchievementsScreen(
+                    viewModel = viewModel,
+                    onBack = {},
+                    onOpenWorkout = {},
+                    onOpenExercise = {},
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("achievements-empty-state").assertIsDisplayed()
+        compose.onNodeWithText("Пока нет достижений").assertIsDisplayed()
+    }
+
+    @Test
+    fun rendersAllFourSectionsExpandsMilestonesAndDispatchesNavigationTargets() {
+        val repo = FakeWorkoutsRepository(trainingDays = mapOf(1L to benchDay()))
+        val (firstSessionId, secondSessionId) = runBlocking {
+            val s1 = checkNotNull(repo.startWorkout(1L))
+            val session1 = checkNotNull(repo.observeWorkout(s1).first())
+            repo.logSet(s1, session1.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(60.0, 10)))
+            repo.finishWorkout(s1)
+
+            val s2 = checkNotNull(repo.startWorkout(1L))
+            val session2 = checkNotNull(repo.observeWorkout(s2).first())
+            repo.logSet(s2, session2.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(80.0, 8)))
+            repo.finishWorkout(s2)
+            s1 to s2
+        }
+
+        val viewModel = AnalyticsViewModel(
+            workouts = repo,
+            today = { today },
+            zoneId = { utc },
+        )
+        var openedWorkoutId: Long? = null
+        var openedExerciseId: String? = null
+        compose.setContent {
+            FittyTheme {
+                AchievementsScreen(
+                    viewModel = viewModel,
+                    onBack = {},
+                    onOpenWorkout = { openedWorkoutId = it },
+                    onOpenExercise = { openedExerciseId = it },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        // 1. All 3 streak cards
+        compose.onNodeWithTag("achievements-streaks-section").assertIsDisplayed()
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-streak-card-1"))
+        compose.onNodeWithTag("achievements-streak-card-1").assertIsDisplayed()
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-streak-card-2"))
+        compose.onNodeWithTag("achievements-streak-card-2").assertIsDisplayed()
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-streak-card-3"))
+        compose.onNodeWithTag("achievements-streak-card-3").assertIsDisplayed()
+
+        // 2. Milestones with expand toggle
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-milestone-nearest-0"))
+        compose.onNodeWithTag("achievements-milestone-nearest-0").assertIsDisplayed()
+        compose.onNodeWithTag("achievements-milestone-extra-0").assertDoesNotExist()
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-milestones-toggle"))
+        compose.onNodeWithTag("achievements-milestones-toggle").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-milestone-extra-0"))
+        compose.onNodeWithTag("achievements-milestone-extra-0").assertIsDisplayed()
+
+        // 3. Current bests: tap exercise -> ExerciseCardRoute, tap session -> WorkoutDetailsRoute
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-best-exercise-0"))
+        compose.onNodeWithTag("achievements-best-exercise-0").performClick()
+        assertEquals("barbell-bench-press", openedExerciseId)
+
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-best-session-0"))
+        compose.onNodeWithTag("achievements-best-session-0").performClick()
+        assertEquals(secondSessionId, openedWorkoutId)
+
+        // 4. Chronological feed is present
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-feed-item-0"))
+        compose.onNodeWithTag("achievements-feed-item-0").assertIsDisplayed()
+        assertTrue(firstSessionId != secondSessionId)
+    }
+
+    @Test
+    fun deletingRecordWorkoutOrChangingFormulaUpdatesScreenDynamically() {
+        val repo = FakeWorkoutsRepository(trainingDays = mapOf(1L to benchDay()))
+        val secondId = runBlocking {
+            val s1 = checkNotNull(repo.startWorkout(1L))
+            val session1 = checkNotNull(repo.observeWorkout(s1).first())
+            repo.logSet(s1, session1.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(60.0, 8)))
+            repo.finishWorkout(s1)
+
+            val s2 = checkNotNull(repo.startWorkout(1L))
+            val session2 = checkNotNull(repo.observeWorkout(s2).first())
+            repo.logSet(s2, session2.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(100.0, 8)))
+            repo.finishWorkout(s2)
+            s2
+        }
+
+        val formulaFlow = MutableStateFlow(OneRmFormula.EPLEY)
+        val viewModel = AnalyticsViewModel(
+            workouts = repo,
+            oneRmFormula = formulaFlow,
+            today = { today },
+            zoneId = { utc },
+        )
+        compose.setContent {
+            FittyTheme {
+                AchievementsScreen(
+                    viewModel = viewModel,
+                    onBack = {},
+                    onOpenWorkout = {},
+                    onOpenExercise = {},
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        val epleyOneRm = checkNotNull(
+            viewModel.uiState.value.achievementsOverview?.exerciseHighlights?.single()?.estimatedOneRmKg,
+        )
+        formulaFlow.value = OneRmFormula.BRZYCKI
+        compose.waitUntil(2_000) {
+            viewModel.uiState.value.achievementsOverview?.exerciseHighlights?.single()?.estimatedOneRmKg != epleyOneRm
+        }
+        val brzyckiOneRm = viewModel.uiState.value.achievementsOverview?.exerciseHighlights?.single()?.estimatedOneRmKg
+        assertNotNull(brzyckiOneRm)
+
+        runBlocking { assertTrue(repo.deleteCompletedWorkout(secondId)) }
+        compose.waitUntil(2_000) {
+            viewModel.uiState.value.achievementsOverview?.feed?.isEmpty() == true
+        }
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-feed-empty"))
+        compose.onNodeWithTag("achievements-feed-empty").assertIsDisplayed()
+    }
+}

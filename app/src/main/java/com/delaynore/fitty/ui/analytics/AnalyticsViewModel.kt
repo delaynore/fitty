@@ -3,20 +3,25 @@ package com.delaynore.fitty.ui.analytics
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.AchievementsOverview
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMapZone
+import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.WeeklyBalanceSummary
 import com.delaynore.fitty.domain.WeeklyLoadSummary
+import com.delaynore.fitty.domain.buildAchievementsOverview
 import com.delaynore.fitty.domain.calculateMuscleMapRating
 import com.delaynore.fitty.domain.calculateWeeklyBalanceSummary
 import com.delaynore.fitty.domain.calculateWeeklyLoadSummary
 import com.delaynore.fitty.domain.calendarWeekStart
 import com.delaynore.fitty.domain.toZoneLoads
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.ZoneId
@@ -36,6 +41,7 @@ internal data class AnalyticsUiState(
     val weeklyBalance: WeeklyBalanceSummary? = null,
     val muscleMapZones: Map<MuscleMapZone, MuscleLoadLevel> = emptyMap(),
     val muscleMapRating: MuscleMapRatingSummary? = null,
+    val achievementsOverview: AchievementsOverview? = null,
 ) {
     val canGoNextWeek: Boolean
         get() = selectedWeekStart.isBefore(currentWeekStart)
@@ -44,6 +50,7 @@ internal data class AnalyticsUiState(
 internal class AnalyticsViewModel(
     workouts: WorkoutsRepository,
     private val weekSelection: AnalyticsWeekSelection = AnalyticsWeekSelection(),
+    oneRmFormula: Flow<OneRmFormula> = flowOf(OneRmFormula.DEFAULT),
     private val today: () -> LocalDate = LocalDate::now,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
 ) : ViewModel() {
@@ -53,7 +60,8 @@ internal class AnalyticsViewModel(
         workouts.completedWorkouts,
         selectedMode,
         weekSelection.selectedWeekStart,
-    ) { completedWorkouts, mode, chosenWeekStart ->
+        oneRmFormula,
+    ) { completedWorkouts, mode, chosenWeekStart, formula ->
         val currentDate = today()
         val currentZone = zoneId()
         val currentWeekStart = calendarWeekStart(currentDate)
@@ -79,6 +87,12 @@ internal class AnalyticsViewModel(
             today = currentDate,
             zoneId = currentZone,
         )
+        val achievementsOverview = buildAchievementsOverview(
+            completedSessions = completedWorkouts,
+            oneRmFormula = formula,
+            today = currentDate,
+            zoneId = currentZone,
+        )
         AnalyticsUiState(
             isLoading = false,
             hasCompletedWorkouts = hasCompleted,
@@ -89,6 +103,7 @@ internal class AnalyticsViewModel(
             weeklyBalance = weeklyBalance,
             muscleMapZones = muscleMapRating.toZoneLoads(),
             muscleMapRating = muscleMapRating,
+            achievementsOverview = achievementsOverview,
         )
     }.stateIn(
         scope = viewModelScope,
