@@ -599,6 +599,261 @@ class DynamicsSeriesModelTest {
         assertEquals(setOf(WeekVariant.HEAVY, WeekVariant.LIGHT), currentWeek.weekVariants)
     }
 
+    @Test
+    fun muscleSliceHasFiveMetricsWithoutTonnageAndDefaultsToPrimarySets() {
+        assertEquals(DynamicsMuscleMetric.PRIMARY_SETS, DynamicsMuscleMetric.DEFAULT)
+        assertEquals(
+            listOf(
+                DynamicsMuscleMetric.PRIMARY_SETS,
+                DynamicsMuscleMetric.ASSISTING_SETS,
+                DynamicsMuscleMetric.PRIMARY_DAYS,
+                DynamicsMuscleMetric.PRIMARY_EXERCISES,
+                DynamicsMuscleMetric.PRIMARY_SHARE,
+            ),
+            DynamicsMuscleMetric.entries,
+        )
+        assertTrue(DynamicsMuscleMetric.entries.none { it.label.contains("тоннаж", ignoreCase = true) })
+        assertEquals(DynamicsChartType.BAR, DynamicsMuscleMetric.PRIMARY_SETS.chartType)
+        assertEquals(DynamicsChartType.BAR, DynamicsMuscleMetric.ASSISTING_SETS.chartType)
+        assertEquals(DynamicsChartType.BAR, DynamicsMuscleMetric.PRIMARY_DAYS.chartType)
+        assertEquals(DynamicsChartType.BAR, DynamicsMuscleMetric.PRIMARY_EXERCISES.chartType)
+        assertEquals(DynamicsChartType.LINE, DynamicsMuscleMetric.PRIMARY_SHARE.chartType)
+    }
+
+    @Test
+    fun muscleSliceCalculatesAllMetricsUsingHierarchyAndExcludesDistanceWithoutSummingPairedSets() {
+        val today = LocalDate.of(2026, 4, 19) // Sunday (full week 2026-04-13..2026-04-19)
+        val monday = LocalDate.of(2026, 4, 13)
+        val wednesday = LocalDate.of(2026, 4, 15)
+
+        val w1 = workoutOn(
+            id = 1L,
+            date = monday,
+            exercises = listOf(
+                muscleExercise(
+                    id = 10L,
+                    name = "Incline Bench",
+                    catalogId = "incline_bench",
+                    primary = setOf(MuscleId.PECTORALIS_MAJOR_CLAVICULAR), // child of CHEST
+                    assisting = setOf(MuscleId.TRICEPS, MuscleId.DELTOID_ANTERIOR),
+                    setCount = 3,
+                ),
+                muscleExercise(
+                    id = 11L,
+                    name = "Dips",
+                    catalogId = "dips",
+                    primary = setOf(MuscleId.TRICEPS),
+                    assisting = setOf(MuscleId.PECTORALIS_MAJOR), // assisting for CHEST
+                    setCount = 2,
+                ),
+                muscleExercise(
+                    id = 12L,
+                    name = "Running",
+                    catalogId = "run",
+                    type = ExerciseType.DISTANCE,
+                    primary = setOf(MuscleId.CHEST), // Distance must be excluded by #90
+                    setCount = 4,
+                ),
+            ),
+        )
+        val w2 = workoutOn(
+            id = 2L,
+            date = wednesday,
+            exercises = listOf(
+                muscleExercise(
+                    id = 13L,
+                    name = "Flat Bench",
+                    catalogId = "flat_bench",
+                    primary = setOf(MuscleId.CHEST),
+                    setCount = 3,
+                ),
+                muscleExercise(
+                    id = 14L,
+                    name = "Squat",
+                    catalogId = "squat",
+                    primary = setOf(MuscleId.QUADRICEPS),
+                    setCount = 2,
+                ),
+            ),
+        )
+
+        val series = calculateMuscleDynamicsSeries(
+            completedWorkouts = listOf(w1, w2),
+            muscleId = MuscleId.CHEST,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsMuscleMetric.PRIMARY_SETS,
+            today = today,
+            zoneId = utc,
+        )
+
+        val point = series.weeks.last()
+        // Primary sets for CHEST: 3 (Incline Bench) + 3 (Flat Bench) = 6 (Distance excluded)
+        assertEquals(6, point.metrics.primarySets)
+        // Assisting sets for CHEST: 2 (Dips) — kept separate from primarySets (not summed to 8)
+        assertEquals(2, point.metrics.assistingSets)
+        // Days with direct CHEST load: Mon + Wed = 2
+        assertEquals(2, point.metrics.primaryDays)
+        // Unique exercises with direct CHEST load: Incline Bench + Flat Bench = 2
+        assertEquals(2, point.metrics.primaryExercises)
+        // Total direct strength sets in week: 3 (Incline) + 2 (Dips) + 3 (Flat) + 2 (Squat) = 10 -> 6/10 = 60%
+        assertEquals(60.0, point.metrics.primarySharePercent!!, 1e-6)
+        assertEquals(6.0, point.value!!, 1e-6)
+        assertEquals(2, point.workouts.size)
+    }
+
+    @Test
+    fun muscleShareUsesNullGapsAndPercentagePointDeltas() {
+        val today = LocalDate.of(2026, 4, 19) // Sunday (week 2026-04-13)
+        val prevWeekMonday = LocalDate.of(2026, 4, 6)
+        val currWeekMonday = LocalDate.of(2026, 4, 13)
+        // Two weeks ago (2026-03-30) has no workouts -> null share (gap in line chart)
+
+        val wPrev = workoutOn(
+            id = 1L,
+            date = prevWeekMonday,
+            exercises = listOf(
+                muscleExercise(id = 10L, name = "Bench", primary = setOf(MuscleId.CHEST), setCount = 5),
+                muscleExercise(id = 11L, name = "Squat", primary = setOf(MuscleId.QUADRICEPS), setCount = 5),
+            ),
+        ) // 50%
+        val wCurr = workoutOn(
+            id = 2L,
+            date = currWeekMonday,
+            exercises = listOf(
+                muscleExercise(id = 12L, name = "Bench", primary = setOf(MuscleId.CHEST), setCount = 11),
+                muscleExercise(id = 13L, name = "Squat", primary = setOf(MuscleId.QUADRICEPS), setCount = 9),
+            ),
+        ) // 55% -> +5 п. п.
+
+        val series = calculateMuscleDynamicsSeries(
+            completedWorkouts = listOf(wPrev, wCurr),
+            muscleId = MuscleId.CHEST,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsMuscleMetric.PRIMARY_SHARE,
+            today = today,
+            zoneId = utc,
+        )
+
+        val twoWeeksAgo = series.weeks[series.weeks.lastIndex - 2]
+        assertNull(twoWeeksAgo.value)
+
+        val prevPoint = series.weeks[series.weeks.lastIndex - 1]
+        assertEquals(50.0, prevPoint.value!!, 1e-6)
+        assertEquals(DYNAMICS_NO_DATA_LABEL, series.comparisonFor(prevPoint.weekStart, DynamicsMuscleMetric.PRIMARY_SHARE).formattedDelta)
+
+        val currPoint = series.weeks.last()
+        assertEquals(55.0, currPoint.value!!, 1e-6)
+        val delta = series.comparisonFor(currPoint.weekStart, DynamicsMuscleMetric.PRIMARY_SHARE)
+        assertEquals(DynamicsDeltaStatus.CHANGE, delta.deltaStatus)
+        assertEquals("+5 п. п.", delta.formattedDelta)
+
+        // Direct formatting edge cases for percentage points
+        assertEquals("−5 п. п.", formatMuscleDynamicsDelta(DynamicsMuscleMetric.PRIMARY_SHARE, 45.0, 50.0).formatted)
+        assertEquals("+5,5 п. п.", formatMuscleDynamicsDelta(DynamicsMuscleMetric.PRIMARY_SHARE, 55.5, 50.0).formatted)
+        assertEquals(DYNAMICS_NO_CHANGE_LABEL, formatMuscleDynamicsDelta(DynamicsMuscleMetric.PRIMARY_SHARE, 50.0, 50.0).formatted)
+        assertEquals(DYNAMICS_NO_DATA_LABEL, formatMuscleDynamicsDelta(DynamicsMuscleMetric.PRIMARY_SHARE, null, 50.0).formatted)
+        assertEquals(DYNAMICS_NO_DATA_LABEL, formatMuscleDynamicsDelta(DynamicsMuscleMetric.PRIMARY_SHARE, 50.0, null).formatted)
+    }
+
+    @Test
+    fun muscleSliceSupportsSameDaysToDateFourWeekAvgVisibleAvgAndWeekVariantFilter() {
+        val today = LocalDate.of(2026, 4, 15) // Wednesday (Mon–Wed = 3 days)
+        val workouts = listOf(
+            // First history week starts Tuesday 2026-03-17 -> incomplete first week, excluded from 4-week avg & visible avg
+            workoutOn(
+                id = 1L,
+                date = LocalDate.of(2026, 3, 17),
+                weekVariant = WeekVariant.HEAVY,
+                exercises = listOf(muscleExercise(id = 10L, name = "Bench", primary = setOf(MuscleId.CHEST), setCount = 20)),
+            ),
+            // Week 2026-03-30 (complete): Mon 4 sets (HEAVY), Fri 6 sets (HEAVY) -> same-days Mon-Wed = 4, full = 10
+            workoutOn(
+                id = 2L,
+                date = LocalDate.of(2026, 3, 30),
+                weekVariant = WeekVariant.HEAVY,
+                exercises = listOf(muscleExercise(id = 11L, name = "Bench", primary = setOf(MuscleId.CHEST), setCount = 4)),
+            ),
+            workoutOn(
+                id = 3L,
+                date = LocalDate.of(2026, 4, 3),
+                weekVariant = WeekVariant.HEAVY,
+                exercises = listOf(muscleExercise(id = 12L, name = "Bench", primary = setOf(MuscleId.CHEST), setCount = 6)),
+            ),
+            // Week 2026-04-06 (complete): Tue 6 sets (HEAVY), Thu 4 sets (LIGHT)
+            workoutOn(
+                id = 4L,
+                date = LocalDate.of(2026, 4, 7),
+                weekVariant = WeekVariant.HEAVY,
+                exercises = listOf(muscleExercise(id = 13L, name = "Bench", primary = setOf(MuscleId.CHEST), setCount = 6)),
+            ),
+            workoutOn(
+                id = 5L,
+                date = LocalDate.of(2026, 4, 9),
+                weekVariant = WeekVariant.LIGHT,
+                exercises = listOf(muscleExercise(id = 14L, name = "Bench", primary = setOf(MuscleId.CHEST), setCount = 4)),
+            ),
+            // Current incomplete week 2026-04-13: Mon 8 sets (HEAVY)
+            workoutOn(
+                id = 6L,
+                date = LocalDate.of(2026, 4, 13),
+                weekVariant = WeekVariant.HEAVY,
+                exercises = listOf(muscleExercise(id = 15L, name = "Bench", primary = setOf(MuscleId.CHEST), setCount = 8)),
+            ),
+        )
+
+        val heavySeries = calculateMuscleDynamicsSeries(
+            completedWorkouts = workouts,
+            muscleId = MuscleId.CHEST,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsMuscleMetric.PRIMARY_SETS,
+            today = today,
+            zoneId = utc,
+            comparisonBaseline = DynamicsComparisonBaseline.FourWeekAverage,
+            weekVariantFilter = WeekVariant.HEAVY,
+        )
+
+        // Eligible weeks in 4-week avg before 2026-04-13 (excluding incomplete first week 2026-03-16):
+        // 2026-03-23 (0), 2026-03-30 (same-days Mon-Wed = 4), 2026-04-06 (same-days Mon-Wed = 6) -> avg = 10/3 = 3.333...
+        val currComparison = heavySeries.comparisonFor(LocalDate.of(2026, 4, 13), DynamicsMuscleMetric.PRIMARY_SETS)
+        assertTrue(currComparison.isSameDaysToDate)
+        assertEquals(3, currComparison.baselineSampleSize)
+        assertEquals(10.0 / 3.0, currComparison.baselineValue!!, 1e-6)
+
+        // Visible period (4 weeks: 03-23, 03-30, 04-06, 04-13):
+        // Excludes incomplete current week 04-13; 03-23=0, 03-30=10, 04-06=6 (LIGHT Thu excluded!) -> avg = 16/3
+        assertEquals(16.0 / 3.0, heavySeries.visiblePeriodAverage!!, 1e-6)
+    }
+
+    private fun muscleExercise(
+        id: Long,
+        name: String,
+        catalogId: String = name.lowercase(),
+        type: ExerciseType = ExerciseType.WEIGHT_AND_REPS,
+        primary: Set<MuscleId> = emptySet(),
+        assisting: Set<MuscleId> = emptySet(),
+        setCount: Int = 1,
+    ): WorkoutExercise = WorkoutExercise(
+        id = id,
+        name = name,
+        catalogExerciseId = catalogId,
+        type = type,
+        sets = List(setCount) { idx ->
+            val result = when (type) {
+                ExerciseType.WEIGHT_AND_REPS -> SetResult.WeightAndReps(60.0, 10)
+                ExerciseType.REPS -> SetResult.Reps(10)
+                ExerciseType.DURATION -> SetResult.Duration(60)
+                ExerciseType.DISTANCE -> SetResult.Distance(1000.0)
+            }
+            LoggedSet(idx + 1, result)
+        },
+        snapshot = WorkoutExerciseSnapshot(
+            exerciseName = name,
+            variantName = "Base",
+            type = type,
+            muscles = MuscleMarkup(primary = primary, assisting = assisting),
+        ),
+    )
+
     private fun workoutOn(
         id: Long,
         date: LocalDate,

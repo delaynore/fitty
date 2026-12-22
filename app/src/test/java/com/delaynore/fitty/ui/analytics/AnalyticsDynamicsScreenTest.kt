@@ -17,9 +17,12 @@ import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.MuscleId
+import com.delaynore.fitty.domain.MuscleMarkup
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.flow.Flow
@@ -258,6 +261,206 @@ class AnalyticsDynamicsScreenTest {
         assertEquals(LocalDate.of(2026, 3, 23), viewModel.uiState.value.dynamicsSelectedWeekStart)
         compose.onNodeWithTag("dynamics-today-button").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun muscleSliceSupportsPickerPairedBarsShareLineOtherMetricsAndWeekWorkoutsNavigation() {
+        val sunday = LocalDate.of(2026, 4, 19) // full week 2026-04-13..2026-04-19
+        val prevWeekSession = muscleSessionOn(
+            id = 1L,
+            date = LocalDate.of(2026, 4, 6),
+            exercises = listOf(
+                muscleExercise(id = 10L, name = "Жим лёжа", primary = setOf(MuscleId.CHEST), setCount = 5),
+                muscleExercise(id = 11L, name = "Приседания", primary = setOf(MuscleId.QUADRICEPS), setCount = 5),
+            ),
+        ) // Chest share = 50%
+        val currWeekSession = muscleSessionOn(
+            id = 2L,
+            date = LocalDate.of(2026, 4, 13),
+            exercises = listOf(
+                muscleExercise(id = 12L, name = "Жим лёжа", primary = setOf(MuscleId.CHEST), setCount = 11),
+                muscleExercise(id = 13L, name = "Брусья", primary = setOf(MuscleId.TRICEPS), assisting = setOf(MuscleId.CHEST), setCount = 3),
+                muscleExercise(id = 14L, name = "Приседания", primary = setOf(MuscleId.QUADRICEPS), setCount = 6),
+            ),
+        ) // Chest primary = 11, assisting = 3, total direct = 20 -> share = 55% (+5 п. п.)
+
+        val viewModel = AnalyticsViewModel(
+            workouts = StaticCompletedWorkoutsRepository(listOf(prevWeekSession, currWeekSession)),
+            today = { sunday },
+            zoneId = { utc },
+        )
+        var openedWorkoutId: Long? = null
+
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    onOpenWorkoutDetails = { openedWorkoutId = it },
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("analytics-mode-dynamics").performClick()
+        compose.waitForIdle()
+
+        // Switch to Muscles slice
+        compose.onNodeWithTag("dynamics-slice-muscles").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("dynamics-slice-muscles").assertIsSelected()
+
+        // Open muscle picker and pick Chest
+        compose.onNodeWithTag("dynamics-muscle-picker-button").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("dynamics-muscle-picker-sheet").assertIsDisplayed()
+        compose.onNodeWithTag("dynamics-muscle-option-chest").performScrollTo().performClick()
+        compose.waitForIdle()
+
+        // Default metric is Primary sets (11), no tonnage metric in list
+        compose.onNodeWithTag("dynamics-chart-type-label").assertTextContains("Столбцы")
+        compose.onNodeWithTag("dynamics-selected-value").performScrollTo().assertTextContains("11")
+        compose.onNodeWithTag("dynamics-metric-external_tonnage").assertDoesNotExist()
+
+        // Toggle paired bars mode -> shows primary (11) and assisting (3) without summing
+        compose.onNodeWithTag("dynamics-paired-bars-toggle").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("dynamics-chart-type-label").assertTextContains("Парные столбцы")
+        compose.onNodeWithTag("dynamics-paired-bars-legend").assertIsDisplayed()
+        compose.onNodeWithTag("dynamics-selected-value").performScrollTo().assertTextContains("11")
+        compose.onNodeWithTag("dynamics-selected-paired-assisting").performScrollTo().assertTextContains("3")
+
+        // Switch to Share metric -> line chart + percentage points delta (+5 п. п.)
+        compose.onNodeWithTag("dynamics-muscle-metric-primary_share").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("dynamics-chart-type-label").assertTextContains("Линия")
+        compose.onNodeWithTag("dynamics-selected-value").performScrollTo().assertTextContains("55%")
+        compose.onNodeWithTag("dynamics-selected-delta").performScrollTo().assertTextContains("+5 п. п.")
+
+        // Switch through Primary days, Primary exercises, Assisting sets
+        compose.onNodeWithTag("dynamics-muscle-metric-primary_days").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("dynamics-selected-value").performScrollTo().assertTextContains("1")
+
+        compose.onNodeWithTag("dynamics-muscle-metric-primary_exercises").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("dynamics-selected-value").performScrollTo().assertTextContains("1")
+
+        compose.onNodeWithTag("dynamics-muscle-metric-assisting_sets").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("dynamics-selected-value").performScrollTo().assertTextContains("3")
+
+        // Open week workouts sheet and navigate to workout details
+        compose.onNodeWithTag("dynamics-open-week-workouts").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("dynamics-week-workouts-sheet").assertIsDisplayed()
+        compose.onNodeWithTag("dynamics-week-workout-2").performClick()
+        compose.waitForIdle()
+        assertEquals(2L, openedWorkoutId)
+    }
+
+    @Test
+    fun muscleSliceRecomputesDynamicallyWhenWorkoutIsEditedOrDeleted() {
+        val trainingDay = WorkoutSession(
+            summary = WorkoutSummary(
+                id = 1L,
+                programName = "Upper / Lower",
+                dayName = "Upper A",
+                finishedAtMillis = null,
+            ),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 10L,
+                    name = "Жим лёжа",
+                    sets = emptyList(),
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    snapshot = WorkoutExerciseSnapshot(
+                        exerciseName = "Жим лёжа",
+                        variantName = "Базовый",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        muscles = MuscleMarkup(primary = setOf(MuscleId.CHEST)),
+                    ),
+                ),
+            ),
+        )
+        val workouts = FakeWorkoutsRepository(trainingDays = mapOf(1L to trainingDay))
+        val sessionId = runBlocking {
+            val id = checkNotNull(workouts.startWorkout(1L))
+            val session = checkNotNull(workouts.observeWorkout(id).first())
+            val exercise = session.exercises.first()
+            assertTrue(workouts.logSet(id, exercise, LoggedSet(1, SetResult.WeightAndReps(80.0, 10))))
+            assertTrue(workouts.logSet(id, exercise, LoggedSet(2, SetResult.WeightAndReps(80.0, 8))))
+            assertTrue(workouts.finishWorkout(id))
+            id
+        }
+
+        val epochThursday = LocalDate.of(1970, 1, 1)
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            today = { epochThursday },
+            zoneId = { utc },
+        )
+
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("analytics-mode-dynamics").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("dynamics-slice-muscles").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("dynamics-selected-value").performScrollTo().assertTextContains("2")
+
+        // Delete workout -> empty state updates immediately
+        runBlocking {
+            assertTrue(workouts.deleteCompletedWorkout(sessionId))
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("analytics-dynamics-empty-state").assertIsDisplayed()
+    }
+
+    private fun muscleSessionOn(
+        id: Long,
+        date: LocalDate,
+        exercises: List<WorkoutExercise>,
+    ): WorkoutSession {
+        val finishedAtMillis = date.atTime(18, 0).atZone(utc).toInstant().toEpochMilli()
+        return WorkoutSession(
+            summary = WorkoutSummary(
+                id = id,
+                programName = "Upper / Lower",
+                dayName = "Day $id",
+                startedAtMillis = finishedAtMillis - 45 * 60_000L,
+                finishedAtMillis = finishedAtMillis,
+            ),
+            exercises = exercises,
+        )
+    }
+
+    private fun muscleExercise(
+        id: Long,
+        name: String,
+        primary: Set<MuscleId> = emptySet(),
+        assisting: Set<MuscleId> = emptySet(),
+        setCount: Int = 1,
+    ): WorkoutExercise = WorkoutExercise(
+        id = id,
+        name = name,
+        catalogExerciseId = name.lowercase(),
+        type = ExerciseType.WEIGHT_AND_REPS,
+        sets = List(setCount) { LoggedSet(it + 1, SetResult.WeightAndReps(60.0, 10)) },
+        snapshot = WorkoutExerciseSnapshot(
+            exerciseName = name,
+            variantName = "Базовый",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            muscles = MuscleMarkup(primary = primary, assisting = assisting),
+        ),
+    )
 
     private fun completedSessionOn(
         id: Long,

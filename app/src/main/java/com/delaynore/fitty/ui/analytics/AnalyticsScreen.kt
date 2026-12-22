@@ -62,6 +62,9 @@ import com.delaynore.fitty.domain.DynamicsPeriod
 import com.delaynore.fitty.domain.DynamicsWorkoutMetric
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.MuscleLoadLevel
+import com.delaynore.fitty.domain.DynamicsMuscleMetric
+import com.delaynore.fitty.domain.DynamicsSlice
+import com.delaynore.fitty.domain.MuscleId
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import java.time.LocalDate
@@ -104,8 +107,12 @@ internal fun AnalyticsScreen(
         onPreviousWeek = viewModel::selectPreviousWeek,
         onNextWeek = viewModel::selectNextWeek,
         onReturnToCurrentWeek = viewModel::returnToCurrentWeek,
+        onSelectDynamicsSlice = viewModel::selectDynamicsSlice,
         onSelectDynamicsPeriod = viewModel::selectDynamicsPeriod,
         onSelectDynamicsMetric = viewModel::selectDynamicsMetric,
+        onSelectDynamicsMuscle = viewModel::selectDynamicsMuscle,
+        onSelectDynamicsMuscleMetric = viewModel::selectDynamicsMuscleMetric,
+        onToggleDynamicsMusclePairedBars = viewModel::toggleDynamicsMusclePairedBars,
         onSelectDynamicsWeek = viewModel::selectDynamicsWeek,
         onShiftDynamicsWindow = viewModel::shiftDynamicsWindow,
         onJumpDynamicsToDate = viewModel::jumpDynamicsToDate,
@@ -129,8 +136,12 @@ internal fun AnalyticsContent(
     onPreviousWeek: () -> Unit = {},
     onNextWeek: () -> Unit = {},
     onReturnToCurrentWeek: () -> Unit = {},
+    onSelectDynamicsSlice: (DynamicsSlice) -> Unit = {},
     onSelectDynamicsPeriod: (DynamicsPeriod) -> Unit = {},
     onSelectDynamicsMetric: (DynamicsWorkoutMetric) -> Unit = {},
+    onSelectDynamicsMuscle: (MuscleId) -> Unit = {},
+    onSelectDynamicsMuscleMetric: (DynamicsMuscleMetric) -> Unit = {},
+    onToggleDynamicsMusclePairedBars: () -> Unit = {},
     onSelectDynamicsWeek: (LocalDate) -> Unit = {},
     onShiftDynamicsWindow: (Long) -> Unit = {},
     onJumpDynamicsToDate: (LocalDate) -> Unit = {},
@@ -199,12 +210,19 @@ internal fun AnalyticsContent(
                     AnalyticsDynamicsEmptyState(horizontalPadding = horizontalPadding)
                 } else {
                     AnalyticsDynamicsSection(
+                        slice = state.dynamicsSlice,
                         series = state.dynamicsSeries,
+                        muscleSeries = state.dynamicsMuscleSeries,
+                        musclePairedBars = state.dynamicsMusclePairedBars,
                         selectedWeekStart = state.dynamicsSelectedWeekStart,
                         showAverageLine = state.dynamicsShowAverageLine,
                         horizontalPadding = horizontalPadding,
+                        onSelectSlice = onSelectDynamicsSlice,
                         onSelectPeriod = onSelectDynamicsPeriod,
                         onSelectMetric = onSelectDynamicsMetric,
+                        onSelectMuscle = onSelectDynamicsMuscle,
+                        onSelectMuscleMetric = onSelectDynamicsMuscleMetric,
+                        onToggleMusclePairedBars = onToggleDynamicsMusclePairedBars,
                         onSelectWeek = onSelectDynamicsWeek,
                         onShiftWindow = onShiftDynamicsWindow,
                         onJumpToDate = onJumpDynamicsToDate,

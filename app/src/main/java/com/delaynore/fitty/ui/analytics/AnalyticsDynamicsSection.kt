@@ -62,15 +62,23 @@ import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.domain.DYNAMICS_FIRST_WEEK_LABEL
 import com.delaynore.fitty.domain.DynamicsChartType
 import com.delaynore.fitty.domain.DynamicsComparisonBaseline
+import com.delaynore.fitty.domain.DynamicsMuscleMetric
+import com.delaynore.fitty.domain.DynamicsMuscleWeekPoint
 import com.delaynore.fitty.domain.DynamicsPeriod
+import com.delaynore.fitty.domain.DynamicsSlice
 import com.delaynore.fitty.domain.DynamicsWeekPoint
 import com.delaynore.fitty.domain.DynamicsWorkoutMetric
+import com.delaynore.fitty.domain.MuscleCatalog
+import com.delaynore.fitty.domain.MuscleDynamicsSeries
+import com.delaynore.fitty.domain.MuscleId
+import com.delaynore.fitty.domain.MuscleNodeKind
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeeklyWorkoutEntry
 import com.delaynore.fitty.domain.WorkoutDynamicsSeries
 import com.delaynore.fitty.domain.formatDynamicsMetricValue
 import com.delaynore.fitty.domain.formatFourWeekAverageLabel
 import com.delaynore.fitty.domain.formatHistoryGroupedNumber
+import com.delaynore.fitty.domain.formatMuscleDynamicsMetricValue
 import com.delaynore.fitty.domain.formatSameDaysRangeLabel
 import com.delaynore.fitty.domain.formatWeekVariantLabel
 import com.delaynore.fitty.domain.formatWeeklyRangeLabel
@@ -118,12 +126,19 @@ internal fun AnalyticsDynamicsEmptyState(horizontalPadding: Dp) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AnalyticsDynamicsSection(
+    slice: DynamicsSlice,
     series: WorkoutDynamicsSeries,
+    muscleSeries: MuscleDynamicsSeries?,
+    musclePairedBars: Boolean,
     selectedWeekStart: LocalDate,
     showAverageLine: Boolean,
     horizontalPadding: Dp,
+    onSelectSlice: (DynamicsSlice) -> Unit,
     onSelectPeriod: (DynamicsPeriod) -> Unit,
     onSelectMetric: (DynamicsWorkoutMetric) -> Unit,
+    onSelectMuscle: (MuscleId) -> Unit,
+    onSelectMuscleMetric: (DynamicsMuscleMetric) -> Unit,
+    onToggleMusclePairedBars: () -> Unit,
     onSelectWeek: (LocalDate) -> Unit,
     onShiftWindow: (Long) -> Unit,
     onJumpToDate: (LocalDate) -> Unit,
@@ -136,9 +151,12 @@ internal fun AnalyticsDynamicsSection(
     val selectedPoint = series.weeks.firstOrNull { it.weekStart == selectedWeekStart }
         ?: series.weeks.lastOrNull()
         ?: return
+    val selectedMusclePoint = muscleSeries?.weeks?.firstOrNull { it.weekStart == selectedWeekStart }
+        ?: muscleSeries?.weeks?.lastOrNull()
     var showWeekWorkoutsSheet by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showManualWeekSheet by remember { mutableStateOf(false) }
+    var showMusclePickerSheet by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -148,10 +166,20 @@ internal fun AnalyticsDynamicsSection(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         DynamicsSliceHeader(
+            selectedSlice = slice,
             isViewingCurrentPeriod = series.isViewingCurrentPeriod,
+            onSelectSlice = onSelectSlice,
             onOpenDatePicker = { showDatePicker = true },
             onReturnToToday = onReturnToToday,
         )
+        if (slice == DynamicsSlice.MUSCLES && muscleSeries != null) {
+            DynamicsMuscleSelectorRow(
+                muscleLabel = muscleSeries.muscleLabel,
+                pairedBars = musclePairedBars,
+                onOpenMusclePicker = { showMusclePickerSheet = true },
+                onTogglePairedBars = onToggleMusclePairedBars,
+            )
+        }
         DynamicsPeriodSelector(
             selectedPeriod = series.period,
             onSelectPeriod = onSelectPeriod,
@@ -162,38 +190,89 @@ internal fun AnalyticsDynamicsSection(
             weekVariantFilter = series.weekVariantFilter,
             onSelectWeekVariantFilter = onSelectWeekVariantFilter,
         )
-        DynamicsChartCard(
-            series = series,
-            selectedPoint = selectedPoint,
-            showAverageLine = showAverageLine,
-            onSelectWeek = onSelectWeek,
-            onShiftWindow = onShiftWindow,
-        )
-        DynamicsComparisonSelector(
-            baseline = series.comparisonBaseline,
-            onSelectPreviousWeek = { onSelectComparisonBaseline(DynamicsComparisonBaseline.PreviousWeek) },
-            onSelectFourWeekAverage = { onSelectComparisonBaseline(DynamicsComparisonBaseline.FourWeekAverage) },
-            onOpenManualWeekPicker = { showManualWeekSheet = true },
-        )
-        DynamicsWeekDetailCard(
-            series = series,
-            selectedPoint = selectedPoint,
-            onOpenWeekWorkouts = { showWeekWorkoutsSheet = true },
-        )
-        DynamicsOtherMetricsSection(
-            selectedMetric = series.selectedMetric,
-            selectedPoint = selectedPoint,
-            onSelectMetric = onSelectMetric,
-        )
+        if (slice == DynamicsSlice.MUSCLES && muscleSeries != null && selectedMusclePoint != null) {
+            DynamicsMuscleChartCard(
+                series = muscleSeries,
+                selectedPoint = selectedMusclePoint,
+                pairedBars = musclePairedBars,
+                showAverageLine = showAverageLine,
+                onSelectWeek = onSelectWeek,
+                onShiftWindow = onShiftWindow,
+            )
+            DynamicsComparisonSelector(
+                baseline = muscleSeries.comparisonBaseline,
+                onSelectPreviousWeek = { onSelectComparisonBaseline(DynamicsComparisonBaseline.PreviousWeek) },
+                onSelectFourWeekAverage = { onSelectComparisonBaseline(DynamicsComparisonBaseline.FourWeekAverage) },
+                onOpenManualWeekPicker = { showManualWeekSheet = true },
+            )
+            DynamicsMuscleWeekDetailCard(
+                series = muscleSeries,
+                selectedPoint = selectedMusclePoint,
+                pairedBars = musclePairedBars,
+                onOpenWeekWorkouts = { showWeekWorkoutsSheet = true },
+            )
+            DynamicsOtherMuscleMetricsSection(
+                selectedMetric = muscleSeries.selectedMetric,
+                pairedBars = musclePairedBars,
+                selectedPoint = selectedMusclePoint,
+                onSelectMetric = onSelectMuscleMetric,
+            )
+        } else {
+            DynamicsChartCard(
+                series = series,
+                selectedPoint = selectedPoint,
+                showAverageLine = showAverageLine,
+                onSelectWeek = onSelectWeek,
+                onShiftWindow = onShiftWindow,
+            )
+            DynamicsComparisonSelector(
+                baseline = series.comparisonBaseline,
+                onSelectPreviousWeek = { onSelectComparisonBaseline(DynamicsComparisonBaseline.PreviousWeek) },
+                onSelectFourWeekAverage = { onSelectComparisonBaseline(DynamicsComparisonBaseline.FourWeekAverage) },
+                onOpenManualWeekPicker = { showManualWeekSheet = true },
+            )
+            DynamicsWeekDetailCard(
+                series = series,
+                selectedPoint = selectedPoint,
+                onOpenWeekWorkouts = { showWeekWorkoutsSheet = true },
+            )
+            DynamicsOtherMetricsSection(
+                selectedMetric = series.selectedMetric,
+                selectedPoint = selectedPoint,
+                onSelectMetric = onSelectMetric,
+            )
+        }
     }
 
     if (showWeekWorkoutsSheet) {
+        val sheetWeekStart = if (slice == DynamicsSlice.MUSCLES && selectedMusclePoint != null) {
+            selectedMusclePoint.weekStart
+        } else {
+            selectedPoint.weekStart
+        }
+        val sheetWorkouts = if (slice == DynamicsSlice.MUSCLES && selectedMusclePoint != null) {
+            selectedMusclePoint.workouts
+        } else {
+            selectedPoint.workouts
+        }
         DynamicsWeekWorkoutsSheet(
-            weekPoint = selectedPoint,
+            weekStart = sheetWeekStart,
+            workouts = sheetWorkouts,
             onDismiss = { showWeekWorkoutsSheet = false },
             onOpenWorkoutDetails = { sessionId ->
                 showWeekWorkoutsSheet = false
                 onOpenWorkoutDetails(sessionId)
+            },
+        )
+    }
+
+    if (showMusclePickerSheet && muscleSeries != null) {
+        DynamicsMusclePickerSheet(
+            selectedMuscleId = muscleSeries.muscleId,
+            onDismiss = { showMusclePickerSheet = false },
+            onSelectMuscle = { muscleId ->
+                showMusclePickerSheet = false
+                onSelectMuscle(muscleId)
             },
         )
     }
@@ -251,7 +330,9 @@ internal fun AnalyticsDynamicsSection(
 
 @Composable
 private fun DynamicsSliceHeader(
+    selectedSlice: DynamicsSlice,
     isViewingCurrentPeriod: Boolean,
+    onSelectSlice: (DynamicsSlice) -> Unit,
     onOpenDatePicker: () -> Unit,
     onReturnToToday: () -> Unit,
 ) {
@@ -260,19 +341,44 @@ private fun DynamicsSliceHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            modifier = Modifier
-                .testTag("dynamics-slice-workouts")
-                .semantics { selected = true },
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "Тренировки",
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
+            DynamicsSlice.entries.forEach { slice ->
+                val isSelected = slice == selectedSlice
+                val tag = when (slice) {
+                    DynamicsSlice.WORKOUTS -> "dynamics-slice-workouts"
+                    DynamicsSlice.MUSCLES -> "dynamics-slice-muscles"
+                }
+                Surface(
+                    modifier = Modifier
+                        .testTag(tag)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Tab) { onSelectSlice(slice) }
+                        .semantics {
+                            selected = isSelected
+                            role = Role.Tab
+                        },
+                    shape = CircleShape,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                ) {
+                    Text(
+                        text = slice.label,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -686,6 +792,7 @@ private fun DynamicsChartCard(
                 }
 
                 when (chartType) {
+                    DynamicsChartType.PAIRED_BAR -> Unit
                     DynamicsChartType.BAR -> {
                         val barWidth = (slotWidth * 0.62f).coerceIn(2.dp.toPx(), 28.dp.toPx())
                         val corner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
@@ -1167,7 +1274,8 @@ private fun DynamicsOtherMetricsSection(
 
 @Composable
 private fun DynamicsWeekWorkoutsSheet(
-    weekPoint: DynamicsWeekPoint,
+    weekStart: LocalDate,
+    workouts: List<WeeklyWorkoutEntry>,
     onDismiss: () -> Unit,
     onOpenWorkoutDetails: (Long) -> Unit,
 ) {
@@ -1183,11 +1291,11 @@ private fun DynamicsWeekWorkoutsSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "Тренировки: ${formatWeeklyRangeLabel(weekPoint.weekStart)}",
+                text = "Тренировки: ${formatWeeklyRangeLabel(weekStart)}",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            if (weekPoint.workouts.isEmpty()) {
+            if (workouts.isEmpty()) {
                 Text(
                     text = "На этой неделе тренировок не было",
                     style = MaterialTheme.typography.bodyMedium,
@@ -1195,7 +1303,7 @@ private fun DynamicsWeekWorkoutsSheet(
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
             } else {
-                weekPoint.workouts.forEach { workout ->
+                workouts.forEach { workout ->
                     DynamicsWeekWorkoutRow(
                         workout = workout,
                         onClick = { onOpenWorkoutDetails(workout.sessionId) },
@@ -1311,6 +1419,871 @@ private fun DynamicsManualWeekPickerSheet(
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun DynamicsMuscleSelectorRow(
+    muscleLabel: String,
+    pairedBars: Boolean,
+    onOpenMusclePicker: () -> Unit,
+    onTogglePairedBars: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .testTag("dynamics-muscle-picker-button")
+                .clip(MaterialTheme.shapes.medium)
+                .clickable(onClick = onOpenMusclePicker),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = muscleLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.textDim) {
+                    FittyGlyph(FittyIcon.ChevronDown, size = 18.dp)
+                }
+            }
+        }
+        Surface(
+            modifier = Modifier
+                .testTag("dynamics-paired-bars-toggle")
+                .clip(CircleShape)
+                .clickable(onClick = onTogglePairedBars)
+                .semantics { selected = pairedBars },
+            shape = CircleShape,
+            color = if (pairedBars) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+        ) {
+            Text(
+                text = "Парные",
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (pairedBars) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DynamicsMusclePickerSheet(
+    selectedMuscleId: MuscleId,
+    onDismiss: () -> Unit,
+    onSelectMuscle: (MuscleId) -> Unit,
+) {
+    val orderedNodes = remember {
+        val regions = MuscleCatalog.allNodes.filter { it.kind == MuscleNodeKind.REGION }
+        val others = MuscleCatalog.allNodes.filter { it.kind != MuscleNodeKind.REGION }
+        regions + others
+    }
+    FittyModalSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 460.dp)
+                .consumeSheetVerticalNestedScroll()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .testTag("dynamics-muscle-picker-sheet"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Выберите группу мышц",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            orderedNodes.forEach { node ->
+                val isSelected = node.id == selectedMuscleId
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable { onSelectMuscle(node.id) }
+                        .testTag("dynamics-muscle-option-${node.id.name.lowercase()}"),
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                ) {
+                    Text(
+                        text = node.label,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun DynamicsMuscleChartCard(
+    series: MuscleDynamicsSeries,
+    selectedPoint: DynamicsMuscleWeekPoint,
+    pairedBars: Boolean,
+    showAverageLine: Boolean,
+    onSelectWeek: (LocalDate) -> Unit,
+    onShiftWindow: (Long) -> Unit,
+) {
+    val weeks = series.weeks
+    val chartType = if (pairedBars) DynamicsChartType.PAIRED_BAR else series.selectedMetric.chartType
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val unselectedPrimaryColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    val assistingColor = FittyTheme.colors.loadLight
+    val unselectedAssistingColor = FittyTheme.colors.loadLight.copy(alpha = 0.38f)
+    val zeroBarColor = MaterialTheme.colorScheme.surfaceVariant
+    val gridColor = FittyTheme.colors.surfaceHairline
+    val incompleteBorderColor = FittyTheme.colors.amber
+    val averageLineColor = FittyTheme.colors.amber
+    val programSwitchColor = FittyTheme.colors.loadEase
+    val mixedVariantsColor = FittyTheme.colors.loadHeavy
+    val firstWeekMarkerColor = FittyTheme.colors.textDim
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val latestOnShiftWindow by rememberUpdatedState(onShiftWindow)
+    val latestOnSelectWeek by rememberUpdatedState(onSelectWeek)
+
+    val hasAnyProgramSwitch = weeks.any { it.hasProgramSwitch }
+    val hasAnyMixedVariants = weeks.any { it.hasMixedWeekVariants }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dynamics-chart-card"),
+        shape = MaterialTheme.shapes.large,
+        color = surfaceColor,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (pairedBars) "Прямые и вспомогательные" else series.selectedMetric.label,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!pairedBars && showAverageLine && series.visiblePeriodAverage != null) {
+                        Text(
+                            text = "Ср: ${formatMuscleDynamicsMetricValue(series.selectedMetric, series.visiblePeriodAverage)}",
+                            modifier = Modifier.testTag("dynamics-average-line-value"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = averageLineColor,
+                        )
+                    }
+                    Text(
+                        text = when (chartType) {
+                            DynamicsChartType.PAIRED_BAR -> "Парные столбцы"
+                            DynamicsChartType.LINE -> "Линия"
+                            DynamicsChartType.BAR -> "Столбцы"
+                        },
+                        modifier = Modifier.testTag("dynamics-chart-type-label"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FittyTheme.colors.textDim,
+                    )
+                }
+            }
+
+            if (pairedBars) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dynamics-paired-bars-legend"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(primaryColor),
+                        )
+                        Text(
+                            text = "Прямые",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FittyTheme.colors.textDim,
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(assistingColor),
+                        )
+                        Text(
+                            text = "Вспомогательные",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FittyTheme.colors.textDim,
+                        )
+                    }
+                }
+            }
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(176.dp)
+                    .testTag("dynamics-chart-canvas")
+                    .pointerInput(weeks) {
+                        detectTapGestures { tapOffset ->
+                            if (weeks.isEmpty() || size.width <= 0) return@detectTapGestures
+                            val slotWidth = size.width.toFloat() / weeks.size.toFloat()
+                            val index = (tapOffset.x / slotWidth)
+                                .toInt()
+                                .coerceIn(0, weeks.lastIndex)
+                            latestOnSelectWeek(weeks[index].weekStart)
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        var dragAccum = 0f
+                        val thresholdPx = 48.dp.toPx()
+                        detectHorizontalDragGestures(
+                            onDragEnd = { dragAccum = 0f },
+                            onDragCancel = { dragAccum = 0f },
+                            onHorizontalDrag = { _, dragAmount ->
+                                dragAccum += dragAmount
+                                if (dragAccum >= thresholdPx) {
+                                    latestOnShiftWindow(-1L)
+                                    dragAccum = 0f
+                                } else if (dragAccum <= -thresholdPx) {
+                                    latestOnShiftWindow(1L)
+                                    dragAccum = 0f
+                                }
+                            },
+                        )
+                    },
+            ) {
+                if (weeks.isEmpty()) return@Canvas
+                val topPad = 14.dp.toPx()
+                val bottomPad = 12.dp.toPx()
+                val plotHeight = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+                val maxSeriesVal = if (pairedBars) {
+                    weeks.maxOfOrNull { maxOf(it.metrics.primarySets, it.metrics.assistingSets).toDouble() } ?: 0.0
+                } else {
+                    weeks.mapNotNull { it.value }.maxOrNull() ?: 0.0
+                }
+                val maxWithAvg = if (!pairedBars && showAverageLine && series.visiblePeriodAverage != null) {
+                    maxOf(maxSeriesVal, series.visiblePeriodAverage)
+                } else {
+                    maxSeriesVal
+                }
+                val maxVal = maxWithAvg.takeIf { it > 0.0 } ?: 1.0
+                val count = weeks.size
+                val slotWidth = size.width / count.toFloat()
+
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, topPad + plotHeight),
+                    end = Offset(size.width, topPad + plotHeight),
+                    strokeWidth = 1.dp.toPx(),
+                )
+                drawLine(
+                    color = gridColor.copy(alpha = 0.5f),
+                    start = Offset(0f, topPad + plotHeight * 0.5f),
+                    end = Offset(size.width, topPad + plotHeight * 0.5f),
+                    strokeWidth = 1.dp.toPx(),
+                )
+
+                weeks.forEachIndexed { index, point ->
+                    val centerX = slotWidth * index + slotWidth * 0.5f
+                    if (point.isFirstHistoryWeek) {
+                        drawLine(
+                            color = firstWeekMarkerColor.copy(alpha = 0.55f),
+                            start = Offset(centerX, topPad),
+                            end = Offset(centerX, topPad + plotHeight),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                        )
+                    }
+                    if (point.hasProgramSwitch) {
+                        drawCircle(
+                            color = programSwitchColor,
+                            radius = 3.dp.toPx(),
+                            center = Offset(centerX, 5.dp.toPx()),
+                        )
+                    }
+                    if (point.hasMixedWeekVariants) {
+                        drawCircle(
+                            color = mixedVariantsColor,
+                            radius = 2.5.dp.toPx(),
+                            center = Offset(
+                                centerX + if (point.hasProgramSwitch) 7.dp.toPx() else 0f,
+                                5.dp.toPx(),
+                            ),
+                        )
+                    }
+                }
+
+                when (chartType) {
+                    DynamicsChartType.PAIRED_BAR -> {
+                        val gap = 2.dp.toPx()
+                        val pairTotalWidth = (slotWidth * 0.72f).coerceIn(6.dp.toPx(), 32.dp.toPx())
+                        val barWidth = ((pairTotalWidth - gap) * 0.5f).coerceAtLeast(2.dp.toPx())
+                        val corner = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx())
+                        weeks.forEachIndexed { index, point ->
+                            val isSelected = point.weekStart == selectedPoint.weekStart
+                            val groupLeft = slotWidth * index + (slotWidth - (barWidth * 2f + gap)) * 0.5f
+
+                            val primaryVal = point.metrics.primarySets.toDouble().coerceAtLeast(0.0)
+                            val primaryHeight = if (primaryVal > 0.0) {
+                                (plotHeight * (primaryVal / maxVal).toFloat().coerceIn(0f, 1f)).coerceAtLeast(4.dp.toPx())
+                            } else {
+                                2.dp.toPx()
+                            }
+                            drawRoundRect(
+                                color = when {
+                                    primaryVal <= 0.0 && isSelected -> primaryColor.copy(alpha = 0.6f)
+                                    primaryVal <= 0.0 -> zeroBarColor
+                                    isSelected -> primaryColor
+                                    else -> unselectedPrimaryColor
+                                },
+                                topLeft = Offset(groupLeft, topPad + plotHeight - primaryHeight),
+                                size = Size(barWidth, primaryHeight),
+                                cornerRadius = corner,
+                            )
+
+                            val assistingVal = point.metrics.assistingSets.toDouble().coerceAtLeast(0.0)
+                            val assistingHeight = if (assistingVal > 0.0) {
+                                (plotHeight * (assistingVal / maxVal).toFloat().coerceIn(0f, 1f)).coerceAtLeast(4.dp.toPx())
+                            } else {
+                                2.dp.toPx()
+                            }
+                            drawRoundRect(
+                                color = when {
+                                    assistingVal <= 0.0 && isSelected -> assistingColor.copy(alpha = 0.6f)
+                                    assistingVal <= 0.0 -> zeroBarColor
+                                    isSelected -> assistingColor
+                                    else -> unselectedAssistingColor
+                                },
+                                topLeft = Offset(groupLeft + barWidth + gap, topPad + plotHeight - assistingHeight),
+                                size = Size(barWidth, assistingHeight),
+                                cornerRadius = corner,
+                            )
+                        }
+                    }
+
+                    DynamicsChartType.BAR -> {
+                        val barWidth = (slotWidth * 0.62f).coerceIn(2.dp.toPx(), 28.dp.toPx())
+                        val corner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                        weeks.forEachIndexed { index, point ->
+                            val isSelected = point.weekStart == selectedPoint.weekStart
+                            val value = (point.value ?: 0.0).coerceAtLeast(0.0)
+                            val fraction = (value / maxVal).toFloat().coerceIn(0f, 1f)
+                            val barHeight = if (value > 0.0) {
+                                (plotHeight * fraction).coerceAtLeast(4.dp.toPx())
+                            } else {
+                                2.dp.toPx()
+                            }
+                            val left = slotWidth * index + (slotWidth - barWidth) * 0.5f
+                            val top = topPad + plotHeight - barHeight
+                            val fillColor = when {
+                                value <= 0.0 && isSelected -> primaryColor.copy(alpha = 0.6f)
+                                value <= 0.0 -> zeroBarColor
+                                isSelected -> primaryColor
+                                else -> unselectedPrimaryColor
+                            }
+                            drawRoundRect(
+                                color = fillColor,
+                                topLeft = Offset(left, top),
+                                size = Size(barWidth, barHeight),
+                                cornerRadius = corner,
+                            )
+                            if (point.isIncompleteCurrentWeek) {
+                                drawRoundRect(
+                                    color = incompleteBorderColor,
+                                    topLeft = Offset(left, top),
+                                    size = Size(barWidth, barHeight),
+                                    cornerRadius = corner,
+                                    style = Stroke(
+                                        width = 1.5.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+
+                    DynamicsChartType.LINE -> {
+                        val strokeWidth = 2.5.dp.toPx()
+                        var activePath: Path? = null
+                        weeks.forEachIndexed { index, point ->
+                            val value = point.value
+                            if (value == null) {
+                                activePath?.let { path ->
+                                    drawPath(
+                                        path = path,
+                                        color = primaryColor,
+                                        style = Stroke(
+                                            width = strokeWidth,
+                                            cap = StrokeCap.Round,
+                                            join = StrokeJoin.Round,
+                                        ),
+                                    )
+                                }
+                                activePath = null
+                            } else {
+                                val x = slotWidth * index + slotWidth * 0.5f
+                                val fraction = (value / maxVal).toFloat().coerceIn(0f, 1f)
+                                val y = topPad + plotHeight * (1f - fraction)
+                                if (activePath == null) {
+                                    activePath = Path().apply { moveTo(x, y) }
+                                } else {
+                                    activePath.lineTo(x, y)
+                                }
+                            }
+                        }
+                        activePath?.let { path ->
+                            drawPath(
+                                path = path,
+                                color = primaryColor,
+                                style = Stroke(
+                                    width = strokeWidth,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                ),
+                            )
+                        }
+                        weeks.forEachIndexed { index, point ->
+                            val value = point.value ?: return@forEachIndexed
+                            val isSelected = point.weekStart == selectedPoint.weekStart
+                            val x = slotWidth * index + slotWidth * 0.5f
+                            val fraction = (value / maxVal).toFloat().coerceIn(0f, 1f)
+                            val y = topPad + plotHeight * (1f - fraction)
+                            val radius = if (isSelected) 5.dp.toPx() else 3.dp.toPx()
+                            drawCircle(
+                                color = if (point.isIncompleteCurrentWeek) incompleteBorderColor else primaryColor,
+                                radius = radius,
+                                center = Offset(x, y),
+                            )
+                            if (isSelected) {
+                                drawCircle(
+                                    color = surfaceColor,
+                                    radius = 2.dp.toPx(),
+                                    center = Offset(x, y),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!pairedBars && showAverageLine && series.visiblePeriodAverage != null) {
+                    val avgFraction = (series.visiblePeriodAverage / maxVal).toFloat().coerceIn(0f, 1f)
+                    val avgY = topPad + plotHeight * (1f - avgFraction)
+                    drawLine(
+                        color = averageLineColor,
+                        start = Offset(0f, avgY),
+                        end = Offset(size.width, avgY),
+                        strokeWidth = 1.5.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f)),
+                    )
+                }
+            }
+
+            if (hasAnyProgramSwitch || hasAnyMixedVariants) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dynamics-chart-context-legend"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasAnyProgramSwitch) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(programSwitchColor),
+                            )
+                            Text(
+                                text = "Смена программы",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FittyTheme.colors.textDim,
+                            )
+                        }
+                    }
+                    if (hasAnyMixedVariants) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(mixedVariantsColor),
+                            )
+                            Text(
+                                text = "Разные типы недель",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FittyTheme.colors.textDim,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (weeks.isNotEmpty()) {
+                val firstLabel = formatWeeklyRangeLabel(weeks.first().weekStart)
+                val lastLabel = formatWeeklyRangeLabel(weeks.last().weekStart)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = firstLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FittyTheme.colors.textDim,
+                    )
+                    Text(
+                        text = "${weeks.size} нед",
+                        modifier = Modifier.testTag("dynamics-weeks-count"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FittyTheme.colors.textDim,
+                    )
+                    Text(
+                        text = lastLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FittyTheme.colors.textDim,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DynamicsMuscleWeekDetailCard(
+    series: MuscleDynamicsSeries,
+    selectedPoint: DynamicsMuscleWeekPoint,
+    pairedBars: Boolean,
+    onOpenWeekWorkouts: () -> Unit,
+) {
+    val activeMetric = if (pairedBars) DynamicsMuscleMetric.PRIMARY_SETS else series.selectedMetric
+    val comparison = series.comparisonFor(selectedPoint.weekStart, activeMetric)
+    val assistingComparison = series.comparisonFor(selectedPoint.weekStart, DynamicsMuscleMetric.ASSISTING_SETS)
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dynamics-week-detail"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = formatWeeklyRangeLabel(selectedPoint.weekStart),
+                    modifier = Modifier.testTag("dynamics-selected-week-range"),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (selectedPoint.isIncompleteCurrentWeek) {
+                        Surface(
+                            modifier = Modifier.testTag("dynamics-badge-incomplete"),
+                            shape = CircleShape,
+                            color = FittyTheme.colors.amber.copy(alpha = 0.16f),
+                        ) {
+                            Text(
+                                text = "Незавершённая",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FittyTheme.colors.amber,
+                            )
+                        }
+                    }
+                    if (selectedPoint.isFirstHistoryWeek) {
+                        Surface(
+                            modifier = Modifier.testTag("dynamics-badge-first-week"),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Text(
+                                text = DYNAMICS_FIRST_WEEK_LABEL,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (pairedBars) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Прямые",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FittyTheme.colors.textDim,
+                        )
+                        FittyMetricText(
+                            value = formatMuscleDynamicsMetricValue(
+                                DynamicsMuscleMetric.PRIMARY_SETS,
+                                selectedPoint.metrics.primarySets.toDouble(),
+                            ),
+                            modifier = Modifier.testTag("dynamics-selected-value"),
+                            valueStyle = FittyTheme.typography.metric,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Вспомогательные",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FittyTheme.colors.textDim,
+                        )
+                        FittyMetricText(
+                            value = formatMuscleDynamicsMetricValue(
+                                DynamicsMuscleMetric.ASSISTING_SETS,
+                                selectedPoint.metrics.assistingSets.toDouble(),
+                            ),
+                            modifier = Modifier.testTag("dynamics-selected-paired-assisting"),
+                            valueStyle = FittyTheme.typography.metric,
+                            color = FittyTheme.colors.loadLight,
+                        )
+                    }
+                }
+            } else {
+                FittyMetricText(
+                    value = formatMuscleDynamicsMetricValue(series.selectedMetric, selectedPoint.value),
+                    modifier = Modifier.testTag("dynamics-selected-value"),
+                    valueStyle = FittyTheme.typography.metric,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (pairedBars) {
+                        "Прямые: ${comparison.formattedDelta} · Вспом.: ${assistingComparison.formattedDelta}"
+                    } else {
+                        comparison.formattedDelta
+                    },
+                    modifier = Modifier.testTag("dynamics-selected-delta"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = FittyTheme.colors.textDim,
+                )
+                when (val baseline = series.comparisonBaseline) {
+                    DynamicsComparisonBaseline.PreviousWeek -> {
+                        if (comparison.isSameDaysToDate) {
+                            Text(
+                                text = "Сравнение за ${formatSameDaysRangeLabel(series.today)} прошлой недели",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = FittyTheme.colors.textDim,
+                            )
+                            if (comparison.fullPreviousWeekValue != null) {
+                                Text(
+                                    text = "Полный итог прошлой недели: ${
+                                        formatMuscleDynamicsMetricValue(activeMetric, comparison.fullPreviousWeekValue)
+                                    }",
+                                    modifier = Modifier.testTag("dynamics-full-prev-week"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    DynamicsComparisonBaseline.FourWeekAverage -> {
+                        val sampleSize = comparison.baselineSampleSize
+                        if (sampleSize != null) {
+                            val label = buildString {
+                                append(formatFourWeekAverageLabel(sampleSize))
+                                if (comparison.isSameDaysToDate) {
+                                    append(" (${formatSameDaysRangeLabel(series.today)})")
+                                }
+                            }
+                            Text(
+                                text = label,
+                                modifier = Modifier.testTag("dynamics-baseline-label"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = FittyTheme.colors.textDim,
+                            )
+                        }
+                    }
+
+                    is DynamicsComparisonBaseline.ManualWeek -> {
+                        val label = buildString {
+                            append("База: ${formatWeeklyRangeLabel(baseline.weekStart)}")
+                            if (comparison.isSameDaysToDate) {
+                                append(" (${formatSameDaysRangeLabel(series.today)})")
+                            }
+                        }
+                        Text(
+                            text = label,
+                            modifier = Modifier.testTag("dynamics-baseline-label"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = FittyTheme.colors.textDim,
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(onClick = onOpenWeekWorkouts)
+                    .padding(vertical = 6.dp)
+                    .testTag("dynamics-open-week-workouts"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Тренировки недели (${selectedPoint.workouts.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
+                    FittyGlyph(FittyIcon.ChevronRight, size = 18.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DynamicsOtherMuscleMetricsSection(
+    selectedMetric: DynamicsMuscleMetric,
+    pairedBars: Boolean,
+    selectedPoint: DynamicsMuscleWeekPoint,
+    onSelectMetric: (DynamicsMuscleMetric) -> Unit,
+) {
+    val metricsToShow = remember(selectedMetric, pairedBars) {
+        if (pairedBars) {
+            DynamicsMuscleMetric.entries
+        } else {
+            DynamicsMuscleMetric.entries.filter { it != selectedMetric }
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dynamics-other-metrics"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            metricsToShow.forEachIndexed { index, metric ->
+                val value = selectedPoint.metricValue(metric)
+                val comparison = selectedPoint.comparisonByMetric[metric]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectMetric(metric) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("dynamics-muscle-metric-${metric.name.lowercase()}"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = metric.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (comparison != null) {
+                            Text(
+                                text = comparison.formattedDelta,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = FittyTheme.colors.textDim,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    FittyMetricText(
+                        value = formatMuscleDynamicsMetricValue(metric, value),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                if (index < metricsToShow.lastIndex) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = FittyTheme.colors.surfaceHairline,
+                    )
+                }
+            }
         }
     }
 }

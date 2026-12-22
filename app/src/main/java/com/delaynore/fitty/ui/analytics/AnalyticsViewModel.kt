@@ -4,8 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.DynamicsComparisonBaseline
+import com.delaynore.fitty.domain.DynamicsMuscleMetric
 import com.delaynore.fitty.domain.DynamicsPeriod
+import com.delaynore.fitty.domain.DynamicsSlice
 import com.delaynore.fitty.domain.DynamicsWorkoutMetric
+import com.delaynore.fitty.domain.MuscleDynamicsSeries
+import com.delaynore.fitty.domain.MuscleId
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMapZone
@@ -13,6 +17,7 @@ import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeeklyBalanceSummary
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.WorkoutDynamicsSeries
+import com.delaynore.fitty.domain.calculateMuscleDynamicsSeries
 import com.delaynore.fitty.domain.calculateMuscleMapRating
 import com.delaynore.fitty.domain.calculateWeeklyBalanceSummary
 import com.delaynore.fitty.domain.calculateWeeklyLoadSummary
@@ -42,15 +47,27 @@ internal data class AnalyticsUiState(
     val weeklyBalance: WeeklyBalanceSummary? = null,
     val muscleMapZones: Map<MuscleMapZone, MuscleLoadLevel> = emptyMap(),
     val muscleMapRating: MuscleMapRatingSummary? = null,
+    val dynamicsSlice: DynamicsSlice = DynamicsSlice.WORKOUTS,
     val dynamicsPeriod: DynamicsPeriod = DynamicsPeriod.DEFAULT,
     val dynamicsMetric: DynamicsWorkoutMetric = DynamicsWorkoutMetric.DEFAULT,
+    val dynamicsMuscleId: MuscleId = MuscleId.CHEST,
+    val dynamicsMuscleMetric: DynamicsMuscleMetric = DynamicsMuscleMetric.DEFAULT,
+    val dynamicsMusclePairedBars: Boolean = false,
     val dynamicsSelectedWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val dynamicsShowAverageLine: Boolean = false,
     val dynamicsSeries: WorkoutDynamicsSeries? = null,
+    val dynamicsMuscleSeries: MuscleDynamicsSeries? = null,
 ) {
     val canGoNextWeek: Boolean
         get() = selectedWeekStart.isBefore(currentWeekStart)
 }
+
+private data class DynamicsMuscleControlsState(
+    val slice: DynamicsSlice,
+    val muscleId: MuscleId,
+    val muscleMetric: DynamicsMuscleMetric,
+    val pairedBars: Boolean,
+)
 
 private data class DynamicsControlsState(
     val period: DynamicsPeriod,
@@ -69,8 +86,12 @@ internal class AnalyticsViewModel(
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
 ) : ViewModel() {
     private val selectedMode = MutableStateFlow(AnalyticsMode.WEEK)
+    private val selectedDynamicsSlice = MutableStateFlow(DynamicsSlice.WORKOUTS)
     private val selectedDynamicsPeriod = MutableStateFlow(DynamicsPeriod.DEFAULT)
     private val selectedDynamicsMetric = MutableStateFlow(DynamicsWorkoutMetric.DEFAULT)
+    private val selectedDynamicsMuscleId = MutableStateFlow(MuscleId.CHEST)
+    private val selectedDynamicsMuscleMetric = MutableStateFlow(DynamicsMuscleMetric.DEFAULT)
+    private val selectedDynamicsMusclePairedBars = MutableStateFlow(false)
     private val selectedDynamicsWeekStart = MutableStateFlow<LocalDate?>(null)
     private val selectedDynamicsWindowEnd = MutableStateFlow<LocalDate?>(null)
     private val selectedDynamicsBaseline = MutableStateFlow<DynamicsComparisonBaseline>(
@@ -78,6 +99,20 @@ internal class AnalyticsViewModel(
     )
     private val selectedDynamicsWeekVariant = MutableStateFlow<WeekVariant?>(null)
     private val showDynamicsAverageLine = MutableStateFlow(false)
+
+    private val dynamicsMuscleFlow = combine(
+        selectedDynamicsSlice,
+        selectedDynamicsMuscleId,
+        selectedDynamicsMuscleMetric,
+        selectedDynamicsMusclePairedBars,
+    ) { slice, muscleId, muscleMetric, pairedBars ->
+        DynamicsMuscleControlsState(
+            slice = slice,
+            muscleId = muscleId,
+            muscleMetric = muscleMetric,
+            pairedBars = pairedBars,
+        )
+    }
 
     private val dynamicsPrimaryFlow = combine(
         selectedDynamicsPeriod,
@@ -114,7 +149,8 @@ internal class AnalyticsViewModel(
         selectedMode,
         weekSelection.selectedWeekStart,
         dynamicsSelectionFlow,
-    ) { completedWorkouts, mode, chosenWeekStart, dynamics ->
+        dynamicsMuscleFlow,
+    ) { completedWorkouts, mode, chosenWeekStart, dynamics, muscleControls ->
         val currentDate = today()
         val currentZone = zoneId()
         val currentWeekStart = calendarWeekStart(currentDate)
@@ -154,6 +190,17 @@ internal class AnalyticsViewModel(
             comparisonBaseline = dynamics.comparisonBaseline,
             weekVariantFilter = dynamics.weekVariantFilter,
         )
+        val dynamicsMuscleSeries = calculateMuscleDynamicsSeries(
+            completedWorkouts = completedWorkouts,
+            muscleId = muscleControls.muscleId,
+            period = dynamics.period,
+            selectedMetric = muscleControls.muscleMetric,
+            today = currentDate,
+            zoneId = currentZone,
+            windowEndWeekStart = effectiveWindowEnd,
+            comparisonBaseline = dynamics.comparisonBaseline,
+            weekVariantFilter = dynamics.weekVariantFilter,
+        )
         val effectiveDynamicsWeekStart = dynamics.selectedWeekStart
             ?.takeIf { candidate -> dynamicsSeries.weeks.any { it.weekStart == candidate } }
             ?: dynamicsSeries.weeks.lastOrNull()?.weekStart
@@ -168,11 +215,16 @@ internal class AnalyticsViewModel(
             weeklyBalance = weeklyBalance,
             muscleMapZones = muscleMapRating.toZoneLoads(),
             muscleMapRating = muscleMapRating,
+            dynamicsSlice = muscleControls.slice,
             dynamicsPeriod = dynamics.period,
             dynamicsMetric = dynamics.metric,
+            dynamicsMuscleId = muscleControls.muscleId,
+            dynamicsMuscleMetric = muscleControls.muscleMetric,
+            dynamicsMusclePairedBars = muscleControls.pairedBars,
             dynamicsSelectedWeekStart = effectiveDynamicsWeekStart,
             dynamicsShowAverageLine = dynamics.showAverageLine,
             dynamicsSeries = dynamicsSeries,
+            dynamicsMuscleSeries = dynamicsMuscleSeries,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -186,6 +238,23 @@ internal class AnalyticsViewModel(
 
     fun selectMode(mode: AnalyticsMode) {
         selectedMode.value = mode
+    }
+
+    fun selectDynamicsSlice(slice: DynamicsSlice) {
+        selectedDynamicsSlice.value = slice
+    }
+
+    fun selectDynamicsMuscle(muscleId: MuscleId) {
+        selectedDynamicsMuscleId.value = muscleId
+    }
+
+    fun selectDynamicsMuscleMetric(metric: DynamicsMuscleMetric) {
+        selectedDynamicsMuscleMetric.value = metric
+        selectedDynamicsMusclePairedBars.value = false
+    }
+
+    fun toggleDynamicsMusclePairedBars() {
+        selectedDynamicsMusclePairedBars.value = !selectedDynamicsMusclePairedBars.value
     }
 
     fun selectDynamicsPeriod(period: DynamicsPeriod) {
