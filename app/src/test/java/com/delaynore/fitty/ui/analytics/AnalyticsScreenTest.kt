@@ -71,10 +71,15 @@ class AnalyticsScreenTest {
         compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
         compose.onNodeWithTag("analytics-empty-state").assertIsDisplayed()
         compose.onNodeWithText("Данных для аналитики пока нет").assertIsDisplayed()
-        compose.onNodeWithTag("analytics-mode-week").assertDoesNotExist()
-        compose.onNodeWithTag("analytics-mode-dynamics").assertDoesNotExist()
+        compose.onNodeWithTag("analytics-mode-week").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithTag("analytics-mode-dynamics").assertIsDisplayed().assertIsNotSelected()
         compose.onNodeWithText("Продолжить тренировку").assertDoesNotExist()
         compose.onNodeWithText("Замеры тела").assertDoesNotExist()
+
+        compose.onNodeWithTag("analytics-mode-dynamics").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("analytics-dynamics-empty-state").assertIsDisplayed()
+        compose.onNodeWithText("Здесь появится динамика после первой завершённой тренировки").assertIsDisplayed()
     }
 
     @Test
@@ -128,8 +133,7 @@ class AnalyticsScreenTest {
         compose.waitForIdle()
         dynamicsTab.assertIsSelected()
         weekTab.assertIsNotSelected()
-        compose.onNodeWithTag("analytics-dynamics-placeholder").assertIsDisplayed()
-        compose.onNodeWithText("Динамика появится позже").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-dynamics-content").assertIsDisplayed()
         compose.onNodeWithText("Продолжить тренировку").assertDoesNotExist()
         assertEquals(weekHeaderHeight, header.getUnclippedBoundsInRoot().height)
 
@@ -194,7 +198,7 @@ class AnalyticsScreenTest {
         compose.waitForIdle()
         compose.onNodeWithTag("analytics-empty-week-dynamics").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("analytics-dynamics-placeholder").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-dynamics-content").assertIsDisplayed()
         compose.onNodeWithTag("analytics-mode-dynamics").assertIsSelected()
     }
 

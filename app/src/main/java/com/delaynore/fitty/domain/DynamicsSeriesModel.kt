@@ -1,0 +1,512 @@
+package com.delaynore.fitty.domain
+
+import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.workouts.SetResult
+import com.delaynore.fitty.data.workouts.WorkoutSession
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
+internal enum class DynamicsPeriod(val weeks: Int, val label: String) {
+    WEEKS_4(4, "4 нед"),
+    WEEKS_8(8, "8 нед"),
+    WEEKS_12(12, "12 нед"),
+    WEEKS_26(26, "26 нед"),
+    WEEKS_52(52, "52 нед"),
+    ;
+
+    companion object {
+        val DEFAULT: DynamicsPeriod = WEEKS_8
+    }
+}
+
+internal enum class DynamicsChartType {
+    BAR,
+    LINE,
+}
+
+internal enum class DynamicsWorkoutMetric(
+    val label: String,
+    val chartType: DynamicsChartType,
+) {
+    SETS("Подходы", DynamicsChartType.BAR),
+    WORKOUTS("Тренировки", DynamicsChartType.BAR),
+    UNIQUE_DATES("Уникальные даты", DynamicsChartType.BAR),
+    UNIQUE_EXERCISES("Уникальные упражнения", DynamicsChartType.BAR),
+    TOTAL_DURATION("Суммарная длительность", DynamicsChartType.BAR),
+    AVERAGE_DURATION("Средняя длительность", DynamicsChartType.LINE),
+    WEIGHTED_REPS("Повторения с весом", DynamicsChartType.BAR),
+    BODYWEIGHT_REPS("Повторения без веса", DynamicsChartType.BAR),
+    EXTERNAL_TONNAGE("Внешний тоннаж", DynamicsChartType.BAR),
+    DISTANCE("Дистанция", DynamicsChartType.BAR),
+    EXERCISE_DURATION("Время упражнений", DynamicsChartType.BAR),
+    ;
+
+    companion object {
+        val DEFAULT: DynamicsWorkoutMetric = SETS
+    }
+}
+
+internal enum class DynamicsDeltaStatus {
+    CHANGE,
+    NO_CHANGE,
+    NO_DATA,
+}
+
+internal data class DynamicsDelta(
+    val status: DynamicsDeltaStatus,
+    val formatted: String,
+    val absoluteDiff: Double? = null,
+    val percentDiff: Double? = null,
+)
+
+internal data class DynamicsWeekComparison(
+    val currentValue: Double?,
+    val baselineValue: Double?,
+    val fullPreviousWeekValue: Double?,
+    val isSameDaysToDate: Boolean,
+    val deltaStatus: DynamicsDeltaStatus,
+    val formattedDelta: String,
+)
+
+internal data class DynamicsWeekMetrics(
+    val sets: Int = 0,
+    val workouts: Int = 0,
+    val uniqueDates: Int = 0,
+    val uniqueExercises: Int = 0,
+    val totalDurationMillis: Long = 0L,
+    val workoutsWithDurationCount: Int = 0,
+    val weightedReps: Int = 0,
+    val bodyweightReps: Int = 0,
+    val externalTonnageKg: Double = 0.0,
+    val distanceMeters: Double = 0.0,
+    val exerciseDurationSeconds: Int = 0,
+) {
+    fun valueOf(metric: DynamicsWorkoutMetric): Double? = when (metric) {
+        DynamicsWorkoutMetric.SETS -> sets.toDouble()
+        DynamicsWorkoutMetric.WORKOUTS -> workouts.toDouble()
+        DynamicsWorkoutMetric.UNIQUE_DATES -> uniqueDates.toDouble()
+        DynamicsWorkoutMetric.UNIQUE_EXERCISES -> uniqueExercises.toDouble()
+        DynamicsWorkoutMetric.TOTAL_DURATION -> totalDurationMillis.toDouble()
+        DynamicsWorkoutMetric.AVERAGE_DURATION ->
+            if (workoutsWithDurationCount > 0) {
+                totalDurationMillis.toDouble() / workoutsWithDurationCount
+            } else {
+                null
+            }
+        DynamicsWorkoutMetric.WEIGHTED_REPS -> weightedReps.toDouble()
+        DynamicsWorkoutMetric.BODYWEIGHT_REPS -> bodyweightReps.toDouble()
+        DynamicsWorkoutMetric.EXTERNAL_TONNAGE -> externalTonnageKg
+        DynamicsWorkoutMetric.DISTANCE -> distanceMeters
+        DynamicsWorkoutMetric.EXERCISE_DURATION -> exerciseDurationSeconds.toDouble()
+    }
+}
+
+internal data class DynamicsWeekPoint(
+    val weekStart: LocalDate,
+    val weekEnd: LocalDate,
+    val isCurrentWeek: Boolean,
+    val isIncompleteCurrentWeek: Boolean,
+    val isFirstHistoryWeek: Boolean,
+    val metrics: DynamicsWeekMetrics,
+    val value: Double?,
+    val workouts: List<WeeklyWorkoutEntry>,
+    val comparisonByMetric: Map<DynamicsWorkoutMetric, DynamicsWeekComparison>,
+) {
+    fun metricValue(metric: DynamicsWorkoutMetric): Double? = metrics.valueOf(metric)
+}
+
+internal data class WorkoutDynamicsSeries(
+    val hasCompletedWorkouts: Boolean,
+    val period: DynamicsPeriod,
+    val selectedMetric: DynamicsWorkoutMetric,
+    val today: LocalDate,
+    val currentWeekStart: LocalDate,
+    val firstHistoryWeekStart: LocalDate?,
+    val weeks: List<DynamicsWeekPoint>,
+) {
+    fun comparisonFor(weekStart: LocalDate, metric: DynamicsWorkoutMetric): DynamicsWeekComparison {
+        val point = weeks.firstOrNull { it.weekStart == weekStart }
+            ?: return DynamicsWeekComparison(
+                currentValue = null,
+                baselineValue = null,
+                fullPreviousWeekValue = null,
+                isSameDaysToDate = false,
+                deltaStatus = DynamicsDeltaStatus.NO_DATA,
+                formattedDelta = DYNAMICS_NO_DATA_LABEL,
+            )
+        return point.comparisonByMetric[metric]
+            ?: DynamicsWeekComparison(
+                currentValue = point.metricValue(metric),
+                baselineValue = null,
+                fullPreviousWeekValue = null,
+                isSameDaysToDate = point.isIncompleteCurrentWeek,
+                deltaStatus = DynamicsDeltaStatus.NO_DATA,
+                formattedDelta = DYNAMICS_NO_DATA_LABEL,
+            )
+    }
+}
+
+internal const val DYNAMICS_NO_CHANGE_LABEL = "Без изменений"
+internal const val DYNAMICS_NO_DATA_LABEL = "Нет данных для сравнения"
+internal const val DYNAMICS_FIRST_WEEK_LABEL = "Начало истории"
+private const val MINUS_SIGN = "\u2212"
+private const val DELTA_EPSILON = 1e-6
+
+private data class ValidatedSession(
+    val session: WorkoutSession,
+    val finishedAtMillis: Long,
+    val localDate: LocalDate,
+    val weekStart: LocalDate,
+)
+
+internal fun calculateWorkoutDynamicsSeries(
+    completedWorkouts: Iterable<WorkoutSession>,
+    period: DynamicsPeriod = DynamicsPeriod.DEFAULT,
+    selectedMetric: DynamicsWorkoutMetric = DynamicsWorkoutMetric.DEFAULT,
+    today: LocalDate = LocalDate.now(),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    windowEndWeekStart: LocalDate = calendarWeekStart(today),
+): WorkoutDynamicsSeries {
+    val currentWeekStart = calendarWeekStart(today)
+    val normalizedEndWeek = calendarWeekStart(windowEndWeekStart)
+        .let { if (it.isAfter(currentWeekStart)) currentWeekStart else it }
+
+    val validatedSessions = completedWorkouts.mapNotNull { session ->
+        val finishedAt = session.summary.finishedAtMillis ?: return@mapNotNull null
+        val hasValidSet = session.exercises.any { exercise ->
+            exercise.sets.any { it.result.isValid() }
+        }
+        if (!hasValidSet) return@mapNotNull null
+        val localDate = Instant.ofEpochMilli(finishedAt).atZone(zoneId).toLocalDate()
+        ValidatedSession(
+            session = session,
+            finishedAtMillis = finishedAt,
+            localDate = localDate,
+            weekStart = calendarWeekStart(localDate),
+        )
+    }
+
+    val hasCompleted = validatedSessions.isNotEmpty()
+    val firstHistoryWeekStart = validatedSessions.minOfOrNull { it.weekStart }
+    val sessionsByWeek = validatedSessions.groupBy { it.weekStart }
+
+    val weekStarts = List(period.weeks) { index ->
+        normalizedEndWeek.minusWeeks((period.weeks - 1 - index).toLong())
+    }
+
+    val metricsCache = mutableMapOf<LocalDate, Pair<DynamicsWeekMetrics, List<WeeklyWorkoutEntry>>>()
+    fun fullWeekData(weekStart: LocalDate): Pair<DynamicsWeekMetrics, List<WeeklyWorkoutEntry>> =
+        metricsCache.getOrPut(weekStart) {
+            val weekEnd = weekStart.plusDays(6)
+            val effectiveEnd = if (weekStart == currentWeekStart && today.isBefore(weekEnd)) today else weekEnd
+            aggregateSessions(
+                sessions = sessionsByWeek[weekStart].orEmpty().filter { !it.localDate.isAfter(effectiveEnd) },
+            )
+        }
+
+    val daysElapsedInCurrentWeek = ChronoUnit.DAYS.between(currentWeekStart, today).toInt().coerceIn(0, 6)
+
+    val points = weekStarts.map { weekStart ->
+        val weekEnd = weekStart.plusDays(6)
+        val isCurrentWeek = weekStart == currentWeekStart
+        val isIncompleteCurrentWeek = isCurrentWeek && today.isBefore(weekEnd)
+        val isFirstHistoryWeek = firstHistoryWeekStart != null && weekStart == firstHistoryWeekStart
+        val (metrics, workouts) = fullWeekData(weekStart)
+
+        val previousWeekStart = weekStart.minusWeeks(1)
+        val hasPreviousHistory = firstHistoryWeekStart != null && !previousWeekStart.isBefore(firstHistoryWeekStart)
+
+        val fullPreviousMetrics = if (hasPreviousHistory) fullWeekData(previousWeekStart).first else null
+        val baselineMetrics = when {
+            !hasPreviousHistory -> null
+            isIncompleteCurrentWeek -> {
+                val prevCutoff = previousWeekStart.plusDays(daysElapsedInCurrentWeek.toLong())
+                aggregateSessions(
+                    sessions = sessionsByWeek[previousWeekStart].orEmpty()
+                        .filter { !it.localDate.isAfter(prevCutoff) },
+                ).first
+            }
+            else -> fullPreviousMetrics
+        }
+
+        val comparisons = DynamicsWorkoutMetric.entries.associateWith { metric ->
+            val currentVal = metrics.valueOf(metric)
+            val baselineVal = baselineMetrics?.valueOf(metric)
+            val fullPrevVal = fullPreviousMetrics?.valueOf(metric)
+            val delta = formatDynamicsDelta(
+                metric = metric,
+                current = currentVal,
+                baseline = baselineVal,
+            )
+            DynamicsWeekComparison(
+                currentValue = currentVal,
+                baselineValue = baselineVal,
+                fullPreviousWeekValue = fullPrevVal,
+                isSameDaysToDate = isIncompleteCurrentWeek,
+                deltaStatus = delta.status,
+                formattedDelta = delta.formatted,
+            )
+        }
+
+        DynamicsWeekPoint(
+            weekStart = weekStart,
+            weekEnd = weekEnd,
+            isCurrentWeek = isCurrentWeek,
+            isIncompleteCurrentWeek = isIncompleteCurrentWeek,
+            isFirstHistoryWeek = isFirstHistoryWeek,
+            metrics = metrics,
+            value = metrics.valueOf(selectedMetric),
+            workouts = workouts,
+            comparisonByMetric = comparisons,
+        )
+    }
+
+    return WorkoutDynamicsSeries(
+        hasCompletedWorkouts = hasCompleted,
+        period = period,
+        selectedMetric = selectedMetric,
+        today = today,
+        currentWeekStart = currentWeekStart,
+        firstHistoryWeekStart = firstHistoryWeekStart,
+        weeks = points,
+    )
+}
+
+private fun aggregateSessions(
+    sessions: List<ValidatedSession>,
+): Pair<DynamicsWeekMetrics, List<WeeklyWorkoutEntry>> {
+    if (sessions.isEmpty()) {
+        return DynamicsWeekMetrics() to emptyList()
+    }
+
+    var workoutsCount = 0
+    var totalDurationMillis = 0L
+    var workoutsWithDurationCount = 0
+    var totalSets = 0
+    var weightedReps = 0
+    var bodyweightReps = 0
+    var externalTonnageKg = 0.0
+    var distanceMeters = 0.0
+    var exerciseDurationSeconds = 0
+    val uniqueDates = linkedSetOf<LocalDate>()
+    val uniqueExercises = linkedSetOf<String>()
+    val entries = mutableListOf<WeeklyWorkoutEntry>()
+
+    for (item in sessions) {
+        val session = item.session
+        var sessionSets = 0
+        var sessionTonnage = 0.0
+
+        for (exercise in session.exercises) {
+            val validSets = exercise.sets.filter { it.result.isValid() }
+            if (validSets.isEmpty()) continue
+
+            val type = exercise.type
+            val isPerSideSet = exercise.snapshot?.isPerSideSet == true && isPerSideSetAllowed(type)
+            val weightMethod = exercise.effectiveWeightRecordingMethod()
+            val canonicalKey = exercise.catalogExerciseId
+                ?.trim()
+                ?.takeIf(String::isNotEmpty)
+                ?.let { "id:$it" }
+                ?: "name:${normalizeExerciseName(exercise.name)}"
+            uniqueExercises.add(canonicalKey)
+
+            for (loggedSet in validSets) {
+                val volume = calculateSetVolume(
+                    result = loggedSet.result,
+                    weightRecordingMethod = weightMethod,
+                    isPerSideSet = isPerSideSet,
+                )
+                sessionSets += volume.setCount
+                totalSets += volume.setCount
+                when (loggedSet.result) {
+                    is SetResult.WeightAndReps -> {
+                        weightedReps += volume.repetitions
+                        externalTonnageKg += volume.externalTonnageKg
+                        sessionTonnage += volume.externalTonnageKg
+                    }
+                    is SetResult.Reps -> bodyweightReps += volume.repetitions
+                    is SetResult.Duration -> exerciseDurationSeconds += volume.durationSeconds
+                    is SetResult.Distance -> distanceMeters += volume.distanceMeters
+                }
+            }
+        }
+
+        if (sessionSets == 0) continue
+
+        workoutsCount++
+        uniqueDates.add(item.localDate)
+        val durationMillis = session.summary.startedAtMillis?.let { startedAt ->
+            val elapsed = item.finishedAtMillis - startedAt
+            if (elapsed in 0L..MAX_WORKOUT_DURATION_MILLIS) elapsed else null
+        }
+        if (durationMillis != null) {
+            totalDurationMillis += durationMillis
+            workoutsWithDurationCount++
+        }
+
+        entries.add(
+            WeeklyWorkoutEntry(
+                sessionId = session.summary.id,
+                dayName = session.summary.dayName,
+                programName = session.summary.programName,
+                finishedAtMillis = item.finishedAtMillis,
+                durationMillis = durationMillis,
+                weekVariant = session.summary.weekVariant,
+                isLightened = session.summary.isLightened,
+                loggedSetCount = sessionSets,
+                externalTonnageKg = sessionTonnage,
+            ),
+        )
+    }
+
+    val metrics = DynamicsWeekMetrics(
+        sets = totalSets,
+        workouts = workoutsCount,
+        uniqueDates = uniqueDates.size,
+        uniqueExercises = uniqueExercises.size,
+        totalDurationMillis = totalDurationMillis,
+        workoutsWithDurationCount = workoutsWithDurationCount,
+        weightedReps = weightedReps,
+        bodyweightReps = bodyweightReps,
+        externalTonnageKg = externalTonnageKg,
+        distanceMeters = distanceMeters,
+        exerciseDurationSeconds = exerciseDurationSeconds,
+    )
+    val sortedEntries = entries.sortedWith(
+        compareByDescending<WeeklyWorkoutEntry> { it.finishedAtMillis }.thenByDescending { it.sessionId },
+    )
+    return metrics to sortedEntries
+}
+
+internal fun formatDynamicsMetricValue(
+    metric: DynamicsWorkoutMetric,
+    value: Double?,
+): String {
+    if (value == null) return "—"
+    return when (metric) {
+        DynamicsWorkoutMetric.SETS,
+        DynamicsWorkoutMetric.WORKOUTS,
+        DynamicsWorkoutMetric.UNIQUE_DATES,
+        DynamicsWorkoutMetric.UNIQUE_EXERCISES,
+        DynamicsWorkoutMetric.WEIGHTED_REPS,
+        DynamicsWorkoutMetric.BODYWEIGHT_REPS,
+        -> formatHistoryGroupedNumber(value)
+        DynamicsWorkoutMetric.TOTAL_DURATION,
+        DynamicsWorkoutMetric.AVERAGE_DURATION,
+        -> if (value <= 0.0) "0 мин" else formatTotalWorkoutDuration(value.roundToLong())
+        DynamicsWorkoutMetric.EXTERNAL_TONNAGE -> "${formatHistoryGroupedNumber(value)} кг"
+        DynamicsWorkoutMetric.DISTANCE -> {
+            if (value <= 0.0) {
+                "0 м"
+            } else {
+                val (num, unit) = formatWeeklyDistance(value)
+                "$num $unit"
+            }
+        }
+        DynamicsWorkoutMetric.EXERCISE_DURATION -> {
+            val seconds = value.roundToLong().toInt()
+            if (seconds <= 0) "0:00" else formatMinSec(seconds)
+        }
+    }
+}
+
+internal fun formatDynamicsDelta(
+    metric: DynamicsWorkoutMetric,
+    current: Double?,
+    baseline: Double?,
+): DynamicsDelta {
+    if (current == null || baseline == null) {
+        return DynamicsDelta(
+            status = DynamicsDeltaStatus.NO_DATA,
+            formatted = DYNAMICS_NO_DATA_LABEL,
+        )
+    }
+    val diff = current - baseline
+    if (abs(diff) < DELTA_EPSILON) {
+        return DynamicsDelta(
+            status = DynamicsDeltaStatus.NO_CHANGE,
+            formatted = DYNAMICS_NO_CHANGE_LABEL,
+            absoluteDiff = 0.0,
+            percentDiff = 0.0,
+        )
+    }
+
+    val sign = if (diff > 0.0) "+" else MINUS_SIGN
+    val absDiffText = formatUnsignedDeltaAmount(metric, abs(diff))
+
+    if (abs(baseline) < DELTA_EPSILON) {
+        return DynamicsDelta(
+            status = DynamicsDeltaStatus.CHANGE,
+            formatted = "$sign$absDiffText",
+            absoluteDiff = diff,
+            percentDiff = null,
+        )
+    }
+
+    val pct = (diff / baseline) * 100.0
+    val absPctText = formatPercentNumber(abs(pct))
+    return DynamicsDelta(
+        status = DynamicsDeltaStatus.CHANGE,
+        formatted = "$sign$absDiffText ($sign$absPctText%)",
+        absoluteDiff = diff,
+        percentDiff = pct,
+    )
+}
+
+private fun formatUnsignedDeltaAmount(
+    metric: DynamicsWorkoutMetric,
+    absDiff: Double,
+): String = when (metric) {
+    DynamicsWorkoutMetric.SETS,
+    DynamicsWorkoutMetric.WORKOUTS,
+    DynamicsWorkoutMetric.UNIQUE_DATES,
+    DynamicsWorkoutMetric.UNIQUE_EXERCISES,
+    DynamicsWorkoutMetric.WEIGHTED_REPS,
+    DynamicsWorkoutMetric.BODYWEIGHT_REPS,
+    -> formatHistoryGroupedNumber(absDiff)
+    DynamicsWorkoutMetric.TOTAL_DURATION,
+    DynamicsWorkoutMetric.AVERAGE_DURATION,
+    -> formatTotalWorkoutDuration(absDiff.roundToLong())
+    DynamicsWorkoutMetric.EXTERNAL_TONNAGE -> "${formatHistoryGroupedNumber(absDiff)} кг"
+    DynamicsWorkoutMetric.DISTANCE -> {
+        val (num, unit) = formatWeeklyDistance(absDiff)
+        "$num $unit"
+    }
+    DynamicsWorkoutMetric.EXERCISE_DURATION -> formatMinSec(absDiff.roundToLong().toInt())
+}
+
+private fun formatPercentNumber(absPercent: Double): String {
+    val roundedTenths = (absPercent * 10.0).roundToLong()
+    val whole = roundedTenths / 10L
+    val tenth = roundedTenths % 10L
+    return if (tenth == 0L) {
+        whole.toString()
+    } else {
+        "$whole,$tenth"
+    }
+}
+
+internal fun formatSameDaysRangeLabel(today: LocalDate): String {
+    val endDay = shortDayOfWeekLabel(today.dayOfWeek)
+    return if (today.dayOfWeek == DayOfWeek.MONDAY) {
+        "Пн"
+    } else {
+        "Пн–$endDay"
+    }
+}
+
+private fun shortDayOfWeekLabel(dayOfWeek: DayOfWeek): String = when (dayOfWeek) {
+    DayOfWeek.MONDAY -> "Пн"
+    DayOfWeek.TUESDAY -> "Вт"
+    DayOfWeek.WEDNESDAY -> "Ср"
+    DayOfWeek.THURSDAY -> "Чт"
+    DayOfWeek.FRIDAY -> "Пт"
+    DayOfWeek.SATURDAY -> "Сб"
+    DayOfWeek.SUNDAY -> "Вс"
+}

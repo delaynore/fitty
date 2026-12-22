@@ -394,6 +394,9 @@ internal fun FittyNavigation(
                                         onOpenWeeklyBalance = {
                                             if (selectedTab == tab) backStack.add(WeeklyBalanceRoute)
                                         },
+                                        onOpenWorkoutDetails = { workoutId ->
+                                            if (selectedTab == tab) backStack.add(WorkoutDetailsRoute(workoutId))
+                                        },
                                         muscleMapViewport = muscleMapPreviewViewport,
                                     )
                                 }

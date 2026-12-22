@@ -3,14 +3,18 @@ package com.delaynore.fitty.ui.analytics
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.DynamicsPeriod
+import com.delaynore.fitty.domain.DynamicsWorkoutMetric
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyBalanceSummary
 import com.delaynore.fitty.domain.WeeklyLoadSummary
+import com.delaynore.fitty.domain.WorkoutDynamicsSeries
 import com.delaynore.fitty.domain.calculateMuscleMapRating
 import com.delaynore.fitty.domain.calculateWeeklyBalanceSummary
 import com.delaynore.fitty.domain.calculateWeeklyLoadSummary
+import com.delaynore.fitty.domain.calculateWorkoutDynamicsSeries
 import com.delaynore.fitty.domain.calendarWeekStart
 import com.delaynore.fitty.domain.toZoneLoads
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +40,10 @@ internal data class AnalyticsUiState(
     val weeklyBalance: WeeklyBalanceSummary? = null,
     val muscleMapZones: Map<MuscleMapZone, MuscleLoadLevel> = emptyMap(),
     val muscleMapRating: MuscleMapRatingSummary? = null,
+    val dynamicsPeriod: DynamicsPeriod = DynamicsPeriod.DEFAULT,
+    val dynamicsMetric: DynamicsWorkoutMetric = DynamicsWorkoutMetric.DEFAULT,
+    val dynamicsSelectedWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
+    val dynamicsSeries: WorkoutDynamicsSeries? = null,
 ) {
     val canGoNextWeek: Boolean
         get() = selectedWeekStart.isBefore(currentWeekStart)
@@ -48,12 +56,24 @@ internal class AnalyticsViewModel(
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
 ) : ViewModel() {
     private val selectedMode = MutableStateFlow(AnalyticsMode.WEEK)
+    private val selectedDynamicsPeriod = MutableStateFlow(DynamicsPeriod.DEFAULT)
+    private val selectedDynamicsMetric = MutableStateFlow(DynamicsWorkoutMetric.DEFAULT)
+    private val selectedDynamicsWeekStart = MutableStateFlow<LocalDate?>(null)
+
+    private val dynamicsSelectionFlow = combine(
+        selectedDynamicsPeriod,
+        selectedDynamicsMetric,
+        selectedDynamicsWeekStart,
+    ) { period, metric, weekStart ->
+        Triple(period, metric, weekStart)
+    }
 
     val uiState: StateFlow<AnalyticsUiState> = combine(
         workouts.completedWorkouts,
         selectedMode,
         weekSelection.selectedWeekStart,
-    ) { completedWorkouts, mode, chosenWeekStart ->
+        dynamicsSelectionFlow,
+    ) { completedWorkouts, mode, chosenWeekStart, (dynamicsPeriod, dynamicsMetric, chosenDynamicsWeekStart) ->
         val currentDate = today()
         val currentZone = zoneId()
         val currentWeekStart = calendarWeekStart(currentDate)
@@ -79,6 +99,17 @@ internal class AnalyticsViewModel(
             today = currentDate,
             zoneId = currentZone,
         )
+        val dynamicsSeries = calculateWorkoutDynamicsSeries(
+            completedWorkouts = completedWorkouts,
+            period = dynamicsPeriod,
+            selectedMetric = dynamicsMetric,
+            today = currentDate,
+            zoneId = currentZone,
+        )
+        val effectiveDynamicsWeekStart = chosenDynamicsWeekStart
+            ?.takeIf { candidate -> dynamicsSeries.weeks.any { it.weekStart == candidate } }
+            ?: dynamicsSeries.weeks.lastOrNull()?.weekStart
+            ?: currentWeekStart
         AnalyticsUiState(
             isLoading = false,
             hasCompletedWorkouts = hasCompleted,
@@ -89,6 +120,10 @@ internal class AnalyticsViewModel(
             weeklyBalance = weeklyBalance,
             muscleMapZones = muscleMapRating.toZoneLoads(),
             muscleMapRating = muscleMapRating,
+            dynamicsPeriod = dynamicsPeriod,
+            dynamicsMetric = dynamicsMetric,
+            dynamicsSelectedWeekStart = effectiveDynamicsWeekStart,
+            dynamicsSeries = dynamicsSeries,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -96,11 +131,24 @@ internal class AnalyticsViewModel(
         initialValue = AnalyticsUiState(
             selectedWeekStart = calendarWeekStart(today()),
             currentWeekStart = calendarWeekStart(today()),
+            dynamicsSelectedWeekStart = calendarWeekStart(today()),
         ),
     )
 
     fun selectMode(mode: AnalyticsMode) {
         selectedMode.value = mode
+    }
+
+    fun selectDynamicsPeriod(period: DynamicsPeriod) {
+        selectedDynamicsPeriod.value = period
+    }
+
+    fun selectDynamicsMetric(metric: DynamicsWorkoutMetric) {
+        selectedDynamicsMetric.value = metric
+    }
+
+    fun selectDynamicsWeek(weekStart: LocalDate) {
+        selectedDynamicsWeekStart.value = calendarWeekStart(weekStart)
     }
 
     fun selectPreviousWeek() {
