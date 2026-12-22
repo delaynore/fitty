@@ -205,7 +205,7 @@ class PersonalRecordsTest {
         // 13 reps is first time, so MAX_WEIGHT_FOR_REPS is baseline (not PR)
         assertFalse(s3Prs.any { it.metric == ExercisePrMetric.MAX_WEIGHT_FOR_REPS })
 
-        assertEquals(listOf(8, 12, 13), summary.repMaxTable.map { it.reps })
+        assertEquals(listOf(8, 13), summary.repMaxTable.map { it.reps })
     }
 
     @Test
@@ -388,7 +388,7 @@ class PersonalRecordsTest {
         assertEquals(90.0, summary.currentRecords[ExercisePrMetric.MAX_WEIGHT]?.value!!, 1e-9)
         // Session tonnage sums both slots: 80*10 + 90*5 = 1250
         assertEquals(1250.0, summary.currentRecords[ExercisePrMetric.SESSION_EXTERNAL_TONNAGE]?.value!!, 1e-9)
-        assertEquals(listOf(5, 8, 10), summary.repMaxTable.map { it.reps })
+        assertEquals(listOf(5, 10), summary.repMaxTable.map { it.reps })
     }
 
     @Test
@@ -595,6 +595,28 @@ class PersonalRecordsTest {
         val active = exercise(10L, "bench", sets = listOf(weightSet(1L, 1, 100.0, 5)))
         val marks = calculatePreliminarySetPrs(listOf(currentSession), active, currentSessionId = 5L)
         assertTrue(marks.isEmpty())
+    }
+
+    @Test
+    fun repMaxTableHidesEntriesDominatedByHigherRepsWithEqualOrGreaterWeight() {
+        val curl = exercise(
+            id = 1L,
+            catalogExerciseId = "barbell_curl",
+            sets = listOf(
+                weightSet(1L, 1, 30.0, 12),
+                weightSet(2L, 2, 30.0, 11),
+                weightSet(3L, 3, 27.5, 10),
+                weightSet(4L, 4, 34.0, 8),
+            ),
+        )
+        val history = listOf(session(id = 1L, finishedAtMillis = 1_000L, exercises = listOf(curl)))
+
+        val summary = calculateExerciseVariantPrs(history, curl)
+
+        assertEquals(
+            listOf(8 to 34.0, 12 to 30.0),
+            summary.repMaxTable.map { it.reps to it.weightKg },
+        )
     }
 
     private fun session(

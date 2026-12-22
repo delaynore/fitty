@@ -480,10 +480,15 @@ internal fun calculateExerciseVariantPrs(
     }
 
     val repMaxTable = if (isFullWeighted) {
+        var maxWeightAtHigherReps = Double.NEGATIVE_INFINITY
         bestWeightForReps.entries
-            .sortedBy { it.key }
+            .sortedByDescending { it.key }
             .mapNotNull { (reps, event) ->
                 val setId = event.setId ?: return@mapNotNull null
+                if (event.value <= maxWeightAtHigherReps + PR_EPSILON) {
+                    return@mapNotNull null
+                }
+                maxWeightAtHigherReps = event.value
                 RepMaxRecord(
                     reps = reps,
                     weightKg = event.value,
@@ -493,6 +498,7 @@ internal fun calculateExerciseVariantPrs(
                     sharedMetrics = metricsBySet[event.sessionId to setId]?.toSet().orEmpty(),
                 )
             }
+            .reversed()
     } else {
         emptyList()
     }
