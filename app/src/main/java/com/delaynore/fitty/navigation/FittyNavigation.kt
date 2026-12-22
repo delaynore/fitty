@@ -72,8 +72,12 @@ import com.delaynore.fitty.ui.BottomTabItem
 import com.delaynore.fitty.ui.FittyBottomBar
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.UiEventEffect
+import com.delaynore.fitty.ui.analytics.AchievementsScreen
+import com.delaynore.fitty.ui.analytics.AchievementsViewModel
 import com.delaynore.fitty.ui.analytics.AnalyticsScreen
 import com.delaynore.fitty.ui.analytics.AnalyticsViewModel
+import com.delaynore.fitty.ui.analytics.TrainingAnniversaryEffect
+import com.delaynore.fitty.ui.analytics.TrainingAnniversaryViewModel
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.ui.analytics.InteractiveMuscleMapViewportSlot
 import com.delaynore.fitty.ui.analytics.MuscleMapScreen
@@ -127,7 +131,9 @@ import com.delaynore.fitty.ui.settings.UpdateInstallerEffect
 import com.delaynore.fitty.ui.workout.WorkoutScreen
 import com.delaynore.fitty.ui.workout.WorkoutSummaryScreen
 import com.delaynore.fitty.ui.workout.WorkoutSummaryViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -135,6 +141,7 @@ internal enum class RootTab { Home, History, Analytics, Settings }
 
 // SavedState serialization looks up NavKey serializers and object instances reflectively on the JVM.
 @Serializable internal data object HomeRoute : NavKey
+@Serializable internal data object AchievementsRoute : NavKey
 @Serializable internal data class MuscleMapRoute(
     val preselectedZone: MuscleMapZone? = null,
 ) : NavKey
@@ -273,15 +280,34 @@ internal fun FittyNavigation(
     }
     val aboutVisible = backStack.lastOrNull() == AboutAppRoute
     UpdateInstallerEffect(container.updates, container.updateInstaller) { aboutVisible }
+    val homeVisible = onRoot && selectedTab == RootTab.Home && deepLink == null
     val postUpdateNotes = viewModel {
         PostUpdateNotesViewModel(container.postUpdateNotes, container.releaseHistory, currentUpdateChannel)
     }
+    val postUpdateEntries by postUpdateNotes.entries.collectAsStateWithLifecycle()
     PostUpdateNotesEffect(
         viewModel = postUpdateNotes,
         workouts = container.workouts,
-        homeVisible = onRoot && selectedTab == RootTab.Home && deepLink == null,
+        homeVisible = homeVisible,
         onOpenHistory = { backStack.navigateSingleTop(ReleaseHistoryRoute()) },
     )
+    val trainingAnniversary = viewModel {
+        TrainingAnniversaryViewModel(
+            workouts = container.workouts,
+            markersStore = container.achievementMarkers,
+            preferencesStore = container.workoutPreferences,
+        )
+    }
+    TrainingAnniversaryEffect(
+        viewModel = trainingAnniversary,
+        workouts = container.workouts,
+        homeVisible = homeVisible,
+        suppressed = postUpdateEntries != null,
+    )
+    LaunchedEffect(container.workouts, container.achievementMarkers) {
+        val completed = container.workouts.completedWorkouts.first()
+        container.achievementMarkers.ensureHistoryCutoffInitialized(completed)
+    }
 
     val currentOnConsumeDeepLink by rememberUpdatedState(onConsumeDeepLink)
     LaunchedEffect(deepLink) {
@@ -378,10 +404,16 @@ internal fun FittyNavigation(
                                     }
                                 }
                                 RootTab.Analytics -> {
+                                    val oneRmFormula = remember(container.workoutPreferences) {
+                                        container.workoutPreferences.preferences
+                                            .map { it.oneRmFormula }
+                                            .distinctUntilChanged()
+                                    }
                                     val analytics = viewModel {
                                         AnalyticsViewModel(
                                             workouts = container.workouts,
                                             weekSelection = container.analyticsWeekSelection,
+                                            oneRmFormula = oneRmFormula,
                                         )
                                     }
                                     AnalyticsScreen(
@@ -390,6 +422,9 @@ internal fun FittyNavigation(
                                         bottomContentPadding = BottomBarContentPadding,
                                         onOpenMuscleMap = {
                                             if (selectedTab == tab) backStack.add(MuscleMapRoute())
+                                        },
+                                        onOpenAchievements = {
+                                            if (selectedTab == tab) backStack.navigateSingleTop(AchievementsRoute)
                                         },
                                         onOpenWeeklyBalance = {
                                             if (selectedTab == tab) backStack.add(WeeklyBalanceRoute)
@@ -587,7 +622,14 @@ internal fun FittyNavigation(
                             ?.toSet()
                             .orEmpty()
                     }
-                    val card = viewModel { ExerciseCardViewModel(exerciseId, container.catalog, container.workouts) }
+                    val oneRmFormula = remember(container.workoutPreferences) {
+                        container.workoutPreferences.preferences
+                            .map { it.oneRmFormula }
+                            .distinctUntilChanged()
+                    }
+                    val card = viewModel {
+                        ExerciseCardViewModel(exerciseId, container.catalog, container.workouts, oneRmFormula)
+                    }
                     val mode = if (replaceId != null) {
                         val preview = replaceSlot?.let { slot ->
                             DayReplacePreview(
@@ -665,7 +707,14 @@ internal fun FittyNavigation(
                 }
                 entry<WorkoutSummaryRoute> { route ->
                     val id = route.workoutId
-                    val summary = viewModel { WorkoutSummaryViewModel(id, container.workouts) }
+                    val summary = viewModel {
+                        WorkoutSummaryViewModel(
+                            workoutId = id,
+                            workouts = container.workouts,
+                            preferencesStore = container.workoutPreferences,
+                            achievementMarkers = container.achievementMarkers,
+                        )
+                    }
                     WorkoutSummaryScreen(
                         viewModel = summary,
                         onDone = { backStack.popUpTo { it == HomeRoute } },
@@ -760,7 +809,14 @@ internal fun FittyNavigation(
                     val slot = remember(session, exerciseId) {
                         session?.exercises?.find { it.id == exerciseId }
                     }
-                    val card = viewModel { ExerciseCardViewModel(catalogExerciseId, container.catalog, container.workouts) }
+                    val oneRmFormula = remember(container.workoutPreferences) {
+                        container.workoutPreferences.preferences
+                            .map { it.oneRmFormula }
+                            .distinctUntilChanged()
+                    }
+                    val card = viewModel {
+                        ExerciseCardViewModel(catalogExerciseId, container.catalog, container.workouts, oneRmFormula)
+                    }
                     ExerciseCardScreen(
                         viewModel = card,
                         mode = ExerciseCardMode.WorkoutReplace(
@@ -781,6 +837,30 @@ internal fun FittyNavigation(
                     val id = route.workoutId
                     val details = viewModel { WorkoutDetailsViewModel(id, container.workouts, container.catalog) }
                     WorkoutDetailsScreen(id, details, back)
+                }
+                entry<AchievementsRoute> {
+                    val oneRmFormula = remember(container.workoutPreferences) {
+                        container.workoutPreferences.preferences
+                            .map { it.oneRmFormula }
+                            .distinctUntilChanged()
+                    }
+                    val achievements = viewModel {
+                        AchievementsViewModel(
+                            workouts = container.workouts,
+                            oneRmFormula = oneRmFormula,
+                            weekSelection = container.analyticsWeekSelection,
+                        )
+                    }
+                    AchievementsScreen(
+                        viewModel = achievements,
+                        onBack = back,
+                        onOpenWorkout = { workoutId ->
+                            backStack.navigateSingleTop(WorkoutDetailsRoute(workoutId))
+                        },
+                        onOpenExercise = { exerciseId ->
+                            backStack.navigateSingleTop(ExerciseCardRoute(exerciseId))
+                        },
+                    )
                 }
                 entry<MuscleMapRoute> { route ->
                     val analytics = viewModel {
@@ -966,7 +1046,14 @@ internal fun FittyNavigation(
                     }
                 }
                 entry<ExerciseCardRoute> { route ->
-                    val card = viewModel { ExerciseCardViewModel(route.exerciseId, container.catalog, container.workouts) }
+                    val oneRmFormula = remember(container.workoutPreferences) {
+                        container.workoutPreferences.preferences
+                            .map { it.oneRmFormula }
+                            .distinctUntilChanged()
+                    }
+                    val card = viewModel {
+                        ExerciseCardViewModel(route.exerciseId, container.catalog, container.workouts, oneRmFormula)
+                    }
                     ExerciseCardScreen(
                         viewModel = card,
                         mode = ExerciseCardMode.SettingsBrowse,

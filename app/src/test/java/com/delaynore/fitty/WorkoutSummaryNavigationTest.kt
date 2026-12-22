@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.room.Room
@@ -24,7 +25,11 @@ import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.SummaryAchievementCard
+import com.delaynore.fitty.domain.SummaryAchievementDetail
+import com.delaynore.fitty.domain.SummaryCelebrationKind
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.WorkoutSummaryAchievements
 import com.delaynore.fitty.domain.buildWorkoutSummaryDisplay
 import com.delaynore.fitty.ui.theme.FittyTheme
 import com.delaynore.fitty.ui.workout.WorkoutSummaryContent
@@ -402,6 +407,109 @@ class WorkoutSummaryScreenUiTest {
 
         rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-exercise-card-7"))
         rule.onNodeWithText("Впервые").assertIsDisplayed()
+    }
+
+    @Test
+    fun rendersTopThreeAchievementsAndExpandsAllWithShowAllButton() {
+        val session = WorkoutSession(
+            summary = WorkoutSummary(
+                id = 9L,
+                programName = "Силовая",
+                dayName = "День А",
+                startedAtMillis = 0L,
+                finishedAtMillis = 30 * 60_000L,
+            ),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 1L,
+                    name = "Жим штанги лёжа",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(LoggedSet(1, SetResult.WeightAndReps(80.0, 5))),
+                ),
+            ),
+        )
+        val achievements = WorkoutSummaryAchievements(
+            cards = listOf(
+                SummaryAchievementCard(
+                    id = "c1",
+                    priorityTier = 1,
+                    celebrationKind = SummaryCelebrationKind.FESTIVE,
+                    badgeText = "РУБЕЖ",
+                    title = "Тренировки",
+                    subtitle = "За всё время",
+                    valueText = "10 трен.",
+                ),
+                SummaryAchievementCard(
+                    id = "c2",
+                    priorityTier = 2,
+                    celebrationKind = SummaryCelebrationKind.TROPHY,
+                    badgeText = "NEW PR",
+                    title = "Макс. вес +2",
+                    subtitle = "Жим штанги лёжа",
+                    valueText = "80 кг",
+                    details = listOf(
+                        SummaryAchievementDetail("Макс. вес", "80 кг", "Было: 60 кг"),
+                        SummaryAchievementDetail("e1RM", "93 кг", "Было: 70 кг"),
+                        SummaryAchievementDetail("Тоннаж подхода", "400 кг", "Было: 300 кг"),
+                    ),
+                ),
+                SummaryAchievementCard(
+                    id = "c3",
+                    priorityTier = 3,
+                    celebrationKind = SummaryCelebrationKind.TROPHY,
+                    badgeText = "NEW PR",
+                    title = "e1RM",
+                    subtitle = "Приседания · Было: 100 кг",
+                    valueText = "108 кг",
+                ),
+                SummaryAchievementCard(
+                    id = "c4",
+                    priorityTier = 4,
+                    celebrationKind = SummaryCelebrationKind.TROPHY,
+                    badgeText = "NEW PR",
+                    title = "Тоннаж тренировки",
+                    subtitle = "Рекорд тренировки",
+                    valueText = "1 640 кг",
+                ),
+                SummaryAchievementCard(
+                    id = "c5",
+                    priorityTier = 6,
+                    celebrationKind = SummaryCelebrationKind.TROPHY,
+                    badgeText = "NEW PR",
+                    title = "Повторы с 50 кг",
+                    subtitle = "Жим штанги лёжа · Было: 10 повт.",
+                    valueText = "12 повт.",
+                ),
+            ),
+            shouldCelebrate = false,
+        )
+        val state = WorkoutSummaryUiState(
+            workoutId = 9L,
+            loaded = true,
+            summary = buildWorkoutSummaryDisplay(session),
+            achievements = achievements,
+        )
+
+        rule.setContent {
+            FittyTheme {
+                WorkoutSummaryContent(state = state, onDone = {})
+            }
+        }
+
+        rule.onNodeWithTag("summary-list").performScrollToNode(hasTestTag("summary-achievements-block"))
+        rule.onNodeWithTag("summary-achievements-block").assertIsDisplayed()
+        rule.onNodeWithTag("summary-achievements-count").assertIsDisplayed()
+        rule.onNodeWithText("5").assertIsDisplayed()
+        rule.onNodeWithTag("summary-achievement-card-c1").assertExists()
+        rule.onNodeWithTag("summary-achievement-card-c2").assertExists()
+        rule.onNodeWithTag("summary-achievement-card-c3").assertExists()
+        rule.onNodeWithTag("summary-achievement-card-c4").assertDoesNotExist()
+        rule.onNodeWithTag("summary-achievement-card-c5").assertDoesNotExist()
+
+        rule.onNodeWithTag("summary-achievements-expand").performScrollTo().performClick()
+        rule.onNodeWithTag("summary-achievement-card-c4").assertExists()
+        rule.onNodeWithTag("summary-achievement-card-c5").assertExists()
+        rule.onNodeWithText("Скрыть").assertExists()
     }
 }
 

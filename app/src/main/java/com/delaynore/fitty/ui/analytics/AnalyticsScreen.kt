@@ -3,6 +3,7 @@ package com.delaynore.fitty.ui.analytics
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -57,14 +60,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.delaynore.fitty.domain.AchievementsTileSummary
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.formatHistoryGroupedNumber
+import com.delaynore.fitty.domain.formatMilestoneCurrentValue
+import com.delaynore.fitty.domain.formatMilestoneValue
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatTotalWorkoutDurationPairs
 import com.delaynore.fitty.domain.formatWeeklyDistance
 import com.delaynore.fitty.domain.formatWeeklyRangeLabel
+import com.delaynore.fitty.domain.milestoneLabel
+import com.delaynore.fitty.domain.streakCategoryLabel
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyMetricText
@@ -86,6 +94,7 @@ internal fun AnalyticsScreen(
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
     onOpenMuscleMap: () -> Unit = {},
+    onOpenAchievements: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
@@ -99,6 +108,7 @@ internal fun AnalyticsScreen(
         onNextWeek = viewModel::selectNextWeek,
         onReturnToCurrentWeek = viewModel::returnToCurrentWeek,
         onOpenMuscleMap = onOpenMuscleMap,
+        onOpenAchievements = onOpenAchievements,
         onOpenWeeklyBalance = onOpenWeeklyBalance,
         muscleMapViewport = muscleMapViewport,
         scrollState = scrollState,
@@ -114,6 +124,7 @@ internal fun AnalyticsContent(
     onNextWeek: () -> Unit = {},
     onReturnToCurrentWeek: () -> Unit = {},
     onOpenMuscleMap: () -> Unit = {},
+    onOpenAchievements: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
@@ -181,6 +192,7 @@ internal fun AnalyticsContent(
                     onReturnToCurrentWeek = onReturnToCurrentWeek,
                     onOpenDynamics = { onSelectMode(AnalyticsMode.DYNAMICS) },
                     onOpenMuscleMap = onOpenMuscleMap,
+                    onOpenAchievements = onOpenAchievements,
                     onOpenWeeklyBalance = onOpenWeeklyBalance,
                     muscleMapViewport = muscleMapViewport,
                 )
@@ -325,6 +337,7 @@ private fun AnalyticsWeekSection(
     onReturnToCurrentWeek: () -> Unit,
     onOpenDynamics: () -> Unit,
     onOpenMuscleMap: () -> Unit,
+    onOpenAchievements: () -> Unit,
     onOpenWeeklyBalance: () -> Unit,
     muscleMapViewport: MuscleMapViewportSlot,
 ) {
@@ -358,6 +371,10 @@ private fun AnalyticsWeekSection(
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AnalyticsAchievementsBentoTile(
+                        summary = state.achievementsTile,
+                        onOpenAchievements = onOpenAchievements,
+                    )
                     AnalyticsMuscleMapPreviewCard(
                         zoneLoads = state.muscleMapZones,
                         onOpenMuscleMap = onOpenMuscleMap,
@@ -828,6 +845,173 @@ private fun AnalyticsMuscleMapPreviewCard(
                         .fillMaxSize()
                         .clickable(onClick = onOpenMuscleMap),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnalyticsAchievementsBentoTile(
+    summary: AchievementsTileSummary,
+    onOpenAchievements: () -> Unit,
+) {
+    val nearest = summary.nearestMilestone
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("analytics-achievements-card")
+            .clip(MaterialTheme.shapes.large)
+            .clickable(role = Role.Button, onClick = onOpenAchievements),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, FittyTheme.colors.prGoldBorder),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            FittyTheme.colors.prGoldContainer,
+                            MaterialTheme.colorScheme.surface,
+                        ),
+                    ),
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(FittyTheme.colors.prGoldContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.prGold) {
+                            FittyGlyph(FittyIcon.Trophy, size = 18.dp)
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Серии и PR",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        val streakLabel = if (summary.bestCurrentStreakWeeks > 0) {
+                            "Серия: ${summary.bestCurrentStreakWeeks} нед. (${streakCategoryLabel(summary.bestCurrentStreakCategory)})"
+                        } else {
+                            "Начните серию тренировок"
+                        }
+                        Text(
+                            text = streakLabel,
+                            modifier = Modifier.testTag("analytics-achievements-streak"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FittyTheme.colors.textDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (summary.newPrCountInSelectedWeek > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.extraSmall)
+                                .background(FittyTheme.colors.prGold)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .testTag("analytics-achievements-new-pr-badge"),
+                        ) {
+                            Text(
+                                text = "NEW PR · ${summary.newPrCountInSelectedWeek}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.5.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    } else if (summary.totalActiveRecordsCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.extraSmall)
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .testTag("analytics-achievements-pr-badge"),
+                        ) {
+                            Text(
+                                text = "PR · ${summary.totalActiveRecordsCount}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.4.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                    CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.textDim) {
+                        FittyGlyph(FittyIcon.ChevronRight, size = 18.dp)
+                    }
+                }
+            }
+
+            if (nearest != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("analytics-achievements-milestone"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "До рубежа: ${milestoneLabel(nearest.metric)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FittyTheme.colors.textDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${formatMilestoneCurrentValue(nearest.metric, nearest.currentValue)} / ${formatMilestoneValue(nearest.metric, nearest.nextThreshold)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = FittyTheme.colors.prOnGoldContainer,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { nearest.progressFraction.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .testTag("analytics-achievements-progress"),
+                        color = FittyTheme.colors.prGold,
+                        trackColor = FittyTheme.colors.surfaceHairline,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
+                    )
+                }
             }
         }
     }

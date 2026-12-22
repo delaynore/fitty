@@ -56,9 +56,12 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.DistanceUnit
+import com.delaynore.fitty.domain.PreliminarySetPr
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.formatResult
+import com.delaynore.fitty.platform.achievements.areSystemAnimationsEnabled
+import com.delaynore.fitty.platform.achievements.triggerAchievementVibration
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.RestTimerSettingsSheet
@@ -165,10 +168,17 @@ internal fun WorkoutScreen(
             missing -> currentOnBack()
         }
     }
+    var prCelebrationTrigger by remember { mutableStateOf<WorkoutEvent.PreliminaryPrCelebrated?>(null) }
     UiEventEffect(current.pendingEvent, activeWorkout::consumeEvent) { event ->
         when (event) {
             is WorkoutEvent.Finished -> if (event.sessionId == id) currentOnFinished()
             is WorkoutEvent.Cancelled -> if (event.sessionId == id) currentOnBack()
+            is WorkoutEvent.PreliminaryPrCelebrated -> {
+                if (current.celebrateAchievementsEnabled && areSystemAnimationsEnabled(context)) {
+                    triggerAchievementVibration(context)
+                    prCelebrationTrigger = event
+                }
+            }
         }
     }
     val exercise = workout?.exercises?.getOrNull(current.exerciseIndex)
@@ -267,6 +277,7 @@ internal fun WorkoutScreen(
         exercise = exercise,
         catalogExercise = catalogExercise,
         callbacks = callbacks,
+        prCelebrationTrigger = prCelebrationTrigger,
     )
 }
 
@@ -276,6 +287,7 @@ private fun WorkoutContent(
     exercise: WorkoutExercise?,
     catalogExercise: CatalogExercise?,
     callbacks: WorkoutCallbacks,
+    prCelebrationTrigger: WorkoutEvent.PreliminaryPrCelebrated? = null,
 ) {
     val workout = uiState.session
     val finishCheck = uiState.evaluateFinish()
@@ -288,6 +300,18 @@ private fun WorkoutContent(
     var showFinishZero by remember { mutableStateOf(false) }
     var showLighten by remember { mutableStateOf(false) }
     var showProgressionPromptDetail by remember { mutableStateOf(false) }
+    var selectedPrDetails by remember { mutableStateOf<PreliminarySetPr?>(null) }
+    var prPulseTarget by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    val context = LocalContext.current
+    val animationsAllowed = remember(context) { areSystemAnimationsEnabled(context) }
+    LaunchedEffect(prCelebrationTrigger?.token) {
+        val trigger = prCelebrationTrigger ?: return@LaunchedEffect
+        prPulseTarget = trigger.exerciseId to trigger.position
+        delay(650L)
+        if (prPulseTarget == (trigger.exerciseId to trigger.position)) {
+            prPulseTarget = null
+        }
+    }
     val focus = LocalFocusManager.current
     val triggerFinish: () -> Unit = {
         focus.clearFocus()
@@ -427,6 +451,13 @@ private fun WorkoutContent(
                             onAddSetRow = { callbacks.onAddSetRow(exercise.id, it) },
                             onOpenWeightCalculator = { position -> callbacks.onOpenWeightCalculator(exercise, position) },
                             onTogglePlatesOnly = { platesOnly -> callbacks.onSetExercisePlatesOnlyMode(exercise, platesOnly) },
+                            preliminaryPrs = uiState.preliminaryPrsByExercise[exercise.id].orEmpty(),
+                            celebratePosition = prPulseTarget?.takeIf { it.first == exercise.id }?.second,
+                            celebrateAnimationsEnabled = uiState.celebrateAchievementsEnabled && animationsAllowed,
+                            onOpenPreliminaryPr = { _, mark ->
+                                focus.clearFocus()
+                                selectedPrDetails = mark
+                            },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -534,6 +565,13 @@ private fun WorkoutContent(
                 ProgressionPromptDetailSheet(
                     prompt = activeProgressionPrompt,
                     onDismiss = { showProgressionPromptDetail = false },
+                )
+            }
+            selectedPrDetails?.let { pr ->
+                PreliminaryPrDetailsSheet(
+                    pr = pr,
+                    distanceUnit = distanceUnit,
+                    onDismiss = { selectedPrDetails = null },
                 )
             }
             if (showTechnique) {
