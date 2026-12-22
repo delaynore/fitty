@@ -3,11 +3,13 @@ package com.delaynore.fitty.ui.analytics
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.DynamicsComparisonBaseline
 import com.delaynore.fitty.domain.DynamicsPeriod
 import com.delaynore.fitty.domain.DynamicsWorkoutMetric
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMapZone
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeeklyBalanceSummary
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.WorkoutDynamicsSeries
@@ -43,11 +45,22 @@ internal data class AnalyticsUiState(
     val dynamicsPeriod: DynamicsPeriod = DynamicsPeriod.DEFAULT,
     val dynamicsMetric: DynamicsWorkoutMetric = DynamicsWorkoutMetric.DEFAULT,
     val dynamicsSelectedWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
+    val dynamicsShowAverageLine: Boolean = false,
     val dynamicsSeries: WorkoutDynamicsSeries? = null,
 ) {
     val canGoNextWeek: Boolean
         get() = selectedWeekStart.isBefore(currentWeekStart)
 }
+
+private data class DynamicsControlsState(
+    val period: DynamicsPeriod,
+    val metric: DynamicsWorkoutMetric,
+    val selectedWeekStart: LocalDate?,
+    val windowEndWeekStart: LocalDate?,
+    val comparisonBaseline: DynamicsComparisonBaseline,
+    val weekVariantFilter: WeekVariant?,
+    val showAverageLine: Boolean,
+)
 
 internal class AnalyticsViewModel(
     workouts: WorkoutsRepository,
@@ -59,13 +72,41 @@ internal class AnalyticsViewModel(
     private val selectedDynamicsPeriod = MutableStateFlow(DynamicsPeriod.DEFAULT)
     private val selectedDynamicsMetric = MutableStateFlow(DynamicsWorkoutMetric.DEFAULT)
     private val selectedDynamicsWeekStart = MutableStateFlow<LocalDate?>(null)
+    private val selectedDynamicsWindowEnd = MutableStateFlow<LocalDate?>(null)
+    private val selectedDynamicsBaseline = MutableStateFlow<DynamicsComparisonBaseline>(
+        DynamicsComparisonBaseline.PreviousWeek,
+    )
+    private val selectedDynamicsWeekVariant = MutableStateFlow<WeekVariant?>(null)
+    private val showDynamicsAverageLine = MutableStateFlow(false)
 
-    private val dynamicsSelectionFlow = combine(
+    private val dynamicsPrimaryFlow = combine(
         selectedDynamicsPeriod,
         selectedDynamicsMetric,
         selectedDynamicsWeekStart,
-    ) { period, metric, weekStart ->
-        Triple(period, metric, weekStart)
+        selectedDynamicsWindowEnd,
+    ) { period, metric, weekStart, windowEnd ->
+        DynamicsControlsState(
+            period = period,
+            metric = metric,
+            selectedWeekStart = weekStart,
+            windowEndWeekStart = windowEnd,
+            comparisonBaseline = DynamicsComparisonBaseline.PreviousWeek,
+            weekVariantFilter = null,
+            showAverageLine = false,
+        )
+    }
+
+    private val dynamicsSelectionFlow = combine(
+        dynamicsPrimaryFlow,
+        selectedDynamicsBaseline,
+        selectedDynamicsWeekVariant,
+        showDynamicsAverageLine,
+    ) { primary, baseline, weekVariant, showAverage ->
+        primary.copy(
+            comparisonBaseline = baseline,
+            weekVariantFilter = weekVariant,
+            showAverageLine = showAverage,
+        )
     }
 
     val uiState: StateFlow<AnalyticsUiState> = combine(
@@ -73,7 +114,7 @@ internal class AnalyticsViewModel(
         selectedMode,
         weekSelection.selectedWeekStart,
         dynamicsSelectionFlow,
-    ) { completedWorkouts, mode, chosenWeekStart, (dynamicsPeriod, dynamicsMetric, chosenDynamicsWeekStart) ->
+    ) { completedWorkouts, mode, chosenWeekStart, dynamics ->
         val currentDate = today()
         val currentZone = zoneId()
         val currentWeekStart = calendarWeekStart(currentDate)
@@ -99,14 +140,21 @@ internal class AnalyticsViewModel(
             today = currentDate,
             zoneId = currentZone,
         )
+        val effectiveWindowEnd = dynamics.windowEndWeekStart
+            ?.let(::calendarWeekStart)
+            ?.takeIf { !it.isAfter(currentWeekStart) }
+            ?: currentWeekStart
         val dynamicsSeries = calculateWorkoutDynamicsSeries(
             completedWorkouts = completedWorkouts,
-            period = dynamicsPeriod,
-            selectedMetric = dynamicsMetric,
+            period = dynamics.period,
+            selectedMetric = dynamics.metric,
             today = currentDate,
             zoneId = currentZone,
+            windowEndWeekStart = effectiveWindowEnd,
+            comparisonBaseline = dynamics.comparisonBaseline,
+            weekVariantFilter = dynamics.weekVariantFilter,
         )
-        val effectiveDynamicsWeekStart = chosenDynamicsWeekStart
+        val effectiveDynamicsWeekStart = dynamics.selectedWeekStart
             ?.takeIf { candidate -> dynamicsSeries.weeks.any { it.weekStart == candidate } }
             ?: dynamicsSeries.weeks.lastOrNull()?.weekStart
             ?: currentWeekStart
@@ -120,9 +168,10 @@ internal class AnalyticsViewModel(
             weeklyBalance = weeklyBalance,
             muscleMapZones = muscleMapRating.toZoneLoads(),
             muscleMapRating = muscleMapRating,
-            dynamicsPeriod = dynamicsPeriod,
-            dynamicsMetric = dynamicsMetric,
+            dynamicsPeriod = dynamics.period,
+            dynamicsMetric = dynamics.metric,
             dynamicsSelectedWeekStart = effectiveDynamicsWeekStart,
+            dynamicsShowAverageLine = dynamics.showAverageLine,
             dynamicsSeries = dynamicsSeries,
         )
     }.stateIn(
@@ -149,6 +198,47 @@ internal class AnalyticsViewModel(
 
     fun selectDynamicsWeek(weekStart: LocalDate) {
         selectedDynamicsWeekStart.value = calendarWeekStart(weekStart)
+    }
+
+    fun shiftDynamicsWindow(weeksDelta: Long) {
+        if (weeksDelta == 0L) return
+        val currentWeekStart = calendarWeekStart(today())
+        val currentEnd = selectedDynamicsWindowEnd.value ?: currentWeekStart
+        val firstHistory = uiState.value.dynamicsSeries?.firstHistoryWeekStart
+        val candidate = currentEnd.plusWeeks(weeksDelta)
+        val clamped = when {
+            candidate.isAfter(currentWeekStart) -> currentWeekStart
+            firstHistory != null && candidate.isBefore(firstHistory) -> firstHistory
+            else -> candidate
+        }
+        selectedDynamicsWindowEnd.value = if (clamped == currentWeekStart) null else clamped
+        selectedDynamicsWeekStart.value = clamped
+    }
+
+    fun jumpDynamicsToDate(date: LocalDate) {
+        val currentWeekStart = calendarWeekStart(today())
+        val targetWeek = calendarWeekStart(date).let {
+            if (it.isAfter(currentWeekStart)) currentWeekStart else it
+        }
+        selectedDynamicsWindowEnd.value = if (targetWeek == currentWeekStart) null else targetWeek
+        selectedDynamicsWeekStart.value = targetWeek
+    }
+
+    fun returnDynamicsToToday() {
+        selectedDynamicsWindowEnd.value = null
+        selectedDynamicsWeekStart.value = null
+    }
+
+    fun selectDynamicsComparisonBaseline(baseline: DynamicsComparisonBaseline) {
+        selectedDynamicsBaseline.value = baseline
+    }
+
+    fun toggleDynamicsAverageLine() {
+        showDynamicsAverageLine.value = !showDynamicsAverageLine.value
+    }
+
+    fun selectDynamicsWeekVariantFilter(variant: WeekVariant?) {
+        selectedDynamicsWeekVariant.value = variant
     }
 
     fun selectPreviousWeek() {

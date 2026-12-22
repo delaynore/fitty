@@ -298,10 +298,314 @@ class DynamicsSeriesModelTest {
         assertNotNull(firstPoint.workouts.singleOrNull())
     }
 
+    @Test
+    fun historyWindowNavigationShiftsWindowAndTracksCurrentPeriod() {
+        val today = LocalDate.of(2026, 4, 15) // week 2026-04-13
+        val oldDate = LocalDate.of(2026, 1, 5) // week 2026-01-05 (14 weeks earlier)
+        val workouts = listOf(
+            workoutOn(id = 1L, date = oldDate, sets = List(3) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+            workoutOn(id = 2L, date = today, sets = List(5) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+        )
+
+        val shiftedEnd = LocalDate.of(2026, 3, 2) // 6 weeks before currentWeekStart
+        val shiftedSeries = calculateWorkoutDynamicsSeries(
+            completedWorkouts = workouts,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsWorkoutMetric.SETS,
+            today = today,
+            zoneId = utc,
+            windowEndWeekStart = shiftedEnd,
+        )
+
+        assertEquals(shiftedEnd, shiftedSeries.windowEndWeekStart)
+        assertEquals(shiftedEnd, shiftedSeries.weeks.last().weekStart)
+        assertEquals(shiftedEnd.minusWeeks(3), shiftedSeries.weeks.first().weekStart)
+        assertFalse(shiftedSeries.isViewingCurrentPeriod)
+        assertTrue(shiftedSeries.canShiftBackward)
+
+        val currentSeries = calculateWorkoutDynamicsSeries(
+            completedWorkouts = workouts,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsWorkoutMetric.SETS,
+            today = today,
+            zoneId = utc,
+            windowEndWeekStart = LocalDate.of(2026, 4, 20), // future clamped to currentWeekStart
+        )
+        assertEquals(LocalDate.of(2026, 4, 13), currentSeries.windowEndWeekStart)
+        assertTrue(currentSeries.isViewingCurrentPeriod)
+    }
+
+    @Test
+    fun manualWeekComparisonRecalculatesDeltasRelativeToChosenWeek() {
+        val today = LocalDate.of(2026, 4, 19) // Sunday (completed current week 2026-04-13)
+        val manualWeekStart = LocalDate.of(2026, 3, 30)
+        val workouts = listOf(
+            workoutOn(
+                id = 1L,
+                date = LocalDate.of(2026, 3, 30), // 4 sets
+                sets = List(4) { LoggedSet(it + 1, SetResult.Reps(10)) },
+            ),
+            workoutOn(
+                id = 2L,
+                date = LocalDate.of(2026, 4, 6), // 10 sets (previous week, ignored when manual is 03-30)
+                sets = List(10) { LoggedSet(it + 1, SetResult.Reps(10)) },
+            ),
+            workoutOn(
+                id = 3L,
+                date = LocalDate.of(2026, 4, 14), // 6 sets
+                sets = List(6) { LoggedSet(it + 1, SetResult.Reps(10)) },
+            ),
+        )
+
+        val series = calculateWorkoutDynamicsSeries(
+            completedWorkouts = workouts,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsWorkoutMetric.SETS,
+            today = today,
+            zoneId = utc,
+            comparisonBaseline = DynamicsComparisonBaseline.ManualWeek(manualWeekStart),
+        )
+
+        val currentComparison = series.comparisonFor(LocalDate.of(2026, 4, 13), DynamicsWorkoutMetric.SETS)
+        assertEquals(4.0, currentComparison.baselineValue!!, 0.001)
+        assertEquals("+2 (+50%)", currentComparison.formattedDelta)
+    }
+
+    @Test
+    fun fourWeekAverageIncludesZerosInSumsExcludesGapsInAveragesAndExcludesIncompleteFirstWeek() {
+        val today = LocalDate.of(2026, 4, 19) // Sunday (completed week 2026-04-13)
+        // History starts on Wednesday 2026-03-18 -> week 2026-03-16 is INCOMPLETE first history week -> excluded!
+        // Remaining 3 preceding weeks before 2026-04-13:
+        //   2026-03-23: 6 sets, 60 min
+        //   2026-03-30: 0 sets (empty week!) -> counts as 0 for SETS, excluded for AVERAGE_DURATION
+        //   2026-04-06: 9 sets, 30 min
+        // Current week 2026-04-13: 10 sets, 60 min
+        val workouts = listOf(
+            workoutOn(
+                id = 1L,
+                date = LocalDate.of(2026, 3, 18), // Wednesday -> incomplete first history week
+                durationMinutes = 90,
+                sets = List(20) { LoggedSet(it + 1, SetResult.Reps(10)) },
+            ),
+            workoutOn(
+                id = 2L,
+                date = LocalDate.of(2026, 3, 23), // 6 sets, 60 min
+                durationMinutes = 60,
+                sets = List(6) { LoggedSet(it + 1, SetResult.Reps(10)) },
+            ),
+            // 2026-03-30 intentionally empty
+            workoutOn(
+                id = 3L,
+                date = LocalDate.of(2026, 4, 6), // 9 sets, 30 min
+                durationMinutes = 30,
+                sets = List(9) { LoggedSet(it + 1, SetResult.Reps(10)) },
+            ),
+            workoutOn(
+                id = 4L,
+                date = LocalDate.of(2026, 4, 14), // 10 sets, 60 min
+                durationMinutes = 60,
+                sets = List(10) { LoggedSet(it + 1, SetResult.Reps(10)) },
+            ),
+        )
+
+        val series = calculateWorkoutDynamicsSeries(
+            completedWorkouts = workouts,
+            period = DynamicsPeriod.WEEKS_8,
+            selectedMetric = DynamicsWorkoutMetric.SETS,
+            today = today,
+            zoneId = utc,
+            comparisonBaseline = DynamicsComparisonBaseline.FourWeekAverage,
+        )
+
+        assertTrue(series.isFirstHistoryWeekIncomplete)
+
+        // SETS (SUM): (6 + 0 + 9) / 3 = 5.0, sampleSize = 3
+        val setsComparison = series.comparisonFor(LocalDate.of(2026, 4, 13), DynamicsWorkoutMetric.SETS)
+        assertEquals(3, setsComparison.baselineSampleSize)
+        assertEquals(5.0, setsComparison.baselineValue!!, 0.001)
+        assertEquals("+5 (+100%)", setsComparison.formattedDelta)
+        assertEquals("Среднее за 3 недели", formatFourWeekAverageLabel(setsComparison.baselineSampleSize!!))
+
+        // AVERAGE_DURATION (AVERAGE_OR_PEAK): (60 + 30) / 2 = 45 min, sampleSize = 2 (empty week excluded!)
+        val avgDurComparison = series.comparisonFor(
+            LocalDate.of(2026, 4, 13),
+            DynamicsWorkoutMetric.AVERAGE_DURATION,
+        )
+        assertEquals(2, avgDurComparison.baselineSampleSize)
+        assertEquals(45.0 * 60_000.0, avgDurComparison.baselineValue!!, 0.001)
+    }
+
+    @Test
+    fun fourWeekAverageUsesSameDaysToDateForIncompleteCurrentWeek() {
+        val today = LocalDate.of(2026, 4, 15) // Wednesday (Mon-Wed)
+        // First history week starts on Monday 2026-03-16 -> complete, included!
+        val workouts = listOf(
+            // Week -4 (2026-03-16): Mon 4 sets, Fri 10 sets -> Mon-Wed = 4
+            workoutOn(id = 1L, date = LocalDate.of(2026, 3, 16), sets = List(4) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+            workoutOn(id = 2L, date = LocalDate.of(2026, 3, 20), sets = List(10) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+            // Week -3 (2026-03-23): Tue 6 sets -> Mon-Wed = 6
+            workoutOn(id = 3L, date = LocalDate.of(2026, 3, 24), sets = List(6) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+            // Week -2 (2026-03-30): Thu 8 sets -> Mon-Wed = 0
+            workoutOn(id = 4L, date = LocalDate.of(2026, 4, 2), sets = List(8) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+            // Week -1 (2026-04-06): Wed 2 sets, Sat 12 sets -> Mon-Wed = 2
+            workoutOn(id = 5L, date = LocalDate.of(2026, 4, 8), sets = List(2) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+            workoutOn(id = 6L, date = LocalDate.of(2026, 4, 11), sets = List(12) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+            // Current week (2026-04-13): Tue 6 sets
+            workoutOn(id = 7L, date = LocalDate.of(2026, 4, 14), sets = List(6) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+        )
+
+        val series = calculateWorkoutDynamicsSeries(
+            completedWorkouts = workouts,
+            period = DynamicsPeriod.WEEKS_8,
+            selectedMetric = DynamicsWorkoutMetric.SETS,
+            today = today,
+            zoneId = utc,
+            comparisonBaseline = DynamicsComparisonBaseline.FourWeekAverage,
+        )
+
+        assertFalse(series.isFirstHistoryWeekIncomplete)
+        val comparison = series.comparisonFor(LocalDate.of(2026, 4, 13), DynamicsWorkoutMetric.SETS)
+        // Mon-Wed values across 4 weeks: (4 + 6 + 0 + 2) / 4 = 3.0
+        assertTrue(comparison.isSameDaysToDate)
+        assertEquals(4, comparison.baselineSampleSize)
+        assertEquals(3.0, comparison.baselineValue!!, 0.001)
+        assertEquals("+3 (+100%)", comparison.formattedDelta)
+    }
+
+    @Test
+    fun visiblePeriodAverageExcludesIncompleteCurrentWeekAndIncompleteFirstWeek() {
+        val today = LocalDate.of(2026, 4, 15) // Wednesday -> current week 2026-04-13 is incomplete
+        val workouts = listOf(
+            // Incomplete first week (starts Thu 2026-03-26) -> excluded
+            workoutOn(id = 1L, date = LocalDate.of(2026, 3, 26), sets = List(50) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+            // Completed visible week 2026-03-30: 4 sets
+            workoutOn(id = 2L, date = LocalDate.of(2026, 3, 30), sets = List(4) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+            // Completed visible week 2026-04-06: 8 sets
+            workoutOn(id = 3L, date = LocalDate.of(2026, 4, 6), sets = List(8) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+            // Incomplete current week 2026-04-13: 100 sets -> excluded!
+            workoutOn(id = 4L, date = LocalDate.of(2026, 4, 14), sets = List(100) { LoggedSet(it + 1, SetResult.Reps(10)) }),
+        )
+
+        val series = calculateWorkoutDynamicsSeries(
+            completedWorkouts = workouts,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsWorkoutMetric.SETS,
+            today = today,
+            zoneId = utc,
+        )
+
+        // Average of 2026-03-30 (4) and 2026-04-06 (8) = 6.0
+        assertEquals(6.0, series.visiblePeriodAverage!!, 0.001)
+    }
+
+    @Test
+    fun weekVariantFilterIncludesLightenedByDefaultAndFiltersBySelectedVariant() {
+        val today = LocalDate.of(2026, 4, 19)
+        val workouts = listOf(
+            workoutOn(
+                id = 1L,
+                date = LocalDate.of(2026, 4, 13),
+                weekVariant = WeekVariant.HEAVY,
+                isLightened = false,
+                sets = List(5) { LoggedSet(it + 1, SetResult.Reps(10)) },
+            ),
+            workoutOn(
+                id = 2L,
+                date = LocalDate.of(2026, 4, 15),
+                weekVariant = WeekVariant.LIGHT,
+                isLightened = true,
+                sets = List(3) { LoggedSet(it + 1, SetResult.Reps(10)) },
+            ),
+        )
+
+        // Default (null filter): all work including lightened = 8 sets
+        val allSeries = calculateWorkoutDynamicsSeries(
+            completedWorkouts = workouts,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsWorkoutMetric.SETS,
+            today = today,
+            zoneId = utc,
+        )
+        assertEquals(8.0, allSeries.weeks.last().value!!, 0.001)
+
+        // Filtered by HEAVY: 5 sets
+        val heavySeries = calculateWorkoutDynamicsSeries(
+            completedWorkouts = workouts,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsWorkoutMetric.SETS,
+            today = today,
+            zoneId = utc,
+            weekVariantFilter = WeekVariant.HEAVY,
+        )
+        assertEquals(5.0, heavySeries.weeks.last().value!!, 0.001)
+
+        // Filtered by LIGHT: 3 sets (lightened session of LIGHT variant)
+        val lightSeries = calculateWorkoutDynamicsSeries(
+            completedWorkouts = workouts,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsWorkoutMetric.SETS,
+            today = today,
+            zoneId = utc,
+            weekVariantFilter = WeekVariant.LIGHT,
+        )
+        assertEquals(3.0, lightSeries.weeks.last().value!!, 0.001)
+    }
+
+    @Test
+    fun marksProgramSwitchesAndMixedWeekVariantsInContext() {
+        val today = LocalDate.of(2026, 4, 19)
+        val workouts = listOf(
+            workoutOn(
+                id = 1L,
+                date = LocalDate.of(2026, 4, 6),
+                programName = "Upper / Lower",
+                weekVariant = WeekVariant.HEAVY,
+                sets = List(4) { LoggedSet(it + 1, SetResult.Reps(10)) },
+            ),
+            workoutOn(
+                id = 2L,
+                date = LocalDate.of(2026, 4, 13),
+                programName = "Full Body",
+                weekVariant = WeekVariant.HEAVY,
+                sets = List(3) { LoggedSet(it + 1, SetResult.Reps(10)) },
+            ),
+            workoutOn(
+                id = 3L,
+                date = LocalDate.of(2026, 4, 16),
+                programName = "Full Body",
+                weekVariant = WeekVariant.LIGHT,
+                sets = List(3) { LoggedSet(it + 1, SetResult.Reps(10)) },
+            ),
+        )
+
+        val series = calculateWorkoutDynamicsSeries(
+            completedWorkouts = workouts,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsWorkoutMetric.SETS,
+            today = today,
+            zoneId = utc,
+        )
+
+        val prevWeek = series.weeks[series.weeks.lastIndex - 1]
+        assertFalse(prevWeek.hasProgramSwitch)
+        assertFalse(prevWeek.hasMixedWeekVariants)
+        assertEquals(listOf("Upper / Lower"), prevWeek.programNames)
+        assertEquals(setOf(WeekVariant.HEAVY), prevWeek.weekVariants)
+
+        val currentWeek = series.weeks.last()
+        assertTrue(currentWeek.hasProgramSwitch)
+        assertTrue(currentWeek.hasMixedWeekVariants)
+        assertEquals(listOf("Full Body"), currentWeek.programNames)
+        assertEquals(setOf(WeekVariant.HEAVY, WeekVariant.LIGHT), currentWeek.weekVariants)
+    }
+
     private fun workoutOn(
         id: Long,
         date: LocalDate,
         durationMinutes: Long? = 45,
+        programName: String = "Demo Program",
+        weekVariant: WeekVariant = WeekVariant.REGULAR,
+        isLightened: Boolean = false,
         sets: List<LoggedSet> = emptyList(),
         exercises: List<WorkoutExercise> = if (sets.isNotEmpty()) {
             listOf(
@@ -321,10 +625,12 @@ class DynamicsSeriesModelTest {
         return WorkoutSession(
             summary = WorkoutSummary(
                 id = id,
-                programName = "Demo Program",
+                programName = programName,
                 dayName = "Day $id",
                 startedAtMillis = startedAtMillis,
                 finishedAtMillis = finishedAtMillis,
+                weekVariant = weekVariant,
+                isLightened = isLightened,
             ),
             exercises = exercises,
         )

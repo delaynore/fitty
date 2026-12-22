@@ -57,8 +57,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.delaynore.fitty.domain.DynamicsComparisonBaseline
 import com.delaynore.fitty.domain.DynamicsPeriod
 import com.delaynore.fitty.domain.DynamicsWorkoutMetric
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyLoadSummary
@@ -105,6 +107,12 @@ internal fun AnalyticsScreen(
         onSelectDynamicsPeriod = viewModel::selectDynamicsPeriod,
         onSelectDynamicsMetric = viewModel::selectDynamicsMetric,
         onSelectDynamicsWeek = viewModel::selectDynamicsWeek,
+        onShiftDynamicsWindow = viewModel::shiftDynamicsWindow,
+        onJumpDynamicsToDate = viewModel::jumpDynamicsToDate,
+        onReturnDynamicsToToday = viewModel::returnDynamicsToToday,
+        onSelectDynamicsComparisonBaseline = viewModel::selectDynamicsComparisonBaseline,
+        onToggleDynamicsAverageLine = viewModel::toggleDynamicsAverageLine,
+        onSelectDynamicsWeekVariantFilter = viewModel::selectDynamicsWeekVariantFilter,
         onOpenMuscleMap = onOpenMuscleMap,
         onOpenWeeklyBalance = onOpenWeeklyBalance,
         onOpenWorkoutDetails = onOpenWorkoutDetails,
@@ -124,6 +132,12 @@ internal fun AnalyticsContent(
     onSelectDynamicsPeriod: (DynamicsPeriod) -> Unit = {},
     onSelectDynamicsMetric: (DynamicsWorkoutMetric) -> Unit = {},
     onSelectDynamicsWeek: (LocalDate) -> Unit = {},
+    onShiftDynamicsWindow: (Long) -> Unit = {},
+    onJumpDynamicsToDate: (LocalDate) -> Unit = {},
+    onReturnDynamicsToToday: () -> Unit = {},
+    onSelectDynamicsComparisonBaseline: (DynamicsComparisonBaseline) -> Unit = {},
+    onToggleDynamicsAverageLine: () -> Unit = {},
+    onSelectDynamicsWeekVariantFilter: (WeekVariant?) -> Unit = {},
     onOpenMuscleMap: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
     onOpenWorkoutDetails: (Long) -> Unit = {},
@@ -187,10 +201,17 @@ internal fun AnalyticsContent(
                     AnalyticsDynamicsSection(
                         series = state.dynamicsSeries,
                         selectedWeekStart = state.dynamicsSelectedWeekStart,
+                        showAverageLine = state.dynamicsShowAverageLine,
                         horizontalPadding = horizontalPadding,
                         onSelectPeriod = onSelectDynamicsPeriod,
                         onSelectMetric = onSelectDynamicsMetric,
                         onSelectWeek = onSelectDynamicsWeek,
+                        onShiftWindow = onShiftDynamicsWindow,
+                        onJumpToDate = onJumpDynamicsToDate,
+                        onReturnToToday = onReturnDynamicsToToday,
+                        onSelectComparisonBaseline = onSelectDynamicsComparisonBaseline,
+                        onToggleAverageLine = onToggleDynamicsAverageLine,
+                        onSelectWeekVariantFilter = onSelectDynamicsWeekVariantFilter,
                         onOpenWorkoutDetails = onOpenWorkoutDetails,
                     )
                 }
