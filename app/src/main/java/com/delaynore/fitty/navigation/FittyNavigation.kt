@@ -72,6 +72,8 @@ import com.delaynore.fitty.ui.BottomTabItem
 import com.delaynore.fitty.ui.FittyBottomBar
 import com.delaynore.fitty.ui.FittyConfirmationSheet
 import com.delaynore.fitty.ui.UiEventEffect
+import com.delaynore.fitty.ui.analytics.AchievementsScreen
+import com.delaynore.fitty.ui.analytics.AchievementsViewModel
 import com.delaynore.fitty.ui.analytics.AnalyticsScreen
 import com.delaynore.fitty.ui.analytics.AnalyticsViewModel
 import com.delaynore.fitty.domain.MuscleMapZone
@@ -136,6 +138,7 @@ internal enum class RootTab { Home, History, Analytics, Settings }
 
 // SavedState serialization looks up NavKey serializers and object instances reflectively on the JVM.
 @Serializable internal data object HomeRoute : NavKey
+@Serializable internal data object AchievementsRoute : NavKey
 @Serializable internal data class MuscleMapRoute(
     val preselectedZone: MuscleMapZone? = null,
 ) : NavKey
@@ -382,10 +385,16 @@ internal fun FittyNavigation(
                                     }
                                 }
                                 RootTab.Analytics -> {
+                                    val oneRmFormula = remember(container.workoutPreferences) {
+                                        container.workoutPreferences.preferences
+                                            .map { it.oneRmFormula }
+                                            .distinctUntilChanged()
+                                    }
                                     val analytics = viewModel {
                                         AnalyticsViewModel(
                                             workouts = container.workouts,
                                             weekSelection = container.analyticsWeekSelection,
+                                            oneRmFormula = oneRmFormula,
                                         )
                                     }
                                     AnalyticsScreen(
@@ -394,6 +403,9 @@ internal fun FittyNavigation(
                                         bottomContentPadding = BottomBarContentPadding,
                                         onOpenMuscleMap = {
                                             if (selectedTab == tab) backStack.add(MuscleMapRoute())
+                                        },
+                                        onOpenAchievements = {
+                                            if (selectedTab == tab) backStack.navigateSingleTop(AchievementsRoute)
                                         },
                                         muscleMapViewport = muscleMapPreviewViewport,
                                     )
@@ -803,6 +815,30 @@ internal fun FittyNavigation(
                     val id = route.workoutId
                     val details = viewModel { WorkoutDetailsViewModel(id, container.workouts, container.catalog) }
                     WorkoutDetailsScreen(id, details, back)
+                }
+                entry<AchievementsRoute> {
+                    val oneRmFormula = remember(container.workoutPreferences) {
+                        container.workoutPreferences.preferences
+                            .map { it.oneRmFormula }
+                            .distinctUntilChanged()
+                    }
+                    val achievements = viewModel {
+                        AchievementsViewModel(
+                            workouts = container.workouts,
+                            oneRmFormula = oneRmFormula,
+                            weekSelection = container.analyticsWeekSelection,
+                        )
+                    }
+                    AchievementsScreen(
+                        viewModel = achievements,
+                        onBack = back,
+                        onOpenWorkout = { workoutId ->
+                            backStack.navigateSingleTop(WorkoutDetailsRoute(workoutId))
+                        },
+                        onOpenExercise = { exerciseId ->
+                            backStack.navigateSingleTop(ExerciseCardRoute(exerciseId))
+                        },
+                    )
                 }
                 entry<MuscleMapRoute> { route ->
                     val analytics = viewModel {

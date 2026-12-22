@@ -298,7 +298,7 @@ internal fun exercisePrPriorityTier(metric: ExercisePrMetric): Int = when (metri
     -> TIER_SPECIFIC_WEIGHT_OR_REPS
 }
 
-private fun formatExercisePrMetricLabel(event: ExercisePrEvent): String = when (event.metric) {
+internal fun formatExercisePrMetricLabel(event: ExercisePrEvent): String = when (event.metric) {
     ExercisePrMetric.MAX_WEIGHT -> "Макс. вес"
     ExercisePrMetric.ESTIMATED_ONE_RM -> "e1RM"
     ExercisePrMetric.REPS_AT_WEIGHT -> {
@@ -319,7 +319,7 @@ private fun formatExercisePrMetricLabel(event: ExercisePrEvent): String = when (
     ExercisePrMetric.SESSION_TOTAL_DISTANCE_METERS -> "Общая дистанция"
 }
 
-private fun formatExercisePrMetricValue(
+internal fun formatExercisePrMetricValue(
     metric: ExercisePrMetric,
     value: Double,
     distanceUnit: DistanceUnit,
@@ -342,7 +342,7 @@ private fun formatExercisePrMetricValue(
     -> "${formatDistanceValue(value, distanceUnit)} ${distanceUnit.label}"
 }
 
-private fun formatWorkoutPrLabel(metric: WorkoutPrMetric): String = when (metric) {
+internal fun formatWorkoutPrLabel(metric: WorkoutPrMetric): String = when (metric) {
     WorkoutPrMetric.EXTERNAL_TONNAGE_KG -> "Тоннаж тренировки"
     WorkoutPrMetric.LOGGED_SETS -> "Подходы тренировки"
     WorkoutPrMetric.TOTAL_REPS -> "Повторения тренировки"
@@ -350,7 +350,7 @@ private fun formatWorkoutPrLabel(metric: WorkoutPrMetric): String = when (metric
     WorkoutPrMetric.TOTAL_DURATION_SECONDS -> "Время тренировки"
 }
 
-private fun formatWorkoutPrValue(metric: WorkoutPrMetric, value: Double): String = when (metric) {
+internal fun formatWorkoutPrValue(metric: WorkoutPrMetric, value: Double): String = when (metric) {
     WorkoutPrMetric.EXTERNAL_TONNAGE_KG -> "${formatDecimal(value)} кг"
     WorkoutPrMetric.LOGGED_SETS -> "${value.roundToInt()} подх."
     WorkoutPrMetric.TOTAL_REPS -> "${value.roundToInt()} повт."
@@ -358,7 +358,7 @@ private fun formatWorkoutPrValue(metric: WorkoutPrMetric, value: Double): String
     WorkoutPrMetric.TOTAL_DURATION_SECONDS -> formatMinSec(value.roundToInt())
 }
 
-private fun formatWeekPrLabel(metric: WeekPrMetric): String = when (metric) {
+internal fun formatWeekPrLabel(metric: WeekPrMetric): String = when (metric) {
     WeekPrMetric.EXTERNAL_TONNAGE_KG -> "Тоннаж недели"
     WeekPrMetric.LOGGED_SETS -> "Подходы недели"
     WeekPrMetric.TOTAL_REPS -> "Повторения недели"
@@ -368,7 +368,7 @@ private fun formatWeekPrLabel(metric: WeekPrMetric): String = when (metric) {
     WeekPrMetric.TRAINING_DAYS -> "Тренировочные дни недели"
 }
 
-private fun formatWeekPrValue(metric: WeekPrMetric, value: Double): String = when (metric) {
+internal fun formatWeekPrValue(metric: WeekPrMetric, value: Double): String = when (metric) {
     WeekPrMetric.EXTERNAL_TONNAGE_KG -> "${formatDecimal(value)} кг"
     WeekPrMetric.LOGGED_SETS -> "${value.roundToInt()} подх."
     WeekPrMetric.TOTAL_REPS -> "${value.roundToInt()} повт."
@@ -378,7 +378,7 @@ private fun formatWeekPrValue(metric: WeekPrMetric, value: Double): String = whe
     WeekPrMetric.TRAINING_DAYS -> "${value.roundToInt()} дн."
 }
 
-private fun milestoneLabel(metric: MilestoneMetric): String = when (metric) {
+internal fun milestoneLabel(metric: MilestoneMetric): String = when (metric) {
     MilestoneMetric.WORKOUTS -> "Тренировки"
     MilestoneMetric.TRAINING_DAYS -> "Тренировочные дни"
     MilestoneMetric.LOGGED_SETS -> "Подходы"
@@ -388,7 +388,7 @@ private fun milestoneLabel(metric: MilestoneMetric): String = when (metric) {
     MilestoneMetric.DURATION_HOURS -> "Время"
 }
 
-private fun formatMilestoneValue(metric: MilestoneMetric, threshold: Long): String = when (metric) {
+internal fun formatMilestoneValue(metric: MilestoneMetric, threshold: Long): String = when (metric) {
     MilestoneMetric.WORKOUTS -> "$threshold трен."
     MilestoneMetric.TRAINING_DAYS -> "$threshold дн."
     MilestoneMetric.LOGGED_SETS -> "$threshold подх."
@@ -398,7 +398,7 @@ private fun formatMilestoneValue(metric: MilestoneMetric, threshold: Long): Stri
     MilestoneMetric.DURATION_HOURS -> "$threshold ч"
 }
 
-private fun streakCategoryLabel(category: WeeklyStreakCategory): String = when (category) {
+internal fun streakCategoryLabel(category: WeeklyStreakCategory): String = when (category) {
     WeeklyStreakCategory.ONE_DAY -> "≥1 дн./нед."
     WeeklyStreakCategory.TWO_DAYS -> "≥2 дн./нед."
     WeeklyStreakCategory.THREE_DAYS -> "≥3 дн./нед."
