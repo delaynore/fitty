@@ -17,6 +17,7 @@ import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.flow.Flow
@@ -311,5 +312,202 @@ class AnalyticsDynamicsExerciseScreenTest {
         compose.onNodeWithTag("dynamics-exercise-selected-value")
             .performScrollTo()
             .assertTextContains("95 кг", substring = true)
+    }
+
+    @Test
+    fun incompatibleSnapshotsShowSeriesSwitcherAndSwitchingUpdatesChartAndMetrics() {
+        val sessions = listOf(
+            WorkoutSession(
+                summary = WorkoutSummary(
+                    id = 1L,
+                    programName = "Сила",
+                    dayName = "Верх А",
+                    finishedAtMillis = epochAt(LocalDate.of(2026, 4, 6)),
+                ),
+                exercises = listOf(
+                    WorkoutExercise(
+                        id = 10L,
+                        name = "Жим гантелей",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        catalogVariantId = "db_press",
+                        snapshot = WorkoutExerciseSnapshot(
+                            exerciseName = "Жим гантелей",
+                            variantName = "Гантели",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                            isPerSideSet = false,
+                        ),
+                        sets = listOf(LoggedSet(1, SetResult.WeightAndReps(60.0, 8))),
+                    ),
+                ),
+            ),
+            WorkoutSession(
+                summary = WorkoutSummary(
+                    id = 2L,
+                    programName = "Сила",
+                    dayName = "Верх А",
+                    finishedAtMillis = epochAt(LocalDate.of(2026, 4, 15)),
+                ),
+                exercises = listOf(
+                    WorkoutExercise(
+                        id = 20L,
+                        name = "Жим гантелей",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        catalogVariantId = "db_press",
+                        snapshot = WorkoutExerciseSnapshot(
+                            exerciseName = "Жим гантелей",
+                            variantName = "Гантели",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            weightRecordingMethod = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+                            isPerSideSet = true,
+                        ),
+                        sets = listOf(LoggedSet(1, SetResult.WeightAndReps(24.0, 10))),
+                    ),
+                ),
+            ),
+        )
+        val viewModel = AnalyticsViewModel(
+            workouts = staticWorkoutsRepo(sessions),
+            today = { wednesday },
+            zoneId = { utc },
+        )
+
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("analytics-mode-dynamics").performClick()
+        compose.onNodeWithTag("dynamics-slice-exercises").performClick()
+        compose.onNodeWithTag("dynamics-exercise-metric-max_weight").performScrollTo().performClick()
+        compose.waitForIdle()
+
+        // Series switcher is displayed and defaults to most recent series (WEIGHT_PER_IMPLEMENT, per-side -> 24 kg)
+        compose.onNodeWithTag("dynamics-exercise-series-switcher").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("dynamics-exercise-selected-value")
+            .performScrollTo()
+            .assertTextContains("24 кг", substring = true)
+
+        // Switch to TOTAL_WEIGHT series -> updates chart & value to 60 kg without mixing
+        val totalWeightKey = "WEIGHT_AND_REPS|TOTAL_WEIGHT|false|FULL_WEIGHT"
+        compose.onNodeWithTag("dynamics-exercise-series-$totalWeightKey").performScrollTo().performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("dynamics-exercise-selected-value")
+            .performScrollTo()
+            .assertTextContains("60 кг", substring = true)
+    }
+
+    @Test
+    fun byWorkoutDisplaysNeutralDeltaSeparatelyFrom249ProgressEvaluationWithSameDayPriorityAndLightenedHandling() {
+        val sessions = listOf(
+            WorkoutSession(
+                summary = WorkoutSummary(
+                    id = 1L,
+                    programName = "Сила",
+                    dayName = "Верх А",
+                    trainingDayId = 100L,
+                    weekVariant = WeekVariant.HEAVY,
+                    finishedAtMillis = epochAt(LocalDate.of(2026, 4, 1)),
+                ),
+                exercises = listOf(
+                    WorkoutExercise(
+                        id = 10L,
+                        name = "Жим лёжа",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        catalogVariantId = "bench_barbell",
+                        sets = listOf(LoggedSet(1, SetResult.WeightAndReps(100.0, 5))),
+                    ),
+                ),
+            ),
+            WorkoutSession(
+                summary = WorkoutSummary(
+                    id = 2L,
+                    programName = "Сила",
+                    dayName = "Верх А",
+                    trainingDayId = 100L,
+                    weekVariant = WeekVariant.HEAVY,
+                    isLightened = true,
+                    finishedAtMillis = epochAt(LocalDate.of(2026, 4, 8)),
+                ),
+                exercises = listOf(
+                    WorkoutExercise(
+                        id = 20L,
+                        name = "Жим лёжа",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        catalogVariantId = "bench_barbell",
+                        sets = listOf(LoggedSet(1, SetResult.WeightAndReps(70.0, 5))),
+                    ),
+                ),
+            ),
+            WorkoutSession(
+                summary = WorkoutSummary(
+                    id = 3L,
+                    programName = "Сила",
+                    dayName = "Верх А",
+                    trainingDayId = 100L,
+                    weekVariant = WeekVariant.HEAVY,
+                    finishedAtMillis = epochAt(LocalDate.of(2026, 4, 15)),
+                ),
+                exercises = listOf(
+                    WorkoutExercise(
+                        id = 30L,
+                        name = "Жим лёжа",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        catalogVariantId = "bench_barbell",
+                        sets = listOf(LoggedSet(1, SetResult.WeightAndReps(105.0, 5))),
+                    ),
+                ),
+            ),
+        )
+        val viewModel = AnalyticsViewModel(
+            workouts = staticWorkoutsRepo(sessions),
+            today = { wednesday },
+            zoneId = { utc },
+        )
+
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("analytics-mode-dynamics").performClick()
+        compose.onNodeWithTag("dynamics-slice-exercises").performClick()
+        compose.onNodeWithTag("dynamics-exercise-metric-max_weight").performScrollTo().performClick()
+        compose.waitForIdle()
+
+        // Selected session 3 (HEAVY, 105 kg):
+        // Neutral delta compares with previous workout (session 2 = 70 kg) -> +35 кг (+50%)
+        compose.onNodeWithTag("dynamics-exercise-detail-delta")
+            .performScrollTo()
+            .assertTextContains("+35 кг (+50%)", substring = true)
+
+        // Separate #249 progress evaluation skips lightened session 2 and compares with session 1 (same day Верх А) -> Прогресс
+        compose.onNodeWithTag("dynamics-exercise-progress-card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("dynamics-exercise-progress-label")
+            .assertTextContains("Прогресс", substring = true)
+        compose.onNodeWithTag("dynamics-exercise-progress-baseline")
+            .assertTextContains("Верх А", substring = true)
+
+        // Select lightened session 2 -> neutral delta shown, progress evaluation does NOT conclude better/worse
+        viewModel.selectDynamicsExerciseWorkout(2L)
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("dynamics-exercise-detail-delta")
+            .performScrollTo()
+            .assertTextContains("−30 кг (−30%)", substring = true)
+        compose.onNodeWithTag("dynamics-exercise-progress-label")
+            .performScrollTo()
+            .assertTextContains("Облегчённая тренировка", substring = true)
     }
 }

@@ -31,16 +31,20 @@ class DynamicsExerciseSeriesModelTest {
         exerciseName: String = "Жим лёжа",
         variantId: String = "bench_barbell",
         method: WeightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+        isPerSideSet: Boolean = false,
+        machineStartingResistanceMode: MachineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
         sets: List<SetResult>,
         weekVariant: WeekVariant = WeekVariant.REGULAR,
         isLightened: Boolean = false,
         dayName: String = "Верх А",
+        trainingDayId: Long? = null,
         programName: String = "Сила",
     ): WorkoutSession = WorkoutSession(
         summary = WorkoutSummary(
             id = id,
             programName = programName,
             dayName = dayName,
+            trainingDayId = trainingDayId,
             finishedAtMillis = epochAt(date, hour),
             weekVariant = weekVariant,
             isLightened = isLightened,
@@ -56,6 +60,8 @@ class DynamicsExerciseSeriesModelTest {
                     variantName = "Штанга",
                     type = ExerciseType.WEIGHT_AND_REPS,
                     weightRecordingMethod = method,
+                    isPerSideSet = isPerSideSet,
+                    machineStartingResistanceMode = machineStartingResistanceMode,
                 ),
                 sets = sets.mapIndexed { idx, res -> LoggedSet(position = idx + 1, result = res) },
             ),
@@ -373,5 +379,228 @@ class DynamicsExerciseSeriesModelTest {
         val durMetrics = durSeries.workoutPoints.single().metrics
         assertEquals(95, durMetrics.maxDurationSeconds)
         assertEquals(155, durMetrics.totalDurationSeconds)
+    }
+
+    @Test
+    fun incompatibleSnapshotsSplitIntoSeparateSwitchableSeriesWithoutMixing() {
+        val sessions = listOf(
+            // Series 1: TOTAL_WEIGHT, bilateral, FULL_WEIGHT
+            weightedSession(
+                id = 1,
+                date = LocalDate.of(2026, 4, 1),
+                variantId = "press_var",
+                method = WeightRecordingMethod.TOTAL_WEIGHT,
+                isPerSideSet = false,
+                machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+                sets = listOf(SetResult.WeightAndReps(80.0, 8)),
+            ),
+            // Series 2: WEIGHT_PER_IMPLEMENT, per-side
+            weightedSession(
+                id = 2,
+                date = LocalDate.of(2026, 4, 6),
+                variantId = "press_var",
+                method = WeightRecordingMethod.WEIGHT_PER_IMPLEMENT,
+                isPerSideSet = true,
+                sets = listOf(SetResult.WeightAndReps(24.0, 10)),
+            ),
+            // Series 3: MACHINE_LOAD, PLATES_ONLY
+            weightedSession(
+                id = 3,
+                date = LocalDate.of(2026, 4, 10),
+                variantId = "press_var",
+                method = WeightRecordingMethod.MACHINE_LOAD,
+                machineStartingResistanceMode = MachineStartingResistanceMode.PLATES_ONLY,
+                sets = listOf(SetResult.WeightAndReps(60.0, 10)),
+            ),
+            // Series 4: ExerciseType.REPS for same catalogVariantId (most recent)
+            typedSession(
+                id = 4,
+                date = LocalDate.of(2026, 4, 14),
+                exerciseName = "Жим лёжа",
+                variantId = "press_var",
+                type = ExerciseType.REPS,
+                sets = listOf(SetResult.Reps(25)),
+            ),
+        )
+        val key = listDynamicsExerciseOptions(sessions).single().key
+
+        // Default selects most recent snapshot series (REPS, session 4)
+        val defaultSeries = calculateExerciseDynamicsSeries(
+            completedWorkouts = sessions,
+            exerciseKey = key,
+            mode = DynamicsExerciseMode.BY_WORKOUT,
+            period = DynamicsPeriod.WEEKS_8,
+            today = today,
+            zoneId = zone,
+        )
+        assertTrue(defaultSeries.hasMultipleSnapshotSeries)
+        assertEquals(4, defaultSeries.snapshotSeries.size)
+        assertEquals(listOf(4L), defaultSeries.workoutPoints.map { it.sessionId })
+        assertEquals(DynamicsExerciseMetric.MAX_REPS, defaultSeries.selectedMetric)
+
+        // Switch to TOTAL_WEIGHT series (session 1) -> only session 1 appears, weighted metrics
+        val totalWeightSeriesKey = defaultSeries.snapshotSeries
+            .first { it.weightRecordingMethod == WeightRecordingMethod.TOTAL_WEIGHT }
+            .key
+        val totalWeightSeries = calculateExerciseDynamicsSeries(
+            completedWorkouts = sessions,
+            exerciseKey = key,
+            mode = DynamicsExerciseMode.BY_WORKOUT,
+            period = DynamicsPeriod.WEEKS_8,
+            selectedSnapshotSeriesKey = totalWeightSeriesKey,
+            today = today,
+            zoneId = zone,
+        )
+        assertEquals(totalWeightSeriesKey, totalWeightSeries.selectedSnapshotSeriesKey)
+        assertEquals(listOf(1L), totalWeightSeries.workoutPoints.map { it.sessionId })
+        assertEquals(DynamicsExerciseMetric.E1RM, totalWeightSeries.selectedMetric)
+
+        // Switch to per-side series (session 2)
+        val perSideKey = defaultSeries.snapshotSeries.first { it.isPerSideSet }.key
+        val perSideSeries = calculateExerciseDynamicsSeries(
+            completedWorkouts = sessions,
+            exerciseKey = key,
+            mode = DynamicsExerciseMode.BY_WORKOUT,
+            period = DynamicsPeriod.WEEKS_8,
+            selectedSnapshotSeriesKey = perSideKey,
+            today = today,
+            zoneId = zone,
+        )
+        assertEquals(listOf(2L), perSideSeries.workoutPoints.map { it.sessionId })
+
+        // Switch to PLATES_ONLY series (session 3)
+        val platesOnlyKey = defaultSeries.snapshotSeries
+            .first { it.machineStartingResistanceMode == MachineStartingResistanceMode.PLATES_ONLY }
+            .key
+        val platesOnlySeries = calculateExerciseDynamicsSeries(
+            completedWorkouts = sessions,
+            exerciseKey = key,
+            mode = DynamicsExerciseMode.BY_WORKOUT,
+            period = DynamicsPeriod.WEEKS_8,
+            selectedSnapshotSeriesKey = platesOnlyKey,
+            today = today,
+            zoneId = zone,
+        )
+        assertEquals(listOf(3L), platesOnlySeries.workoutPoints.map { it.sessionId })
+    }
+
+    @Test
+    fun progressEvaluationFollows249RulesSeparatelyFromNeutralNumericalDelta() {
+        val sessions = listOf(
+            // Session 1: Day A (id=100), HEAVY, 100kg x 5
+            weightedSession(
+                id = 1,
+                date = LocalDate.of(2026, 4, 1),
+                dayName = "Верх А",
+                trainingDayId = 100L,
+                weekVariant = WeekVariant.HEAVY,
+                sets = listOf(SetResult.WeightAndReps(100.0, 5)),
+            ),
+            // Session 2: Day B (id=200), HEAVY, 90kg x 5
+            weightedSession(
+                id = 2,
+                date = LocalDate.of(2026, 4, 4),
+                dayName = "Верх Б",
+                trainingDayId = 200L,
+                weekVariant = WeekVariant.HEAVY,
+                sets = listOf(SetResult.WeightAndReps(90.0, 5)),
+            ),
+            // Session 3: Day A (id=100), HEAVY, Lightened session (must be skipped as baseline!)
+            weightedSession(
+                id = 3,
+                date = LocalDate.of(2026, 4, 8),
+                dayName = "Верх А",
+                trainingDayId = 100L,
+                weekVariant = WeekVariant.HEAVY,
+                isLightened = true,
+                sets = listOf(SetResult.WeightAndReps(70.0, 5)),
+            ),
+            // Session 4: Day A (id=100), HEAVY, 105kg x 5
+            // Neutral delta vs previous workout (session 3 = 70kg) is +35 кг (+50%),
+            // while #249 progress evaluation skips lightened session 3 and prioritizes Day A (session 1 = 100kg) -> UP!
+            weightedSession(
+                id = 4,
+                date = LocalDate.of(2026, 4, 12),
+                dayName = "Верх А",
+                trainingDayId = 100L,
+                weekVariant = WeekVariant.HEAVY,
+                sets = listOf(SetResult.WeightAndReps(105.0, 5)),
+            ),
+            // Session 5: Day A (id=100), LIGHT, 80kg x 5
+            // Neutral delta vs previous workout (session 4 = 105kg) is -25 кг (-23,8%),
+            // while #249 progress evaluation has no prior LIGHT workout -> FIRST_RECORD (no better/worse!)
+            weightedSession(
+                id = 5,
+                date = LocalDate.of(2026, 4, 15),
+                dayName = "Верх А",
+                trainingDayId = 100L,
+                weekVariant = WeekVariant.LIGHT,
+                sets = listOf(SetResult.WeightAndReps(80.0, 5)),
+            ),
+        )
+        val key = listDynamicsExerciseOptions(sessions).single().key
+
+        val series = calculateExerciseDynamicsSeries(
+            completedWorkouts = sessions,
+            exerciseKey = key,
+            mode = DynamicsExerciseMode.BY_WORKOUT,
+            period = DynamicsPeriod.WEEKS_8,
+            selectedMetric = DynamicsExerciseMetric.MAX_WEIGHT,
+            today = today,
+            zoneId = zone,
+        )
+
+        // Session 3 (Lightened): neutral delta exists, progress evaluation is LIGHTENED with no trend
+        val p3 = series.workoutPoints.first { it.sessionId == 3L }
+        assertEquals("−20 кг (−22,2%)", p3.comparisonByMetric[DynamicsExerciseMetric.MAX_WEIGHT]!!.formattedDelta)
+        assertEquals(DynamicsExerciseProgressStatus.LIGHTENED, p3.progressEvaluation.status)
+        assertNull(p3.progressEvaluation.peakTrend)
+        assertNull(p3.progressEvaluation.totalTrend)
+
+        // Session 4 (HEAVY Day A): neutral delta vs session 3 (+35 кг), #249 progress vs session 1 (same Day A, skipping lightened 3)
+        val p4 = series.workoutPoints.first { it.sessionId == 4L }
+        assertEquals("+35 кг (+50%)", p4.comparisonByMetric[DynamicsExerciseMetric.MAX_WEIGHT]!!.formattedDelta)
+        assertEquals(DynamicsExerciseProgressStatus.COMPARED, p4.progressEvaluation.status)
+        assertEquals(1L, p4.progressEvaluation.baselineSessionId)
+        assertTrue(p4.progressEvaluation.isSameTrainingDay)
+        assertEquals(ComparisonTrend.UP, p4.progressEvaluation.peakTrend)
+
+        // Session 5 (LIGHT Day A): neutral delta vs session 4 (−25 кг), #249 progress has no prior LIGHT baseline
+        val p5 = series.workoutPoints.first { it.sessionId == 5L }
+        assertEquals("−25 кг (−23,8%)", p5.comparisonByMetric[DynamicsExerciseMetric.MAX_WEIGHT]!!.formattedDelta)
+        assertEquals(DynamicsExerciseProgressStatus.NO_COMPATIBLE_BASELINE, p5.progressEvaluation.status)
+        assertNull(p5.progressEvaluation.peakTrend)
+
+        // Manual baseline comparing LIGHT session 5 against HEAVY session 4 -> WEEK_VARIANT_MISMATCH, no better/worse
+        val manualMismatchSeries = calculateExerciseDynamicsSeries(
+            completedWorkouts = sessions,
+            exerciseKey = key,
+            mode = DynamicsExerciseMode.BY_WORKOUT,
+            period = DynamicsPeriod.WEEKS_8,
+            selectedMetric = DynamicsExerciseMetric.MAX_WEIGHT,
+            workoutBaseline = DynamicsExerciseWorkoutBaseline.ManualWorkout(4L),
+            today = today,
+            zoneId = zone,
+        )
+        val p5Manual = manualMismatchSeries.workoutPoints.first { it.sessionId == 5L }
+        assertEquals("−25 кг (−23,8%)", p5Manual.comparisonByMetric[DynamicsExerciseMetric.MAX_WEIGHT]!!.formattedDelta)
+        assertEquals(DynamicsExerciseProgressStatus.WEEK_VARIANT_MISMATCH, p5Manual.progressEvaluation.status)
+        assertNull(p5Manual.progressEvaluation.peakTrend)
+
+        // Manual baseline pointing to Lightened session 3 -> LIGHTENED_BASELINE, no better/worse
+        val manualLightenedSeries = calculateExerciseDynamicsSeries(
+            completedWorkouts = sessions,
+            exerciseKey = key,
+            mode = DynamicsExerciseMode.BY_WORKOUT,
+            period = DynamicsPeriod.WEEKS_8,
+            selectedMetric = DynamicsExerciseMetric.MAX_WEIGHT,
+            workoutBaseline = DynamicsExerciseWorkoutBaseline.ManualWorkout(3L),
+            today = today,
+            zoneId = zone,
+        )
+        val p4ManualLightened = manualLightenedSeries.workoutPoints.first { it.sessionId == 4L }
+        assertEquals("+35 кг (+50%)", p4ManualLightened.comparisonByMetric[DynamicsExerciseMetric.MAX_WEIGHT]!!.formattedDelta)
+        assertEquals(DynamicsExerciseProgressStatus.LIGHTENED_BASELINE, p4ManualLightened.progressEvaluation.status)
+        assertNull(p4ManualLightened.progressEvaluation.peakTrend)
     }
 }

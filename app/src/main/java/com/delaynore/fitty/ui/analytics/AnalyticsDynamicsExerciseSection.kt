@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.delaynore.fitty.domain.ComparisonTrend
 import com.delaynore.fitty.domain.DYNAMICS_FIRST_WEEK_LABEL
 import com.delaynore.fitty.domain.DynamicsChartType
 import com.delaynore.fitty.domain.DynamicsComparisonBaseline
@@ -49,6 +50,9 @@ import com.delaynore.fitty.domain.DynamicsExerciseMetric
 import com.delaynore.fitty.domain.DynamicsExerciseMode
 import com.delaynore.fitty.domain.DynamicsExerciseOption
 import com.delaynore.fitty.domain.DynamicsExercisePeakDetail
+import com.delaynore.fitty.domain.DynamicsExerciseProgressEvaluation
+import com.delaynore.fitty.domain.DynamicsExerciseProgressStatus
+import com.delaynore.fitty.domain.DynamicsExerciseSnapshotSeries
 import com.delaynore.fitty.domain.DynamicsExerciseWeekPoint
 import com.delaynore.fitty.domain.DynamicsExerciseWorkoutBaseline
 import com.delaynore.fitty.domain.DynamicsExerciseWorkoutPoint
@@ -155,6 +159,7 @@ internal fun AnalyticsDynamicsExerciseBody(
     selectedWeekStart: LocalDate,
     showAverageLine: Boolean,
     onSelectWorkout: (Long) -> Unit,
+    onSelectSnapshotSeries: (String) -> Unit = {},
     onSelectWeek: (LocalDate) -> Unit,
     onShiftWindow: (Long) -> Unit,
     onSelectWorkoutBaseline: (DynamicsExerciseWorkoutBaseline) -> Unit,
@@ -165,6 +170,13 @@ internal fun AnalyticsDynamicsExerciseBody(
     onOpenWeekWorkouts: () -> Unit,
     onOpenWorkoutDetails: (Long) -> Unit,
 ) {
+    if (series.hasMultipleSnapshotSeries) {
+        DynamicsExerciseSnapshotSeriesSwitcher(
+            seriesOptions = series.snapshotSeries,
+            selectedKey = series.selectedSnapshotSeriesKey,
+            onSelectSeries = onSelectSnapshotSeries,
+        )
+    }
     when (series.mode) {
         DynamicsExerciseMode.BY_WORKOUT -> {
             val selectedPoint = series.workoutPoints.firstOrNull { it.sessionId == selectedSessionId }
@@ -549,10 +561,129 @@ private fun DynamicsExerciseWorkoutDetailCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            DynamicsExerciseProgressBlock(evaluation = point.progressEvaluation)
             if (peak != null) {
                 DynamicsExercisePeakBlock(
                     peak = peak,
                     onOpenWorkoutDetails = onOpenWorkoutDetails,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DynamicsExerciseSnapshotSeriesSwitcher(
+    seriesOptions: List<DynamicsExerciseSnapshotSeries>,
+    selectedKey: String?,
+    onSelectSeries: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dynamics-exercise-series-switcher"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = "Серии несовместимых записей",
+            style = MaterialTheme.typography.labelMedium,
+            color = FittyTheme.colors.textDim,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            seriesOptions.forEach { option ->
+                val isSelected = option.key == selectedKey
+                Surface(
+                    modifier = Modifier
+                        .testTag("dynamics-exercise-series-${option.key}")
+                        .clip(CircleShape)
+                        .clickable(role = Role.Tab) { onSelectSeries(option.key) }
+                        .semantics {
+                            selected = isSelected
+                            role = Role.Tab
+                        },
+                    shape = CircleShape,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    },
+                ) {
+                    Text(
+                        text = "${option.label} (${option.workoutCount})",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DynamicsExerciseProgressBlock(
+    evaluation: DynamicsExerciseProgressEvaluation,
+) {
+    val label = when (evaluation.status) {
+        DynamicsExerciseProgressStatus.COMPARED -> when (evaluation.peakTrend) {
+            ComparisonTrend.UP -> "Оценка прогресса: Прогресс"
+            ComparisonTrend.SAME -> "Оценка прогресса: Без изменений"
+            ComparisonTrend.DOWN -> "Оценка прогресса: Снижение"
+            ComparisonTrend.NEUTRAL, null -> "Оценка прогресса: Смешанный сдвиг"
+        }
+        DynamicsExerciseProgressStatus.LIGHTENED ->
+            "Облегчённая тренировка — прогресс не оценивается"
+        DynamicsExerciseProgressStatus.LIGHTENED_BASELINE ->
+            "Облегчённая тренировка не используется как база прогресса"
+        DynamicsExerciseProgressStatus.WEEK_VARIANT_MISMATCH ->
+            "Разные типы недель — прогресс не оценивается"
+        DynamicsExerciseProgressStatus.NO_COMPATIBLE_BASELINE ->
+            "Нет сопоставимой базы для оценки прогресса"
+    }
+    val labelColor = when {
+        evaluation.status != DynamicsExerciseProgressStatus.COMPARED -> FittyTheme.colors.textDim
+        evaluation.peakTrend == ComparisonTrend.UP -> MaterialTheme.colorScheme.primary
+        evaluation.peakTrend == ComparisonTrend.DOWN -> FittyTheme.colors.amber
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dynamics-exercise-progress-card"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                modifier = Modifier.testTag("dynamics-exercise-progress-label"),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = labelColor,
+            )
+            if (evaluation.status == DynamicsExerciseProgressStatus.COMPARED &&
+                evaluation.baselineDate != null &&
+                evaluation.baselineDayName != null
+            ) {
+                val sameDayNote = if (evaluation.isSameTrainingDay) " · тот же день" else ""
+                Text(
+                    text = "База: ${evaluation.baselineDate.dayOfMonth} ${formatHistoryShortMonth(evaluation.baselineDate.month)} · ${evaluation.baselineDayName}$sameDayNote",
+                    modifier = Modifier.testTag("dynamics-exercise-progress-baseline"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = FittyTheme.colors.textDim,
                 )
             }
         }

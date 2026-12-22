@@ -97,6 +97,36 @@ internal data class DynamicsExerciseMetrics(
     }
 }
 
+internal data class DynamicsExerciseSnapshotSeries(
+    val key: String,
+    val label: String,
+    val type: ExerciseType,
+    val weightRecordingMethod: WeightRecordingMethod?,
+    val isPerSideSet: Boolean,
+    val machineStartingResistanceMode: MachineStartingResistanceMode,
+    val workoutCount: Int,
+    val lastPerformedAtMillis: Long,
+)
+
+internal enum class DynamicsExerciseProgressStatus {
+    COMPARED,
+    NO_COMPATIBLE_BASELINE,
+    LIGHTENED,
+    LIGHTENED_BASELINE,
+    WEEK_VARIANT_MISMATCH,
+}
+
+internal data class DynamicsExerciseProgressEvaluation(
+    val status: DynamicsExerciseProgressStatus,
+    val baselineSessionId: Long? = null,
+    val baselineDate: LocalDate? = null,
+    val baselineDayName: String? = null,
+    val isSameTrainingDay: Boolean = false,
+    val peakTrend: ComparisonTrend? = null,
+    val totalTrend: ComparisonTrend? = null,
+    val oneRmDeltaKg: Int? = null,
+)
+
 internal data class DynamicsExerciseWorkoutPoint(
     val sessionId: Long,
     val finishedAtMillis: Long,
@@ -109,6 +139,9 @@ internal data class DynamicsExerciseWorkoutPoint(
     val value: Double?,
     val peakByMetric: Map<DynamicsExerciseMetric, DynamicsExercisePeakDetail>,
     val comparisonByMetric: Map<DynamicsExerciseMetric, DynamicsWeekComparison>,
+    val progressEvaluation: DynamicsExerciseProgressEvaluation = DynamicsExerciseProgressEvaluation(
+        status = DynamicsExerciseProgressStatus.NO_COMPATIBLE_BASELINE,
+    ),
 ) {
     fun metricValue(metric: DynamicsExerciseMetric): Double? = metrics.valueOf(metric)
 }
@@ -152,7 +185,12 @@ internal data class ExerciseDynamicsSeries(
     val visiblePeriodAverage: Double? = null,
     val availableHistoryWeeks: List<LocalDate> = emptyList(),
     val availableWorkouts: List<DynamicsExerciseWorkoutPoint> = emptyList(),
+    val snapshotSeries: List<DynamicsExerciseSnapshotSeries> = emptyList(),
+    val selectedSnapshotSeriesKey: String? = null,
 ) {
+    val hasMultipleSnapshotSeries: Boolean
+        get() = snapshotSeries.size > 1
+
     val isViewingCurrentPeriod: Boolean
         get() = !windowEndWeekStart.isBefore(currentWeekStart)
 
@@ -546,12 +584,116 @@ private fun aggregateExerciseMatches(
     return AggregatedExerciseData(metrics = metrics, peaks = peaks)
 }
 
+internal fun snapshotSeriesKeyOf(exercise: WorkoutExercise): String {
+    val method = exercise.effectiveWeightRecordingMethod()
+    val isPerSide = exercise.snapshot?.isPerSideSet ?: false
+    val resistanceMode =
+        exercise.snapshot?.machineStartingResistanceMode ?: MachineStartingResistanceMode.FULL_WEIGHT
+    return "${exercise.type.name}|${method?.name ?: "NONE"}|$isPerSide|${resistanceMode.name}"
+}
+
+private fun formatSnapshotSeriesLabel(
+    type: ExerciseType,
+    method: WeightRecordingMethod?,
+    isPerSideSet: Boolean,
+    machineStartingResistanceMode: MachineStartingResistanceMode,
+): String = buildString {
+    when (type) {
+        ExerciseType.WEIGHT_AND_REPS -> append(
+            when (method) {
+                WeightRecordingMethod.TOTAL_WEIGHT, null -> "Общий вес"
+                WeightRecordingMethod.WEIGHT_PER_IMPLEMENT -> "Вес на снаряд"
+                WeightRecordingMethod.MACHINE_LOAD -> "Тренажёр"
+                WeightRecordingMethod.ADDED_WEIGHT -> "Доп. вес"
+                WeightRecordingMethod.ASSISTANCE -> "Помощь"
+            },
+        )
+        ExerciseType.REPS -> append("Повторения")
+        ExerciseType.DISTANCE -> append("Дистанция")
+        ExerciseType.DURATION -> append("Время")
+    }
+    if (isPerSideSet) {
+        append(" · на сторону")
+    }
+    if (machineStartingResistanceMode == MachineStartingResistanceMode.PLATES_ONLY) {
+        append(" · только блины")
+    }
+}
+
+internal fun listExerciseSnapshotSeries(
+    completedWorkouts: Iterable<WorkoutSession>,
+    exerciseKey: String,
+): List<DynamicsExerciseSnapshotSeries> {
+    data class Acc(
+        val type: ExerciseType,
+        val method: WeightRecordingMethod?,
+        val isPerSideSet: Boolean,
+        val resistanceMode: MachineStartingResistanceMode,
+        val sessionIds: MutableSet<Long>,
+        var lastFinishedAtMillis: Long,
+    )
+
+    val byKey = LinkedHashMap<String, Acc>()
+    completedWorkouts.forEach { session ->
+        val finishedAtMillis = session.summary.finishedAtMillis ?: return@forEach
+        session.exercises.forEach { exercise ->
+            if (dynamicsExerciseKeyOf(exercise) != exerciseKey) return@forEach
+            if (exercise.sets.none { it.result.isValid() }) return@forEach
+            val sKey = snapshotSeriesKeyOf(exercise)
+            val method = exercise.effectiveWeightRecordingMethod()
+            val isPerSide = exercise.snapshot?.isPerSideSet ?: false
+            val resistanceMode = exercise.snapshot?.machineStartingResistanceMode
+                ?: MachineStartingResistanceMode.FULL_WEIGHT
+            val existing = byKey[sKey]
+            if (existing == null) {
+                byKey[sKey] = Acc(
+                    type = exercise.type,
+                    method = method,
+                    isPerSideSet = isPerSide,
+                    resistanceMode = resistanceMode,
+                    sessionIds = mutableSetOf(session.summary.id),
+                    lastFinishedAtMillis = finishedAtMillis,
+                )
+            } else {
+                existing.sessionIds.add(session.summary.id)
+                if (finishedAtMillis > existing.lastFinishedAtMillis) {
+                    existing.lastFinishedAtMillis = finishedAtMillis
+                }
+            }
+        }
+    }
+
+    return byKey.entries
+        .map { (key, acc) ->
+            DynamicsExerciseSnapshotSeries(
+                key = key,
+                label = formatSnapshotSeriesLabel(
+                    type = acc.type,
+                    method = acc.method,
+                    isPerSideSet = acc.isPerSideSet,
+                    machineStartingResistanceMode = acc.resistanceMode,
+                ),
+                type = acc.type,
+                weightRecordingMethod = acc.method,
+                isPerSideSet = acc.isPerSideSet,
+                machineStartingResistanceMode = acc.resistanceMode,
+                workoutCount = acc.sessionIds.size,
+                lastPerformedAtMillis = acc.lastFinishedAtMillis,
+            )
+        }
+        .sortedWith(
+            compareByDescending<DynamicsExerciseSnapshotSeries> { it.lastPerformedAtMillis }
+                .thenBy { it.label },
+        )
+}
+
 internal fun calculateExerciseDynamicsSeries(
     completedWorkouts: Iterable<WorkoutSession>,
     exerciseKey: String,
     mode: DynamicsExerciseMode = DynamicsExerciseMode.BY_WORKOUT,
     period: DynamicsPeriod = DynamicsPeriod.DEFAULT,
     selectedMetric: DynamicsExerciseMetric? = null,
+    selectedSnapshotSeriesKey: String? = null,
     today: LocalDate = LocalDate.now(),
     zoneId: ZoneId = ZoneId.systemDefault(),
     windowEndWeekStart: LocalDate = calendarWeekStart(today),
@@ -570,9 +712,31 @@ internal fun calculateExerciseDynamicsSeries(
             workoutCount = 0,
             lastPerformedAtMillis = 0L,
         )
-    val availableMetrics = availableExerciseMetrics(option.type, option.weightRecordingMethod)
-    val effectiveMetric = selectedMetric?.takeIf { it in availableMetrics }
-        ?: defaultExerciseDynamicsMetric(allWorkoutsList, exerciseKey, oneRmFormula)
+    val snapshotSeriesList = listExerciseSnapshotSeries(allWorkoutsList, exerciseKey)
+    val effectiveSnapshotSeries = snapshotSeriesList.firstOrNull { it.key == selectedSnapshotSeriesKey }
+        ?: snapshotSeriesList.firstOrNull()
+    val effectiveType = effectiveSnapshotSeries?.type ?: option.type
+    val effectiveMethod = effectiveSnapshotSeries?.weightRecordingMethod ?: option.weightRecordingMethod
+    val availableMetrics = availableExerciseMetrics(effectiveType, effectiveMethod)
+    val defaultMetricForSeries = if (availableMetrics.first() != DynamicsExerciseMetric.E1RM) {
+        availableMetrics.first()
+    } else {
+        val hasEligibleE1rmSet = allWorkoutsList.any { session ->
+            session.exercises.any { exercise ->
+                dynamicsExerciseKeyOf(exercise) == exerciseKey &&
+                    (effectiveSnapshotSeries == null || snapshotSeriesKeyOf(exercise) == effectiveSnapshotSeries.key) &&
+                    exercise.sets.any { set ->
+                        val res = set.result
+                        res is SetResult.WeightAndReps &&
+                            res.isValid() &&
+                            res.repetitions in 1..COMPARISON_ONE_RM_MAX_REPS &&
+                            oneRmFormula.calculateOneRm(res.weightKg, res.repetitions) != null
+                    }
+            }
+        }
+        if (hasEligibleE1rmSet) DynamicsExerciseMetric.E1RM else DynamicsExerciseMetric.MAX_WEIGHT
+    }
+    val effectiveMetric = selectedMetric?.takeIf { it in availableMetrics } ?: defaultMetricForSeries
 
     val currentWeekStart = calendarWeekStart(today)
     val effectiveWindowEnd = calendarWeekStart(windowEndWeekStart).let {
@@ -588,6 +752,7 @@ internal fun calculateExerciseDynamicsSeries(
             }
             val matchingExercises = session.exercises.filter { exercise ->
                 dynamicsExerciseKeyOf(exercise) == exerciseKey &&
+                    (effectiveSnapshotSeries == null || snapshotSeriesKeyOf(exercise) == effectiveSnapshotSeries.key) &&
                     exercise.sets.any { it.result.isValid() }
             }
             if (matchingExercises.isEmpty()) return@mapNotNull null
@@ -610,9 +775,26 @@ internal fun calculateExerciseDynamicsSeries(
     val isFirstHistoryWeekIncomplete = firstHistoryDate != null &&
         firstHistoryDate.dayOfWeek != DayOfWeek.MONDAY
 
+    // Reuse #249 exercise comparison rules on compatible sessions for separate progress evaluation.
+    val representativeTarget = allMatches.lastOrNull()?.exercises?.firstOrNull()
+    val progressComparisonsBySessionId: Map<Long, ExerciseWorkoutComparison> =
+        if (representativeTarget != null) {
+            val compatibleSessions = allMatches.map { match ->
+                match.session.copy(exercises = match.exercises)
+            }
+            compareExerciseWorkouts(
+                completed = compatibleSessions,
+                target = representativeTarget,
+                oneRmFormula = oneRmFormula,
+            ).associateBy { it.sessionId }
+        } else {
+            emptyMap()
+        }
+    val matchBySessionId = allMatches.associateBy { it.session.summary.id }
+
     // Build all workout points (for manual workout baseline picker and previous-workout lookup)
     val rawWorkoutData = allMatches.map { match ->
-        match to aggregateExerciseMatches(listOf(match), option.weightRecordingMethod, oneRmFormula)
+        match to aggregateExerciseMatches(listOf(match), effectiveMethod, oneRmFormula)
     }
     val manualBaselineMatch = (workoutBaseline as? DynamicsExerciseWorkoutBaseline.ManualWorkout)
         ?.let { manual -> rawWorkoutData.firstOrNull { it.first.session.summary.id == manual.sessionId } }
@@ -641,6 +823,13 @@ internal fun calculateExerciseDynamicsSeries(
                 formattedDelta = delta.formatted,
             )
         }
+        val progressEvaluation = buildProgressEvaluation(
+            match = match,
+            workoutBaseline = workoutBaseline,
+            manualBaselineMatch = manualBaselineMatch?.first,
+            comparison = progressComparisonsBySessionId[match.session.summary.id],
+            matchBySessionId = matchBySessionId,
+        )
         DynamicsExerciseWorkoutPoint(
             sessionId = match.session.summary.id,
             finishedAtMillis = match.finishedAtMillis,
@@ -653,6 +842,7 @@ internal fun calculateExerciseDynamicsSeries(
             value = aggregated.metrics.valueOf(effectiveMetric),
             peakByMetric = aggregated.peaks,
             comparisonByMetric = comparisonByMetric,
+            progressEvaluation = progressEvaluation,
         )
     }
 
@@ -667,7 +857,7 @@ internal fun calculateExerciseDynamicsSeries(
         fullWeekCache.getOrPut(weekStart) {
             aggregateExerciseMatches(
                 matches = matchesByWeek[weekStart].orEmpty(),
-                method = option.weightRecordingMethod,
+                method = effectiveMethod,
                 oneRmFormula = oneRmFormula,
             )
         }
@@ -676,7 +866,7 @@ internal fun calculateExerciseDynamicsSeries(
         val filtered = matchesByWeek[weekStart].orEmpty().filter {
             it.localDate.dayOfWeek.value <= maxDayOfWeek
         }
-        return aggregateExerciseMatches(filtered, option.weightRecordingMethod, oneRmFormula)
+        return aggregateExerciseMatches(filtered, effectiveMethod, oneRmFormula)
     }
 
     val weekStarts = (0 until period.weeks).map { idx ->
@@ -788,7 +978,7 @@ internal fun calculateExerciseDynamicsSeries(
                 loggedSetCount = setCount,
                 externalTonnageKg = aggregateExerciseMatches(
                     listOf(match),
-                    option.weightRecordingMethod,
+                    effectiveMethod,
                     oneRmFormula,
                 ).metrics.externalTonnageKg,
             )
@@ -852,6 +1042,55 @@ internal fun calculateExerciseDynamicsSeries(
         visiblePeriodAverage = visibleAverage,
         availableHistoryWeeks = availableHistoryWeeks,
         availableWorkouts = allWorkoutPoints.reversed(),
+        snapshotSeries = snapshotSeriesList,
+        selectedSnapshotSeriesKey = effectiveSnapshotSeries?.key,
+    )
+}
+
+private fun buildProgressEvaluation(
+    match: ExerciseSessionMatch,
+    workoutBaseline: DynamicsExerciseWorkoutBaseline,
+    manualBaselineMatch: ExerciseSessionMatch?,
+    comparison: ExerciseWorkoutComparison?,
+    matchBySessionId: Map<Long, ExerciseSessionMatch>,
+): DynamicsExerciseProgressEvaluation {
+    if (match.session.summary.isLightened) {
+        return DynamicsExerciseProgressEvaluation(
+            status = DynamicsExerciseProgressStatus.LIGHTENED,
+        )
+    }
+    if (workoutBaseline is DynamicsExerciseWorkoutBaseline.ManualWorkout &&
+        manualBaselineMatch != null &&
+        manualBaselineMatch.session.summary.id != match.session.summary.id
+    ) {
+        if (manualBaselineMatch.session.summary.isLightened) {
+            return DynamicsExerciseProgressEvaluation(
+                status = DynamicsExerciseProgressStatus.LIGHTENED_BASELINE,
+            )
+        }
+        if (manualBaselineMatch.session.summary.weekVariant != match.session.summary.weekVariant) {
+            return DynamicsExerciseProgressEvaluation(
+                status = DynamicsExerciseProgressStatus.WEEK_VARIANT_MISMATCH,
+            )
+        }
+    }
+    if (comparison != null && comparison.status == ExerciseComparisonStatus.COMPARED) {
+        val baseMatch = comparison.baselineSessionId?.let(matchBySessionId::get)
+        val isSameDay = baseMatch != null &&
+            matchesTrainingDay(match.session.summary, baseMatch.session.summary)
+        return DynamicsExerciseProgressEvaluation(
+            status = DynamicsExerciseProgressStatus.COMPARED,
+            baselineSessionId = comparison.baselineSessionId,
+            baselineDate = baseMatch?.localDate,
+            baselineDayName = baseMatch?.session?.summary?.dayName,
+            isSameTrainingDay = isSameDay,
+            peakTrend = comparison.peak.trend,
+            totalTrend = comparison.total.trend,
+            oneRmDeltaKg = comparison.peak.oneRmDeltaKg,
+        )
+    }
+    return DynamicsExerciseProgressEvaluation(
+        status = DynamicsExerciseProgressStatus.NO_COMPATIBLE_BASELINE,
     )
 }
 

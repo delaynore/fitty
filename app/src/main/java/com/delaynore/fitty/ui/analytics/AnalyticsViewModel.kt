@@ -81,6 +81,7 @@ private data class DynamicsMuscleControlsState(
 
 private data class DynamicsExerciseControlsState(
     val exerciseKey: String?,
+    val snapshotSeriesKey: String?,
     val mode: DynamicsExerciseMode,
     val metric: DynamicsExerciseMetric?,
     val selectedSessionId: Long?,
@@ -118,6 +119,7 @@ internal class AnalyticsViewModel(
     private val selectedDynamicsWeekVariant = MutableStateFlow<WeekVariant?>(null)
     private val showDynamicsAverageLine = MutableStateFlow(false)
     private val selectedDynamicsExerciseKey = MutableStateFlow<String?>(null)
+    private val selectedDynamicsExerciseSnapshotSeriesKey = MutableStateFlow<String?>(null)
     private val selectedDynamicsExerciseMode = MutableStateFlow(DynamicsExerciseMode.BY_WORKOUT)
     private val selectedDynamicsExerciseMetric = MutableStateFlow<DynamicsExerciseMetric?>(null)
     private val selectedDynamicsExerciseSessionId = MutableStateFlow<Long?>(null)
@@ -126,17 +128,28 @@ internal class AnalyticsViewModel(
             DynamicsExerciseWorkoutBaseline.PreviousWorkout,
         )
 
-    private val dynamicsExerciseFlow = combine(
+    private val dynamicsExercisePrimaryFlow = combine(
         selectedDynamicsExerciseKey,
+        selectedDynamicsExerciseSnapshotSeriesKey,
         selectedDynamicsExerciseMode,
         selectedDynamicsExerciseMetric,
-        selectedDynamicsExerciseSessionId,
-        selectedDynamicsExerciseWorkoutBaseline,
-    ) { key, mode, metric, sessionId, workoutBaseline ->
+    ) { key, snapshotSeriesKey, mode, metric ->
         DynamicsExerciseControlsState(
             exerciseKey = key,
+            snapshotSeriesKey = snapshotSeriesKey,
             mode = mode,
             metric = metric,
+            selectedSessionId = null,
+            workoutBaseline = DynamicsExerciseWorkoutBaseline.PreviousWorkout,
+        )
+    }
+
+    private val dynamicsExerciseFlow = combine(
+        dynamicsExercisePrimaryFlow,
+        selectedDynamicsExerciseSessionId,
+        selectedDynamicsExerciseWorkoutBaseline,
+    ) { primary, sessionId, workoutBaseline ->
+        primary.copy(
             selectedSessionId = sessionId,
             workoutBaseline = workoutBaseline,
         )
@@ -261,6 +274,7 @@ internal class AnalyticsViewModel(
                 mode = exerciseControls.mode,
                 period = dynamics.period,
                 selectedMetric = exerciseControls.metric,
+                selectedSnapshotSeriesKey = exerciseControls.snapshotSeriesKey,
                 today = currentDate,
                 zoneId = currentZone,
                 windowEndWeekStart = effectiveWindowEnd,
@@ -336,7 +350,17 @@ internal class AnalyticsViewModel(
     fun selectDynamicsExercise(exerciseKey: String) {
         if (selectedDynamicsExerciseKey.value != exerciseKey) {
             selectedDynamicsExerciseKey.value = exerciseKey
+            selectedDynamicsExerciseSnapshotSeriesKey.value = null
             selectedDynamicsExerciseMetric.value = null
+            selectedDynamicsExerciseSessionId.value = null
+            selectedDynamicsExerciseWorkoutBaseline.value =
+                DynamicsExerciseWorkoutBaseline.PreviousWorkout
+        }
+    }
+
+    fun selectDynamicsExerciseSnapshotSeries(seriesKey: String) {
+        if (selectedDynamicsExerciseSnapshotSeriesKey.value != seriesKey) {
+            selectedDynamicsExerciseSnapshotSeriesKey.value = seriesKey
             selectedDynamicsExerciseSessionId.value = null
             selectedDynamicsExerciseWorkoutBaseline.value =
                 DynamicsExerciseWorkoutBaseline.PreviousWorkout
