@@ -90,6 +90,8 @@ import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.ExerciseTimerReadout
+import com.delaynore.fitty.domain.PreliminarySetKey
+import com.delaynore.fitty.domain.PreliminarySetRecordSummary
 import com.delaynore.fitty.domain.SESSION_DURATION_MAX_SECONDS
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
@@ -276,6 +278,9 @@ internal fun DurationExerciseWorkspace(
     onStopTimer: (String) -> Unit,
     onOpenSetEditor: (Int, LoggedSet) -> Unit,
     onAddExtraSet: () -> Unit,
+    preliminarySetRecords: Map<PreliminarySetKey, PreliminarySetRecordSummary> = emptyMap(),
+    celebratedSetEvent: WorkoutEvent.SetRecordCelebrated? = null,
+    onOpenRecordDetails: (PreliminarySetKey) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val activeTimer = timer?.takeIf { it.matches(exercise) }
@@ -331,24 +336,46 @@ internal fun DurationExerciseWorkspace(
                 val loggedSet = loggedByPosition[pos]
                 if (loggedSet != null) {
                     val seconds = (loggedSet.result as? SetResult.Duration)?.seconds ?: 0
-                    Surface(
-                        onClick = { onOpenSetEditor(number, loggedSet) },
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .height(40.dp)
-                            .testTag("workout-logged-duration-$number")
-                            .semantics { contentDescription = "Изменить подход $number" },
+                    val recordKey = PreliminarySetKey(exercise.id, loggedSet.position)
+                    val recordSummary = preliminarySetRecords[recordKey]
+                    val celebrationToken = celebratedSetEvent
+                        ?.takeIf { it.exerciseId == exercise.id && it.position == loggedSet.position }
+                        ?.token
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.Center,
+                        Surface(
+                            onClick = { onOpenSetEditor(number, loggedSet) },
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .height(40.dp)
+                                .testTag("workout-logged-duration-$number")
+                                .semantics { contentDescription = "Изменить подход $number" },
                         ) {
-                            Text(
-                                text = "$number · ${formatMinSec(seconds)} ✓",
-                                style = FittyTheme.typography.metric.copy(fontSize = 17.sp, lineHeight = 20.sp),
-                                maxLines = 1,
+                            Box(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "$number · ${formatMinSec(seconds)} ✓",
+                                    style = FittyTheme.typography.metric.copy(fontSize = 17.sp, lineHeight = 20.sp),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        if (recordSummary?.hasNewRecord == true) {
+                            PreliminaryRecordBadgeButton(
+                                number = number,
+                                celebrationToken = celebrationToken,
+                                onClick = { onOpenRecordDetails(recordKey) },
+                            )
+                        } else if (recordSummary?.hasMatchedOnly == true) {
+                            MatchedRecordChip(
+                                number = number,
+                                onClick = { onOpenRecordDetails(recordKey) },
                             )
                         }
                     }

@@ -56,9 +56,12 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.DistanceUnit
+import com.delaynore.fitty.domain.PreliminarySetKey
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.formatResult
+import com.delaynore.fitty.platform.workout.isSystemAnimationEnabled
+import com.delaynore.fitty.platform.workout.triggerAchievementVibration
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.RestTimerSettingsSheet
@@ -165,10 +168,17 @@ internal fun WorkoutScreen(
             missing -> currentOnBack()
         }
     }
+    var celebratedSetEvent by remember(id) { mutableStateOf<WorkoutEvent.SetRecordCelebrated?>(null) }
     UiEventEffect(current.pendingEvent, activeWorkout::consumeEvent) { event ->
         when (event) {
             is WorkoutEvent.Finished -> if (event.sessionId == id) currentOnFinished()
             is WorkoutEvent.Cancelled -> if (event.sessionId == id) currentOnBack()
+            is WorkoutEvent.SetRecordCelebrated -> {
+                if (current.celebrateAchievements && isSystemAnimationEnabled(context)) {
+                    triggerAchievementVibration(context)
+                    celebratedSetEvent = event
+                }
+            }
         }
     }
     val exercise = workout?.exercises?.getOrNull(current.exerciseIndex)
@@ -266,6 +276,7 @@ internal fun WorkoutScreen(
         uiState = current,
         exercise = exercise,
         catalogExercise = catalogExercise,
+        celebratedSetEvent = celebratedSetEvent,
         callbacks = callbacks,
     )
 }
@@ -275,6 +286,7 @@ private fun WorkoutContent(
     uiState: WorkoutUiState,
     exercise: WorkoutExercise?,
     catalogExercise: CatalogExercise?,
+    celebratedSetEvent: WorkoutEvent.SetRecordCelebrated? = null,
     callbacks: WorkoutCallbacks,
 ) {
     val workout = uiState.session
@@ -288,6 +300,7 @@ private fun WorkoutContent(
     var showFinishZero by remember { mutableStateOf(false) }
     var showLighten by remember { mutableStateOf(false) }
     var showProgressionPromptDetail by remember { mutableStateOf(false) }
+    var selectedRecordDetail by remember(uiState.sessionId) { mutableStateOf<PreliminarySetKey?>(null) }
     val focus = LocalFocusManager.current
     val triggerFinish: () -> Unit = {
         focus.clearFocus()
@@ -427,6 +440,9 @@ private fun WorkoutContent(
                             onAddSetRow = { callbacks.onAddSetRow(exercise.id, it) },
                             onOpenWeightCalculator = { position -> callbacks.onOpenWeightCalculator(exercise, position) },
                             onTogglePlatesOnly = { platesOnly -> callbacks.onSetExercisePlatesOnlyMode(exercise, platesOnly) },
+                            preliminarySetRecords = uiState.preliminarySetRecords,
+                            celebratedSetEvent = celebratedSetEvent,
+                            onOpenRecordDetails = { recordKey -> selectedRecordDetail = recordKey },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -535,6 +551,25 @@ private fun WorkoutContent(
                     prompt = activeProgressionPrompt,
                     onDismiss = { showProgressionPromptDetail = false },
                 )
+            }
+            selectedRecordDetail?.let { detailKey ->
+                val detailSummary = uiState.preliminarySetRecords[detailKey]
+                val detailExercise = workout.exercises.firstOrNull { it.id == detailKey.exerciseId }
+                val detailSet = detailExercise?.sets?.firstOrNull { it.position == detailKey.position }
+                if (detailSummary != null && detailExercise != null && detailSet != null) {
+                    val displayNumber = detailSet.position - detailExercise.removedPositions.count { it < detailSet.position }
+                    PreliminaryRecordDetailSheet(
+                        exerciseName = detailExercise.name,
+                        setNumber = displayNumber,
+                        setResultText = detailSet.result.formatResult(),
+                        summary = detailSummary,
+                        oneRmFormula = uiState.oneRmFormula,
+                        distanceUnit = uiState.distanceUnitFor(detailExercise),
+                        onDismiss = { selectedRecordDetail = null },
+                    )
+                } else {
+                    LaunchedEffect(detailKey) { selectedRecordDetail = null }
+                }
             }
             if (showTechnique) {
                 ExerciseTechniqueSheet(

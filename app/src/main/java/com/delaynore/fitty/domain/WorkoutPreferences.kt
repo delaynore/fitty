@@ -24,6 +24,7 @@ internal data class WorkoutPreferences(
     val timerVibrationEnabled: Boolean = true,
     val readinessCheckInEnabled: Boolean = true,
     val loadPromptsEnabled: Boolean = true,
+    val celebrateAchievements: Boolean = true,
     val durationManualMode: Boolean = false,
     val historyViewMode: HistoryViewMode = HistoryViewMode.CALENDAR,
     val chartPeriodSelection: ChartPeriodSelection = ChartPeriodSelection(),

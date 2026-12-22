@@ -29,6 +29,7 @@ internal data class SettingsUiState(
     val systemSoundMode: SystemSoundMode = SystemSoundMode.NORMAL,
     val readinessCheckInEnabled: Boolean = true,
     val loadPromptsEnabled: Boolean = true,
+    val celebrateAchievements: Boolean = true,
     val installedApp: InstalledApp = InstalledApp("", 0),
     val updateCheck: UpdateCheckState = UpdateCheckState.Idle,
     val updateInstall: UpdateInstallState = UpdateInstallState.Idle,
@@ -121,6 +122,10 @@ internal class SettingsViewModel(
         preferencesStore.update { it.copy(loadPromptsEnabled = enabled) }
     }
 
+    fun setCelebrateAchievements(enabled: Boolean) {
+        preferencesStore.update { it.copy(celebrateAchievements = enabled) }
+    }
+
     fun checkForUpdate() = updates.checkForUpdate()
     fun startUpdate() = updates.startUpdate()
     fun confirmDownload() = updates.confirmDownload()
@@ -147,6 +152,7 @@ internal class SettingsViewModel(
         systemSoundMode = systemSoundMode,
         readinessCheckInEnabled = preferences.readinessCheckInEnabled,
         loadPromptsEnabled = preferences.loadPromptsEnabled,
+        celebrateAchievements = preferences.celebrateAchievements,
         installedApp = updateState.installedApp,
         updateCheck = updateState.updateCheck,
         updateInstall = updateState.updateInstall,

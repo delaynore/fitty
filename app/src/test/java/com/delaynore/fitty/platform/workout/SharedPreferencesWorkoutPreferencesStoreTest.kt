@@ -30,6 +30,7 @@ class SharedPreferencesWorkoutPreferencesStoreTest {
                 timerVibrationEnabled = true,
                 readinessCheckInEnabled = true,
                 loadPromptsEnabled = true,
+                celebrateAchievements = true,
                 historyViewMode = HistoryViewMode.CALENDAR,
             ),
             store.preferences.value,
@@ -46,6 +47,7 @@ class SharedPreferencesWorkoutPreferencesStoreTest {
             timerVibrationEnabled = false,
             readinessCheckInEnabled = false,
             loadPromptsEnabled = false,
+            celebrateAchievements = false,
             historyViewMode = HistoryViewMode.LIST,
             chartPeriodSelection = ChartPeriodSelection(
                 type = ChartPeriodType.CUSTOM,
@@ -80,6 +82,7 @@ class SharedPreferencesWorkoutPreferencesStoreTest {
             .putString("workout.restAutoStart", "not a bool")
             .putString("workout.oneRmFormula", "UNKNOWN")
             .putString("workout.timerSound", "UNKNOWN")
+            .putString("workout.celebrateAchievements", "not a bool")
             .putString("history.viewMode", "UNKNOWN")
             .apply()
 

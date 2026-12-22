@@ -102,6 +102,8 @@ import com.delaynore.fitty.domain.BAND_LOAD_WARNING
 import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
+import com.delaynore.fitty.domain.PreliminarySetKey
+import com.delaynore.fitty.domain.PreliminarySetRecordSummary
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
@@ -191,6 +193,9 @@ internal fun WorkoutSetList(
     onAddSetRow: (Int) -> Unit,
     onOpenWeightCalculator: (Int) -> Unit = {},
     onTogglePlatesOnly: (Boolean) -> Unit = {},
+    preliminarySetRecords: Map<PreliminarySetKey, PreliminarySetRecordSummary> = emptyMap(),
+    celebratedSetEvent: WorkoutEvent.SetRecordCelebrated? = null,
+    onOpenRecordDetails: (PreliminarySetKey) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isSingleMeasureTable = !exercise.type.hasWeightField
@@ -284,6 +289,9 @@ internal fun WorkoutSetList(
                 onOpenSetEditor(number, set)
             },
             onAddExtraSet = { onAddSetRow(lastPosition) },
+            preliminarySetRecords = preliminarySetRecords,
+            celebratedSetEvent = celebratedSetEvent,
+            onOpenRecordDetails = onOpenRecordDetails,
             modifier = modifier,
         )
         return
@@ -390,6 +398,11 @@ internal fun WorkoutSetList(
                         0 -> {
                             val currentLogged = loggedSet
                             if (currentLogged != null) {
+                                val recordKey = PreliminarySetKey(exercise.id, currentLogged.position)
+                                val recordSummary = preliminarySetRecords[recordKey]
+                                val celebrationToken = celebratedSetEvent
+                                    ?.takeIf { it.exerciseId == exercise.id && it.position == currentLogged.position }
+                                    ?.token
                                 LoggedSetRow(
                                     number = number,
                                     set = currentLogged,
@@ -397,6 +410,9 @@ internal fun WorkoutSetList(
                                     distanceUnit = distanceUnit,
                                     singleMeasureCentered = isSingleMeasureTable,
                                     metrics = metrics,
+                                    recordSummary = recordSummary,
+                                    celebrationToken = celebrationToken,
+                                    onOpenRecordDetails = { onOpenRecordDetails(recordKey) },
                                 ) {
                                     focus.clearFocus()
                                     onOpenSetEditor(number, currentLogged)
@@ -1256,134 +1272,162 @@ private fun LoggedSetRow(
     distanceUnit: DistanceUnit,
     singleMeasureCentered: Boolean,
     metrics: SetTableMetrics,
+    recordSummary: PreliminarySetRecordSummary? = null,
+    celebrationToken: Long? = null,
+    onOpenRecordDetails: () -> Unit = {},
     onEdit: () -> Unit,
 ) {
+    val hasNewRecord = recordSummary?.hasNewRecord == true
+    val hasMatchedOnly = recordSummary?.hasMatchedOnly == true
     Surface(
         onClick = onEdit,
         color = MaterialTheme.colorScheme.primaryContainer,
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.semantics { contentDescription = "Изменить подход $number" },
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
-        ) {
-            Box(modifier = Modifier.width(metrics.numberColWidth), contentAlignment = Alignment.Center) {
-                SetNumberBadge(number = number, style = SetNumberStyle.Done)
-            }
-            val input = set.result.toInput(distanceUnit)
-            if (singleMeasureCentered) {
-                val (numText, unitText) = when (val r = set.result) {
-                    is SetResult.Distance -> formatDistanceValue(r.meters, distanceUnit) to distanceUnit.label
-                    is SetResult.Reps -> r.repetitions.toString() to "повт."
-                    is SetResult.Duration -> formatMinSec(r.seconds) to ""
-                    else -> input.measure to ""
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 4.dp, bottom = if (hasMatchedOnly) 2.dp else 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
+            ) {
+                Box(modifier = Modifier.width(metrics.numberColWidth), contentAlignment = Alignment.Center) {
+                    SetNumberBadge(number = number, style = SetNumberStyle.Done)
                 }
-                val badge = loggedPlanBadgeFor(effectiveGoal, set.result, distanceUnit)
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Spacer(modifier = Modifier.weight(1f))
+                val input = set.result.toInput(distanceUnit)
+                if (singleMeasureCentered) {
+                    val (numText, unitText) = when (val r = set.result) {
+                        is SetResult.Distance -> formatDistanceValue(r.meters, distanceUnit) to distanceUnit.label
+                        is SetResult.Reps -> r.repetitions.toString() to "повт."
+                        is SetResult.Duration -> formatMinSec(r.seconds) to ""
+                        else -> input.measure to ""
+                    }
+                    val badge = loggedPlanBadgeFor(effectiveGoal, set.result, distanceUnit)
                     Row(
-                        modifier = Modifier.testTag("workout-logged-${input.type.measureTag}-$number"),
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Text(
-                            text = numText,
-                            style = FittyTheme.typography.metric.copy(fontSize = 22.sp, lineHeight = 24.sp),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        if (unitText.isNotEmpty()) {
+                        Spacer(modifier = Modifier.weight(1f))
+                        Row(
+                            modifier = Modifier.testTag("workout-logged-${input.type.measureTag}-$number"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
                             Text(
-                                text = unitText,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                text = numText,
+                                style = FittyTheme.typography.metric.copy(fontSize = 22.sp, lineHeight = 24.sp),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 maxLines = 1,
                                 softWrap = false,
                             )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
-                        if (badge != null) {
-                            val pillBg = when (badge.tone) {
-                                LoggedPlanDeltaTone.Plus -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                LoggedPlanDeltaTone.Minus -> FittyTheme.colors.amber.copy(alpha = 0.16f)
-                                LoggedPlanDeltaTone.Neutral -> MaterialTheme.colorScheme.background.copy(alpha = 0.28f)
-                            }
-                            val pillFg = when (badge.tone) {
-                                LoggedPlanDeltaTone.Plus -> MaterialTheme.colorScheme.primary
-                                LoggedPlanDeltaTone.Minus -> FittyTheme.colors.amber
-                                LoggedPlanDeltaTone.Neutral -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f)
-                            }
-                            Surface(
-                                color = pillBg,
-                                contentColor = pillFg,
-                                shape = CircleShape,
-                            ) {
+                            if (unitText.isNotEmpty()) {
                                 Text(
-                                    text = badge.text,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    text = unitText,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
                                     maxLines = 1,
                                     softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                 )
                             }
                         }
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            if (badge != null) {
+                                val pillBg = when (badge.tone) {
+                                    LoggedPlanDeltaTone.Plus -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    LoggedPlanDeltaTone.Minus -> FittyTheme.colors.amber.copy(alpha = 0.16f)
+                                    LoggedPlanDeltaTone.Neutral -> MaterialTheme.colorScheme.background.copy(alpha = 0.28f)
+                                }
+                                val pillFg = when (badge.tone) {
+                                    LoggedPlanDeltaTone.Plus -> MaterialTheme.colorScheme.primary
+                                    LoggedPlanDeltaTone.Minus -> FittyTheme.colors.amber
+                                    LoggedPlanDeltaTone.Neutral -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f)
+                                }
+                                Surface(
+                                    color = pillBg,
+                                    contentColor = pillFg,
+                                    shape = CircleShape,
+                                ) {
+                                    Text(
+                                        text = badge.text,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
-            } else {
-                if (set.result is SetResult.WeightAndReps) {
+                } else {
+                    if (set.result is SetResult.WeightAndReps) {
+                        Text(
+                            text = input.weight,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("workout-logged-weight-$number"),
+                            style = FittyTheme.typography.metric.copy(fontSize = 22.sp, lineHeight = 24.sp),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                        )
+                    }
                     Text(
-                        text = input.weight,
+                        text = input.measure,
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("workout-logged-weight-$number"),
+                            .testTag("workout-logged-${input.type.measureTag}-$number"),
                         style = FittyTheme.typography.metric.copy(fontSize = 22.sp, lineHeight = 24.sp),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                     )
                 }
-                Text(
-                    text = input.measure,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("workout-logged-${input.type.measureTag}-$number"),
-                    style = FittyTheme.typography.metric.copy(fontSize = 22.sp, lineHeight = 24.sp),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                )
-            }
-            Box(
-                modifier = Modifier.width(metrics.actionColWidth),
-                contentAlignment = Alignment.Center,
-            ) {
                 Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(FittyTheme.colors.badgeDone),
+                    modifier = Modifier.width(metrics.actionColWidth),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.doneCheckTint) {
-                        FittyGlyph(FittyIcon.Check)
+                    if (hasNewRecord) {
+                        PreliminaryRecordBadgeButton(
+                            number = number,
+                            celebrationToken = celebrationToken,
+                            onClick = onOpenRecordDetails,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(FittyTheme.colors.badgeDone),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.doneCheckTint) {
+                                FittyGlyph(FittyIcon.Check)
+                            }
+                        }
                     }
+                }
+            }
+            if (hasMatchedOnly) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = metrics.rowPadStart + metrics.numberColWidth + metrics.colGap, end = metrics.rowPadEnd + metrics.actionColWidth, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    MatchedRecordChip(
+                        number = number,
+                        onClick = onOpenRecordDetails,
+                    )
                 }
             }
         }

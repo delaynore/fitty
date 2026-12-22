@@ -124,12 +124,15 @@ class SettingsTest {
             compose.onNodeWithText("Поиск, фильтры и техника выполнения").assertIsDisplayed()
             compose.onNodeWithText("Опрос о самочувствии").assertIsDisplayed().assertIsOn()
             compose.onNodeWithText("Подсказки по нагрузке").assertIsDisplayed().assertIsOn()
+            compose.onNodeWithText("Праздновать достижения").assertIsDisplayed().assertIsOn()
             compose.onNodeWithTag("settings-about-card").performScrollTo().assertIsDisplayed()
 
-            compose.onNodeWithText("Опрос о самочувствии").performClick()
-            compose.onNodeWithText("Подсказки по нагрузке").performClick()
+            compose.onNodeWithText("Опрос о самочувствии").performScrollTo().performClick()
+            compose.onNodeWithText("Подсказки по нагрузке").performScrollTo().performClick()
+            compose.onNodeWithText("Праздновать достижения").performScrollTo().performClick()
             compose.onNodeWithText("Опрос о самочувствии").assertIsOff()
             compose.onNodeWithText("Подсказки по нагрузке").assertIsOff()
+            compose.onNodeWithText("Праздновать достижения").assertIsOff()
         }
 
         application.clearAppContainer()
@@ -138,6 +141,7 @@ class SettingsTest {
             compose.onNodeWithContentDescription("Настройки").performClick()
             compose.onNodeWithText("Опрос о самочувствии").assertIsOff()
             compose.onNodeWithText("Подсказки по нагрузке").assertIsOff()
+            compose.onNodeWithText("Праздновать достижения").assertIsOff()
         }
     }
 
