@@ -282,6 +282,10 @@ internal fun FittyNavigation(
         homeVisible = onRoot && selectedTab == RootTab.Home && deepLink == null,
         onOpenHistory = { backStack.navigateSingleTop(ReleaseHistoryRoute()) },
     )
+    LaunchedEffect(container.workouts, container.achievementMarkers) {
+        val completed = container.workouts.completedWorkouts.first()
+        container.achievementMarkers.ensureHistoryCutoffInitialized(completed)
+    }
 
     val currentOnConsumeDeepLink by rememberUpdatedState(onConsumeDeepLink)
     LaunchedEffect(deepLink) {
@@ -669,7 +673,14 @@ internal fun FittyNavigation(
                 }
                 entry<WorkoutSummaryRoute> { route ->
                     val id = route.workoutId
-                    val summary = viewModel { WorkoutSummaryViewModel(id, container.workouts) }
+                    val summary = viewModel {
+                        WorkoutSummaryViewModel(
+                            workoutId = id,
+                            workouts = container.workouts,
+                            preferencesStore = container.workoutPreferences,
+                            achievementMarkers = container.achievementMarkers,
+                        )
+                    }
                     WorkoutSummaryScreen(
                         viewModel = summary,
                         onDone = { backStack.popUpTo { it == HomeRoute } },

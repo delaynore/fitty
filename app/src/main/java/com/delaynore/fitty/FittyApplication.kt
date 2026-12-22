@@ -14,6 +14,7 @@ import com.delaynore.fitty.data.updates.UpdateService
 import com.delaynore.fitty.domain.TimerSignalPlayer
 import com.delaynore.fitty.platform.ConsentAccess
 import com.delaynore.fitty.platform.DemoModeStore
+import com.delaynore.fitty.platform.achievements.SharedPreferencesAchievementCelebrationMarkersStore
 import com.delaynore.fitty.platform.updates.AndroidUpdateInstaller
 import com.delaynore.fitty.platform.updates.SharedPreferencesUpdateAttemptStore
 import com.delaynore.fitty.platform.updates.UpdateInstaller
@@ -94,6 +95,7 @@ open class FittyApplication : Application() {
     private fun clearDemoStorage() {
         SharedPreferencesWorkoutPreferencesStore.clear(this, demoDatabaseName)
         SharedPreferencesWorkoutTimerStore.clear(this, demoDatabaseName)
+        SharedPreferencesAchievementCelebrationMarkersStore.clear(this, demoDatabaseName)
         deleteDatabase(demoDatabaseName)
     }
 
@@ -180,6 +182,7 @@ open class FittyApplication : Application() {
         SharedPreferencesUpdateAttemptStore.clear(this, databaseName)
         SharedPreferencesWorkoutPreferencesStore.clear(this, databaseName)
         SharedPreferencesWorkoutTimerStore.clear(this, databaseName)
+        SharedPreferencesAchievementCelebrationMarkersStore.clear(this, databaseName)
         deleteDatabase(databaseName)
     }
 
