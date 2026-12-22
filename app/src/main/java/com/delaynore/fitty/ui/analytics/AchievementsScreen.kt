@@ -585,6 +585,8 @@ private fun MilestoneProgressRow(progress: MilestoneMetricProgress) {
                 .clip(CircleShape),
             color = FittyTheme.colors.prGold,
             trackColor = FittyTheme.colors.surfaceHairline,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
         )
         Text(
             text = "Осталось: ${formatMilestoneCurrentValue(progress.metric, progress.remainingValue)}",

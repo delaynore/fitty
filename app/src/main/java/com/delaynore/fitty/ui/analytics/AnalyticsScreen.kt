@@ -1008,6 +1008,8 @@ private fun AnalyticsAchievementsBentoTile(
                             .testTag("analytics-achievements-progress"),
                         color = FittyTheme.colors.prGold,
                         trackColor = FittyTheme.colors.surfaceHairline,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
                     )
                 }
             }
