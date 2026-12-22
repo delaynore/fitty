@@ -202,4 +202,100 @@ class AchievementsOverviewTest {
         )
         assertTrue(withoutEarliest.feed.none { it.badgeText == "ГОДОВЩИНА" })
     }
+
+    @Test
+    fun includesVariantMilestonesInFeedAndKeepsKeysUniqueAcrossMultiVariantExercises() {
+        val d1 = LocalDate.of(2025, 1, 6)
+        val d2 = LocalDate.of(2025, 1, 13)
+        val baseV1 = WorkoutExercise(
+            id = 11L,
+            name = "Жим штанги лёжа",
+            catalogExerciseId = "barbell-bench-press",
+            catalogVariantId = "barbell-bench-press:base",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            snapshot = WorkoutExerciseSnapshot(
+                exerciseName = "Жим штанги лёжа",
+                weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            ),
+            sets = listOf(LoggedSet(1, SetResult.WeightAndReps(60.0, 10), id = 1101L)),
+        )
+        val narrowV1 = WorkoutExercise(
+            id = 12L,
+            name = "Жим штанги лёжа — Узким хватом",
+            catalogExerciseId = "barbell-bench-press",
+            catalogVariantId = "barbell-bench-press:narrow",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            snapshot = WorkoutExerciseSnapshot(
+                exerciseName = "Жим штанги лёжа",
+                variantName = "Узким хватом",
+                weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            ),
+            sets = listOf(LoggedSet(1, SetResult.WeightAndReps(50.0, 10), id = 1201L)),
+        )
+        val baseV2 = baseV1.copy(
+            id = 21L,
+            sets = listOf(LoggedSet(1, SetResult.WeightAndReps(80.0, 10), id = 2101L)),
+        )
+        val narrowV2 = narrowV1.copy(
+            id = 22L,
+            sets = listOf(LoggedSet(1, SetResult.WeightAndReps(60.0, 10), id = 2201L)),
+        )
+
+        val overview = buildAchievementsOverview(
+            completed = listOf(
+                session(1L, d1, listOf(baseV1, narrowV1)),
+                session(2L, d2, listOf(baseV2, narrowV2)),
+            ),
+            selectedWeekStart = d2,
+            today = d2,
+            zoneId = utc,
+        )
+
+        // All feed item IDs must be strictly unique for LazyColumn keys
+        val ids = overview.feed.map { it.id }
+        assertEquals(ids.size, ids.toSet().size)
+
+        // Base variant crossed 1 ton (600 + 800 = 1400 kg) -> variant milestone appears in feed
+        val variantMs = overview.feed.firstOrNull {
+            it.badgeText == "РУБЕЖ" &&
+                it.subtitle == "Жим штанги лёжа" &&
+                it.valueText == "1 т"
+        }
+        assertNotNull(variantMs)
+        assertTrue(variantMs!!.navigationTarget is AchievementNavigationTarget.Exercise)
+    }
+
+    @Test
+    fun formatsAssistancePeakPrAsMinAssistance() {
+        val assisted1 = WorkoutExercise(
+            id = 11L,
+            name = "Подтягивания с гравитроном",
+            catalogExerciseId = "assisted-pullup",
+            catalogVariantId = "assisted-pullup:base",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            snapshot = WorkoutExerciseSnapshot(
+                exerciseName = "Подтягивания с гравитроном",
+                weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+            ),
+            sets = listOf(LoggedSet(1, SetResult.WeightAndReps(30.0, 8), id = 1101L)),
+        )
+        val assisted2 = assisted1.copy(
+            id = 21L,
+            sets = listOf(LoggedSet(1, SetResult.WeightAndReps(20.0, 8), id = 2101L)),
+        )
+        val overview = buildAchievementsOverview(
+            completed = listOf(
+                session(1L, LocalDate.of(2025, 1, 6), listOf(assisted1)),
+                session(2L, LocalDate.of(2025, 1, 13), listOf(assisted2)),
+            ),
+            selectedWeekStart = LocalDate.of(2025, 1, 13),
+            today = LocalDate.of(2025, 1, 13),
+            zoneId = utc,
+        )
+        val record = overview.currentExerciseRecords.firstOrNull {
+            it.catalogExerciseId == "assisted-pullup" && it.metricLabel == "Мин. помощь"
+        }
+        assertNotNull(record)
+        assertEquals("20 кг", record!!.valueText)
+    }
 }

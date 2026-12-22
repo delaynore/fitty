@@ -209,6 +209,30 @@ class TrainingAnniversariesTest {
     }
 
     @Test
+    fun upgradeInitializedAtDateSuppressesAnniversariesPassedBetweenLastWorkoutAndUpgrade() {
+        val first = session(1L, millis(LocalDate.of(2024, 1, 10)), listOf(bench(11L, listOf(60.0 to 8))))
+        val lastBeforeUpgrade = session(2L, millis(LocalDate.of(2024, 12, 1)), listOf(bench(21L, listOf(70.0 to 8))))
+        val upgradeDate = LocalDate.of(2025, 2, 15)
+        val all = calculateTrainingAnniversaries(listOf(first, lastBeforeUpgrade), today = upgradeDate, zoneId = utc)
+        assertEquals(listOf(1), all.map { it.year })
+
+        // Last workout was before year-1 anniversary (2025-01-10), but app upgraded AFTER it (2025-02-15).
+        val cutoff = AchievementCutoff(
+            finishedAtMillis = lastBeforeUpgrade.summary.finishedAtMillis!!,
+            sessionId = 2L,
+            initializedAtMillis = millis(upgradeDate),
+        )
+        assertNull(
+            selectPendingTrainingAnniversary(
+                anniversaries = all,
+                cutoff = cutoff,
+                shownYears = emptySet(),
+                zoneId = utc,
+            ),
+        )
+    }
+
+    @Test
     fun formatsRussianAnniversaryTitleAndPluralization() {
         assertEquals("1 год тренировок", formatAnniversaryTitle(1))
         assertEquals("2 года тренировок", formatAnniversaryTitle(2))

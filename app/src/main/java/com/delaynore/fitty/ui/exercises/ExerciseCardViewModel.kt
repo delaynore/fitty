@@ -17,6 +17,7 @@ import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.data.workouts.VariantMarkupUpdate
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
+import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
@@ -36,6 +37,7 @@ import com.delaynore.fitty.domain.PropertyOrigin
 import com.delaynore.fitty.domain.StorageException
 import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.VariantPropertyOverride
+import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.calculateExerciseVariantPrs
 import com.delaynore.fitty.domain.calculateVariantMilestones
 import com.delaynore.fitty.domain.compatibleMergeTargets
@@ -189,7 +191,7 @@ internal class ExerciseCardViewModel(
             .associate { variant ->
                 variant.variantId to calculateExerciseVariantPrs(
                     completed = completedWorkouts,
-                    target = variant.toPrTarget(),
+                    target = variant.toPrTarget(completedWorkouts),
                     oneRmFormula = formula,
                 )
             }
@@ -197,7 +199,7 @@ internal class ExerciseCardViewModel(
             .associate { variant ->
                 variant.variantId to calculateVariantMilestones(
                     completed = completedWorkouts,
-                    target = variant.toPrTarget(),
+                    target = variant.toPrTarget(completedWorkouts),
                 )
             }
         ExerciseCardUiState(
@@ -1023,19 +1025,43 @@ internal class ExerciseCardViewModel(
     )
 }
 
-private fun EffectiveExerciseVariant.toPrTarget(): WorkoutExercise = WorkoutExercise(
-    id = 0L,
-    name = displayName,
-    sets = emptyList(),
-    catalogExerciseId = exerciseId,
-    catalogVariantId = variantId,
-    type = type,
-    snapshot = WorkoutExerciseSnapshot(
-        exerciseName = exerciseName,
-        variantName = variantName,
+private fun EffectiveExerciseVariant.toPrTarget(completedWorkouts: List<WorkoutSession>): WorkoutExercise {
+    val resistanceMode = if (weightRecordingMethod == WeightRecordingMethod.MACHINE_LOAD) {
+        completedWorkouts
+            .asSequence()
+            .filter { it.summary.finishedAtMillis != null }
+            .sortedWith(
+                compareByDescending<WorkoutSession> { it.summary.finishedAtMillis!! }
+                    .thenByDescending { it.summary.id },
+            )
+            .flatMap { it.exercises.asSequence() }
+            .firstOrNull { logged ->
+                logged.catalogExerciseId == exerciseId &&
+                    logged.catalogVariantId == variantId &&
+                    logged.type == type &&
+                    logged.sets.any { it.result.isValid() } &&
+                    (logged.snapshot?.weightRecordingMethod ?: weightRecordingMethod) == weightRecordingMethod &&
+                    (logged.snapshot?.isPerSideSet ?: false) == isPerSideSet
+            }
+            ?.snapshot?.machineStartingResistanceMode
+            ?: MachineStartingResistanceMode.FULL_WEIGHT
+    } else {
+        MachineStartingResistanceMode.FULL_WEIGHT
+    }
+    return WorkoutExercise(
+        id = 0L,
+        name = displayName,
+        sets = emptyList(),
+        catalogExerciseId = exerciseId,
+        catalogVariantId = variantId,
         type = type,
-        weightRecordingMethod = weightRecordingMethod,
-        isPerSideSet = isPerSideSet,
-        machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
-    ),
-)
+        snapshot = WorkoutExerciseSnapshot(
+            exerciseName = exerciseName,
+            variantName = variantName,
+            type = type,
+            weightRecordingMethod = weightRecordingMethod,
+            isPerSideSet = isPerSideSet,
+            machineStartingResistanceMode = resistanceMode,
+        ),
+    )
+}

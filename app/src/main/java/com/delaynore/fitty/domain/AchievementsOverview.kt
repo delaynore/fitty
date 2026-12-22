@@ -12,7 +12,6 @@ internal sealed interface AchievementNavigationTarget {
     data class Workout(val workoutId: Long) : AchievementNavigationTarget
     data class Exercise(
         val catalogExerciseId: String,
-        val fallbackWorkoutId: Long,
     ) : AchievementNavigationTarget
 }
 
@@ -86,19 +85,7 @@ internal fun buildAchievementsOverview(
     val workoutWeek = calculateWorkoutAndWeekRecords(finishedSessions, zoneId)
 
     // Deduplicate compatible exercise variants across the whole history
-    val uniqueVariants = mutableListOf<WorkoutExercise>()
-    for (session in finishedSessions) {
-        for (exercise in session.exercises) {
-            if (exercise.sets.none { it.result.isValid() }) continue
-            val normalized = exercise.normalizedNameForMatch()
-            val alreadySeen = uniqueVariants.any { existing ->
-                existing.matchesExerciseHistoryFor(exercise, normalized)
-            }
-            if (!alreadySeen) {
-                uniqueVariants.add(exercise)
-            }
-        }
-    }
+    val uniqueVariants = distinctExerciseVariantsFromSessions(finishedSessions)
 
     val currentExerciseRecords = mutableListOf<CurrentExerciseRecordItem>()
     val feedItems = mutableListOf<AchievementFeedItem>()
@@ -107,7 +94,41 @@ internal fun buildAchievementsOverview(
         val summary = calculateExerciseVariantPrs(finishedSessions, variant, oneRmFormula)
         if (!summary.hasComparableHistory) continue
         val catalogId = variant.catalogExerciseId
-        val key = catalogId ?: variant.normalizedNameForMatch()
+        val weightMethod = variant.effectiveWeightRecordingMethod()
+        val key = listOf(
+            catalogId ?: variant.normalizedNameForMatch(),
+            variant.effectiveVariantId(),
+            variant.type.name,
+            weightMethod?.name ?: "NONE",
+            if (variant.snapshot?.isPerSideSet == true) "PS" else "BI",
+            (variant.snapshot?.machineStartingResistanceMode ?: MachineStartingResistanceMode.FULL_WEIGHT).name,
+        ).joinToString("|")
+
+        // Variant milestones in chronological feed (celebration targets only)
+        val variantMilestones = calculateVariantMilestones(finishedSessions, variant, zoneId)
+        variantMilestones.events
+            .filter { it.isCelebrationTarget }
+            .forEach { ms ->
+                val navTarget = if (catalogId != null) {
+                    AchievementNavigationTarget.Exercise(catalogId)
+                } else {
+                    AchievementNavigationTarget.Workout(ms.sessionId)
+                }
+                feedItems.add(
+                    AchievementFeedItem(
+                        id = "feed-variant-ms-$key-${ms.metric.name}-${ms.sessionId}-${ms.threshold}",
+                        badgeText = "РУБЕЖ",
+                        title = milestoneLabel(ms.metric),
+                        subtitle = variant.name,
+                        valueText = formatMilestoneValue(ms.metric, ms.threshold),
+                        finishedAtMillis = ms.finishedAtMillis,
+                        sessionId = ms.sessionId,
+                        priorityTier = 1,
+                        isFestive = true,
+                        navigationTarget = navTarget,
+                    ),
+                )
+            }
 
         // Current key records per variant (peak set metric, e1RM, session volume)
         val keyMetrics = listOf(
@@ -125,7 +146,7 @@ internal fun buildAchievementsOverview(
                     id = "cur-ex-$key-${metric.name}",
                     exerciseName = variant.name,
                     catalogExerciseId = catalogId,
-                    metricLabel = formatExercisePrMetricLabel(event),
+                    metricLabel = formatExercisePrMetricLabel(event, weightMethod),
                     valueText = formatExercisePrMetricValue(event.metric, event.value, DistanceUnit.METERS),
                     sessionId = event.sessionId,
                     finishedAtMillis = event.finishedAtMillis,
@@ -142,10 +163,7 @@ internal fun buildAchievementsOverview(
                     "Было: ${formatExercisePrMetricValue(ev.metric, it, DistanceUnit.METERS)}"
                 }
                 val navTarget = if (catalogId != null) {
-                    AchievementNavigationTarget.Exercise(
-                        catalogExerciseId = catalogId,
-                        fallbackWorkoutId = ev.sessionId,
-                    )
+                    AchievementNavigationTarget.Exercise(catalogId)
                 } else {
                     AchievementNavigationTarget.Workout(ev.sessionId)
                 }
@@ -154,7 +172,7 @@ internal fun buildAchievementsOverview(
                         id = "feed-ex-$key-${ev.sessionId}-${ev.setId ?: 0L}-${ev.metric.name}-${ev.qualifierWeightKg ?: 0.0}-${ev.qualifierReps ?: 0}",
                         badgeText = "NEW PR",
                         title = variant.name,
-                        subtitle = listOfNotNull(formatExercisePrMetricLabel(ev), prev).joinToString(" · "),
+                        subtitle = listOfNotNull(formatExercisePrMetricLabel(ev, weightMethod), prev).joinToString(" · "),
                         valueText = formatExercisePrMetricValue(ev.metric, ev.value, DistanceUnit.METERS),
                         finishedAtMillis = ev.finishedAtMillis,
                         sessionId = ev.sessionId,
@@ -369,16 +387,6 @@ internal fun formatAchievementDate(epochMillis: Long, zoneId: ZoneId = ZoneId.sy
 internal fun formatAchievementWeekRange(startWeek: LocalDate, endWeek: LocalDate): String {
     val endSunday = endWeek.plusDays(6)
     return "${startWeek.format(achievementDateFormatter)} – ${endSunday.format(achievementDateFormatter)}"
-}
-
-internal fun formatMilestoneCurrentValue(metric: MilestoneMetric, value: Double): String = when (metric) {
-    MilestoneMetric.WORKOUTS -> "${value.toLong()} трен."
-    MilestoneMetric.TRAINING_DAYS -> "${value.toLong()} дн."
-    MilestoneMetric.LOGGED_SETS -> "${value.toLong()} подх."
-    MilestoneMetric.REPETITIONS -> "${value.toLong()} повт."
-    MilestoneMetric.EXTERNAL_TONNAGE_TONS -> "${formatDecimal(value)} т"
-    MilestoneMetric.DISTANCE_KM -> "${formatDecimal(value)} км"
-    MilestoneMetric.DURATION_HOURS -> "${formatDecimal(value)} ч"
 }
 
 private val achievementDateFormatter: DateTimeFormatter =

@@ -155,19 +155,6 @@ internal data class CalibrationSnackbar(
     val message: String,
 )
 
-internal data class PreliminaryPrCelebration(
-    val exerciseId: Long,
-    val position: Int,
-    val token: Long,
-)
-
-private data class CalibrationSnackbarDraft(
-    val key: Long,
-    val exerciseId: Long,
-    val repMaxWeight: String,
-    val repMaxReps: String,
-)
-
 internal data class WorkoutUiState(
     val sessionId: Long? = null,
     val session: WorkoutSession? = null,
@@ -193,7 +180,6 @@ internal data class WorkoutUiState(
     val celebrateAchievementsEnabled: Boolean = true,
     val durationManualMode: Boolean = false,
     val preliminaryPrsByExercise: Map<Long, Map<Int, PreliminarySetPr>> = emptyMap(),
-    val pendingPrCelebration: PreliminaryPrCelebration? = null,
     val sessionDurationTargets: Map<Long, Int?> = emptyMap(),
     val distanceUnitsByExercise: Map<Long, DistanceUnit> = emptyMap(),
     val firstSetSuggestions: Map<Long, SetResult> = emptyMap(),
@@ -327,7 +313,19 @@ internal sealed interface WorkoutFinishCheck {
 internal sealed interface WorkoutEvent {
     data class Finished(val sessionId: Long) : WorkoutEvent
     data class Cancelled(val sessionId: Long) : WorkoutEvent
+    data class PreliminaryPrCelebrated(
+        val exerciseId: Long,
+        val position: Int,
+        val token: Long,
+    ) : WorkoutEvent
 }
+
+private data class CalibrationSnackbarDraft(
+    val key: Long,
+    val exerciseId: Long,
+    val repMaxWeight: String,
+    val repMaxReps: String,
+)
 
 internal class ActiveWorkoutState(
     private val workouts: WorkoutsRepository,
@@ -391,16 +389,6 @@ internal class ActiveWorkoutState(
                         preliminaryPrsByExercise = nextPrs,
                     )
                 }
-            }
-        }
-    }
-
-    fun consumePrCelebration(token: Long) {
-        state.update { current ->
-            if (current.pendingPrCelebration?.token == token) {
-                current.copy(pendingPrCelebration = null)
-            } else {
-                current
             }
         }
     }
@@ -1225,7 +1213,7 @@ internal class ActiveWorkoutState(
             val celebrate = projectedPr?.status == RecordStatus.PERSONAL_RECORD &&
                 preferencesStore.preferences.value.celebrateAchievementsEnabled
             val celebration = if (celebrate) {
-                PreliminaryPrCelebration(
+                WorkoutEvent.PreliminaryPrCelebrated(
                     exerciseId = exercise.id,
                     position = set.position,
                     token = nextPrCelebrationToken++,
@@ -1245,7 +1233,7 @@ internal class ActiveWorkoutState(
                     calibratedSuggestions = current.calibratedSuggestions - exercise.id,
                     calibration = current.calibration?.takeUnless { it.exerciseId == exercise.id },
                     calibrationSnackbar = current.calibrationSnackbar?.takeUnless { it.exerciseId == exercise.id },
-                    pendingPrCelebration = celebration ?: current.pendingPrCelebration,
+                    pendingEvent = celebration ?: current.pendingEvent,
                 )
             }
             if (preferencesStore.preferences.value.restAutoStart) {

@@ -66,6 +66,9 @@ import com.delaynore.fitty.domain.LightWeekRule
 import com.delaynore.fitty.domain.MilestoneMetric
 import com.delaynore.fitty.domain.MilestoneMetricProgress
 import com.delaynore.fitty.domain.MilestonesSummary
+import com.delaynore.fitty.domain.formatMilestoneNumber
+import com.delaynore.fitty.domain.milestoneLabel
+import com.delaynore.fitty.domain.milestoneUnit
 import com.delaynore.fitty.domain.OverridableProperty
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.PropertyOrigin
@@ -1666,11 +1669,18 @@ private fun ExerciseVariantMilestonesCard(milestonesSummary: MilestonesSummary) 
 
 @Composable
 private fun MilestoneProgressRow(item: MilestoneMetricProgress) {
-    val label = milestoneMetricLabel(item.metric)
-    val unit = milestoneMetricUnit(item.metric)
-    val currentText = formatMilestoneValue(item.metric, item.currentValue)
-    val nextText = formatMilestoneValue(item.metric, item.nextThreshold.toDouble())
-    val remainingText = formatMilestoneValue(item.metric, item.remainingValue)
+    val label = milestoneLabel(item.metric)
+    val unit = when (item.metric) {
+        MilestoneMetric.WORKOUTS,
+        MilestoneMetric.TRAINING_DAYS,
+        MilestoneMetric.LOGGED_SETS,
+        MilestoneMetric.REPETITIONS,
+        -> ""
+        else -> milestoneUnit(item.metric)
+    }
+    val currentText = formatMilestoneNumber(item.metric, item.currentValue)
+    val nextText = formatMilestoneNumber(item.metric, item.nextThreshold.toDouble())
+    val remainingText = formatMilestoneNumber(item.metric, item.remainingValue)
     val unitSuffix = if (unit.isNotEmpty()) " $unit" else ""
 
     Column(
@@ -1725,46 +1735,6 @@ private fun MilestoneProgressRow(item: MilestoneMetricProgress) {
                     )
                 }
             }
-        }
-    }
-}
-
-private fun milestoneMetricLabel(metric: MilestoneMetric): String = when (metric) {
-    MilestoneMetric.WORKOUTS -> "Тренировки"
-    MilestoneMetric.TRAINING_DAYS -> "Тренировочные дни"
-    MilestoneMetric.LOGGED_SETS -> "Подходы"
-    MilestoneMetric.REPETITIONS -> "Повторения"
-    MilestoneMetric.EXTERNAL_TONNAGE_TONS -> "Тоннаж"
-    MilestoneMetric.DISTANCE_KM -> "Дистанция"
-    MilestoneMetric.DURATION_HOURS -> "Время"
-}
-
-private fun milestoneMetricUnit(metric: MilestoneMetric): String = when (metric) {
-    MilestoneMetric.WORKOUTS,
-    MilestoneMetric.TRAINING_DAYS,
-    MilestoneMetric.LOGGED_SETS,
-    MilestoneMetric.REPETITIONS,
-    -> ""
-    MilestoneMetric.EXTERNAL_TONNAGE_TONS -> "т"
-    MilestoneMetric.DISTANCE_KM -> "км"
-    MilestoneMetric.DURATION_HOURS -> "ч"
-}
-
-private fun formatMilestoneValue(metric: MilestoneMetric, value: Double): String = when (metric) {
-    MilestoneMetric.WORKOUTS,
-    MilestoneMetric.TRAINING_DAYS,
-    MilestoneMetric.LOGGED_SETS,
-    MilestoneMetric.REPETITIONS,
-    -> kotlin.math.round(value).toLong().toString()
-    MilestoneMetric.EXTERNAL_TONNAGE_TONS,
-    MilestoneMetric.DISTANCE_KM,
-    MilestoneMetric.DURATION_HOURS,
-    -> {
-        val rounded = kotlin.math.round(value * 10.0) / 10.0
-        if (rounded % 1.0 == 0.0) {
-            rounded.toLong().toString()
-        } else {
-            rounded.toString().replace('.', ',')
         }
     }
 }

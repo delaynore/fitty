@@ -92,7 +92,11 @@ internal fun selectPendingTrainingAnniversary(
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): PendingTrainingAnniversary? {
     val cutoffDate = cutoff?.let {
-        Instant.ofEpochMilli(it.finishedAtMillis).atZone(zoneId).toLocalDate()
+        val lastWorkoutDate = Instant.ofEpochMilli(it.finishedAtMillis).atZone(zoneId).toLocalDate()
+        val initDate = it.initializedAtMillis?.let { initMillis ->
+            Instant.ofEpochMilli(initMillis).atZone(zoneId).toLocalDate()
+        }
+        if (initDate != null && initDate.isAfter(lastWorkoutDate)) initDate else lastWorkoutDate
     }
     val eligible = anniversaries.filter { anniversary ->
         val afterCutoff = cutoffDate == null || anniversary.anniversaryDate.isAfter(cutoffDate)
@@ -143,17 +147,7 @@ private fun collectPersonalRecordTimestamps(
 ): List<Long> {
     val timestamps = mutableListOf<Long>()
 
-    val uniqueVariants = mutableListOf<WorkoutExercise>()
-    for (session in finishedSessions) {
-        for (exercise in session.exercises) {
-            if (exercise.sets.none { it.result.isValid() }) continue
-            val normalized = exercise.normalizedNameForMatch()
-            val alreadySeen = uniqueVariants.any { existing ->
-                existing.matchesExerciseHistoryFor(exercise, normalized)
-            }
-            if (!alreadySeen) uniqueVariants.add(exercise)
-        }
-    }
+    val uniqueVariants = distinctExerciseVariantsFromSessions(finishedSessions)
 
     for (variant in uniqueVariants) {
         val summary = calculateExerciseVariantPrs(finishedSessions, variant, oneRmFormula)

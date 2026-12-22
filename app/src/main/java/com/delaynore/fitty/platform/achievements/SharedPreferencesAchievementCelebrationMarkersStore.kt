@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 internal class SharedPreferencesAchievementCelebrationMarkersStore(
     context: Context,
     databaseName: String,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) : AchievementCelebrationMarkersStore {
     private val sharedPreferences = context.getSharedPreferences(fileName(databaseName), Context.MODE_PRIVATE)
     private val cutoffState = MutableStateFlow(readCutoff())
@@ -29,14 +30,17 @@ internal class SharedPreferencesAchievementCelebrationMarkersStore(
                 compareBy<WorkoutSession> { it.summary.finishedAtMillis!! }
                     .thenBy { it.summary.id },
             )
+        val initializedAt = nowMillis()
         val cutoff = maxSession?.let {
             AchievementCutoff(
                 finishedAtMillis = it.summary.finishedAtMillis!!,
                 sessionId = it.summary.id,
+                initializedAtMillis = initializedAt,
             )
         }
         sharedPreferences.edit {
             putBoolean(KEY_CUTOFF_INITIALIZED, true)
+            putLong(KEY_CUTOFF_INITIALIZED_AT_MILLIS, initializedAt)
             if (cutoff != null) {
                 putLong(KEY_CUTOFF_FINISHED_AT_MILLIS, cutoff.finishedAtMillis)
                 putLong(KEY_CUTOFF_SESSION_ID, cutoff.sessionId)
@@ -69,7 +73,18 @@ internal class SharedPreferencesAchievementCelebrationMarkersStore(
             sharedPreferences.getLong(KEY_CUTOFF_SESSION_ID, Long.MIN_VALUE)
         }.getOrDefault(Long.MIN_VALUE)
         if (sessionId == Long.MIN_VALUE) return null
-        return AchievementCutoff(finishedAtMillis = finishedAt, sessionId = sessionId)
+        val initializedAt = if (sharedPreferences.contains(KEY_CUTOFF_INITIALIZED_AT_MILLIS)) {
+            runCatching {
+                sharedPreferences.getLong(KEY_CUTOFF_INITIALIZED_AT_MILLIS, Long.MIN_VALUE)
+            }.getOrDefault(Long.MIN_VALUE).takeIf { it != Long.MIN_VALUE }
+        } else {
+            null
+        }
+        return AchievementCutoff(
+            finishedAtMillis = finishedAt,
+            sessionId = sessionId,
+            initializedAtMillis = initializedAt,
+        )
     }
 
     private fun readShownAnniversaries(): Set<Int> =
@@ -83,6 +98,7 @@ internal class SharedPreferencesAchievementCelebrationMarkersStore(
 
     companion object {
         private const val KEY_CUTOFF_INITIALIZED = "history.cutoffInitialized"
+        private const val KEY_CUTOFF_INITIALIZED_AT_MILLIS = "history.cutoffInitializedAtMillis"
         private const val KEY_CUTOFF_FINISHED_AT_MILLIS = "history.cutoffFinishedAtMillis"
         private const val KEY_CUTOFF_SESSION_ID = "history.cutoffSessionId"
         private const val KEY_SHOWN_ANNIVERSARIES = "anniversary.shownYears"

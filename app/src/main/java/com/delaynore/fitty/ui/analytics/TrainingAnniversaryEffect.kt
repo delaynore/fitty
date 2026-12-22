@@ -52,19 +52,21 @@ import com.delaynore.fitty.domain.formatAchievementDate
 import com.delaynore.fitty.domain.formatAnniversaryTitle
 import com.delaynore.fitty.domain.formatAnniversaryTonnage
 import com.delaynore.fitty.domain.selectPendingTrainingAnniversary
+import com.delaynore.fitty.domain.splitMetricValueAndUnit
+import com.delaynore.fitty.platform.achievements.areSystemAnimationsEnabled
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FittySheetContent
 import com.delaynore.fitty.ui.theme.FittyTheme
-import com.delaynore.fitty.ui.workout.areSystemAnimationsEnabled
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -82,62 +84,54 @@ internal class TrainingAnniversaryViewModel(
     private val today: () -> LocalDate = LocalDate::now,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
 ) : ViewModel() {
-    private val pendingState = MutableStateFlow<TrainingAnniversaryDisplay?>(null)
-    val pendingAnniversary: StateFlow<TrainingAnniversaryDisplay?> = pendingState.asStateFlow()
+    private val lockedDisplay = MutableStateFlow<TrainingAnniversaryDisplay?>(null)
 
-    private var shownLockYear: Int? = null
-
-    init {
-        viewModelScope.launch {
-            combine(
-                workouts.completedWorkouts,
-                markersStore.shownAnniversaryYears,
-                preferencesStore.preferences
-                    .map { it.oneRmFormula to it.celebrateAchievementsEnabled }
-                    .distinctUntilChanged(),
-            ) { completed, shownYears, (formula, celebrateEnabled) ->
-                markersStore.ensureHistoryCutoffInitialized(completed)
-                val currentZone = zoneId()
-                val anniversaries = calculateTrainingAnniversaries(
-                    completed = completed,
-                    oneRmFormula = formula,
-                    today = today(),
-                    zoneId = currentZone,
-                )
-                val pending = selectPendingTrainingAnniversary(
-                    anniversaries = anniversaries,
-                    cutoff = markersStore.historyCutoff.value,
-                    shownYears = shownYears,
-                    zoneId = currentZone,
-                )
-                pending?.let {
-                    TrainingAnniversaryDisplay(
-                        anniversary = it.anniversary,
-                        yearsToMarkShown = it.yearsToMarkShown,
-                        celebrationEnabled = celebrateEnabled,
-                        zoneId = currentZone,
-                    )
-                }
-            }.collect { candidate ->
-                val current = pendingState.value
-                if (current != null && shownLockYear == current.anniversary.year) {
-                    // Keep the already-opened sheet visible until the user dismisses it.
-                    return@collect
-                }
-                pendingState.value = candidate
-            }
+    val pendingAnniversary: StateFlow<TrainingAnniversaryDisplay?> = combine(
+        workouts.completedWorkouts,
+        markersStore.historyCutoff,
+        markersStore.shownAnniversaryYears,
+        preferencesStore.preferences
+            .map { it.oneRmFormula to it.celebrateAchievementsEnabled }
+            .distinctUntilChanged(),
+        lockedDisplay,
+    ) { completed, cutoff, shownYears, (formula, celebrateEnabled), locked ->
+        // Keep the already-opened sheet visible until the user dismisses it.
+        if (locked != null) return@combine locked
+        val currentZone = zoneId()
+        val anniversaries = calculateTrainingAnniversaries(
+            completed = completed,
+            oneRmFormula = formula,
+            today = today(),
+            zoneId = currentZone,
+        )
+        val pending = selectPendingTrainingAnniversary(
+            anniversaries = anniversaries,
+            cutoff = cutoff,
+            shownYears = shownYears,
+            zoneId = currentZone,
+        )
+        pending?.let {
+            TrainingAnniversaryDisplay(
+                anniversary = it.anniversary,
+                yearsToMarkShown = it.yearsToMarkShown,
+                celebrationEnabled = celebrateEnabled,
+                zoneId = currentZone,
+            )
         }
-    }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = null,
+    )
 
     fun markShown() {
-        val current = pendingState.value ?: return
-        shownLockYear = current.anniversary.year
+        val current = pendingAnniversary.value ?: return
+        lockedDisplay.value = current
         current.yearsToMarkShown.forEach(markersStore::markAnniversaryShown)
     }
 
     fun dismiss() {
-        shownLockYear = null
-        pendingState.value = null
+        lockedDisplay.value = null
     }
 }
 
@@ -290,14 +284,15 @@ private fun AnniversaryStatCell(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                text = value,
-                style = FittyTheme.typography.metric.copy(
+            val (valuePart, unitPart) = splitMetricValueAndUnit(value)
+            FittyMetricText(
+                value = valuePart,
+                unit = unitPart,
+                valueStyle = FittyTheme.typography.metric.copy(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                 ),
                 color = FittyTheme.colors.prGold,
-                maxLines = 1,
             )
             Text(
                 text = label,

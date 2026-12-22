@@ -315,3 +315,41 @@ private val REPETITIONS_BASE = listOf(1_000L, 5_000L, 10_000L, 25_000L, 50_000L,
 private val TONNAGE_TONS_BASE = listOf(1L, 10L, 50L, 100L, 250L, 500L, 1_000L)
 private val DISTANCE_KM_BASE = listOf(10L, 50L, 100L, 250L, 500L, 1_000L)
 private val DURATION_HOURS_BASE = listOf(1L, 5L, 10L, 25L, 50L, 100L, 250L, 500L)
+
+internal fun milestoneLabel(metric: MilestoneMetric): String = when (metric) {
+    MilestoneMetric.WORKOUTS -> "Тренировки"
+    MilestoneMetric.TRAINING_DAYS -> "Тренировочные дни"
+    MilestoneMetric.LOGGED_SETS -> "Подходы"
+    MilestoneMetric.REPETITIONS -> "Повторения"
+    MilestoneMetric.EXTERNAL_TONNAGE_TONS -> "Тоннаж"
+    MilestoneMetric.DISTANCE_KM -> "Дистанция"
+    MilestoneMetric.DURATION_HOURS -> "Время"
+}
+
+internal fun milestoneUnit(metric: MilestoneMetric): String = when (metric) {
+    MilestoneMetric.WORKOUTS -> "трен."
+    MilestoneMetric.TRAINING_DAYS -> "дн."
+    MilestoneMetric.LOGGED_SETS -> "подх."
+    MilestoneMetric.REPETITIONS -> "повт."
+    MilestoneMetric.EXTERNAL_TONNAGE_TONS -> "т"
+    MilestoneMetric.DISTANCE_KM -> "км"
+    MilestoneMetric.DURATION_HOURS -> "ч"
+}
+
+internal fun formatMilestoneValue(metric: MilestoneMetric, threshold: Long): String =
+    "$threshold ${milestoneUnit(metric)}"
+
+internal fun formatMilestoneNumber(metric: MilestoneMetric, value: Double): String = when (metric) {
+    MilestoneMetric.WORKOUTS,
+    MilestoneMetric.TRAINING_DAYS,
+    MilestoneMetric.LOGGED_SETS,
+    MilestoneMetric.REPETITIONS,
+    -> kotlin.math.round(value).toLong().toString()
+    MilestoneMetric.EXTERNAL_TONNAGE_TONS,
+    MilestoneMetric.DISTANCE_KM,
+    MilestoneMetric.DURATION_HOURS,
+    -> formatDecimal(kotlin.math.round(value * 10.0) / 10.0)
+}
+
+internal fun formatMilestoneCurrentValue(metric: MilestoneMetric, value: Double): String =
+    "${formatMilestoneNumber(metric, value)} ${milestoneUnit(metric)}"

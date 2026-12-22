@@ -1,11 +1,5 @@
 package com.delaynore.fitty.ui.workout
 
-import android.content.Context
-import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
-import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -38,57 +32,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.ExercisePrEvent
-import com.delaynore.fitty.domain.ExercisePrMetric
 import com.delaynore.fitty.domain.PreliminarySetPr
 import com.delaynore.fitty.domain.RecordStatus
-import com.delaynore.fitty.domain.formatDecimal
-import com.delaynore.fitty.domain.formatDistanceValue
-import com.delaynore.fitty.domain.formatMinSec
+import com.delaynore.fitty.domain.WeightRecordingMethod
+import com.delaynore.fitty.domain.formatExercisePrMetricLabel
+import com.delaynore.fitty.domain.formatExercisePrMetricValue
+import com.delaynore.fitty.domain.splitMetricValueAndUnit
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.theme.FittyTheme
-import kotlin.math.roundToInt
-
-private const val ACHIEVEMENT_VIBRATION_MS = 45L
-
-internal fun areSystemAnimationsEnabled(context: Context): Boolean {
-    val scale = try {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f,
-        )
-    } catch (_: Exception) {
-        1f
-    }
-    return scale != 0f
-}
-
-internal fun triggerAchievementVibration(context: Context) {
-    try {
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        } ?: return
-        if (!vibrator.hasVibrator()) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            vibrator.vibrate(
-                VibrationEffect.createOneShot(
-                    ACHIEVEMENT_VIBRATION_MS,
-                    VibrationEffect.DEFAULT_AMPLITUDE,
-                ),
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            vibrator.vibrate(ACHIEVEMENT_VIBRATION_MS)
-        }
-    } catch (_: Exception) {
-        // Ignore if vibrator is unavailable on device/emulator.
-    }
-}
 
 @Composable
 internal fun PreliminaryPrBadge(
@@ -227,6 +181,7 @@ internal fun PreliminaryPrDetailsSheet(
                         }
                         PreliminaryPrMetricRow(
                             event = event,
+                            weightRecordingMethod = pr.weightRecordingMethod,
                             distanceUnit = distanceUnit,
                             isRecord = isRecord,
                         )
@@ -247,9 +202,13 @@ internal fun PreliminaryPrDetailsSheet(
 @Composable
 private fun PreliminaryPrMetricRow(
     event: ExercisePrEvent,
+    weightRecordingMethod: WeightRecordingMethod?,
     distanceUnit: DistanceUnit,
     isRecord: Boolean,
 ) {
+    val (valuePart, unitPart) = splitMetricValueAndUnit(
+        formatExercisePrMetricValue(event.metric, event.value, distanceUnit),
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -262,66 +221,22 @@ private fun PreliminaryPrMetricRow(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = formatPreliminaryPrMetricLabel(event),
+                text = formatExercisePrMetricLabel(event, weightRecordingMethod),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
             )
             event.previousBestValue?.let { prev ->
                 Text(
-                    text = "Прежний рекорд: ${formatPreliminaryPrMetricValue(event.metric, prev, distanceUnit)}",
+                    text = "Прежний рекорд: ${formatExercisePrMetricValue(event.metric, prev, distanceUnit)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        Text(
-            text = formatPreliminaryPrMetricValue(event.metric, event.value, distanceUnit),
-            style = FittyTheme.typography.metric,
+        FittyMetricText(
+            value = valuePart,
+            unit = unitPart,
             color = if (isRecord) FittyTheme.colors.prGold else MaterialTheme.colorScheme.onSurface,
         )
     }
-}
-
-private fun formatPreliminaryPrMetricLabel(event: ExercisePrEvent): String = when (event.metric) {
-    ExercisePrMetric.MAX_WEIGHT -> "Макс. вес"
-    ExercisePrMetric.ESTIMATED_ONE_RM -> "e1RM"
-    ExercisePrMetric.REPS_AT_WEIGHT -> {
-        val w = event.qualifierWeightKg?.let(::formatDecimal)
-        if (w != null) "Повторы с $w кг" else "Повторы с весом"
-    }
-    ExercisePrMetric.SET_TONNAGE -> "Тоннаж подхода"
-    ExercisePrMetric.MAX_WEIGHT_FOR_REPS -> {
-        val r = event.qualifierReps
-        if (r != null) "Макс. вес на $r повт." else "Макс. вес на повторы"
-    }
-    ExercisePrMetric.SESSION_EXTERNAL_TONNAGE -> "Тоннаж за тренировку"
-    ExercisePrMetric.MAX_REPS -> "Макс. повторения"
-    ExercisePrMetric.SESSION_TOTAL_REPS -> "Сумма повторений"
-    ExercisePrMetric.MAX_DURATION_SECONDS -> "Макс. время"
-    ExercisePrMetric.SESSION_TOTAL_DURATION_SECONDS -> "Общее время"
-    ExercisePrMetric.MAX_DISTANCE_METERS -> "Макс. дистанция"
-    ExercisePrMetric.SESSION_TOTAL_DISTANCE_METERS -> "Общая дистанция"
-}
-
-private fun formatPreliminaryPrMetricValue(
-    metric: ExercisePrMetric,
-    value: Double,
-    distanceUnit: DistanceUnit,
-): String = when (metric) {
-    ExercisePrMetric.MAX_WEIGHT,
-    ExercisePrMetric.SET_TONNAGE,
-    ExercisePrMetric.MAX_WEIGHT_FOR_REPS,
-    ExercisePrMetric.SESSION_EXTERNAL_TONNAGE,
-    -> "${formatDecimal(value)} кг"
-    ExercisePrMetric.ESTIMATED_ONE_RM -> "${value.roundToInt()} кг"
-    ExercisePrMetric.REPS_AT_WEIGHT,
-    ExercisePrMetric.MAX_REPS,
-    ExercisePrMetric.SESSION_TOTAL_REPS,
-    -> "${value.roundToInt()} повт."
-    ExercisePrMetric.MAX_DURATION_SECONDS,
-    ExercisePrMetric.SESSION_TOTAL_DURATION_SECONDS,
-    -> formatMinSec(value.roundToInt())
-    ExercisePrMetric.MAX_DISTANCE_METERS,
-    ExercisePrMetric.SESSION_TOTAL_DISTANCE_METERS,
-    -> "${formatDistanceValue(value, distanceUnit)} ${distanceUnit.label}"
 }

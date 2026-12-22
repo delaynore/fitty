@@ -22,6 +22,7 @@ import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimerSignalScheduler
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WorkoutPreferences
+import com.delaynore.fitty.platform.achievements.areSystemAnimationsEnabled
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -147,7 +148,7 @@ class PreliminaryPrUiTest {
         active.logSet(activeId, bench, 1)
         runCurrent()
         assertEquals(RecordStatus.REPEAT, active.uiState.value.preliminaryPrFor(bench.id, 1)?.status)
-        assertNull(active.uiState.value.pendingPrCelebration)
+        assertNull(active.uiState.value.pendingEvent)
 
         // Disable celebration -> new PR marks set, no celebration event.
         prefs.update { it.copy(celebrateAchievementsEnabled = false) }
@@ -157,7 +158,7 @@ class PreliminaryPrUiTest {
         active.logSet(activeId, bench, 2)
         runCurrent()
         assertEquals(RecordStatus.PERSONAL_RECORD, active.uiState.value.preliminaryPrFor(bench.id, 2)?.status)
-        assertNull(active.uiState.value.pendingPrCelebration)
+        assertNull(active.uiState.value.pendingEvent)
 
         // Verify system animation scale helper respects animatorDurationScale = 0.
         Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
@@ -194,7 +195,7 @@ class PreliminaryPrUiTest {
         active.logSet(activeId, bench, 1)
         runCurrent()
         assertEquals(RecordStatus.PERSONAL_RECORD, active.uiState.value.preliminaryPrFor(bench.id, 1)?.status)
-        assertNotNull(active.uiState.value.pendingPrCelebration)
+        assertTrue(active.uiState.value.pendingEvent is WorkoutEvent.PreliminaryPrCelebrated)
 
         // Edit set 1 downward to 70x8 -> trophy disappears immediately.
         val updatedBench = requireNotNull(active.uiState.value.session).exercises.single()
@@ -204,7 +205,7 @@ class PreliminaryPrUiTest {
         runCurrent()
         assertNull(active.uiState.value.preliminaryPrFor(bench.id, 1))
 
-        // Delete set 2 after logging 90x8 over 85x8 -> trophy remains on set 1 (85x8).
+        // Log set 2 (90x8) over set 1 (85x8) -> trophy moves to set 2; deleting set 2 restores it on set 1.
         active.changeDraft(updatedBench, 1, SetInputField.Weight, "85")
         active.openSetEditor(updatedBench, 1, requireNotNull(active.uiState.value.session).exercises.single().sets.single())
         active.changeSetEdit(SetInputField.Weight, "85")
@@ -214,7 +215,7 @@ class PreliminaryPrUiTest {
         active.changeDraft(updatedBench, 2, SetInputField.Measure, "8")
         active.logSet(activeId, requireNotNull(active.uiState.value.session).exercises.single(), 2)
         runCurrent()
-        assertEquals(RecordStatus.PERSONAL_RECORD, active.uiState.value.preliminaryPrFor(bench.id, 1)?.status)
+        assertNull(active.uiState.value.preliminaryPrFor(bench.id, 1))
         assertEquals(RecordStatus.PERSONAL_RECORD, active.uiState.value.preliminaryPrFor(bench.id, 2)?.status)
 
         active.deleteRow(activeId, requireNotNull(active.uiState.value.session).exercises.single(), 2, 2, true)
@@ -250,7 +251,7 @@ class PreliminaryPrUiTest {
         runCurrent()
 
         assertTrue(active.uiState.value.preliminaryPrsByExercise.isEmpty())
-        assertNull(active.uiState.value.pendingPrCelebration)
+        assertNull(active.uiState.value.pendingEvent)
     }
 
     private fun dayTemplate() = WorkoutSession(

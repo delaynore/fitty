@@ -60,6 +60,8 @@ import com.delaynore.fitty.domain.PreliminarySetPr
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.formatResult
+import com.delaynore.fitty.platform.achievements.areSystemAnimationsEnabled
+import com.delaynore.fitty.platform.achievements.triggerAchievementVibration
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.PageHeader
 import com.delaynore.fitty.ui.RestTimerSettingsSheet
@@ -118,7 +120,6 @@ private class WorkoutCallbacks(
     val onToggleCalculatorPlatesOnly: (Boolean) -> Unit = {},
     val onApplyWeightCalculator: () -> Unit = {},
     val onSetExercisePlatesOnlyMode: (WorkoutExercise, Boolean) -> Unit = { _, _ -> },
-    val onConsumePrCelebration: (Long) -> Unit = {},
     val calibration: WorkoutCalibrationCallbacks,
 )
 
@@ -167,10 +168,17 @@ internal fun WorkoutScreen(
             missing -> currentOnBack()
         }
     }
+    var prCelebrationTrigger by remember { mutableStateOf<WorkoutEvent.PreliminaryPrCelebrated?>(null) }
     UiEventEffect(current.pendingEvent, activeWorkout::consumeEvent) { event ->
         when (event) {
             is WorkoutEvent.Finished -> if (event.sessionId == id) currentOnFinished()
             is WorkoutEvent.Cancelled -> if (event.sessionId == id) currentOnBack()
+            is WorkoutEvent.PreliminaryPrCelebrated -> {
+                if (current.celebrateAchievementsEnabled && areSystemAnimationsEnabled(context)) {
+                    triggerAchievementVibration(context)
+                    prCelebrationTrigger = event
+                }
+            }
         }
     }
     val exercise = workout?.exercises?.getOrNull(current.exerciseIndex)
@@ -242,7 +250,6 @@ internal fun WorkoutScreen(
         onSetExercisePlatesOnlyMode = { currentExercise, platesOnly ->
             activeWorkout.setExercisePlatesOnlyMode(id, currentExercise, platesOnly)
         },
-        onConsumePrCelebration = activeWorkout::consumePrCelebration,
         calibration = WorkoutCalibrationCallbacks(
             onOpen = activeWorkout::openCalibration,
             onClose = activeWorkout::closeCalibration,
@@ -270,6 +277,7 @@ internal fun WorkoutScreen(
         exercise = exercise,
         catalogExercise = catalogExercise,
         callbacks = callbacks,
+        prCelebrationTrigger = prCelebrationTrigger,
     )
 }
 
@@ -279,6 +287,7 @@ private fun WorkoutContent(
     exercise: WorkoutExercise?,
     catalogExercise: CatalogExercise?,
     callbacks: WorkoutCallbacks,
+    prCelebrationTrigger: WorkoutEvent.PreliminaryPrCelebrated? = null,
 ) {
     val workout = uiState.session
     val finishCheck = uiState.evaluateFinish()
@@ -295,17 +304,12 @@ private fun WorkoutContent(
     var prPulseTarget by remember { mutableStateOf<Pair<Long, Int>?>(null) }
     val context = LocalContext.current
     val animationsAllowed = remember(context) { areSystemAnimationsEnabled(context) }
-    val celebration = uiState.pendingPrCelebration
-    LaunchedEffect(celebration?.token) {
-        val pending = celebration ?: return@LaunchedEffect
-        callbacks.onConsumePrCelebration(pending.token)
-        if (uiState.celebrateAchievementsEnabled && areSystemAnimationsEnabled(context)) {
-            triggerAchievementVibration(context)
-            prPulseTarget = pending.exerciseId to pending.position
-            delay(650L)
-            if (prPulseTarget == (pending.exerciseId to pending.position)) {
-                prPulseTarget = null
-            }
+    LaunchedEffect(prCelebrationTrigger?.token) {
+        val trigger = prCelebrationTrigger ?: return@LaunchedEffect
+        prPulseTarget = trigger.exerciseId to trigger.position
+        delay(650L)
+        if (prPulseTarget == (trigger.exerciseId to trigger.position)) {
+            prPulseTarget = null
         }
     }
     val focus = LocalFocusManager.current

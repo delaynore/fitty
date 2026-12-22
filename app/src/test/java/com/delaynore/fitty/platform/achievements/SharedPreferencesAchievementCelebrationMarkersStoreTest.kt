@@ -38,21 +38,27 @@ class SharedPreferencesAchievementCelebrationMarkersStoreTest {
             completedSession(id = 2L, finishedAtMillis = 2_000L),
             completedSession(id = 5L, finishedAtMillis = 2_000L),
         )
-        val store = SharedPreferencesAchievementCelebrationMarkersStore(context, dbName)
+        val store = SharedPreferencesAchievementCelebrationMarkersStore(context, dbName, nowMillis = { 5_000L })
 
         store.ensureHistoryCutoffInitialized(existing)
 
-        assertEquals(AchievementCutoff(finishedAtMillis = 2_000L, sessionId = 5L), store.historyCutoff.value)
+        assertEquals(
+            AchievementCutoff(finishedAtMillis = 2_000L, sessionId = 5L, initializedAtMillis = 5_000L),
+            store.historyCutoff.value,
+        )
         assertFalse(store.isSessionAfterCutoff(completedSession(id = 2L, finishedAtMillis = 2_000L)))
         assertFalse(store.isSessionAfterCutoff(completedSession(id = 5L, finishedAtMillis = 2_000L)))
         assertTrue(store.isSessionAfterCutoff(completedSession(id = 6L, finishedAtMillis = 2_000L)))
         assertTrue(store.isSessionAfterCutoff(completedSession(id = 1L, finishedAtMillis = 2_001L)))
 
         // Recreate store to confirm persistence and immutability of cutoff
-        val reloaded = SharedPreferencesAchievementCelebrationMarkersStore(context, dbName)
+        val reloaded = SharedPreferencesAchievementCelebrationMarkersStore(context, dbName, nowMillis = { 99_000L })
         val laterSessions = existing + completedSession(id = 10L, finishedAtMillis = 9_000L)
         reloaded.ensureHistoryCutoffInitialized(laterSessions)
-        assertEquals(AchievementCutoff(finishedAtMillis = 2_000L, sessionId = 5L), reloaded.historyCutoff.value)
+        assertEquals(
+            AchievementCutoff(finishedAtMillis = 2_000L, sessionId = 5L, initializedAtMillis = 5_000L),
+            reloaded.historyCutoff.value,
+        )
         assertTrue(reloaded.isSessionAfterCutoff(completedSession(id = 10L, finishedAtMillis = 9_000L)))
     }
 
@@ -75,8 +81,8 @@ class SharedPreferencesAchievementCelebrationMarkersStoreTest {
 
     @Test
     fun isolatesMarkersByDatabaseNameAndClearWipesOnlyTargetDatabase() {
-        val mainStore = SharedPreferencesAchievementCelebrationMarkersStore(context, dbName)
-        val demoStore = SharedPreferencesAchievementCelebrationMarkersStore(context, "$dbName.demo")
+        val mainStore = SharedPreferencesAchievementCelebrationMarkersStore(context, dbName, nowMillis = { 10_000L })
+        val demoStore = SharedPreferencesAchievementCelebrationMarkersStore(context, "$dbName.demo", nowMillis = { 20_000L })
 
         mainStore.ensureHistoryCutoffInitialized(listOf(completedSession(id = 1L, finishedAtMillis = 1_000L)))
         mainStore.markAnniversaryShown(1)
@@ -90,7 +96,7 @@ class SharedPreferencesAchievementCelebrationMarkersStoreTest {
         val reloadedMain = SharedPreferencesAchievementCelebrationMarkersStore(context, dbName)
         val reloadedDemo = SharedPreferencesAchievementCelebrationMarkersStore(context, "$dbName.demo")
 
-        assertEquals(AchievementCutoff(1_000L, 1L), reloadedMain.historyCutoff.value)
+        assertEquals(AchievementCutoff(1_000L, 1L, initializedAtMillis = 10_000L), reloadedMain.historyCutoff.value)
         assertEquals(setOf(1), reloadedMain.shownAnniversaryYears.value)
         assertNull(reloadedDemo.historyCutoff.value)
         assertTrue(reloadedDemo.shownAnniversaryYears.value.isEmpty())

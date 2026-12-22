@@ -43,8 +43,11 @@ import com.delaynore.fitty.domain.SUMMARY_ACHIEVEMENTS_COLLAPSED_LIMIT
 import com.delaynore.fitty.domain.SummaryAchievementCard
 import com.delaynore.fitty.domain.SummaryCelebrationKind
 import com.delaynore.fitty.domain.WorkoutSummaryAchievements
+import com.delaynore.fitty.domain.splitMetricValueAndUnit
+import com.delaynore.fitty.platform.achievements.areSystemAnimationsEnabled
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
@@ -251,11 +254,12 @@ private fun SummaryAchievementItem(card: SummaryAchievementCard) {
 
                 Spacer(modifier = Modifier.padding(start = 8.dp))
 
-                Text(
-                    text = card.valueText,
-                    style = FittyTheme.typography.metric.copy(fontSize = 16.sp),
+                val (valuePart, unitPart) = splitMetricValueAndUnit(card.valueText)
+                FittyMetricText(
+                    value = valuePart,
+                    unit = unitPart,
+                    valueStyle = FittyTheme.typography.metric.copy(fontSize = 16.sp),
                     color = FittyTheme.colors.prGold,
-                    maxLines = 1,
                 )
             }
 

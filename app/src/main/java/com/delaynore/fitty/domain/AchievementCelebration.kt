@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 internal data class AchievementCutoff(
     val finishedAtMillis: Long,
     val sessionId: Long,
+    val initializedAtMillis: Long? = null,
 )
 
 internal fun isSessionAfterCutoff(

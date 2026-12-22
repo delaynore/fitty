@@ -520,7 +520,32 @@ private data class SessionSets(
 internal data class PreliminarySetPr(
     val status: RecordStatus,
     val metrics: List<ExercisePrEvent>,
+    val weightRecordingMethod: WeightRecordingMethod? = null,
 )
+
+internal fun distinctExerciseVariants(exercises: Iterable<WorkoutExercise>): List<WorkoutExercise> {
+    val uniqueVariants = mutableListOf<WorkoutExercise>()
+    for (exercise in exercises) {
+        if (exercise.sets.none { it.result.isValid() }) continue
+        val normalized = exercise.normalizedNameForMatch()
+        val alreadySeen = uniqueVariants.any { existing ->
+            existing.matchesExerciseHistoryFor(exercise, normalized)
+        }
+        if (!alreadySeen) {
+            uniqueVariants.add(exercise)
+        }
+    }
+    return uniqueVariants
+}
+
+internal fun distinctExerciseVariantsFromSessions(sessions: List<WorkoutSession>): List<WorkoutExercise> =
+    distinctExerciseVariants(sessions.asSequence().flatMap { it.exercises.asSequence() }.asIterable())
+
+private sealed interface PreliminaryMetricKey {
+    data class Single(val metric: ExercisePrMetric) : PreliminaryMetricKey
+    data class RepsAtWeight(val weightKey: Long) : PreliminaryMetricKey
+    data class MaxWeightForReps(val reps: Int) : PreliminaryMetricKey
+}
 
 internal fun calculatePreliminarySetPrs(
     completed: List<WorkoutSession>,
@@ -539,200 +564,199 @@ internal fun calculatePreliminarySetPrs(
     if (!historySummary.hasComparableHistory) return emptyMap()
 
     val targetType = exercise.type
-    val method = exercise.effectiveWeightRecordingMethod() ?: WeightRecordingMethod.TOTAL_WEIGHT
+    val rawMethod = exercise.effectiveWeightRecordingMethod()
+    val method = rawMethod ?: WeightRecordingMethod.TOTAL_WEIGHT
     val isPerSide = exercise.snapshot?.isPerSideSet ?: false
     val isFullWeighted = supportsFullWeightedPrs(targetType, method)
     val isAssistance = targetType == ExerciseType.WEIGHT_AND_REPS && method == WeightRecordingMethod.ASSISTANCE
 
-    val bestSingle = historySummary.currentRecords.toMutableMap()
-    val bestRepsAtWeight = historySummary.currentRepsAtWeight.toMutableMap()
-    val bestWeightForReps = historySummary.repMaxTable.associateTo(mutableMapOf()) { record ->
-        record.reps to ExercisePrEvent(
-            sessionId = record.sessionId,
-            finishedAtMillis = record.finishedAtMillis,
-            metric = ExercisePrMetric.MAX_WEIGHT_FOR_REPS,
-            status = RecordStatus.BASELINE,
-            value = record.weightKg,
-            setId = record.setId,
-            qualifierReps = record.reps,
-        )
-    }
+    val baselineSingle = historySummary.currentRecords
+    val baselineRepsAtWeight = historySummary.currentRepsAtWeight
+    val baselineWeightForReps = historySummary.repMaxTable.associateBy { it.reps }
 
-    val result = linkedMapOf<Int, PreliminarySetPr>()
+    val bestPrByMetric = linkedMapOf<PreliminaryMetricKey, Pair<Int, ExercisePrEvent>>()
+    val repeatsByPosition = linkedMapOf<Int, MutableList<Pair<PreliminaryMetricKey, ExercisePrEvent>>>()
 
-    fun evaluateSingle(
+    fun considerMetric(
+        key: PreliminaryMetricKey,
         metric: ExercisePrMetric,
+        baselineValue: Double,
         candidateValue: Double,
         logged: LoggedSet,
         lowerIsBetter: Boolean = false,
-    ): ExercisePrEvent? {
-        val current = bestSingle[metric] ?: return null
-        val diff = if (lowerIsBetter) current.value - candidateValue else candidateValue - current.value
-        val status = when {
-            diff > PR_EPSILON -> RecordStatus.PERSONAL_RECORD
-            abs(diff) <= PR_EPSILON -> RecordStatus.REPEAT
-            else -> return null
+        qualifierWeightKg: Double? = null,
+        qualifierReps: Int? = null,
+    ) {
+        val diff = if (lowerIsBetter) baselineValue - candidateValue else candidateValue - baselineValue
+        when {
+            diff > PR_EPSILON -> {
+                val event = ExercisePrEvent(
+                    sessionId = currentSessionId,
+                    finishedAtMillis = nowMillis,
+                    metric = metric,
+                    status = RecordStatus.PERSONAL_RECORD,
+                    value = candidateValue,
+                    previousBestValue = baselineValue,
+                    setId = logged.id,
+                    setResult = logged.result,
+                    qualifierWeightKg = qualifierWeightKg,
+                    qualifierReps = qualifierReps,
+                )
+                val existing = bestPrByMetric[key]
+                val isBetter = existing == null || (
+                    if (lowerIsBetter) existing.second.value - candidateValue > PR_EPSILON
+                    else candidateValue - existing.second.value > PR_EPSILON
+                    )
+                if (isBetter) {
+                    bestPrByMetric[key] = logged.position to event
+                }
+            }
+            abs(diff) <= PR_EPSILON -> {
+                val event = ExercisePrEvent(
+                    sessionId = currentSessionId,
+                    finishedAtMillis = nowMillis,
+                    metric = metric,
+                    status = RecordStatus.REPEAT,
+                    value = candidateValue,
+                    previousBestValue = baselineValue,
+                    setId = logged.id,
+                    setResult = logged.result,
+                    qualifierWeightKg = qualifierWeightKg,
+                    qualifierReps = qualifierReps,
+                )
+                repeatsByPosition.getOrPut(logged.position) { mutableListOf() }.add(key to event)
+            }
         }
-        val event = ExercisePrEvent(
-            sessionId = currentSessionId,
-            finishedAtMillis = nowMillis,
-            metric = metric,
-            status = status,
-            value = candidateValue,
-            previousBestValue = current.value,
-            setId = logged.id,
-            setResult = logged.result,
-        )
-        if (status == RecordStatus.PERSONAL_RECORD) {
-            bestSingle[metric] = event
-        }
-        return event
     }
 
     for (logged in validSets) {
-        val prEvents = mutableListOf<ExercisePrEvent>()
-        val repeatEvents = mutableListOf<ExercisePrEvent>()
-
-        fun collect(event: ExercisePrEvent?) {
-            if (event == null) return
-            when (event.status) {
-                RecordStatus.PERSONAL_RECORD -> prEvents.add(event)
-                RecordStatus.REPEAT -> repeatEvents.add(event)
-                RecordStatus.BASELINE -> Unit
-            }
-        }
-
         when (val res = logged.result) {
             is SetResult.WeightAndReps -> {
                 if (targetType != ExerciseType.WEIGHT_AND_REPS) continue
-                collect(
-                    evaluateSingle(
+                baselineSingle[ExercisePrMetric.MAX_WEIGHT]?.let { baseline ->
+                    considerMetric(
+                        key = PreliminaryMetricKey.Single(ExercisePrMetric.MAX_WEIGHT),
                         metric = ExercisePrMetric.MAX_WEIGHT,
+                        baselineValue = baseline.value,
                         candidateValue = res.weightKg,
                         logged = logged,
                         lowerIsBetter = isAssistance,
-                    ),
-                )
+                    )
+                }
                 if (isFullWeighted) {
                     if (res.repetitions <= COMPARISON_ONE_RM_MAX_REPS) {
                         val oneRm = oneRmFormula.calculateOneRm(res.weightKg, res.repetitions)
-                        if (oneRm != null) {
-                            collect(
-                                evaluateSingle(
-                                    metric = ExercisePrMetric.ESTIMATED_ONE_RM,
-                                    candidateValue = oneRm.roundToInt().toDouble(),
-                                    logged = logged,
-                                ),
+                        val baselineOneRm = baselineSingle[ExercisePrMetric.ESTIMATED_ONE_RM]
+                        if (oneRm != null && baselineOneRm != null) {
+                            considerMetric(
+                                key = PreliminaryMetricKey.Single(ExercisePrMetric.ESTIMATED_ONE_RM),
+                                metric = ExercisePrMetric.ESTIMATED_ONE_RM,
+                                baselineValue = baselineOneRm.value,
+                                candidateValue = oneRm.roundToInt().toDouble(),
+                                logged = logged,
                             )
                         }
                     }
-                    val tonnage = calculateExternalTonnageKg(res, method, isPerSide)
-                    collect(
-                        evaluateSingle(
+                    baselineSingle[ExercisePrMetric.SET_TONNAGE]?.let { baseline ->
+                        val tonnage = calculateExternalTonnageKg(res, method, isPerSide)
+                        considerMetric(
+                            key = PreliminaryMetricKey.Single(ExercisePrMetric.SET_TONNAGE),
                             metric = ExercisePrMetric.SET_TONNAGE,
+                            baselineValue = baseline.value,
                             candidateValue = tonnage,
                             logged = logged,
-                        ),
-                    )
-                    val existingForReps = bestWeightForReps[res.repetitions]
-                    if (existingForReps != null) {
-                        val diff = res.weightKg - existingForReps.value
-                        val status = when {
-                            diff > PR_EPSILON -> RecordStatus.PERSONAL_RECORD
-                            abs(diff) <= PR_EPSILON -> RecordStatus.REPEAT
-                            else -> null
-                        }
-                        if (status != null) {
-                            val event = ExercisePrEvent(
-                                sessionId = currentSessionId,
-                                finishedAtMillis = nowMillis,
-                                metric = ExercisePrMetric.MAX_WEIGHT_FOR_REPS,
-                                status = status,
-                                value = res.weightKg,
-                                previousBestValue = existingForReps.value,
-                                setId = logged.id,
-                                setResult = res,
-                                qualifierReps = res.repetitions,
-                            )
-                            if (status == RecordStatus.PERSONAL_RECORD) {
-                                bestWeightForReps[res.repetitions] = event
-                            }
-                            collect(event)
-                        }
+                        )
+                    }
+                    baselineWeightForReps[res.repetitions]?.let { baseline ->
+                        considerMetric(
+                            key = PreliminaryMetricKey.MaxWeightForReps(res.repetitions),
+                            metric = ExercisePrMetric.MAX_WEIGHT_FOR_REPS,
+                            baselineValue = baseline.weightKg,
+                            candidateValue = res.weightKg,
+                            logged = logged,
+                            qualifierReps = res.repetitions,
+                        )
                     }
                 }
                 val weightKey = canonicalWeightKey(res.weightKg)
-                val existingAtWeight = bestRepsAtWeight[weightKey]
-                if (existingAtWeight != null) {
-                    val diff = res.repetitions - existingAtWeight.value
-                    val status = when {
-                        diff > PR_EPSILON -> RecordStatus.PERSONAL_RECORD
-                        abs(diff) <= PR_EPSILON -> RecordStatus.REPEAT
-                        else -> null
-                    }
-                    if (status != null) {
-                        val event = ExercisePrEvent(
-                            sessionId = currentSessionId,
-                            finishedAtMillis = nowMillis,
-                            metric = ExercisePrMetric.REPS_AT_WEIGHT,
-                            status = status,
-                            value = res.repetitions.toDouble(),
-                            previousBestValue = existingAtWeight.value,
-                            setId = logged.id,
-                            setResult = res,
-                            qualifierWeightKg = res.weightKg,
-                        )
-                        if (status == RecordStatus.PERSONAL_RECORD) {
-                            bestRepsAtWeight[weightKey] = event
-                        }
-                        collect(event)
-                    }
+                baselineRepsAtWeight[weightKey]?.let { baseline ->
+                    considerMetric(
+                        key = PreliminaryMetricKey.RepsAtWeight(weightKey),
+                        metric = ExercisePrMetric.REPS_AT_WEIGHT,
+                        baselineValue = baseline.value,
+                        candidateValue = res.repetitions.toDouble(),
+                        logged = logged,
+                        qualifierWeightKg = res.weightKg,
+                    )
                 }
             }
 
             is SetResult.Reps -> {
                 if (targetType != ExerciseType.REPS) continue
-                collect(
-                    evaluateSingle(
+                baselineSingle[ExercisePrMetric.MAX_REPS]?.let { baseline ->
+                    considerMetric(
+                        key = PreliminaryMetricKey.Single(ExercisePrMetric.MAX_REPS),
                         metric = ExercisePrMetric.MAX_REPS,
+                        baselineValue = baseline.value,
                         candidateValue = res.repetitions.toDouble(),
                         logged = logged,
-                    ),
-                )
+                    )
+                }
             }
 
             is SetResult.Duration -> {
                 if (targetType != ExerciseType.DURATION) continue
-                collect(
-                    evaluateSingle(
+                baselineSingle[ExercisePrMetric.MAX_DURATION_SECONDS]?.let { baseline ->
+                    considerMetric(
+                        key = PreliminaryMetricKey.Single(ExercisePrMetric.MAX_DURATION_SECONDS),
                         metric = ExercisePrMetric.MAX_DURATION_SECONDS,
+                        baselineValue = baseline.value,
                         candidateValue = res.seconds.toDouble(),
                         logged = logged,
-                    ),
-                )
+                    )
+                }
             }
 
             is SetResult.Distance -> {
                 if (targetType != ExerciseType.DISTANCE) continue
-                collect(
-                    evaluateSingle(
+                baselineSingle[ExercisePrMetric.MAX_DISTANCE_METERS]?.let { baseline ->
+                    considerMetric(
+                        key = PreliminaryMetricKey.Single(ExercisePrMetric.MAX_DISTANCE_METERS),
                         metric = ExercisePrMetric.MAX_DISTANCE_METERS,
+                        baselineValue = baseline.value,
                         candidateValue = res.meters,
                         logged = logged,
-                    ),
-                )
+                    )
+                }
             }
         }
+    }
 
-        if (prEvents.isNotEmpty()) {
-            result[logged.position] = PreliminarySetPr(
+    val prsByPosition = linkedMapOf<Int, MutableList<ExercisePrEvent>>()
+    bestPrByMetric.values.forEach { (position, event) ->
+        prsByPosition.getOrPut(position) { mutableListOf() }.add(event)
+    }
+
+    val result = linkedMapOf<Int, PreliminarySetPr>()
+    for (logged in validSets) {
+        val pos = logged.position
+        val prEvents = prsByPosition[pos]
+        if (!prEvents.isNullOrEmpty()) {
+            result[pos] = PreliminarySetPr(
                 status = RecordStatus.PERSONAL_RECORD,
-                metrics = prEvents,
+                metrics = prEvents.toList(),
+                weightRecordingMethod = rawMethod,
             )
-        } else if (repeatEvents.isNotEmpty()) {
-            result[logged.position] = PreliminarySetPr(
+            continue
+        }
+        val repeatEvents = repeatsByPosition[pos]
+            ?.filter { (key, _) -> key !in bestPrByMetric }
+            ?.map { it.second }
+        if (!repeatEvents.isNullOrEmpty()) {
+            result[pos] = PreliminarySetPr(
                 status = RecordStatus.REPEAT,
                 metrics = repeatEvents,
+                weightRecordingMethod = rawMethod,
             )
         }
     }

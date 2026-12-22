@@ -499,19 +499,47 @@ class PersonalRecordsTest {
         val marks = calculatePreliminarySetPrs(history, active, currentSessionId = 2L)
 
         assertEquals(RecordStatus.REPEAT, marks[1]?.status)
-        assertTrue(marks[1]?.metrics?.any { it.metric == ExercisePrMetric.MAX_WEIGHT && it.value == 80.0 } == true)
+        // Set 1 still repeats REPS_AT_WEIGHT(80 kg), while MAX_WEIGHT was superseded by Set 3 (90 kg).
+        assertTrue(marks[1]?.metrics?.any { it.metric == ExercisePrMetric.REPS_AT_WEIGHT && it.value == 8.0 } == true)
+        assertTrue(marks[1]?.metrics?.none { it.metric == ExercisePrMetric.MAX_WEIGHT } == true)
 
-        assertEquals(RecordStatus.PERSONAL_RECORD, marks[2]?.status)
-        val set2Weight = marks[2]?.metrics?.firstOrNull { it.metric == ExercisePrMetric.MAX_WEIGHT }
-        assertEquals(85.0, set2Weight?.value!!, 1e-9)
-        assertEquals(80.0, set2Weight.previousBestValue!!, 1e-9)
+        // Set 3 (90x8) beats Set 2 (85x8), so preliminary PR moves to Set 3 and Set 2 is cleared.
+        assertNull(marks[2])
 
         assertEquals(RecordStatus.PERSONAL_RECORD, marks[3]?.status)
         val set3Weight = marks[3]?.metrics?.firstOrNull { it.metric == ExercisePrMetric.MAX_WEIGHT }
         assertEquals(90.0, set3Weight?.value!!, 1e-9)
-        assertEquals(85.0, set3Weight.previousBestValue!!, 1e-9)
+        // previousBestValue must reference historical baseline (80 kg), not intra-workout Set 2 (85 kg).
+        assertEquals(80.0, set3Weight.previousBestValue!!, 1e-9)
 
         assertNull(marks[4])
+    }
+
+    @Test
+    fun preliminarySetPrsMatchingEarlierIntraWorkoutPrDoesNotProduceFalseRepeat() {
+        val history = listOf(
+            session(
+                id = 1L,
+                finishedAtMillis = 1_000L,
+                exercises = listOf(
+                    exercise(10L, "bench", sets = listOf(weightSet(1L, 1, 100.0, 5))),
+                ),
+            ),
+        )
+        val active = exercise(
+            id = 20L,
+            catalogExerciseId = "bench",
+            sets = listOf(
+                weightSet(2L, 1, 105.0, 5),
+                weightSet(3L, 2, 105.0, 5),
+            ),
+        )
+
+        val marks = calculatePreliminarySetPrs(history, active, currentSessionId = 2L)
+
+        assertEquals(RecordStatus.PERSONAL_RECORD, marks[1]?.status)
+        assertEquals(100.0, marks[1]?.metrics?.first { it.metric == ExercisePrMetric.MAX_WEIGHT }?.previousBestValue!!, 1e-9)
+        assertNull("Matching intra-workout PR must not produce a false REPEAT", marks[2])
     }
 
     @Test

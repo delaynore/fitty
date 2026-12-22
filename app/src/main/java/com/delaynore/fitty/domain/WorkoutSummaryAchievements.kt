@@ -111,20 +111,11 @@ internal fun buildWorkoutSummaryAchievements(
     }
 
     // 3. Deduplicate exercise variants inside target session (handles duplicate/merged slots)
-    val distinctVariants = mutableListOf<WorkoutExercise>()
-    for (exercise in target.exercises) {
-        if (exercise.sets.none { it.result.isValid() }) continue
-        val normalized = exercise.normalizedNameForMatch()
-        val alreadyIncluded = distinctVariants.any { existing ->
-            existing.matchesExerciseHistoryFor(exercise, normalized)
-        }
-        if (!alreadyIncluded) {
-            distinctVariants.add(exercise)
-        }
-    }
+    val distinctVariants = distinctExerciseVariants(target.exercises)
 
     for (exercise in distinctVariants) {
         val distanceUnit = DistanceUnit.METERS
+        val weightMethod = exercise.effectiveWeightRecordingMethod()
         val variantKey = "${exercise.id}-${exercise.effectiveVariantId()}"
 
         // 3a. Variant milestones (only largest threshold crossed per metric)
@@ -163,7 +154,7 @@ internal fun buildWorkoutSummaryAchievements(
             val topEvent = sortedEvents.first()
             val details = sortedEvents.map { ev ->
                 SummaryAchievementDetail(
-                    label = formatExercisePrMetricLabel(ev),
+                    label = formatExercisePrMetricLabel(ev, weightMethod),
                     valueText = formatExercisePrMetricValue(ev.metric, ev.value, distanceUnit),
                     previousText = ev.previousBestValue?.let { prev ->
                         "Было: ${formatExercisePrMetricValue(ev.metric, prev, distanceUnit)}"
@@ -171,9 +162,9 @@ internal fun buildWorkoutSummaryAchievements(
                 )
             }
             val title = if (sortedEvents.size == 1) {
-                formatExercisePrMetricLabel(topEvent)
+                formatExercisePrMetricLabel(topEvent, weightMethod)
             } else {
-                "${formatExercisePrMetricLabel(topEvent)} +${sortedEvents.size - 1}"
+                "${formatExercisePrMetricLabel(topEvent, weightMethod)} +${sortedEvents.size - 1}"
             }
             val subtitle = if (sortedEvents.size == 1) {
                 val prev = topEvent.previousBestValue?.let {
@@ -207,12 +198,12 @@ internal fun buildWorkoutSummaryAchievements(
                     priorityTier = exercisePrPriorityTier(ev.metric),
                     celebrationKind = SummaryCelebrationKind.TROPHY,
                     badgeText = "NEW PR",
-                    title = formatExercisePrMetricLabel(ev),
+                    title = formatExercisePrMetricLabel(ev, weightMethod),
                     subtitle = listOfNotNull(exercise.name, prev).joinToString(" · "),
                     valueText = formatExercisePrMetricValue(ev.metric, ev.value, distanceUnit),
                     details = listOf(
                         SummaryAchievementDetail(
-                            label = formatExercisePrMetricLabel(ev),
+                            label = formatExercisePrMetricLabel(ev, weightMethod),
                             valueText = formatExercisePrMetricValue(ev.metric, ev.value, distanceUnit),
                             previousText = prev,
                         ),
@@ -298,8 +289,15 @@ internal fun exercisePrPriorityTier(metric: ExercisePrMetric): Int = when (metri
     -> TIER_SPECIFIC_WEIGHT_OR_REPS
 }
 
-internal fun formatExercisePrMetricLabel(event: ExercisePrEvent): String = when (event.metric) {
-    ExercisePrMetric.MAX_WEIGHT -> "Макс. вес"
+internal fun formatExercisePrMetricLabel(
+    event: ExercisePrEvent,
+    weightRecordingMethod: WeightRecordingMethod? = null,
+): String = when (event.metric) {
+    ExercisePrMetric.MAX_WEIGHT -> if (weightRecordingMethod == WeightRecordingMethod.ASSISTANCE) {
+        "Мин. помощь"
+    } else {
+        "Макс. вес"
+    }
     ExercisePrMetric.ESTIMATED_ONE_RM -> "e1RM"
     ExercisePrMetric.REPS_AT_WEIGHT -> {
         val w = event.qualifierWeightKg?.let(::formatDecimal)
@@ -378,24 +376,12 @@ internal fun formatWeekPrValue(metric: WeekPrMetric, value: Double): String = wh
     WeekPrMetric.TRAINING_DAYS -> "${value.roundToInt()} дн."
 }
 
-internal fun milestoneLabel(metric: MilestoneMetric): String = when (metric) {
-    MilestoneMetric.WORKOUTS -> "Тренировки"
-    MilestoneMetric.TRAINING_DAYS -> "Тренировочные дни"
-    MilestoneMetric.LOGGED_SETS -> "Подходы"
-    MilestoneMetric.REPETITIONS -> "Повторения"
-    MilestoneMetric.EXTERNAL_TONNAGE_TONS -> "Тоннаж"
-    MilestoneMetric.DISTANCE_KM -> "Дистанция"
-    MilestoneMetric.DURATION_HOURS -> "Время"
-}
+private val METRIC_VALUE_UNIT_REGEX = Regex("^([\\d.,:–\\-+]+)\\s+([^\\d\\s].*)$")
 
-internal fun formatMilestoneValue(metric: MilestoneMetric, threshold: Long): String = when (metric) {
-    MilestoneMetric.WORKOUTS -> "$threshold трен."
-    MilestoneMetric.TRAINING_DAYS -> "$threshold дн."
-    MilestoneMetric.LOGGED_SETS -> "$threshold подх."
-    MilestoneMetric.REPETITIONS -> "$threshold повт."
-    MilestoneMetric.EXTERNAL_TONNAGE_TONS -> "$threshold т"
-    MilestoneMetric.DISTANCE_KM -> "$threshold км"
-    MilestoneMetric.DURATION_HOURS -> "$threshold ч"
+internal fun splitMetricValueAndUnit(text: String): Pair<String, String?> {
+    val trimmed = text.trim()
+    val match = METRIC_VALUE_UNIT_REGEX.matchEntire(trimmed) ?: return trimmed to null
+    return match.groupValues[1] to match.groupValues[2]
 }
 
 internal fun streakCategoryLabel(category: WeeklyStreakCategory): String = when (category) {

@@ -182,6 +182,7 @@ class TrainingAnniversaryEffectTest {
             override val inProgressWorkout = activeWorkout
         }
         val markers = SharedPreferencesAchievementCelebrationMarkersStore(context, dbName)
+        markers.ensureHistoryCutoffInitialized(existing)
         val prefs = FakePreferencesStore()
         val viewModel = TrainingAnniversaryViewModel(
             workouts = workouts,
