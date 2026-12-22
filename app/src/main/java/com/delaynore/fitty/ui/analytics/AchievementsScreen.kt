@@ -66,6 +66,7 @@ import com.delaynore.fitty.domain.SessionBestEntry
 import com.delaynore.fitty.domain.SessionRecordMetric
 import com.delaynore.fitty.domain.StreakCategory
 import com.delaynore.fitty.domain.StreakEventKind
+import com.delaynore.fitty.domain.TrainingAnniversary
 import com.delaynore.fitty.domain.WeekBestEntry
 import com.delaynore.fitty.domain.WeekRecordMetric
 import com.delaynore.fitty.domain.WeeklyStreakStatus
@@ -995,6 +996,7 @@ private fun AchievementFeedItemCard(
     index: Int,
     onClick: () -> Unit,
 ) {
+    val isAnniversary = item is AchievementFeedItem.Anniversary
     val isMilestone = item is AchievementFeedItem.Milestone ||
         (item is AchievementFeedItem.Streak && item.event.kind == StreakEventKind.MILESTONE_REACHED)
 
@@ -1008,7 +1010,11 @@ private fun AchievementFeedItemCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = 1.dp,
-            color = if (isMilestone) FittyTheme.colors.primaryBorder else FittyTheme.colors.surfaceHairline,
+            color = when {
+                isAnniversary -> FittyTheme.colors.amberBorder
+                isMilestone -> FittyTheme.colors.primaryBorder
+                else -> FittyTheme.colors.surfaceHairline
+            },
         ),
     ) {
         Row(
@@ -1114,6 +1120,7 @@ private fun AchievementPillBadge(
 }
 
 private fun feedBadgeText(item: AchievementFeedItem): String = when (item) {
+    is AchievementFeedItem.Anniversary -> "ГОДОВЩИНА"
     is AchievementFeedItem.Milestone -> "РУБЕЖ"
     is AchievementFeedItem.Streak ->
         if (item.event.kind == StreakEventKind.MILESTONE_REACHED) "РУБЕЖ СЕРИИ" else "РЕКОРД СЕРИИ"
@@ -1124,6 +1131,7 @@ private fun feedBadgeText(item: AchievementFeedItem): String = when (item) {
 }
 
 private fun feedTitle(item: AchievementFeedItem): String = when (item) {
+    is AchievementFeedItem.Anniversary -> formatAnniversaryTitle(item.anniversary.yearNumber)
     is AchievementFeedItem.Milestone -> when (val scope = item.event.scope) {
         MilestoneScope.Global -> "Новый рубеж"
         is MilestoneScope.Variant -> "Рубеж · ${scope.exerciseName}"
@@ -1138,6 +1146,7 @@ private fun feedDetail(
     item: AchievementFeedItem,
     oneRmFormula: OneRmFormula,
 ): String = when (item) {
+    is AchievementFeedItem.Anniversary -> formatAnniversarySummaryLine(item.anniversary)
     is AchievementFeedItem.Milestone ->
         "${item.event.metric.label()}: ${formatMilestoneTarget(item.event.metric, item.event.threshold)}"
     is AchievementFeedItem.Streak -> {
@@ -1350,6 +1359,34 @@ private fun formatFeedCountLabel(count: Int): String = when (ruPlural(count)) {
     1 -> "$count запись"
     2 -> "$count записи"
     else -> "$count записей"
+}
+
+internal fun formatAnniversaryTitle(yearNumber: Int): String =
+    "$yearNumber ${formatAnniversaryYearsUnit(yearNumber)} тренировок"
+
+internal fun formatAnniversaryYearsUnit(count: Int): String = when (ruPlural(count)) {
+    1 -> "год"
+    2 -> "года"
+    else -> "лет"
+}
+
+internal fun formatAnniversaryWorkoutsUnit(count: Int): String = when (ruPlural(count)) {
+    1 -> "тренировка"
+    2 -> "тренировки"
+    else -> "тренировок"
+}
+
+internal fun formatAnniversaryRecordsUnit(count: Int): String = when (ruPlural(count)) {
+    1 -> "рекорд"
+    2 -> "рекорда"
+    else -> "рекордов"
+}
+
+internal fun formatAnniversarySummaryLine(anniversary: TrainingAnniversary): String {
+    val workouts = "${anniversary.completedWorkoutsCount} ${formatAnniversaryWorkoutsUnit(anniversary.completedWorkoutsCount)}"
+    val tonnage = "${formatHistoryGroupedNumber(anniversary.externalTonnageKg)} кг"
+    val prs = "${anniversary.personalRecordCount} ${formatAnniversaryRecordsUnit(anniversary.personalRecordCount)}"
+    return "$workouts · $tonnage · $prs"
 }
 
 private fun ruPlural(count: Int): Int {

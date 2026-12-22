@@ -64,6 +64,7 @@ import com.delaynore.fitty.data.updates.currentUpdateChannel
 import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.HistoryViewMode
 import com.delaynore.fitty.domain.formatRecommendation
+import com.delaynore.fitty.domain.initializeAchievementCelebrationCutoff
 import com.delaynore.fitty.domain.resolveEffectiveVariantId
 import com.delaynore.fitty.platform.elapsedRealtime
 import com.delaynore.fitty.ui.BottomBarContentPadding
@@ -75,6 +76,8 @@ import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.analytics.AchievementsScreen
 import com.delaynore.fitty.ui.analytics.AnalyticsScreen
 import com.delaynore.fitty.ui.analytics.AnalyticsViewModel
+import com.delaynore.fitty.ui.analytics.TrainingAnniversaryEffect
+import com.delaynore.fitty.ui.analytics.TrainingAnniversaryViewModel
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.ui.analytics.InteractiveMuscleMapViewportSlot
 import com.delaynore.fitty.ui.analytics.MuscleMapScreen
@@ -280,18 +283,35 @@ internal fun FittyNavigation(
     val postUpdateNotes = viewModel {
         PostUpdateNotesViewModel(container.postUpdateNotes, container.releaseHistory, currentUpdateChannel)
     }
+    val trainingAnniversary = viewModel {
+        TrainingAnniversaryViewModel(
+            workouts = container.workouts,
+            celebrationStore = container.achievementCelebrations,
+            preferencesStore = container.workoutPreferences,
+        )
+    }
     LaunchedEffect(container.workouts, container.achievementCelebrations) {
         if (!container.achievementCelebrations.markers.value.isCutoffInitialized) {
             val completed = container.workouts.completedWorkouts.first()
-            val latestFinishedAt = completed.maxOfOrNull { it.summary.finishedAtMillis ?: 0L }
-            container.achievementCelebrations.ensureHistoryCutoffInitialized(latestFinishedAt)
+            initializeAchievementCelebrationCutoff(
+                completedSessions = completed,
+                celebrationStore = container.achievementCelebrations,
+            )
         }
     }
+    val homeVisible = onRoot && selectedTab == RootTab.Home && deepLink == null
+    val postUpdateNotesEntries by postUpdateNotes.entries.collectAsStateWithLifecycle()
     PostUpdateNotesEffect(
         viewModel = postUpdateNotes,
         workouts = container.workouts,
-        homeVisible = onRoot && selectedTab == RootTab.Home && deepLink == null,
+        homeVisible = homeVisible,
         onOpenHistory = { backStack.navigateSingleTop(ReleaseHistoryRoute()) },
+    )
+    TrainingAnniversaryEffect(
+        viewModel = trainingAnniversary,
+        workouts = container.workouts,
+        homeVisible = homeVisible,
+        blockedByAnotherSheet = postUpdateNotesEntries != null,
     )
 
     val currentOnConsumeDeepLink by rememberUpdatedState(onConsumeDeepLink)

@@ -212,4 +212,90 @@ class AchievementsScreenTest {
         compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-feed-empty"))
         compose.onNodeWithTag("achievements-feed-empty").assertIsDisplayed()
     }
+
+    @Test
+    fun anniversaryAppearsInChronologicalFeedAndDisappearsWhenEarliestWorkoutDeleted() {
+        val early = WorkoutSession(
+            summary = WorkoutSummary(
+                id = 1L,
+                programName = "Силовая",
+                dayName = "День А",
+                startedAtMillis = LocalDate.of(2024, 3, 10).atTime(11, 0).atZone(utc).toInstant().toEpochMilli(),
+                finishedAtMillis = LocalDate.of(2024, 3, 10).atTime(12, 0).atZone(utc).toInstant().toEpochMilli(),
+            ),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 10L,
+                    name = "Жим штанги лёжа",
+                    catalogExerciseId = "barbell-bench-press",
+                    catalogVariantId = "barbell-bench-press:base",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(LoggedSet(1, SetResult.WeightAndReps(60.0, 10), id = 101L)),
+                    snapshot = WorkoutExerciseSnapshot(
+                        exerciseName = "Жим штанги лёжа",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                    ),
+                ),
+            ),
+        )
+        val recent = WorkoutSession(
+            summary = WorkoutSummary(
+                id = 2L,
+                programName = "Силовая",
+                dayName = "День А",
+                startedAtMillis = LocalDate.of(2025, 1, 15).atTime(11, 0).atZone(utc).toInstant().toEpochMilli(),
+                finishedAtMillis = LocalDate.of(2025, 1, 15).atTime(12, 0).atZone(utc).toInstant().toEpochMilli(),
+            ),
+            exercises = listOf(
+                WorkoutExercise(
+                    id = 20L,
+                    name = "Жим штанги лёжа",
+                    catalogExerciseId = "barbell-bench-press",
+                    catalogVariantId = "barbell-bench-press:base",
+                    type = ExerciseType.WEIGHT_AND_REPS,
+                    sets = listOf(LoggedSet(1, SetResult.WeightAndReps(70.0, 10), id = 201L)),
+                    snapshot = WorkoutExerciseSnapshot(
+                        exerciseName = "Жим штанги лёжа",
+                        type = ExerciseType.WEIGHT_AND_REPS,
+                        weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                    ),
+                ),
+            ),
+        )
+        val completedFlow = MutableStateFlow(listOf(early, recent))
+        val repo = object : com.delaynore.fitty.data.workouts.WorkoutsRepository by FakeWorkoutsRepository() {
+            override val completedWorkouts = completedFlow
+        }
+        val viewModel = AnalyticsViewModel(
+            workouts = repo,
+            today = { LocalDate.of(2025, 3, 15) },
+            zoneId = { utc },
+        )
+
+        compose.setContent {
+            FittyTheme {
+                AchievementsScreen(
+                    viewModel = viewModel,
+                    onBack = {},
+                    onOpenWorkout = {},
+                    onOpenExercise = {},
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-feed-item-0"))
+        compose.onNodeWithText("ГОДОВЩИНА").assertIsDisplayed()
+        compose.onNodeWithText("1 год тренировок").assertIsDisplayed()
+
+        // Delete earliest workout -> tenure < 1 year -> anniversary disappears dynamically
+        completedFlow.value = listOf(recent)
+        compose.waitUntil(2_000) {
+            viewModel.uiState.value.achievementsOverview?.feed?.isEmpty() == true
+        }
+        compose.onNodeWithText("1 год тренировок").assertDoesNotExist()
+        compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-feed-empty"))
+        compose.onNodeWithTag("achievements-feed-empty").assertIsDisplayed()
+    }
 }

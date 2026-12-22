@@ -29,6 +29,20 @@ internal sealed interface AchievementFeedItem {
     val tieOrder: Int
     val target: AchievementFeedTarget
 
+    data class Anniversary(
+        val anniversary: TrainingAnniversary,
+    ) : AchievementFeedItem {
+        override val stableKey: String
+            get() = "anniversary:${anniversary.yearNumber}"
+        override val sessionId: Long get() = anniversary.firstSessionId
+        override val achievedAtMillis: Long get() = anniversary.achievedAtMillis
+        override val date: LocalDate get() = anniversary.date
+        override val priorityRank: Int = ACHIEVEMENT_PRIORITY_ANNIVERSARY
+        override val tieOrder: Int = 0
+        override val target: AchievementFeedTarget
+            get() = AchievementFeedTarget.Workout(anniversary.firstSessionId)
+    }
+
     data class Milestone(
         val event: MilestoneEvent,
         override val date: LocalDate,
@@ -300,6 +314,18 @@ internal fun buildAchievementsOverview(
         )
 
     val feedItems = mutableListOf<AchievementFeedItem>()
+
+    val anniversaries = calculateTrainingAnniversaries(
+        completedSessions = chronological,
+        oneRmFormula = oneRmFormula,
+        today = today,
+        zoneId = zoneId,
+        precomputedExerciseHistory = exerciseHistory,
+        precomputedSessionWeekHistory = sessionWeekHistory,
+    )
+    for (anniversary in anniversaries) {
+        feedItems += AchievementFeedItem.Anniversary(anniversary = anniversary)
+    }
 
     for (events in milestoneHistory.eventsBySessionId.values) {
         for (event in events) {

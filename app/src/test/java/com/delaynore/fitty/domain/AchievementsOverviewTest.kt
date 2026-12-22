@@ -241,4 +241,59 @@ class AchievementsOverviewTest {
         assertTrue(soonAfter.recentPrCount > 0)
         assertEquals(0, later.recentPrCount)
     }
+
+    @Test
+    fun achievedAnniversaryAppearsInFeedWithTopPriorityAndDisappearsWhenEarliestDeleted() {
+        val first = session(
+            id = 1L,
+            date = "2024-03-10",
+            hour = 12,
+            exercises = listOf(benchExercise(10L, 60.0 to 10)),
+        )
+        // Same day as 1st anniversary (2025-03-10), at 00:00 UTC -> ties on achievedAtMillis!
+        val anniversaryDayWorkout = session(
+            id = 2L,
+            date = "2025-03-10",
+            hour = 0,
+            exercises = listOf(benchExercise(20L, 80.0 to 10)),
+        )
+        val today = LocalDate.parse("2025-03-10")
+
+        val withAnniversary = buildAchievementsOverview(
+            completedSessions = listOf(first, anniversaryDayWorkout),
+            oneRmFormula = OneRmFormula.EPLEY,
+            today = today,
+            zoneId = zone,
+        )
+
+        val anniversaryItems = withAnniversary.feed.filterIsInstance<AchievementFeedItem.Anniversary>()
+        assertEquals(1, anniversaryItems.size)
+        val anniversaryItem = anniversaryItems.single()
+        assertEquals(1, anniversaryItem.anniversary.yearNumber)
+        assertEquals(ACHIEVEMENT_PRIORITY_ANNIVERSARY, anniversaryItem.priorityRank)
+        assertEquals(AchievementFeedTarget.Workout(1L), anniversaryItem.target)
+        assertEquals(
+            "Anniversary must sort before PRs at the same timestamp",
+            anniversaryItem,
+            withAnniversary.feed.first(),
+        )
+        // Must not inflate recentPrCount
+        assertEquals(
+            withAnniversary.feed.count {
+                it is AchievementFeedItem.ExerciseRecord ||
+                    it is AchievementFeedItem.SessionRecord ||
+                    it is AchievementFeedItem.WeekRecord
+            },
+            withAnniversary.recentPrCount,
+        )
+
+        // Delete earliest workout -> tenure drops below 1 year -> anniversary disappears dynamically
+        val afterDelete = buildAchievementsOverview(
+            completedSessions = listOf(anniversaryDayWorkout),
+            oneRmFormula = OneRmFormula.EPLEY,
+            today = today,
+            zoneId = zone,
+        )
+        assertTrue(afterDelete.feed.filterIsInstance<AchievementFeedItem.Anniversary>().isEmpty())
+    }
 }
