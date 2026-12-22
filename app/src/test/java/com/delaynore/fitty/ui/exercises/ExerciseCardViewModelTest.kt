@@ -38,6 +38,7 @@ import com.delaynore.fitty.domain.propertyOrigin
 import kotlinx.coroutines.Dispatchers
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
+import com.delaynore.fitty.domain.MilestoneMetric
 import com.delaynore.fitty.domain.OneRmFormula
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
@@ -539,6 +540,77 @@ class ExerciseCardViewModelTest {
         assertTrue(workouts.deleteCompletedSet(sessionId, baseSetId))
         advanceUntilIdle()
         assertNull(viewModel.uiState.value.variantRecordSummaries["bench:base"])
+        collector.cancel()
+    }
+
+    @Test
+    fun variantMilestonesRecalculateOnSetEditDeleteAndVariantIsolation() = runTest(mainDispatcher) {
+        val repo = FakeExerciseCatalogRepository()
+        val bench = Exercise.BuiltIn(
+            id = "bench",
+            name = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            baseVariant = ExerciseVariant.Base(id = "bench:base", isBuiltIn = true),
+            namedVariants = listOf(
+                ExerciseVariant.Named.Custom(id = "bench:incline", name = "Наклонный"),
+            ),
+        )
+        repo.builtInDomainExercises.value = listOf(bench)
+        val snapshot = WorkoutExerciseSnapshot(
+            exerciseName = bench.name,
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+        )
+        val workouts = FakeWorkoutsRepository(
+            trainingDays = mapOf(
+                1L to WorkoutSession(
+                    summary = WorkoutSummary(id = 0, programName = "Силовая", dayName = "День 1", finishedAtMillis = null),
+                    exercises = listOf(
+                        WorkoutExercise(
+                            id = 1,
+                            name = bench.name,
+                            sets = emptyList(),
+                            catalogExerciseId = bench.id,
+                            catalogVariantId = "bench:base",
+                            snapshot = snapshot,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val sessionId = requireNotNull(workouts.startWorkout(1L))
+        val ex = requireNotNull(workouts.observeWorkout(sessionId).first()).exercises.single()
+        workouts.logSet(sessionId, ex, LoggedSet(1, SetResult.WeightAndReps(100.0, 12))) // 1.2 t -> hits 1 t milestone!
+        workouts.finishWorkout(sessionId)
+
+        val viewModel = ExerciseCardViewModel(bench.id, repo, workouts, InMemoryWorkoutPreferencesStore())
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val initialBase = requireNotNull(viewModel.uiState.value.variantMilestones["bench:base"])
+            .associateBy { it.metric }
+        assertEquals(listOf(1L), initialBase.getValue(MilestoneMetric.EXTERNAL_TONNAGE_TONNES).achieved.map { it.threshold })
+        assertEquals(10L, initialBase.getValue(MilestoneMetric.EXTERNAL_TONNAGE_TONNES).nextTarget)
+        assertNull(viewModel.uiState.value.variantMilestones["bench:incline"])
+
+        // Edit set down to 500 kg -> 1 t milestone disappears dynamically!
+        val setId = requireNotNull(workouts.observeWorkout(sessionId).first()).exercises.single().sets.single().id
+        assertTrue(workouts.updateCompletedSet(sessionId, setId, SetResult.WeightAndReps(100.0, 5)))
+        advanceUntilIdle()
+        val editedBase = requireNotNull(viewModel.uiState.value.variantMilestones["bench:base"])
+            .associateBy { it.metric }
+        assertTrue(editedBase.getValue(MilestoneMetric.EXTERNAL_TONNAGE_TONNES).achieved.isEmpty())
+        assertEquals(1L, editedBase.getValue(MilestoneMetric.EXTERNAL_TONNAGE_TONNES).nextTarget)
+        assertEquals(0.5, editedBase.getValue(MilestoneMetric.EXTERNAL_TONNAGE_TONNES).remaining, 1e-9)
+
+        // Delete completed workout -> milestones block disappears cleanly
+        assertTrue(workouts.deleteCompletedWorkout(sessionId))
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.variantMilestones["bench:base"])
         collector.cancel()
     }
 }
