@@ -168,6 +168,7 @@ internal data class WorkoutUiState(
     val session: WorkoutSession? = null,
     val sessionLoaded: Boolean = false,
     val pendingEvent: WorkoutEvent? = null,
+    val pendingSetRecordCelebration: SetRecordCelebration? = null,
     val exerciseIndex: Int = 0,
     val rowsByExercise: Map<Long, WorkoutRowDrafts> = emptyMap(),
     val pendingRemovals: List<RemovedWorkoutRow> = emptyList(),
@@ -315,14 +316,15 @@ internal sealed interface WorkoutFinishCheck {
     ) : WorkoutFinishCheck
 }
 
+internal data class SetRecordCelebration(
+    val exerciseId: Long,
+    val position: Int,
+    val token: Long,
+)
+
 internal sealed interface WorkoutEvent {
     data class Finished(val sessionId: Long) : WorkoutEvent
     data class Cancelled(val sessionId: Long) : WorkoutEvent
-    data class SetRecordCelebrated(
-        val exerciseId: Long,
-        val position: Int,
-        val token: Long,
-    ) : WorkoutEvent
 }
 
 internal class ActiveWorkoutState(
@@ -557,7 +559,7 @@ internal class ActiveWorkoutState(
                 val before = current.preliminarySetRecords[celebrationKey]
                 val after = nextPreliminaryRecords[celebrationKey]
                 if (current.celebrateAchievements && shouldCelebrateNewRecord(before, after)) {
-                    WorkoutEvent.SetRecordCelebrated(
+                    SetRecordCelebration(
                         exerciseId = celebrationKey.exerciseId,
                         position = celebrationKey.position,
                         token = ++nextCelebrationToken,
@@ -585,7 +587,7 @@ internal class ActiveWorkoutState(
                 session = workout,
                 sessionLoaded = true,
                 exerciseIndex = clampedIndex,
-                pendingEvent = celebrationEvent ?: it.pendingEvent,
+                pendingSetRecordCelebration = celebrationEvent ?: it.pendingSetRecordCelebration,
                 preliminarySetRecords = nextPreliminaryRecords,
                 rowsByExercise = it.rowsByExercise - replaced,
                 pendingRemovals = it.pendingRemovals.filterNot { row -> row.exerciseId in replaced },
@@ -1971,6 +1973,12 @@ internal class ActiveWorkoutState(
 
     fun consumeEvent(event: WorkoutEvent) {
         state.consumePendingEvent(event, WorkoutUiState::pendingEvent) { it.copy(pendingEvent = null) }
+    }
+
+    fun consumeSetRecordCelebration(event: SetRecordCelebration) {
+        state.consumePendingEvent(event, WorkoutUiState::pendingSetRecordCelebration) {
+            it.copy(pendingSetRecordCelebration = null)
+        }
     }
 
     fun clear(sessionId: Long) = clear(sessionId, WorkoutUiState())

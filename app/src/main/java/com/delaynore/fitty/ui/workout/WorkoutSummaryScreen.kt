@@ -434,21 +434,9 @@ private fun SummaryExerciseRow(card: SummaryExerciseCard) {
                         )
                     }
                 }
-                if (card.hasNewPr || card.badge != null) {
+                card.badge?.let { pill ->
                     Spacer(modifier = Modifier.padding(start = 8.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (card.hasNewPr) {
-                            SummaryNewPrBadge(
-                                modifier = Modifier.testTag("summary-exercise-pr-badge-${card.exerciseId}"),
-                            )
-                        }
-                        card.badge?.let { pill ->
-                            SummaryBadgePill(pill = pill)
-                        }
-                    }
+                    SummaryBadgePill(pill = pill)
                 }
             }
 

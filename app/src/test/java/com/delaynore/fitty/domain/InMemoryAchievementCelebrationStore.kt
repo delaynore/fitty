@@ -3,6 +3,7 @@ package com.delaynore.fitty.domain
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.time.LocalDate
 
 internal class InMemoryAchievementCelebrationStore(
     initial: AchievementCelebrationMarkers = AchievementCelebrationMarkers(historyCutoffMillis = 0L),
@@ -18,10 +19,11 @@ internal class InMemoryAchievementCelebrationStore(
         )
     }
 
-    override fun markAnniversaryShown(yearNumber: Int) {
+    override fun markAnniversaryShown(yearNumber: Int, anniversaryDate: LocalDate) {
         if (yearNumber <= 0) return
+        val key = anniversaryShownKey(yearNumber, anniversaryDate)
         val current = state.value
-        if (yearNumber in current.shownAnniversaryYears) return
-        state.value = current.copy(shownAnniversaryYears = current.shownAnniversaryYears + yearNumber)
+        if (key in current.shownAnniversaryKeys) return
+        state.value = current.copy(shownAnniversaryKeys = current.shownAnniversaryKeys + key)
     }
 }

@@ -337,7 +337,6 @@ class WorkoutSummaryAchievementsTest {
 
         assertFalse(prOnlyResult.hasMajorMilestone)
         assertEquals(AchievementCelebrationStyle.TROPHY, prOnlyResult.celebrationStyle)
-        assertEquals(setOf(20L), prOnlyResult.prExerciseIds(prOnly))
     }
 
     @Test

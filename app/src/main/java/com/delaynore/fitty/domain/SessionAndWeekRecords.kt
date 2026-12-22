@@ -166,6 +166,7 @@ internal fun calculateSessionAndWeekRecords(
     val weekDays = linkedSetOf<LocalDate>()
     var weekLastSessionId = 0L
     var weekLastFinishedAt = 0L
+    val weekMetricLastSession = mutableMapOf<WeekRecordMetric, Pair<Long, Long>>()
     val celebratedWeekMetrics = mutableSetOf<WeekRecordMetric>()
     val matchedWeekMetrics = mutableSetOf<WeekRecordMetric>()
 
@@ -183,11 +184,13 @@ internal fun calculateSessionAndWeekRecords(
         for ((metric, value) in metrics) {
             val previous = priorWeeksBest[metric]
             if (previous == null || value > previous.value + RECORD_EPSILON) {
+                val (metricSessionId, metricFinishedAt) =
+                    weekMetricLastSession[metric] ?: (weekLastSessionId to weekLastFinishedAt)
                 priorWeeksBest[metric] = WeekRecordHolder(
                     value = value,
                     weekStart = weekStart,
-                    sessionId = weekLastSessionId,
-                    achievedAtMillis = weekLastFinishedAt,
+                    sessionId = metricSessionId,
+                    achievedAtMillis = metricFinishedAt,
                 )
             }
         }
@@ -254,6 +257,7 @@ internal fun calculateSessionAndWeekRecords(
             weekDuration = 0
             weekWorkouts = 0
             weekDays.clear()
+            weekMetricLastSession.clear()
             celebratedWeekMetrics.clear()
             matchedWeekMetrics.clear()
         }
@@ -264,9 +268,29 @@ internal fun calculateSessionAndWeekRecords(
         weekDistance += entry.totalDistanceMeters
         weekDuration += entry.totalDurationSeconds
         weekWorkouts += 1
-        weekDays += entry.completionDate
+        val addedNewDay = weekDays.add(entry.completionDate)
         weekLastSessionId = sessionId
         weekLastFinishedAt = finishedAt
+        val sessionStamp = sessionId to finishedAt
+        if (entry.externalTonnageKg > RECORD_EPSILON) {
+            weekMetricLastSession[WeekRecordMetric.EXTERNAL_TONNAGE_KG] = sessionStamp
+        }
+        if (entry.loggedSets > 0) {
+            weekMetricLastSession[WeekRecordMetric.LOGGED_SETS] = sessionStamp
+        }
+        if (entry.totalReps > 0) {
+            weekMetricLastSession[WeekRecordMetric.TOTAL_REPS] = sessionStamp
+        }
+        if (entry.totalDistanceMeters > RECORD_EPSILON) {
+            weekMetricLastSession[WeekRecordMetric.TOTAL_DISTANCE_METERS] = sessionStamp
+        }
+        if (entry.totalDurationSeconds > 0) {
+            weekMetricLastSession[WeekRecordMetric.TOTAL_DURATION_SECONDS] = sessionStamp
+        }
+        weekMetricLastSession[WeekRecordMetric.WORKOUT_COUNT] = sessionStamp
+        if (addedNewDay) {
+            weekMetricLastSession[WeekRecordMetric.TRAINING_DAYS] = sessionStamp
+        }
 
         val weekMetrics = weekMetricValues(
             tonnageKg = weekTonnage,

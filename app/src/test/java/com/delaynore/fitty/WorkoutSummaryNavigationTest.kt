@@ -154,7 +154,6 @@ class WorkoutSummaryNavigationTest {
 
                 compose.awaitNode(hasTestTag("summary-achievements-section"))
                 compose.onNodeWithText("Достижения").assertIsDisplayed()
-                compose.onNodeWithTag("summary-achievements-celebration-trophy").assertExists()
             }
         }
     }
@@ -245,7 +244,7 @@ class WorkoutSummaryScreenUiTest {
         val state = WorkoutSummaryUiState(
             workoutId = current.summary.id,
             loaded = true,
-            summary = buildWorkoutSummaryDisplay(current, baseline, achievements.prExerciseIds(current)),
+            summary = buildWorkoutSummaryDisplay(current, baseline),
             achievements = achievements,
             celebrateAchievements = true,
         )
@@ -300,7 +299,7 @@ class WorkoutSummaryScreenUiTest {
                     state = WorkoutSummaryUiState(
                         workoutId = current.summary.id,
                         loaded = true,
-                        summary = buildWorkoutSummaryDisplay(current, baseline, achievements.prExerciseIds(current)),
+                        summary = buildWorkoutSummaryDisplay(current, baseline),
                         achievements = achievements,
                         celebrateAchievements = false,
                     ),
@@ -311,7 +310,6 @@ class WorkoutSummaryScreenUiTest {
 
         rule.onNodeWithTag("summary-achievements-section").assertIsDisplayed()
         rule.onNodeWithTag("summary-achievements-celebration-festive").assertDoesNotExist()
-        rule.onNodeWithTag("summary-achievements-celebration-trophy").assertDoesNotExist()
         assertFalse(shadowVibrator.isVibrating)
         assertEquals(0L, shadowVibrator.milliseconds)
 
@@ -345,7 +343,7 @@ class WorkoutSummaryScreenUiTest {
                     state = WorkoutSummaryUiState(
                         workoutId = current.summary.id,
                         loaded = true,
-                        summary = buildWorkoutSummaryDisplay(current, baseline, achievements.prExerciseIds(current)),
+                        summary = buildWorkoutSummaryDisplay(current, baseline),
                         achievements = achievements,
                         celebrateAchievements = true,
                     ),
@@ -355,7 +353,6 @@ class WorkoutSummaryScreenUiTest {
         }
 
         rule.onNodeWithTag("summary-achievements-section").assertIsDisplayed()
-        rule.onNodeWithTag("summary-achievements-celebration-trophy").assertDoesNotExist()
         rule.onNodeWithTag("summary-achievements-celebration-festive").assertDoesNotExist()
         assertFalse(shadowVibrator.isVibrating)
         assertEquals(0L, shadowVibrator.milliseconds)
@@ -386,7 +383,7 @@ class WorkoutSummaryScreenUiTest {
                     state = WorkoutSummaryUiState(
                         workoutId = preUpdatePr.summary.id,
                         loaded = true,
-                        summary = buildWorkoutSummaryDisplay(preUpdatePr, baseline, achievements.prExerciseIds(preUpdatePr)),
+                        summary = buildWorkoutSummaryDisplay(preUpdatePr, baseline),
                         achievements = achievements,
                         celebrateAchievements = true,
                     ),
@@ -396,7 +393,6 @@ class WorkoutSummaryScreenUiTest {
         }
 
         rule.onNodeWithTag("summary-achievements-section").assertIsDisplayed()
-        rule.onNodeWithTag("summary-achievements-celebration-trophy").assertDoesNotExist()
         rule.onNodeWithTag("summary-achievements-celebration-festive").assertDoesNotExist()
         assertFalse(shadowVibrator.isVibrating)
         assertEquals(0L, shadowVibrator.milliseconds)

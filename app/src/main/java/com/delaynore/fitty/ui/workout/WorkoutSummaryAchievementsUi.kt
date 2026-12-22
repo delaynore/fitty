@@ -65,7 +65,11 @@ import com.delaynore.fitty.domain.formatHistoryGroupedNumber
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.platform.workout.isSystemAnimationEnabled
 import com.delaynore.fitty.platform.workout.triggerAchievementVibration
+import com.delaynore.fitty.ui.FestiveParticlesOverlay
 import com.delaynore.fitty.ui.FittyGlyph
+import com.delaynore.fitty.ui.NewPrBadgePill
+import com.delaynore.fitty.ui.achievementLabel
+import com.delaynore.fitty.ui.ruPlural
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.displayName
@@ -160,18 +164,19 @@ internal fun WorkoutSummaryAchievementsSection(
             .testTag("summary-achievements-section"),
     ) {
         if (playingStyle == AchievementCelebrationStyle.FESTIVE) {
-            FestiveCelebrationOverlay(
-                progress = festiveProgress.value,
+            FestiveParticlesOverlay(
+                progressProvider = { festiveProgress.value },
                 colors = confettiColors,
+                originXFraction = 0.14f,
+                originYDp = 40.dp,
+                maxRadiusFraction = 0.52f,
+                particleCount = 18,
+                angleOffsetRad = -PI / 4.0,
+                verticalFactor = 0.65f,
+                gravityDp = 24.dp,
                 modifier = Modifier
                     .matchParentSize()
                     .testTag("summary-achievements-celebration-festive"),
-            )
-        } else if (playingStyle == AchievementCelebrationStyle.TROPHY) {
-            Box(
-                modifier = Modifier
-                    .size(1.dp)
-                    .testTag("summary-achievements-celebration-trophy"),
             )
         }
 
@@ -270,47 +275,20 @@ internal fun WorkoutSummaryAchievementsSection(
 }
 
 @Composable
-private fun FestiveCelebrationOverlay(
-    progress: Float,
-    colors: List<Color>,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier) {
-        val alpha = (1f - progress * 0.85f).coerceIn(0f, 1f)
-        val center = Offset(x = size.width * 0.14f, y = 40.dp.toPx())
-        val maxRadius = size.width * 0.52f
-        val particleCount = 18
-        for (i in 0 until particleCount) {
-            val angle = (2.0 * PI * i) / particleCount - PI / 4.0
-            val ringFactor = 0.35f + (i % 3) * 0.25f
-            val distance = maxRadius * progress * ringFactor
-            val px = center.x + (cos(angle) * distance).toFloat()
-            val py = center.y + (sin(angle) * distance * 0.65f).toFloat() + (progress * progress * 24.dp.toPx())
-            val radius = (2.5f + (i % 3) * 1.4f).dp.toPx() * (1f - progress * 0.35f)
-            drawCircle(
-                color = colors[i % colors.size].copy(alpha = alpha * 0.72f),
-                radius = radius,
-                center = Offset(px, py),
-            )
-        }
-    }
-}
-
-@Composable
 internal fun SummaryNewPrBadge(
     modifier: Modifier = Modifier,
     text: String = "NEW PR",
     isMilestone: Boolean = false,
 ) {
-    val bgColor = if (isMilestone) MaterialTheme.colorScheme.primaryContainer else FittyTheme.colors.amberContainer
-    val borderColor = if (isMilestone) FittyTheme.colors.primaryBorder else FittyTheme.colors.amberBorder
-    val fgColor = if (isMilestone) MaterialTheme.colorScheme.primary else FittyTheme.colors.amber
-
+    if (!isMilestone) {
+        NewPrBadgePill(modifier = modifier, text = text)
+        return
+    }
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(bgColor)
-            .border(1.dp, borderColor, CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .border(1.dp, FittyTheme.colors.primaryBorder, CircleShape)
             .padding(horizontal = 8.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -320,7 +298,7 @@ internal fun SummaryNewPrBadge(
                 fontWeight = FontWeight.Bold,
                 fontSize = 10.5.sp,
             ),
-            color = fgColor,
+            color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -808,49 +786,15 @@ private fun MilestoneMetric.summaryUnit(): String = when (this) {
     MilestoneMetric.DURATION_HOURS -> "ч"
 }
 
-private fun SessionRecordMetric.summaryLabel(): String = when (this) {
-    SessionRecordMetric.EXTERNAL_TONNAGE_KG -> "Внешний тоннаж"
-    SessionRecordMetric.LOGGED_SETS -> "Число подходов"
-    SessionRecordMetric.TOTAL_REPS -> "Сумма повторений"
-    SessionRecordMetric.TOTAL_DISTANCE_METERS -> "Дистанция"
-    SessionRecordMetric.TOTAL_DURATION_SECONDS -> "Время упражнений"
-}
+private fun SessionRecordMetric.summaryLabel(): String = achievementLabel()
 
-private fun WeekRecordMetric.summaryLabel(): String = when (this) {
-    WeekRecordMetric.EXTERNAL_TONNAGE_KG -> "Внешний тоннаж"
-    WeekRecordMetric.LOGGED_SETS -> "Число подходов"
-    WeekRecordMetric.TOTAL_REPS -> "Сумма повторений"
-    WeekRecordMetric.TOTAL_DISTANCE_METERS -> "Дистанция"
-    WeekRecordMetric.TOTAL_DURATION_SECONDS -> "Время упражнений"
-    WeekRecordMetric.WORKOUT_COUNT -> "Число тренировок"
-    WeekRecordMetric.TRAINING_DAYS -> "Тренировочные дни"
-}
+private fun WeekRecordMetric.summaryLabel(): String = achievementLabel()
 
-private fun formatAchievementsCountLabel(count: Int): String = when (ruPluralForm(count)) {
-    1 -> "$count достижение в этой тренировке"
-    2 -> "$count достижения в этой тренировке"
-    else -> "$count достижений в этой тренировке"
-}
+private fun formatAchievementsCountLabel(count: Int): String =
+    "$count ${ruPlural(count, "достижение", "достижения", "достижений")} в этой тренировке"
 
-private fun formatRecordsCountLabel(count: Int): String = when (ruPluralForm(count)) {
-    1 -> "$count рекорд"
-    2 -> "$count рекорда"
-    else -> "$count рекордов"
-}
+private fun formatRecordsCountLabel(count: Int): String =
+    "$count ${ruPlural(count, "рекорд", "рекорда", "рекордов")}"
 
-private fun formatWeeksUnit(count: Int): String = when (ruPluralForm(count)) {
-    1 -> "неделя"
-    2 -> "недели"
-    else -> "недель"
-}
-
-private fun ruPluralForm(count: Int): Int {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    return when {
-        mod100 in 11..14 -> 5
-        mod10 == 1 -> 1
-        mod10 in 2..4 -> 2
-        else -> 5
-    }
-}
+private fun formatWeeksUnit(count: Int): String =
+    ruPlural(count, "неделя", "недели", "недель")

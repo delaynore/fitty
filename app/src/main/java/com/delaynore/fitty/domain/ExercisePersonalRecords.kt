@@ -319,95 +319,81 @@ private class VariantRecordTracker(
         val sessionMaxWeightAtReps = linkedMapOf<Int, MetricBest>()
 
         for (set in sets) {
-            val volume = calculateSetVolume(
+            val extracted = extractSetMetrics(
                 result = set.result,
-                weightRecordingMethod = key.weightRecordingMethod,
-                isPerSideSet = key.isPerSideSet,
+                key = key,
+                oneRmFormula = oneRmFormula,
             )
-            when (val result = set.result) {
-                is SetResult.WeightAndReps -> {
-                    val method = key.weightRecordingMethod ?: WeightRecordingMethod.TOTAL_WEIGHT
-                    val snapshot = set.toSnapshot(result.weightKg)
-                    val weightKey = canonicalWeightKey(result.weightKg)
-                    if (method == WeightRecordingMethod.ASSISTANCE) {
-                        sessionVolume += volume.repetitions.toDouble()
-                        sessionMinAssistance = pickBest(
-                            current = sessionMinAssistance,
-                            candidate = MetricBest(result.weightKg, snapshot, result.repetitions),
-                            lowerIsBetter = true,
-                        )
-                        sessionMaxRepsAtWeight[weightKey] = pickBest(
-                            current = sessionMaxRepsAtWeight[weightKey],
-                            candidate = MetricBest(result.repetitions.toDouble(), set.toSnapshot(result.repetitions.toDouble())),
-                        )
-                    } else {
-                        sessionVolume += volume.externalTonnageKg
-                        sessionMaxWeight = pickBest(
-                            current = sessionMaxWeight,
-                            candidate = MetricBest(result.weightKg, snapshot, result.repetitions),
-                        )
-                        sessionMaxRepsAtWeight[weightKey] = pickBest(
-                            current = sessionMaxRepsAtWeight[weightKey],
-                            candidate = MetricBest(result.repetitions.toDouble(), set.toSnapshot(result.repetitions.toDouble())),
-                        )
-                        if (method.supportsOneRmAndRepMax()) {
-                            if (result.repetitions <= PERSONAL_RECORD_ONE_RM_MAX_REPS) {
-                                val rawOneRm = oneRmFormula.calculateOneRm(result.weightKg, result.repetitions)
-                                if (rawOneRm != null) {
-                                    val roundedOneRm = rawOneRm.roundToInt()
-                                    sessionOneRm = pickBest(
-                                        current = sessionOneRm,
-                                        candidate = MetricBest(
-                                            value = roundedOneRm.toDouble(),
-                                            snapshot = set.toSnapshot(roundedOneRm.toDouble()),
-                                        ),
-                                    )
-                                }
-                            }
-                            sessionMaxSetTonnage = pickBest(
-                                current = sessionMaxSetTonnage,
-                                candidate = MetricBest(
-                                    value = volume.externalTonnageKg,
-                                    snapshot = set.toSnapshot(volume.externalTonnageKg),
-                                ),
-                            )
-                            sessionMaxWeightAtReps[result.repetitions] = pickBest(
-                                current = sessionMaxWeightAtReps[result.repetitions],
-                                candidate = MetricBest(result.weightKg, snapshot),
-                            )
-                        }
-                    }
-                }
-                is SetResult.Reps -> {
-                    sessionVolume += volume.repetitions.toDouble()
-                    sessionMaxSetReps = pickBest(
-                        current = sessionMaxSetReps,
-                        candidate = MetricBest(
-                            value = result.repetitions.toDouble(),
-                            snapshot = set.toSnapshot(result.repetitions.toDouble()),
-                        ),
-                    )
-                }
-                is SetResult.Duration -> {
-                    sessionVolume += volume.durationSeconds.toDouble()
-                    sessionMaxSetDuration = pickBest(
-                        current = sessionMaxSetDuration,
-                        candidate = MetricBest(
-                            value = result.seconds.toDouble(),
-                            snapshot = set.toSnapshot(result.seconds.toDouble()),
-                        ),
-                    )
-                }
-                is SetResult.Distance -> {
-                    sessionVolume += volume.distanceMeters
-                    sessionMaxSetDistance = pickBest(
-                        current = sessionMaxSetDistance,
-                        candidate = MetricBest(
-                            value = result.meters,
-                            snapshot = set.toSnapshot(result.meters),
-                        ),
-                    )
-                }
+            sessionVolume += extracted.sessionVolumeDelta
+            extracted.minAssistanceKg?.let { weightKg ->
+                sessionMinAssistance = pickBest(
+                    current = sessionMinAssistance,
+                    candidate = MetricBest(weightKg, set.toSnapshot(weightKg), extracted.tieBreakerReps),
+                    lowerIsBetter = true,
+                )
+            }
+            extracted.maxWeightKg?.let { weightKg ->
+                sessionMaxWeight = pickBest(
+                    current = sessionMaxWeight,
+                    candidate = MetricBest(weightKg, set.toSnapshot(weightKg), extracted.tieBreakerReps),
+                )
+            }
+            extracted.repsAtWeight?.let { (weightKey, reps) ->
+                sessionMaxRepsAtWeight[weightKey] = pickBest(
+                    current = sessionMaxRepsAtWeight[weightKey],
+                    candidate = MetricBest(reps.toDouble(), set.toSnapshot(reps.toDouble())),
+                )
+            }
+            extracted.estimatedOneRmKg?.let { roundedOneRm ->
+                sessionOneRm = pickBest(
+                    current = sessionOneRm,
+                    candidate = MetricBest(
+                        value = roundedOneRm.toDouble(),
+                        snapshot = set.toSnapshot(roundedOneRm.toDouble()),
+                    ),
+                )
+            }
+            extracted.setTonnageKg?.let { tonnageKg ->
+                sessionMaxSetTonnage = pickBest(
+                    current = sessionMaxSetTonnage,
+                    candidate = MetricBest(
+                        value = tonnageKg,
+                        snapshot = set.toSnapshot(tonnageKg),
+                    ),
+                )
+            }
+            extracted.weightAtReps?.let { (reps, weightKg) ->
+                sessionMaxWeightAtReps[reps] = pickBest(
+                    current = sessionMaxWeightAtReps[reps],
+                    candidate = MetricBest(weightKg, set.toSnapshot(weightKg)),
+                )
+            }
+            extracted.maxSetReps?.let { reps ->
+                sessionMaxSetReps = pickBest(
+                    current = sessionMaxSetReps,
+                    candidate = MetricBest(
+                        value = reps.toDouble(),
+                        snapshot = set.toSnapshot(reps.toDouble()),
+                    ),
+                )
+            }
+            extracted.maxSetDurationSeconds?.let { seconds ->
+                sessionMaxSetDuration = pickBest(
+                    current = sessionMaxSetDuration,
+                    candidate = MetricBest(
+                        value = seconds.toDouble(),
+                        snapshot = set.toSnapshot(seconds.toDouble()),
+                    ),
+                )
+            }
+            extracted.maxSetDistanceMeters?.let { meters ->
+                sessionMaxSetDistance = pickBest(
+                    current = sessionMaxSetDistance,
+                    candidate = MetricBest(
+                        value = meters,
+                        snapshot = set.toSnapshot(meters),
+                    ),
+                )
             }
         }
 
@@ -646,12 +632,80 @@ private class VariantRecordTracker(
     )
 }
 
-private fun canonicalWeightKey(weightKg: Double): BigDecimal {
+internal data class ExtractedSetMetrics(
+    val sessionVolumeDelta: Double,
+    val maxWeightKg: Double? = null,
+    val minAssistanceKg: Double? = null,
+    val tieBreakerReps: Int = 0,
+    val estimatedOneRmKg: Int? = null,
+    val setTonnageKg: Double? = null,
+    val maxSetReps: Int? = null,
+    val maxSetDurationSeconds: Int? = null,
+    val maxSetDistanceMeters: Double? = null,
+    val repsAtWeight: Pair<BigDecimal, Int>? = null,
+    val weightAtReps: Pair<Int, Double>? = null,
+)
+
+internal fun extractSetMetrics(
+    result: SetResult,
+    key: ExerciseRecordKey,
+    oneRmFormula: OneRmFormula,
+): ExtractedSetMetrics {
+    val volume = calculateSetVolume(
+        result = result,
+        weightRecordingMethod = key.weightRecordingMethod,
+        isPerSideSet = key.isPerSideSet,
+    )
+    return when (result) {
+        is SetResult.WeightAndReps -> {
+            val method = key.weightRecordingMethod ?: WeightRecordingMethod.TOTAL_WEIGHT
+            val weightKey = canonicalWeightKey(result.weightKg)
+            if (method == WeightRecordingMethod.ASSISTANCE) {
+                ExtractedSetMetrics(
+                    sessionVolumeDelta = volume.repetitions.toDouble(),
+                    minAssistanceKg = result.weightKg,
+                    tieBreakerReps = result.repetitions,
+                    repsAtWeight = weightKey to result.repetitions,
+                )
+            } else {
+                val supportsOneRm = method.supportsOneRmAndRepMax()
+                val roundedOneRm = if (supportsOneRm && result.repetitions <= PERSONAL_RECORD_ONE_RM_MAX_REPS) {
+                    oneRmFormula.calculateOneRm(result.weightKg, result.repetitions)?.roundToInt()
+                } else {
+                    null
+                }
+                ExtractedSetMetrics(
+                    sessionVolumeDelta = volume.externalTonnageKg,
+                    maxWeightKg = result.weightKg,
+                    tieBreakerReps = result.repetitions,
+                    estimatedOneRmKg = roundedOneRm,
+                    setTonnageKg = if (supportsOneRm) volume.externalTonnageKg else null,
+                    repsAtWeight = weightKey to result.repetitions,
+                    weightAtReps = if (supportsOneRm) result.repetitions to result.weightKg else null,
+                )
+            }
+        }
+        is SetResult.Reps -> ExtractedSetMetrics(
+            sessionVolumeDelta = volume.repetitions.toDouble(),
+            maxSetReps = result.repetitions,
+        )
+        is SetResult.Duration -> ExtractedSetMetrics(
+            sessionVolumeDelta = volume.durationSeconds.toDouble(),
+            maxSetDurationSeconds = result.seconds,
+        )
+        is SetResult.Distance -> ExtractedSetMetrics(
+            sessionVolumeDelta = volume.distanceMeters,
+            maxSetDistanceMeters = result.meters,
+        )
+    }
+}
+
+internal fun canonicalWeightKey(weightKg: Double): BigDecimal {
     val bd = BigDecimal.valueOf(weightKg).setScale(6, RoundingMode.HALF_UP).stripTrailingZeros()
     return if (bd.compareTo(BigDecimal.ZERO) == 0) BigDecimal.ZERO else bd
 }
 
-private fun compareCanonical(
+internal fun compareCanonical(
     current: Double,
     best: Double,
     lowerIsBetter: Boolean = false,

@@ -75,10 +75,11 @@ class ActiveWorkoutPreliminaryRecordTest {
         )
         val winner = requireNotNull(active.uiState.value.preliminarySetRecords[PreliminarySetKey(bench.id, 2)])
         assertTrue(winner.hasNewRecord)
-        val event = active.uiState.value.pendingEvent as? WorkoutEvent.SetRecordCelebrated
+        val event = active.uiState.value.pendingSetRecordCelebration
         assertNotNull(event)
         assertEquals(bench.id, event?.exerciseId)
         assertEquals(2, event?.position)
+        assertNull(active.uiState.value.pendingEvent)
     }
 
     @Test
@@ -98,6 +99,7 @@ class ActiveWorkoutPreliminaryRecordTest {
 
         assertFalse(active.uiState.value.celebrateAchievements)
         assertTrue(requireNotNull(active.uiState.value.preliminarySetRecords[PreliminarySetKey(bench.id, 1)]).hasNewRecord)
+        assertNull(active.uiState.value.pendingSetRecordCelebration)
         assertNull(active.uiState.value.pendingEvent)
     }
 
@@ -115,8 +117,8 @@ class ActiveWorkoutPreliminaryRecordTest {
         active.changeDraft(bench, 1, SetInputField.Measure, "5")
         active.logSet(activeId, bench, 1)
         runCurrent()
-        val firstEvent = active.uiState.value.pendingEvent as WorkoutEvent.SetRecordCelebrated
-        active.consumeEvent(firstEvent)
+        val firstEvent = requireNotNull(active.uiState.value.pendingSetRecordCelebration)
+        active.consumeSetRecordCelebration(firstEvent)
 
         // Set 2: 110 x 5 (beats 100)
         val benchAfter1 = requireNotNull(active.uiState.value.session).exercises.single()
@@ -124,9 +126,9 @@ class ActiveWorkoutPreliminaryRecordTest {
         active.changeDraft(benchAfter1, 2, SetInputField.Measure, "5")
         active.logSet(activeId, benchAfter1, 2)
         runCurrent()
-        val secondEvent = active.uiState.value.pendingEvent as WorkoutEvent.SetRecordCelebrated
+        val secondEvent = requireNotNull(active.uiState.value.pendingSetRecordCelebration)
         assertEquals(2, secondEvent.position)
-        active.consumeEvent(secondEvent)
+        active.consumeSetRecordCelebration(secondEvent)
 
         // Edit set 2 down to 85 x 5 -> trophy moves back to set 1 without celebration!
         val benchAfter2 = requireNotNull(active.uiState.value.session).exercises.single()
@@ -136,6 +138,7 @@ class ActiveWorkoutPreliminaryRecordTest {
         active.saveSetEdit(activeId)
         runCurrent()
 
+        assertNull(active.uiState.value.pendingSetRecordCelebration)
         assertNull(active.uiState.value.pendingEvent)
         assertNull(active.uiState.value.preliminarySetRecords[PreliminarySetKey(bench.id, 2)])
         val backToSet1 = requireNotNull(active.uiState.value.preliminarySetRecords[PreliminarySetKey(bench.id, 1)])

@@ -279,7 +279,7 @@ internal fun DurationExerciseWorkspace(
     onOpenSetEditor: (Int, LoggedSet) -> Unit,
     onAddExtraSet: () -> Unit,
     preliminarySetRecords: Map<PreliminarySetKey, PreliminarySetRecordSummary> = emptyMap(),
-    celebratedSetEvent: WorkoutEvent.SetRecordCelebrated? = null,
+    celebratedSetEvent: SetRecordCelebration? = null,
     onOpenRecordDetails: (PreliminarySetKey) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {

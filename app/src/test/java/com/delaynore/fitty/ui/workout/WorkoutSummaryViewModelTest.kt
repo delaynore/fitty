@@ -305,7 +305,6 @@ class WorkoutSummaryViewModelTest {
             val before = viewModel.uiState.value
             assertFalse(before.celebrateAchievements)
             assertNull(before.achievements)
-            assertFalse(viewModel.uiState.value.summary!!.sections.flatMap { it.exercises }.single().hasNewPr)
 
             // Deleting the wrong 120 kg record recomputes dynamically -> MAX_WEIGHT PR (90 kg) appears immediately!
             assertTrue(repo.deleteCompletedWorkout(wrongId))
@@ -319,7 +318,6 @@ class WorkoutSummaryViewModelTest {
                     .flatMap { it.events }
                     .any { it.metric == PersonalRecordMetric.MAX_WEIGHT && it.value == 90.0 },
             )
-            assertTrue(viewModel.uiState.value.summary!!.sections.flatMap { it.exercises }.single().hasNewPr)
             assertTrue(wrongFinishedAt < latestFinishedAt)
 
             // Post-update cutoff allows celebration again when celebrateAchievements is on.
@@ -380,7 +378,6 @@ class WorkoutSummaryViewModelTest {
             runCurrent()
 
             assertNull(viewModel.uiState.value.achievements)
-            assertFalse(viewModel.uiState.value.summary!!.sections.flatMap { it.exercises }.single().hasNewPr)
         } finally {
             collection?.cancel()
             store.clear()

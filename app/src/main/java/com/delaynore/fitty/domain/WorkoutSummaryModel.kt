@@ -55,7 +55,6 @@ internal data class SummaryExerciseCard(
     val setCapsules: List<SummarySetCapsule>,
     val previousLine: String? = null,
     val isProgress: Boolean = false,
-    val hasNewPr: Boolean = false,
 )
 
 internal data class SummaryHero(
@@ -96,7 +95,6 @@ private data class ExerciseComparisonOutcome(
 internal fun buildWorkoutSummaryDisplay(
     session: WorkoutSession,
     previousComparable: WorkoutSession? = null,
-    prExerciseIds: Set<Long> = emptySet(),
 ): WorkoutSummaryDisplay {
     val summary = session.summary
     val performedExercises = session.exercises.filter { it.sets.isNotEmpty() }
@@ -109,7 +107,6 @@ internal fun buildWorkoutSummaryDisplay(
     if (isLightened) {
         val cards = performedExercises.map { exercise ->
             buildUncomparedExerciseCard(exercise, firstTime = false)
-                .copy(hasNewPr = exercise.id in prExerciseIds)
         }
         val sections = if (cards.isEmpty()) {
             emptyList()
@@ -140,15 +137,10 @@ internal fun buildWorkoutSummaryDisplay(
         val previousExercise = effectivePrevious?.exercises?.lastOrNull { candidate ->
             candidate.matchesExerciseHistoryFor(exercise, normalizedName)
         }
-        val outcome = if (previousExercise == null) {
+        if (previousExercise == null) {
             ExerciseComparisonOutcome(card = buildUncomparedExerciseCard(exercise, firstTime = true))
         } else {
             compareExercise(exercise, previousExercise)
-        }
-        if (exercise.id in prExerciseIds) {
-            outcome.copy(card = outcome.card.copy(hasNewPr = true))
-        } else {
-            outcome
         }
     }
 

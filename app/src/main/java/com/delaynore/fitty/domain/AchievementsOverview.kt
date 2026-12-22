@@ -182,8 +182,9 @@ internal data class AchievementsOverview(
 )
 
 internal val ACHIEVEMENT_FEED_COMPARATOR: Comparator<AchievementFeedItem> =
-    compareByDescending<AchievementFeedItem> { it.achievedAtMillis }
+    compareByDescending<AchievementFeedItem> { it.date }
         .thenBy { it.priorityRank }
+        .thenByDescending { it.achievedAtMillis }
         .thenBy { it.tieOrder }
         .thenBy { it.stableKey }
 

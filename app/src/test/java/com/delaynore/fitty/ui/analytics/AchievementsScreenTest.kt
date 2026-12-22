@@ -17,6 +17,7 @@ import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.WeightRecordingMethod
+import com.delaynore.fitty.domain.buildAchievementsOverview
 import com.delaynore.fitty.ui.theme.FittyTheme
 import java.time.LocalDate
 import java.time.ZoneId
@@ -69,16 +70,18 @@ class AchievementsScreenTest {
 
     @Test
     fun emptyHistoryShowsCalmEmptyState() {
-        val repo = FakeWorkoutsRepository()
-        val viewModel = AnalyticsViewModel(
-            workouts = repo,
-            today = { today },
-            zoneId = { utc },
+        val state = AnalyticsUiState(
+            isLoading = false,
+            achievementsOverview = buildAchievementsOverview(
+                completedSessions = emptyList(),
+                today = today,
+                zoneId = utc,
+            ),
         )
         compose.setContent {
             FittyTheme {
-                AchievementsScreen(
-                    viewModel = viewModel,
+                AchievementsContent(
+                    state = state,
                     onBack = {},
                     onOpenWorkout = {},
                     onOpenExercise = {},
@@ -86,38 +89,38 @@ class AchievementsScreenTest {
             }
         }
 
-        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
         compose.onNodeWithTag("achievements-empty-state").assertIsDisplayed()
         compose.onNodeWithText("Пока нет достижений").assertIsDisplayed()
     }
 
     @Test
     fun rendersAllFourSectionsExpandsMilestonesAndDispatchesNavigationTargets() {
-        val repo = FakeWorkoutsRepository(trainingDays = mapOf(1L to benchDay()))
-        val (firstSessionId, secondSessionId) = runBlocking {
-            val s1 = checkNotNull(repo.startWorkout(1L))
-            val session1 = checkNotNull(repo.observeWorkout(s1).first())
-            repo.logSet(s1, session1.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(60.0, 10)))
-            repo.finishWorkout(s1)
-
-            val s2 = checkNotNull(repo.startWorkout(1L))
-            val session2 = checkNotNull(repo.observeWorkout(s2).first())
-            repo.logSet(s2, session2.exercises.first(), LoggedSet(1, SetResult.WeightAndReps(80.0, 8)))
-            repo.finishWorkout(s2)
-            s1 to s2
-        }
-
-        val viewModel = AnalyticsViewModel(
-            workouts = repo,
-            today = { today },
-            zoneId = { utc },
+        val s1 = benchDay().copy(
+            summary = benchDay().summary.copy(id = 1L, finishedAtMillis = 86_400_000L),
+            exercises = benchDay().exercises.map {
+                it.copy(sets = listOf(LoggedSet(1, SetResult.WeightAndReps(60.0, 10))))
+            },
+        )
+        val s2 = benchDay().copy(
+            summary = benchDay().summary.copy(id = 2L, finishedAtMillis = 172_800_000L),
+            exercises = benchDay().exercises.map {
+                it.copy(sets = listOf(LoggedSet(1, SetResult.WeightAndReps(80.0, 8))))
+            },
+        )
+        val state = AnalyticsUiState(
+            isLoading = false,
+            achievementsOverview = buildAchievementsOverview(
+                completedSessions = listOf(s1, s2),
+                today = today,
+                zoneId = utc,
+            ),
         )
         var openedWorkoutId: Long? = null
         var openedExerciseId: String? = null
         compose.setContent {
             FittyTheme {
-                AchievementsScreen(
-                    viewModel = viewModel,
+                AchievementsContent(
+                    state = state,
                     onBack = {},
                     onOpenWorkout = { openedWorkoutId = it },
                     onOpenExercise = { openedExerciseId = it },
@@ -125,7 +128,6 @@ class AchievementsScreenTest {
             }
         }
 
-        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
         // 1. All 3 streak cards
         compose.onNodeWithTag("achievements-streaks-section").assertIsDisplayed()
         compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-streak-card-1"))
@@ -152,12 +154,27 @@ class AchievementsScreenTest {
 
         compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-best-session-0"))
         compose.onNodeWithTag("achievements-best-session-0").performClick()
-        assertEquals(secondSessionId, openedWorkoutId)
+        assertEquals(2L, openedWorkoutId)
 
         // 4. Chronological feed is present
         compose.onNodeWithTag("achievements-screen").performScrollToNode(hasTestTag("achievements-feed-item-0"))
         compose.onNodeWithTag("achievements-feed-item-0").assertIsDisplayed()
-        assertTrue(firstSessionId != secondSessionId)
+    }
+
+    @Test
+    fun roundsMilestoneDecimalHoursCleanly() {
+        val formatted = com.delaynore.fitty.ui.formatMilestoneProgressValue(
+            com.delaynore.fitty.domain.MilestoneMetric.DURATION_HOURS,
+            42.0 / 3600.0,
+        )
+        assertEquals("0,01", formatted)
+        assertEquals(
+            "1,5",
+            com.delaynore.fitty.ui.formatMilestoneProgressValue(
+                com.delaynore.fitty.domain.MilestoneMetric.EXTERNAL_TONNAGE_TONNES,
+                1.5000001,
+            ),
+        )
     }
 
     @Test

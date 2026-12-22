@@ -168,17 +168,17 @@ internal fun WorkoutScreen(
             missing -> currentOnBack()
         }
     }
-    var celebratedSetEvent by remember(id) { mutableStateOf<WorkoutEvent.SetRecordCelebrated?>(null) }
+    var celebratedSetEvent by remember(id) { mutableStateOf<SetRecordCelebration?>(null) }
     UiEventEffect(current.pendingEvent, activeWorkout::consumeEvent) { event ->
         when (event) {
             is WorkoutEvent.Finished -> if (event.sessionId == id) currentOnFinished()
             is WorkoutEvent.Cancelled -> if (event.sessionId == id) currentOnBack()
-            is WorkoutEvent.SetRecordCelebrated -> {
-                if (current.celebrateAchievements && isSystemAnimationEnabled(context)) {
-                    triggerAchievementVibration(context)
-                    celebratedSetEvent = event
-                }
-            }
+        }
+    }
+    UiEventEffect(current.pendingSetRecordCelebration, activeWorkout::consumeSetRecordCelebration) { event ->
+        if (current.celebrateAchievements && isSystemAnimationEnabled(context)) {
+            triggerAchievementVibration(context)
+            celebratedSetEvent = event
         }
     }
     val exercise = workout?.exercises?.getOrNull(current.exerciseIndex)
@@ -286,7 +286,7 @@ private fun WorkoutContent(
     uiState: WorkoutUiState,
     exercise: WorkoutExercise?,
     catalogExercise: CatalogExercise?,
-    celebratedSetEvent: WorkoutEvent.SetRecordCelebrated? = null,
+    celebratedSetEvent: SetRecordCelebration? = null,
     callbacks: WorkoutCallbacks,
 ) {
     val workout = uiState.session

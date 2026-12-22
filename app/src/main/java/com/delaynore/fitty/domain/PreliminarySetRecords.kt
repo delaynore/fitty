@@ -95,45 +95,39 @@ internal fun calculatePreliminarySetRecords(
         val weightAtRepsCandidates = linkedMapOf<Int, MutableList<ScoredCandidate>>()
 
         for (set in sets) {
-            val volume = calculateSetVolume(
+            val extracted = extractSetMetrics(
                 result = set.result,
-                weightRecordingMethod = key.weightRecordingMethod,
-                isPerSideSet = key.isPerSideSet,
+                key = key,
+                oneRmFormula = oneRmFormula,
             )
-            when (val result = set.result) {
-                is SetResult.WeightAndReps -> {
-                    val weightKey = canonicalPreliminaryWeightKey(result.weightKg)
-                    if (method == WeightRecordingMethod.ASSISTANCE) {
-                        minAssistanceCandidates += ScoredCandidate(set, result.weightKg, result.repetitions)
-                        repsAtWeightCandidates.getOrPut(weightKey) { mutableListOf() } +=
-                            ScoredCandidate(set, result.repetitions.toDouble())
-                    } else {
-                        maxWeightCandidates += ScoredCandidate(set, result.weightKg, result.repetitions)
-                        repsAtWeightCandidates.getOrPut(weightKey) { mutableListOf() } +=
-                            ScoredCandidate(set, result.repetitions.toDouble())
-                        if (method.supportsOneRmAndRepMax()) {
-                            if (result.repetitions <= PERSONAL_RECORD_ONE_RM_MAX_REPS) {
-                                val rawOneRm = oneRmFormula.calculateOneRm(result.weightKg, result.repetitions)
-                                if (rawOneRm != null) {
-                                    val roundedOneRm = rawOneRm.roundToInt()
-                                    oneRmCandidates += ScoredCandidate(set, roundedOneRm.toDouble())
-                                }
-                            }
-                            setTonnageCandidates += ScoredCandidate(set, volume.externalTonnageKg)
-                            weightAtRepsCandidates.getOrPut(result.repetitions) { mutableListOf() } +=
-                                ScoredCandidate(set, result.weightKg)
-                        }
-                    }
-                }
-                is SetResult.Reps -> {
-                    maxSetRepsCandidates += ScoredCandidate(set, result.repetitions.toDouble())
-                }
-                is SetResult.Duration -> {
-                    maxSetDurationCandidates += ScoredCandidate(set, result.seconds.toDouble())
-                }
-                is SetResult.Distance -> {
-                    maxSetDistanceCandidates += ScoredCandidate(set, result.meters)
-                }
+            extracted.minAssistanceKg?.let { weightKg ->
+                minAssistanceCandidates += ScoredCandidate(set, weightKg, extracted.tieBreakerReps)
+            }
+            extracted.maxWeightKg?.let { weightKg ->
+                maxWeightCandidates += ScoredCandidate(set, weightKg, extracted.tieBreakerReps)
+            }
+            extracted.repsAtWeight?.let { (weightKey, reps) ->
+                repsAtWeightCandidates.getOrPut(weightKey) { mutableListOf() } +=
+                    ScoredCandidate(set, reps.toDouble())
+            }
+            extracted.estimatedOneRmKg?.let { roundedOneRm ->
+                oneRmCandidates += ScoredCandidate(set, roundedOneRm.toDouble())
+            }
+            extracted.setTonnageKg?.let { tonnageKg ->
+                setTonnageCandidates += ScoredCandidate(set, tonnageKg)
+            }
+            extracted.weightAtReps?.let { (reps, weightKg) ->
+                weightAtRepsCandidates.getOrPut(reps) { mutableListOf() } +=
+                    ScoredCandidate(set, weightKg)
+            }
+            extracted.maxSetReps?.let { reps ->
+                maxSetRepsCandidates += ScoredCandidate(set, reps.toDouble())
+            }
+            extracted.maxSetDurationSeconds?.let { seconds ->
+                maxSetDurationCandidates += ScoredCandidate(set, seconds.toDouble())
+            }
+            extracted.maxSetDistanceMeters?.let { meters ->
+                maxSetDistanceCandidates += ScoredCandidate(set, meters)
             }
         }
 
@@ -153,7 +147,7 @@ internal fun calculatePreliminarySetRecords(
                 val cmp = if (isOneRm) {
                     candidate.value.toInt().compareTo(current.value.toInt())
                 } else {
-                    comparePreliminaryCanonical(candidate.value, current.value, lowerIsBetter)
+                    compareCanonical(candidate.value, current.value, lowerIsBetter)
                 }
                 when {
                     cmp > 0 -> candidate
@@ -165,7 +159,7 @@ internal fun calculatePreliminarySetRecords(
             val vsBaseline = if (isOneRm) {
                 best.value.toInt().compareTo(baselineValue.toInt())
             } else {
-                comparePreliminaryCanonical(best.value, baselineValue, lowerIsBetter)
+                compareCanonical(best.value, baselineValue, lowerIsBetter)
             }
 
             if (vsBaseline > 0) {
@@ -190,7 +184,7 @@ internal fun calculatePreliminarySetRecords(
                     val eq = if (isOneRm) {
                         candidate.value.toInt().compareTo(baselineValue.toInt()) == 0
                     } else {
-                        comparePreliminaryCanonical(candidate.value, baselineValue, lowerIsBetter) == 0
+                        compareCanonical(candidate.value, baselineValue, lowerIsBetter) == 0
                     }
                     if (!eq) continue
                     val targetKey = PreliminarySetKey(candidate.set.exerciseId, candidate.set.setPosition)
@@ -293,19 +287,4 @@ private fun metricDisplayPriority(metric: PersonalRecordMetric): Int = when (met
     PersonalRecordMetric.MAX_WEIGHT_AT_REPS -> 7
     PersonalRecordMetric.MAX_REPS_AT_WEIGHT -> 8
     PersonalRecordMetric.SESSION_VOLUME -> 9
-}
-
-private fun canonicalPreliminaryWeightKey(weightKg: Double): BigDecimal {
-    val bd = BigDecimal.valueOf(weightKg).setScale(6, RoundingMode.HALF_UP).stripTrailingZeros()
-    return if (bd.compareTo(BigDecimal.ZERO) == 0) BigDecimal.ZERO else bd
-}
-
-private fun comparePreliminaryCanonical(
-    current: Double,
-    best: Double,
-    lowerIsBetter: Boolean = false,
-): Int = when {
-    abs(current - best) <= PRELIMINARY_PR_EPSILON -> 0
-    lowerIsBetter -> if (current < best) 1 else -1
-    else -> if (current > best) 1 else -1
 }

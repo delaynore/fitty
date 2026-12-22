@@ -99,7 +99,7 @@ internal fun selectPendingTrainingAnniversary(
     return anniversaries
         .filter { anniversary ->
             markers.isEligibleForCelebration(anniversary.achievedAtMillis) &&
-                anniversary.yearNumber !in markers.shownAnniversaryYears
+                !markers.isAnniversaryShown(anniversary.yearNumber, anniversary.date)
         }
         .maxByOrNull { it.yearNumber }
 }
@@ -117,7 +117,7 @@ internal fun initializeAchievementCelebrationCutoff(
         zoneId = zoneId,
     ).filter { it.date.isBefore(today) }
     for (anniversary in preExistingPassed) {
-        celebrationStore.markAnniversaryShown(anniversary.yearNumber)
+        celebrationStore.markAnniversaryShown(anniversary.yearNumber, anniversary.date)
     }
     val latestFinishedAt = completedSessions.maxOfOrNull { it.summary.finishedAtMillis ?: 0L }
     celebrationStore.ensureHistoryCutoffInitialized(latestFinishedAt)

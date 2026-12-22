@@ -156,7 +156,7 @@ class TrainingAnniversaryEffectTest {
         compose.onNodeWithTag("anniversary-dismiss-button").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("anniversary-sheet").assertDoesNotExist()
-        assertTrue(1 in celebrationStore.markers.value.shownAnniversaryYears)
+        assertTrue(celebrationStore.markers.value.isAnniversaryShown(1, LocalDate.parse("2025-03-10")))
 
         // Simulate app reopen -> must not show again
         compose.runOnIdle { showFirst = false }
@@ -193,7 +193,7 @@ class TrainingAnniversaryEffectTest {
 
         compose.waitForIdle()
         compose.onNodeWithTag("anniversary-sheet").assertDoesNotExist()
-        assertFalse(1 in celebrationStore.markers.value.shownAnniversaryYears)
+        assertFalse(celebrationStore.markers.value.isAnniversaryShown(1, LocalDate.parse("2025-03-10")))
 
         // Workout ends while user is on Summary (homeVisible = false) -> still waits
         compose.runOnIdle { homeVisible = false }
@@ -206,7 +206,7 @@ class TrainingAnniversaryEffectTest {
         compose.waitForIdle()
         compose.onNodeWithTag("anniversary-sheet").assertIsDisplayed()
         compose.onNodeWithText("1 год тренировок").assertIsDisplayed()
-        assertTrue(1 in celebrationStore.markers.value.shownAnniversaryYears)
+        assertTrue(celebrationStore.markers.value.isAnniversaryShown(1, LocalDate.parse("2025-03-10")))
     }
 
     @Test

@@ -57,6 +57,7 @@ import com.delaynore.fitty.platform.workout.isSystemAnimationEnabled
 import com.delaynore.fitty.platform.workout.triggerAchievementVibration
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
+import com.delaynore.fitty.ui.FestiveParticlesOverlay
 import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.theme.FittyTheme
@@ -76,6 +77,7 @@ import kotlinx.coroutines.flow.stateIn
 
 internal data class TrainingAnniversaryUiState(
     val pendingAnniversary: TrainingAnniversary? = null,
+    val presentedAnniversary: TrainingAnniversary? = null,
     val celebrateAchievements: Boolean = true,
 )
 
@@ -86,11 +88,14 @@ internal class TrainingAnniversaryViewModel(
     private val today: () -> LocalDate = LocalDate::now,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
 ) : ViewModel() {
+    private val presentedAnniversary = MutableStateFlow<TrainingAnniversary?>(null)
+
     val uiState: StateFlow<TrainingAnniversaryUiState> = combine(
         workouts.completedWorkouts,
         celebrationStore.markers,
         preferencesStore.preferences,
-    ) { completed, markers, prefs ->
+        presentedAnniversary,
+    ) { completed, markers, prefs, presented ->
         val pending = selectPendingTrainingAnniversary(
             completedSessions = completed,
             markers = markers,
@@ -100,32 +105,31 @@ internal class TrainingAnniversaryViewModel(
         )
         TrainingAnniversaryUiState(
             pendingAnniversary = pending,
+            presentedAnniversary = presented,
             celebrateAchievements = prefs.celebrateAchievements,
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(5_000),
         initialValue = TrainingAnniversaryUiState(
             celebrateAchievements = preferencesStore.preferences.value.celebrateAchievements,
         ),
     )
 
-    private val _presentedAnniversary = MutableStateFlow<TrainingAnniversary?>(null)
-    val presentedAnniversary: StateFlow<TrainingAnniversary?> = _presentedAnniversary.asStateFlow()
-
     fun presentIfPending() {
-        if (_presentedAnniversary.value != null) return
+        if (presentedAnniversary.value != null) return
         val candidate = uiState.value.pendingAnniversary ?: return
-        if (candidate.yearNumber in celebrationStore.markers.value.shownAnniversaryYears) return
-        _presentedAnniversary.value = candidate
+        if (celebrationStore.markers.value.isAnniversaryShown(candidate.yearNumber, candidate.date)) return
+        presentedAnniversary.value = candidate
         // Mark all elapsed years up to the shown anniversary so reopening never stacks earlier ones.
+        val firstWorkoutDate = candidate.periodStartDate.minusYears((candidate.yearNumber - 1).toLong())
         for (year in 1..candidate.yearNumber) {
-            celebrationStore.markAnniversaryShown(year)
+            celebrationStore.markAnniversaryShown(year, firstWorkoutDate.plusYears(year.toLong()))
         }
     }
 
     fun dismiss() {
-        _presentedAnniversary.value = null
+        presentedAnniversary.value = null
     }
 }
 
@@ -137,7 +141,6 @@ internal fun TrainingAnniversaryEffect(
     blockedByAnotherSheet: Boolean = false,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val presented by viewModel.presentedAnniversary.collectAsStateWithLifecycle()
     val workoutIdle = remember(workouts) {
         workouts.inProgressWorkout.map { it == null }.distinctUntilChanged()
     }
@@ -146,13 +149,13 @@ internal fun TrainingAnniversaryEffect(
     val lifecycleState by lifecycle.currentStateAsState()
     val readyToPresent = homeVisible && canShow && !blockedByAnotherSheet && lifecycleState == Lifecycle.State.RESUMED
 
-    LaunchedEffect(readyToPresent, state.pendingAnniversary, presented, viewModel) {
-        if (readyToPresent && presented == null && state.pendingAnniversary != null) {
+    LaunchedEffect(readyToPresent, state.pendingAnniversary, state.presentedAnniversary, viewModel) {
+        if (readyToPresent && state.presentedAnniversary == null && state.pendingAnniversary != null) {
             viewModel.presentIfPending()
         }
     }
 
-    val anniversary = presented ?: return
+    val anniversary = state.presentedAnniversary ?: return
     TrainingAnniversarySheet(
         anniversary = anniversary,
         celebrateAchievements = state.celebrateAchievements,
@@ -218,8 +221,8 @@ internal fun TrainingAnniversarySheet(
                 ),
         ) {
             if (animationsEnabled) {
-                AnniversaryFestiveOverlay(
-                    progress = festiveProgress.value,
+                FestiveParticlesOverlay(
+                    progressProvider = { festiveProgress.value },
                     colors = confettiColors,
                     modifier = Modifier
                         .matchParentSize()
@@ -368,33 +371,6 @@ private fun AnniversaryStatTile(
                 color = FittyTheme.colors.textDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AnniversaryFestiveOverlay(
-    progress: Float,
-    colors: List<Color>,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier) {
-        val alpha = (1f - progress * 0.85f).coerceIn(0f, 1f)
-        val center = Offset(x = size.width * 0.5f, y = 52.dp.toPx())
-        val maxRadius = size.width * 0.56f
-        val particleCount = 24
-        for (i in 0 until particleCount) {
-            val angle = (2.0 * PI * i) / particleCount - PI / 2.0
-            val ringFactor = 0.3f + (i % 3) * 0.28f
-            val distance = maxRadius * progress * ringFactor
-            val px = center.x + (cos(angle) * distance).toFloat()
-            val py = center.y + (sin(angle) * distance * 0.7f).toFloat() + (progress * progress * 28.dp.toPx())
-            val radius = (2.5f + (i % 3) * 1.4f).dp.toPx() * (1f - progress * 0.35f)
-            drawCircle(
-                color = colors[i % colors.size].copy(alpha = alpha * 0.78f),
-                radius = radius,
-                center = Offset(px, py),
             )
         }
     }

@@ -51,11 +51,6 @@ internal class WorkoutSummaryViewModel(
                 zoneId = zoneId,
             )
         }
-        val prExerciseIds = if (finished != null && achievements != null && !achievements.isEmpty) {
-            achievements.prExerciseIds(finished)
-        } else {
-            emptySet()
-        }
         WorkoutSummaryUiState(
             workoutId = workoutId,
             loaded = true,
@@ -63,7 +58,6 @@ internal class WorkoutSummaryViewModel(
                 buildWorkoutSummaryDisplay(
                     session = it,
                     previousComparable = previousComparable,
-                    prExerciseIds = prExerciseIds,
                 )
             },
             achievements = achievements?.takeUnless { it.isEmpty },

@@ -10,6 +10,7 @@ import com.delaynore.fitty.data.exercises.DeleteCustomExerciseResult
 import com.delaynore.fitty.data.exercises.DeleteCustomVariantResult
 import com.delaynore.fitty.data.exercises.ExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.ExerciseProgramUsage
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.data.exercises.MergeExerciseResult
 import com.delaynore.fitty.data.exercises.MergeVariantResult
 import com.delaynore.fitty.data.exercises.SaveCustomVariantResult
@@ -196,6 +197,42 @@ internal class ExerciseCardViewModel(
         val legacyExercise = domainExercise?.toLegacyCatalogExercise()
             ?: legacyExercises.find { it.id == exerciseId }
         val allVariants = domainExercise?.resolveAllVariants().orEmpty()
+        val variantModeById = allVariants.associate { variant ->
+            val resolvedMode = MachineStartingResistanceMode.entries
+                .mapNotNull { mode ->
+                    val query = ExerciseRecordQuery(
+                        catalogExerciseId = variant.exerciseId,
+                        catalogVariantId = variant.variantId,
+                        type = variant.type,
+                        weightRecordingMethod = variant.weightRecordingMethod,
+                        isPerSideSet = variant.isPerSideSet,
+                        machineStartingResistanceMode = mode,
+                    )
+                    val summary = recordHistory.variantSummary(query)
+                    val milestones = milestoneHistory.variantMilestones(query)
+                    if (summary != null || milestones.isNotEmpty()) {
+                        val latestMillis = maxOf(
+                            summary?.maxWeightHolder?.achievedAtMillis ?: 0L,
+                            summary?.minAssistanceHolder?.achievedAtMillis ?: 0L,
+                            summary?.estimatedOneRmHolder?.achievedAtMillis ?: 0L,
+                            summary?.maxSetRepsHolder?.achievedAtMillis ?: 0L,
+                            summary?.maxSetDurationHolder?.achievedAtMillis ?: 0L,
+                            summary?.maxSetDistanceHolder?.achievedAtMillis ?: 0L,
+                            summary?.bestSessionVolumeHolder?.achievedAtMillis ?: 0L,
+                        )
+                        Triple(mode, latestMillis, if (mode == MachineStartingResistanceMode.FULL_WEIGHT) 1 else 0)
+                    } else {
+                        null
+                    }
+                }
+                .maxWithOrNull(
+                    compareBy<Triple<MachineStartingResistanceMode, Long, Int>> { it.second }
+                        .thenBy { it.third },
+                )
+                ?.first
+                ?: MachineStartingResistanceMode.FULL_WEIGHT
+            variant.variantId to resolvedMode
+        }
         val variantRecordSummaries = allVariants
             .mapNotNull { variant ->
                 val summary = recordHistory.variantSummary(
@@ -205,6 +242,8 @@ internal class ExerciseCardViewModel(
                         type = variant.type,
                         weightRecordingMethod = variant.weightRecordingMethod,
                         isPerSideSet = variant.isPerSideSet,
+                        machineStartingResistanceMode = variantModeById[variant.variantId]
+                            ?: MachineStartingResistanceMode.FULL_WEIGHT,
                     ),
                 )
                 summary?.let { variant.variantId to it }
@@ -219,6 +258,8 @@ internal class ExerciseCardViewModel(
                         type = variant.type,
                         weightRecordingMethod = variant.weightRecordingMethod,
                         isPerSideSet = variant.isPerSideSet,
+                        machineStartingResistanceMode = variantModeById[variant.variantId]
+                            ?: MachineStartingResistanceMode.FULL_WEIGHT,
                     ),
                 )
                 milestones.takeIf { it.isNotEmpty() }?.let { variant.variantId to it }

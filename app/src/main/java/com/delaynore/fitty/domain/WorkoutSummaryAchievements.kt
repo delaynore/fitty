@@ -129,24 +129,6 @@ internal data class WorkoutSummaryAchievements(
             hasMajorMilestone -> AchievementCelebrationStyle.FESTIVE
             else -> AchievementCelebrationStyle.TROPHY
         }
-
-    fun prExerciseIds(session: WorkoutSession): Set<Long> = buildSet {
-        for (card in cards) {
-            when (card) {
-                is WorkoutAchievementCard.SetPersonalRecord -> add(card.exerciseId)
-                is WorkoutAchievementCard.ExerciseVolume -> {
-                    session.exercises
-                        .filter { it.toExerciseRecordKey() == card.exerciseKey }
-                        .forEach { add(it.id) }
-                }
-                is WorkoutAchievementCard.Milestone,
-                is WorkoutAchievementCard.Streak,
-                is WorkoutAchievementCard.SessionRecord,
-                is WorkoutAchievementCard.WeekRecord,
-                -> Unit
-            }
-        }
-    }
 }
 
 private data class SetGroupKey(

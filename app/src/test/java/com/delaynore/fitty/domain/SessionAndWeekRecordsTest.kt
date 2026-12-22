@@ -442,4 +442,30 @@ class SessionAndWeekRecordsTest {
         assertEquals(20.0, afterDelete.bestSessionRecords[SessionRecordMetric.TOTAL_REPS]!!.value, 1e-9)
         assertTrue(afterDelete.sessionEvents(2L).isEmpty())
     }
+
+    @Test
+    fun weeklyBestSessionIdPointsToContributingSessionNotZeroContributionLaterSession() {
+        val mon = LocalDate.of(2026, 6, 1)
+        val wed = LocalDate.of(2026, 6, 3)
+        val tonnageSession = session(
+            id = 10L,
+            date = mon,
+            exercises = listOf(
+                exercise(1, ExerciseType.WEIGHT_AND_REPS, listOf(SetResult.WeightAndReps(100.0, 10))),
+            ),
+        )
+        val cardioOnlySession = session(
+            id = 20L,
+            date = wed,
+            exercises = listOf(
+                exercise(2, ExerciseType.DURATION, listOf(SetResult.Duration(600))),
+            ),
+        )
+
+        val history = calculateSessionAndWeekRecords(listOf(tonnageSession, cardioOnlySession), zoneId = zone)
+
+        assertEquals(10L, history.bestWeekRecords[WeekRecordMetric.EXTERNAL_TONNAGE_KG]!!.sessionId)
+        assertEquals(20L, history.bestWeekRecords[WeekRecordMetric.TOTAL_DURATION_SECONDS]!!.sessionId)
+        assertEquals(20L, history.bestWeekRecords[WeekRecordMetric.WORKOUT_COUNT]!!.sessionId)
+    }
 }

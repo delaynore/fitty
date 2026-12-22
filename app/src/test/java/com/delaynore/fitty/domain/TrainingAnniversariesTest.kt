@@ -308,7 +308,7 @@ class TrainingAnniversariesTest {
 
         val afterShown = selectPendingTrainingAnniversary(
             completedSessions = history,
-            markers = markers.copy(shownAnniversaryYears = setOf(2)),
+            markers = markers.copy(shownAnniversaryKeys = setOf(anniversaryShownKey(2, LocalDate.parse("2025-03-10")))),
             today = LocalDate.parse("2025-03-15"),
             zoneId = utc,
         )
@@ -344,8 +344,8 @@ class TrainingAnniversariesTest {
 
         assertTrue(store.markers.value.isCutoffInitialized)
         assertEquals(epochAt("2023-06-01"), store.markers.value.historyCutoffMillis)
-        assertTrue(1 in store.markers.value.shownAnniversaryYears)
-        assertTrue(2 in store.markers.value.shownAnniversaryYears)
+        assertTrue(store.markers.value.isAnniversaryShown(1, LocalDate.parse("2024-01-10")))
+        assertTrue(store.markers.value.isAnniversaryShown(2, LocalDate.parse("2025-01-10")))
         assertNull(
             selectPendingTrainingAnniversary(
                 completedSessions = listOf(first, last),
@@ -388,5 +388,44 @@ class TrainingAnniversariesTest {
         )
         assertNotNull(pending)
         assertEquals(1, pending!!.yearNumber)
+    }
+
+    @Test
+    fun deletingEarlyErroneousWorkoutDoesNotBlockFutureRealFirstAnniversary() {
+        val erroneousEarly = session(id = 1L, date = "2024-01-10", exercises = listOf(benchExercise(10L, 60.0 to 10)))
+        val realFirst = session(id = 2L, date = "2024-06-15", exercises = listOf(benchExercise(20L, 70.0 to 10)))
+        val store = InMemoryAchievementCelebrationStore(
+            initial = AchievementCelebrationMarkers(historyCutoffMillis = 0L),
+        )
+
+        // Year 1 for erroneous early workout (2025-01-10) is shown and marked.
+        store.markAnniversaryShown(1, LocalDate.parse("2025-01-10"))
+
+        // User deletes the erroneous early workout; realFirst becomes the first workout -> real Year 1 is 2025-06-15.
+        val pendingRealYear1 = selectPendingTrainingAnniversary(
+            completedSessions = listOf(realFirst),
+            markers = store.markers.value,
+            today = LocalDate.parse("2025-06-15"),
+            zoneId = utc,
+        )
+        assertNotNull(pendingRealYear1)
+        assertEquals(1, pendingRealYear1!!.yearNumber)
+        assertEquals(LocalDate.parse("2025-06-15"), pendingRealYear1.date)
+    }
+
+    @Test
+    fun anniversarySortsFirstOnItsDateInAchievementsFeedAboveSameDayWorkoutPr() {
+        val first = session(id = 1L, date = "2024-03-10", exercises = listOf(benchExercise(10L, 60.0 to 10)))
+        val sameDayPr = session(id = 2L, date = "2025-03-10", exercises = listOf(benchExercise(20L, 90.0 to 8)))
+
+        val overview = buildAchievementsOverview(
+            completedSessions = listOf(first, sameDayPr),
+            today = LocalDate.parse("2025-03-10"),
+            zoneId = utc,
+        )
+
+        val firstItem = overview.feed.first()
+        assertTrue(firstItem is AchievementFeedItem.Anniversary)
+        assertEquals(1, (firstItem as AchievementFeedItem.Anniversary).anniversary.yearNumber)
     }
 }

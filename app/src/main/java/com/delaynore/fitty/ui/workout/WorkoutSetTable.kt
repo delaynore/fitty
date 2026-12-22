@@ -194,7 +194,7 @@ internal fun WorkoutSetList(
     onOpenWeightCalculator: (Int) -> Unit = {},
     onTogglePlatesOnly: (Boolean) -> Unit = {},
     preliminarySetRecords: Map<PreliminarySetKey, PreliminarySetRecordSummary> = emptyMap(),
-    celebratedSetEvent: WorkoutEvent.SetRecordCelebrated? = null,
+    celebratedSetEvent: SetRecordCelebration? = null,
     onOpenRecordDetails: (PreliminarySetKey) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {

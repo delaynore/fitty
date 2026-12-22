@@ -57,36 +57,42 @@ class SharedPreferencesAchievementCelebrationStoreTest {
     @Test
     fun persistsShownAnniversaryYearsAndIsolatesByDatabaseName() {
         val primary = SharedPreferencesAchievementCelebrationStore(context, "cutoff-db-a.db")
+        val date1 = java.time.LocalDate.parse("2025-03-10")
+        val date3 = java.time.LocalDate.parse("2027-03-10")
         primary.ensureHistoryCutoffInitialized(10_000L)
-        primary.markAnniversaryShown(1)
-        primary.markAnniversaryShown(3)
+        primary.markAnniversaryShown(1, date1)
+        primary.markAnniversaryShown(3, date3)
 
         val primaryReloaded = SharedPreferencesAchievementCelebrationStore(context, "cutoff-db-a.db")
         assertEquals(10_000L, primaryReloaded.markers.value.historyCutoffMillis)
-        assertEquals(setOf(1, 3), primaryReloaded.markers.value.shownAnniversaryYears)
+        assertTrue(primaryReloaded.markers.value.isAnniversaryShown(1, date1))
+        assertTrue(primaryReloaded.markers.value.isAnniversaryShown(3, date3))
 
         val otherDb = SharedPreferencesAchievementCelebrationStore(context, "cutoff-db-b.db")
         assertNull(otherDb.markers.value.historyCutoffMillis)
-        assertTrue(otherDb.markers.value.shownAnniversaryYears.isEmpty())
+        assertTrue(otherDb.markers.value.shownAnniversaryKeys.isEmpty())
     }
 
     @Test
     fun malformedValuesFallBackSafelyAndClearResetsStore() {
         context.getSharedPreferences("cutoff-broken.db.achievements", Context.MODE_PRIVATE).edit()
             .putString("history.cutoffMillis", "bad-value")
-            .putStringSet("anniversary.shownYears", setOf("1", "oops", "-2", "0", "4"))
+            .putStringSet("anniversary.shownKeys", setOf("1:2025-03-10", "oops", "-2:2025-01-01", "0:2025-01-01", "4:2028-03-10"))
             .apply()
 
         val broken = SharedPreferencesAchievementCelebrationStore(context, "cutoff-broken.db")
         assertNull(broken.markers.value.historyCutoffMillis)
-        assertEquals(setOf(1, 4), broken.markers.value.shownAnniversaryYears)
+        assertEquals(
+            setOf("1:2025-03-10", "4:2028-03-10"),
+            broken.markers.value.shownAnniversaryKeys,
+        )
 
         broken.ensureHistoryCutoffInitialized(20_000L)
-        broken.markAnniversaryShown(2)
+        broken.markAnniversaryShown(2, java.time.LocalDate.parse("2026-03-10"))
         SharedPreferencesAchievementCelebrationStore.clear(context, "cutoff-broken.db")
 
         val cleared = SharedPreferencesAchievementCelebrationStore(context, "cutoff-broken.db")
         assertNull(cleared.markers.value.historyCutoffMillis)
-        assertTrue(cleared.markers.value.shownAnniversaryYears.isEmpty())
+        assertTrue(cleared.markers.value.shownAnniversaryKeys.isEmpty())
     }
 }

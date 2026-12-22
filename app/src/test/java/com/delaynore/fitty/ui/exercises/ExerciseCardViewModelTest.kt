@@ -613,4 +613,59 @@ class ExerciseCardViewModelTest {
         assertNull(viewModel.uiState.value.variantMilestones["bench:base"])
         collector.cancel()
     }
+
+    @Test
+    fun platesOnlyVariantDisplaysRepMaxTableAndMilestonesOnExerciseCard() = runTest(mainDispatcher) {
+        val repo = FakeExerciseCatalogRepository()
+        val legPress = Exercise.BuiltIn(
+            id = "leg-press",
+            name = "Жим ногами",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.MACHINE),
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            baseVariant = ExerciseVariant.Base(id = "leg-press:base", isBuiltIn = true),
+        )
+        repo.builtInDomainExercises.value = listOf(legPress)
+        val workouts = FakeWorkoutsRepository(
+            trainingDays = mapOf(
+                1L to WorkoutSession(
+                    summary = WorkoutSummary(0L, "Силовая", "Ноги", null),
+                    exercises = listOf(
+                        WorkoutExercise(
+                            id = 1L,
+                            name = "Жим ногами",
+                            sets = emptyList(),
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            catalogExerciseId = legPress.id,
+                            catalogVariantId = "leg-press:base",
+                            snapshot = WorkoutExerciseSnapshot(
+                                exerciseName = "Жим ногами",
+                                type = ExerciseType.WEIGHT_AND_REPS,
+                                weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                                machineStartingResistanceMode = com.delaynore.fitty.domain.MachineStartingResistanceMode.PLATES_ONLY,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val sessionId = requireNotNull(workouts.startWorkout(1L))
+        val ex = requireNotNull(workouts.observeWorkout(sessionId).first()).exercises.single()
+        workouts.logSet(sessionId, ex, LoggedSet(1, SetResult.WeightAndReps(120.0, 10)))
+        workouts.finishWorkout(sessionId)
+
+        val viewModel = ExerciseCardViewModel(legPress.id, repo, workouts, InMemoryWorkoutPreferencesStore())
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val summary = requireNotNull(viewModel.uiState.value.variantRecordSummaries["leg-press:base"])
+        assertEquals(120.0, summary.maxWeightKg!!, 1e-9)
+        assertTrue(summary.repMaxTable.any { it.repetitions == 10 && it.weightKg == 120.0 })
+        val milestones = requireNotNull(viewModel.uiState.value.variantMilestones["leg-press:base"])
+            .associateBy { it.metric }
+        assertEquals(listOf(1L), milestones.getValue(MilestoneMetric.EXTERNAL_TONNAGE_TONNES).achieved.map { it.threshold })
+        collector.cancel()
+    }
 }

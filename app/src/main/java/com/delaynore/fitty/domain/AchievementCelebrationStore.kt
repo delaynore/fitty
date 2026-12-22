@@ -1,6 +1,10 @@
 package com.delaynore.fitty.domain
 
 import kotlinx.coroutines.flow.StateFlow
+import java.time.LocalDate
+
+internal fun anniversaryShownKey(yearNumber: Int, anniversaryDate: LocalDate): String =
+    "$yearNumber:$anniversaryDate"
 
 /**
  * Minimal local markers for one-time achievement celebrations.
@@ -15,9 +19,10 @@ internal data class AchievementCelebrationMarkers(
      */
     val historyCutoffMillis: Long? = null,
     /**
-     * Full training years already shown to the lifter (used by Training anniversary, #379).
+     * Full training anniversaries already shown to the lifter, keyed by
+     * `anniversaryShownKey(yearNumber, anniversaryDate)` (used by Training anniversary, #379).
      */
-    val shownAnniversaryYears: Set<Int> = emptySet(),
+    val shownAnniversaryKeys: Set<String> = emptySet(),
 ) {
     val isCutoffInitialized: Boolean
         get() = historyCutoffMillis != null
@@ -27,6 +32,9 @@ internal data class AchievementCelebrationMarkers(
         val finishedAt = finishedAtMillis ?: return false
         return finishedAt > cutoff
     }
+
+    fun isAnniversaryShown(yearNumber: Int, anniversaryDate: LocalDate): Boolean =
+        anniversaryShownKey(yearNumber, anniversaryDate) in shownAnniversaryKeys
 }
 
 internal interface AchievementCelebrationStore {
@@ -39,7 +47,7 @@ internal interface AchievementCelebrationStore {
     fun ensureHistoryCutoffInitialized(existingLatestFinishedAtMillis: Long?)
 
     /**
-     * Marks a training anniversary year as shown (reused by #379).
+     * Marks a training anniversary for `(yearNumber, anniversaryDate)` as shown (reused by #379).
      */
-    fun markAnniversaryShown(yearNumber: Int)
+    fun markAnniversaryShown(yearNumber: Int, anniversaryDate: LocalDate)
 }

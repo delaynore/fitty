@@ -80,6 +80,9 @@ import com.delaynore.fitty.domain.formatWeeklyRangeLabel
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyMetricText
+import com.delaynore.fitty.ui.achievementLabel
+import com.delaynore.fitty.ui.formatMilestoneTargetValue
+import com.delaynore.fitty.ui.ruPlural
 import com.delaynore.fitty.ui.displayName
 import com.delaynore.fitty.ui.theme.FittyTheme
 import java.time.LocalDate
@@ -795,9 +798,11 @@ private fun AchievedMilestoneRow(
                 color = FittyTheme.colors.textDim,
             )
         }
-        Text(
-            text = formatMilestoneTarget(entry.metric, entry.threshold),
-            style = FittyTheme.typography.metric.copy(fontSize = 18.sp, lineHeight = 20.sp),
+        FittyMetricText(
+            value = formatHistoryGroupedNumber(entry.threshold.toDouble()),
+            unit = entry.metric.unit(),
+            valueStyle = FittyTheme.typography.metric.copy(fontSize = 18.sp, lineHeight = 20.sp),
+            unitStyle = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary,
         )
         CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.textDim) {
@@ -1279,23 +1284,11 @@ private fun MilestoneMetric.unit(): String = when (this) {
     MilestoneMetric.DURATION_HOURS -> "ч"
 }
 
-private fun formatMilestoneProgressValue(metric: MilestoneMetric, value: Double): String = when (metric) {
-    MilestoneMetric.WORKOUTS,
-    MilestoneMetric.TRAINING_DAYS,
-    MilestoneMetric.LOGGED_SETS,
-    MilestoneMetric.REPS,
-    -> formatHistoryGroupedNumber(value)
-    MilestoneMetric.EXTERNAL_TONNAGE_TONNES,
-    MilestoneMetric.DISTANCE_KM,
-    MilestoneMetric.DURATION_HOURS,
-    -> formatDecimal(value)
-}
+private fun formatMilestoneProgressValue(metric: MilestoneMetric, value: Double): String =
+    com.delaynore.fitty.ui.formatMilestoneProgressValue(metric, value)
 
-private fun formatMilestoneTarget(metric: MilestoneMetric, target: Long): String {
-    val num = formatHistoryGroupedNumber(target.toDouble())
-    val unit = metric.unit()
-    return if (unit.isEmpty()) num else "$num $unit"
-}
+private fun formatMilestoneTarget(metric: MilestoneMetric, target: Long): String =
+    formatMilestoneTargetValue(metric, target)
 
 private fun formatMilestoneRemaining(metric: MilestoneMetric, remaining: Double): String {
     val num = formatMilestoneProgressValue(metric, remaining)
@@ -1303,13 +1296,7 @@ private fun formatMilestoneRemaining(metric: MilestoneMetric, remaining: Double)
     return if (unit.isEmpty()) num else "$num $unit"
 }
 
-private fun SessionRecordMetric.label(): String = when (this) {
-    SessionRecordMetric.EXTERNAL_TONNAGE_KG -> "Внешний тоннаж"
-    SessionRecordMetric.LOGGED_SETS -> "Подходы"
-    SessionRecordMetric.TOTAL_REPS -> "Повторения"
-    SessionRecordMetric.TOTAL_DISTANCE_METERS -> "Дистанция"
-    SessionRecordMetric.TOTAL_DURATION_SECONDS -> "Время упражнений"
-}
+private fun SessionRecordMetric.label(): String = achievementLabel()
 
 private fun WeekRecordMetric.label(): String = when (this) {
     WeekRecordMetric.EXTERNAL_TONNAGE_KG -> "Внешний тоннаж"
@@ -1343,59 +1330,30 @@ private fun formatDateRange(start: LocalDate, end: LocalDate): String =
         "${formatShortDate(start)} — ${formatShortDate(end)}"
     }
 
-private fun formatWeeksShortUnit(count: Int): String = when (ruPlural(count)) {
-    1 -> "неделя"
-    2 -> "недели"
-    else -> "недель"
-}
+private fun formatWeeksShortUnit(count: Int): String =
+    ruPlural(count, "неделя", "недели", "недель")
 
-private fun formatDaysCount(count: Int): String = when (ruPlural(count)) {
-    1 -> "$count день"
-    2 -> "$count дня"
-    else -> "$count дней"
-}
+private fun formatDaysCount(count: Int): String =
+    "$count ${ruPlural(count, "день", "дня", "дней")}"
 
-private fun formatFeedCountLabel(count: Int): String = when (ruPlural(count)) {
-    1 -> "$count запись"
-    2 -> "$count записи"
-    else -> "$count записей"
-}
+private fun formatFeedCountLabel(count: Int): String =
+    "$count ${ruPlural(count, "запись", "записи", "записей")}"
 
 internal fun formatAnniversaryTitle(yearNumber: Int): String =
     "$yearNumber ${formatAnniversaryYearsUnit(yearNumber)} тренировок"
 
-internal fun formatAnniversaryYearsUnit(count: Int): String = when (ruPlural(count)) {
-    1 -> "год"
-    2 -> "года"
-    else -> "лет"
-}
+internal fun formatAnniversaryYearsUnit(count: Int): String =
+    ruPlural(count, "год", "года", "лет")
 
-internal fun formatAnniversaryWorkoutsUnit(count: Int): String = when (ruPlural(count)) {
-    1 -> "тренировка"
-    2 -> "тренировки"
-    else -> "тренировок"
-}
+internal fun formatAnniversaryWorkoutsUnit(count: Int): String =
+    ruPlural(count, "тренировка", "тренировки", "тренировок")
 
-internal fun formatAnniversaryRecordsUnit(count: Int): String = when (ruPlural(count)) {
-    1 -> "рекорд"
-    2 -> "рекорда"
-    else -> "рекордов"
-}
+internal fun formatAnniversaryRecordsUnit(count: Int): String =
+    ruPlural(count, "рекорд", "рекорда", "рекордов")
 
 internal fun formatAnniversarySummaryLine(anniversary: TrainingAnniversary): String {
     val workouts = "${anniversary.completedWorkoutsCount} ${formatAnniversaryWorkoutsUnit(anniversary.completedWorkoutsCount)}"
     val tonnage = "${formatHistoryGroupedNumber(anniversary.externalTonnageKg)} кг"
     val prs = "${anniversary.personalRecordCount} ${formatAnniversaryRecordsUnit(anniversary.personalRecordCount)}"
     return "$workouts · $tonnage · $prs"
-}
-
-private fun ruPlural(count: Int): Int {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    return when {
-        mod100 in 11..14 -> 5
-        mod10 == 1 -> 1
-        mod10 in 2..4 -> 2
-        else -> 5
-    }
 }
