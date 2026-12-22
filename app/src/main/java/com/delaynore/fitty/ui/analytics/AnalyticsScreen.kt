@@ -58,6 +58,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.DynamicsComparisonBaseline
+import com.delaynore.fitty.domain.DynamicsExerciseMetric
+import com.delaynore.fitty.domain.DynamicsExerciseMode
+import com.delaynore.fitty.domain.DynamicsExerciseWorkoutBaseline
 import com.delaynore.fitty.domain.DynamicsPeriod
 import com.delaynore.fitty.domain.DynamicsWorkoutMetric
 import com.delaynore.fitty.domain.WeekVariant
@@ -113,6 +116,11 @@ internal fun AnalyticsScreen(
         onSelectDynamicsMuscle = viewModel::selectDynamicsMuscle,
         onSelectDynamicsMuscleMetric = viewModel::selectDynamicsMuscleMetric,
         onToggleDynamicsMusclePairedBars = viewModel::toggleDynamicsMusclePairedBars,
+        onSelectDynamicsExercise = viewModel::selectDynamicsExercise,
+        onSelectDynamicsExerciseMode = viewModel::selectDynamicsExerciseMode,
+        onSelectDynamicsExerciseMetric = viewModel::selectDynamicsExerciseMetric,
+        onSelectDynamicsExerciseWorkout = viewModel::selectDynamicsExerciseWorkout,
+        onSelectDynamicsExerciseWorkoutBaseline = viewModel::selectDynamicsExerciseWorkoutBaseline,
         onSelectDynamicsWeek = viewModel::selectDynamicsWeek,
         onShiftDynamicsWindow = viewModel::shiftDynamicsWindow,
         onJumpDynamicsToDate = viewModel::jumpDynamicsToDate,
@@ -142,6 +150,11 @@ internal fun AnalyticsContent(
     onSelectDynamicsMuscle: (MuscleId) -> Unit = {},
     onSelectDynamicsMuscleMetric: (DynamicsMuscleMetric) -> Unit = {},
     onToggleDynamicsMusclePairedBars: () -> Unit = {},
+    onSelectDynamicsExercise: (String) -> Unit = {},
+    onSelectDynamicsExerciseMode: (DynamicsExerciseMode) -> Unit = {},
+    onSelectDynamicsExerciseMetric: (DynamicsExerciseMetric) -> Unit = {},
+    onSelectDynamicsExerciseWorkout: (Long) -> Unit = {},
+    onSelectDynamicsExerciseWorkoutBaseline: (DynamicsExerciseWorkoutBaseline) -> Unit = {},
     onSelectDynamicsWeek: (LocalDate) -> Unit = {},
     onShiftDynamicsWindow: (Long) -> Unit = {},
     onJumpDynamicsToDate: (LocalDate) -> Unit = {},
@@ -214,6 +227,9 @@ internal fun AnalyticsContent(
                         series = state.dynamicsSeries,
                         muscleSeries = state.dynamicsMuscleSeries,
                         musclePairedBars = state.dynamicsMusclePairedBars,
+                        exerciseOptions = state.dynamicsExerciseOptions,
+                        exerciseSeries = state.dynamicsExerciseSeries,
+                        selectedExerciseSessionId = state.dynamicsSelectedExerciseSessionId,
                         selectedWeekStart = state.dynamicsSelectedWeekStart,
                         showAverageLine = state.dynamicsShowAverageLine,
                         horizontalPadding = horizontalPadding,
@@ -223,6 +239,11 @@ internal fun AnalyticsContent(
                         onSelectMuscle = onSelectDynamicsMuscle,
                         onSelectMuscleMetric = onSelectDynamicsMuscleMetric,
                         onToggleMusclePairedBars = onToggleDynamicsMusclePairedBars,
+                        onSelectExercise = onSelectDynamicsExercise,
+                        onSelectExerciseMode = onSelectDynamicsExerciseMode,
+                        onSelectExerciseMetric = onSelectDynamicsExerciseMetric,
+                        onSelectExerciseWorkout = onSelectDynamicsExerciseWorkout,
+                        onSelectExerciseWorkoutBaseline = onSelectDynamicsExerciseWorkoutBaseline,
                         onSelectWeek = onSelectDynamicsWeek,
                         onShiftWindow = onShiftDynamicsWindow,
                         onJumpToDate = onJumpDynamicsToDate,

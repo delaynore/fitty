@@ -4,10 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.DynamicsComparisonBaseline
+import com.delaynore.fitty.domain.DynamicsExerciseMetric
+import com.delaynore.fitty.domain.DynamicsExerciseMode
+import com.delaynore.fitty.domain.DynamicsExerciseOption
+import com.delaynore.fitty.domain.DynamicsExerciseWorkoutBaseline
 import com.delaynore.fitty.domain.DynamicsMuscleMetric
 import com.delaynore.fitty.domain.DynamicsPeriod
 import com.delaynore.fitty.domain.DynamicsSlice
 import com.delaynore.fitty.domain.DynamicsWorkoutMetric
+import com.delaynore.fitty.domain.ExerciseDynamicsSeries
 import com.delaynore.fitty.domain.MuscleDynamicsSeries
 import com.delaynore.fitty.domain.MuscleId
 import com.delaynore.fitty.domain.MuscleLoadLevel
@@ -17,12 +22,14 @@ import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeeklyBalanceSummary
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.WorkoutDynamicsSeries
+import com.delaynore.fitty.domain.calculateExerciseDynamicsSeries
 import com.delaynore.fitty.domain.calculateMuscleDynamicsSeries
 import com.delaynore.fitty.domain.calculateMuscleMapRating
 import com.delaynore.fitty.domain.calculateWeeklyBalanceSummary
 import com.delaynore.fitty.domain.calculateWeeklyLoadSummary
 import com.delaynore.fitty.domain.calculateWorkoutDynamicsSeries
 import com.delaynore.fitty.domain.calendarWeekStart
+import com.delaynore.fitty.domain.listDynamicsExerciseOptions
 import com.delaynore.fitty.domain.toZoneLoads
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -57,6 +64,9 @@ internal data class AnalyticsUiState(
     val dynamicsShowAverageLine: Boolean = false,
     val dynamicsSeries: WorkoutDynamicsSeries? = null,
     val dynamicsMuscleSeries: MuscleDynamicsSeries? = null,
+    val dynamicsExerciseOptions: List<DynamicsExerciseOption> = emptyList(),
+    val dynamicsExerciseSeries: ExerciseDynamicsSeries? = null,
+    val dynamicsSelectedExerciseSessionId: Long? = null,
 ) {
     val canGoNextWeek: Boolean
         get() = selectedWeekStart.isBefore(currentWeekStart)
@@ -67,6 +77,14 @@ private data class DynamicsMuscleControlsState(
     val muscleId: MuscleId,
     val muscleMetric: DynamicsMuscleMetric,
     val pairedBars: Boolean,
+)
+
+private data class DynamicsExerciseControlsState(
+    val exerciseKey: String?,
+    val mode: DynamicsExerciseMode,
+    val metric: DynamicsExerciseMetric?,
+    val selectedSessionId: Long?,
+    val workoutBaseline: DynamicsExerciseWorkoutBaseline,
 )
 
 private data class DynamicsControlsState(
@@ -99,6 +117,30 @@ internal class AnalyticsViewModel(
     )
     private val selectedDynamicsWeekVariant = MutableStateFlow<WeekVariant?>(null)
     private val showDynamicsAverageLine = MutableStateFlow(false)
+    private val selectedDynamicsExerciseKey = MutableStateFlow<String?>(null)
+    private val selectedDynamicsExerciseMode = MutableStateFlow(DynamicsExerciseMode.BY_WORKOUT)
+    private val selectedDynamicsExerciseMetric = MutableStateFlow<DynamicsExerciseMetric?>(null)
+    private val selectedDynamicsExerciseSessionId = MutableStateFlow<Long?>(null)
+    private val selectedDynamicsExerciseWorkoutBaseline =
+        MutableStateFlow<DynamicsExerciseWorkoutBaseline>(
+            DynamicsExerciseWorkoutBaseline.PreviousWorkout,
+        )
+
+    private val dynamicsExerciseFlow = combine(
+        selectedDynamicsExerciseKey,
+        selectedDynamicsExerciseMode,
+        selectedDynamicsExerciseMetric,
+        selectedDynamicsExerciseSessionId,
+        selectedDynamicsExerciseWorkoutBaseline,
+    ) { key, mode, metric, sessionId, workoutBaseline ->
+        DynamicsExerciseControlsState(
+            exerciseKey = key,
+            mode = mode,
+            metric = metric,
+            selectedSessionId = sessionId,
+            workoutBaseline = workoutBaseline,
+        )
+    }
 
     private val dynamicsMuscleFlow = combine(
         selectedDynamicsSlice,
@@ -144,13 +186,20 @@ internal class AnalyticsViewModel(
         )
     }
 
+    private val dynamicsAllControlsFlow = combine(
+        dynamicsSelectionFlow,
+        dynamicsMuscleFlow,
+        dynamicsExerciseFlow,
+    ) { dynamics, muscle, exercise ->
+        Triple(dynamics, muscle, exercise)
+    }
+
     val uiState: StateFlow<AnalyticsUiState> = combine(
         workouts.completedWorkouts,
         selectedMode,
         weekSelection.selectedWeekStart,
-        dynamicsSelectionFlow,
-        dynamicsMuscleFlow,
-    ) { completedWorkouts, mode, chosenWeekStart, dynamics, muscleControls ->
+        dynamicsAllControlsFlow,
+    ) { completedWorkouts, mode, chosenWeekStart, (dynamics, muscleControls, exerciseControls) ->
         val currentDate = today()
         val currentZone = zoneId()
         val currentWeekStart = calendarWeekStart(currentDate)
@@ -201,6 +250,30 @@ internal class AnalyticsViewModel(
             comparisonBaseline = dynamics.comparisonBaseline,
             weekVariantFilter = dynamics.weekVariantFilter,
         )
+        val dynamicsExerciseOptions = listDynamicsExerciseOptions(completedWorkouts)
+        val effectiveExerciseKey = exerciseControls.exerciseKey
+            ?.takeIf { candidate -> dynamicsExerciseOptions.any { it.key == candidate } }
+            ?: dynamicsExerciseOptions.firstOrNull()?.key
+        val dynamicsExerciseSeries = effectiveExerciseKey?.let { key ->
+            calculateExerciseDynamicsSeries(
+                completedWorkouts = completedWorkouts,
+                exerciseKey = key,
+                mode = exerciseControls.mode,
+                period = dynamics.period,
+                selectedMetric = exerciseControls.metric,
+                today = currentDate,
+                zoneId = currentZone,
+                windowEndWeekStart = effectiveWindowEnd,
+                workoutBaseline = exerciseControls.workoutBaseline,
+                weekBaseline = dynamics.comparisonBaseline,
+                weekVariantFilter = dynamics.weekVariantFilter,
+            )
+        }
+        val effectiveExerciseSessionId = exerciseControls.selectedSessionId
+            ?.takeIf { candidate ->
+                dynamicsExerciseSeries?.workoutPoints?.any { it.sessionId == candidate } == true
+            }
+            ?: dynamicsExerciseSeries?.workoutPoints?.lastOrNull()?.sessionId
         val effectiveDynamicsWeekStart = dynamics.selectedWeekStart
             ?.takeIf { candidate -> dynamicsSeries.weeks.any { it.weekStart == candidate } }
             ?: dynamicsSeries.weeks.lastOrNull()?.weekStart
@@ -225,6 +298,9 @@ internal class AnalyticsViewModel(
             dynamicsShowAverageLine = dynamics.showAverageLine,
             dynamicsSeries = dynamicsSeries,
             dynamicsMuscleSeries = dynamicsMuscleSeries,
+            dynamicsExerciseOptions = dynamicsExerciseOptions,
+            dynamicsExerciseSeries = dynamicsExerciseSeries,
+            dynamicsSelectedExerciseSessionId = effectiveExerciseSessionId,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -255,6 +331,32 @@ internal class AnalyticsViewModel(
 
     fun toggleDynamicsMusclePairedBars() {
         selectedDynamicsMusclePairedBars.value = !selectedDynamicsMusclePairedBars.value
+    }
+
+    fun selectDynamicsExercise(exerciseKey: String) {
+        if (selectedDynamicsExerciseKey.value != exerciseKey) {
+            selectedDynamicsExerciseKey.value = exerciseKey
+            selectedDynamicsExerciseMetric.value = null
+            selectedDynamicsExerciseSessionId.value = null
+            selectedDynamicsExerciseWorkoutBaseline.value =
+                DynamicsExerciseWorkoutBaseline.PreviousWorkout
+        }
+    }
+
+    fun selectDynamicsExerciseMode(mode: DynamicsExerciseMode) {
+        selectedDynamicsExerciseMode.value = mode
+    }
+
+    fun selectDynamicsExerciseMetric(metric: DynamicsExerciseMetric) {
+        selectedDynamicsExerciseMetric.value = metric
+    }
+
+    fun selectDynamicsExerciseWorkout(sessionId: Long) {
+        selectedDynamicsExerciseSessionId.value = sessionId
+    }
+
+    fun selectDynamicsExerciseWorkoutBaseline(baseline: DynamicsExerciseWorkoutBaseline) {
+        selectedDynamicsExerciseWorkoutBaseline.value = baseline
     }
 
     fun selectDynamicsPeriod(period: DynamicsPeriod) {

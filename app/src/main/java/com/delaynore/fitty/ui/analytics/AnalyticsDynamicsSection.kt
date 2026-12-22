@@ -62,12 +62,17 @@ import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.domain.DYNAMICS_FIRST_WEEK_LABEL
 import com.delaynore.fitty.domain.DynamicsChartType
 import com.delaynore.fitty.domain.DynamicsComparisonBaseline
+import com.delaynore.fitty.domain.DynamicsExerciseMetric
+import com.delaynore.fitty.domain.DynamicsExerciseMode
+import com.delaynore.fitty.domain.DynamicsExerciseOption
+import com.delaynore.fitty.domain.DynamicsExerciseWorkoutBaseline
 import com.delaynore.fitty.domain.DynamicsMuscleMetric
 import com.delaynore.fitty.domain.DynamicsMuscleWeekPoint
 import com.delaynore.fitty.domain.DynamicsPeriod
 import com.delaynore.fitty.domain.DynamicsSlice
 import com.delaynore.fitty.domain.DynamicsWeekPoint
 import com.delaynore.fitty.domain.DynamicsWorkoutMetric
+import com.delaynore.fitty.domain.ExerciseDynamicsSeries
 import com.delaynore.fitty.domain.MuscleCatalog
 import com.delaynore.fitty.domain.MuscleDynamicsSeries
 import com.delaynore.fitty.domain.MuscleId
@@ -130,6 +135,9 @@ internal fun AnalyticsDynamicsSection(
     series: WorkoutDynamicsSeries,
     muscleSeries: MuscleDynamicsSeries?,
     musclePairedBars: Boolean,
+    exerciseOptions: List<DynamicsExerciseOption> = emptyList(),
+    exerciseSeries: ExerciseDynamicsSeries? = null,
+    selectedExerciseSessionId: Long? = null,
     selectedWeekStart: LocalDate,
     showAverageLine: Boolean,
     horizontalPadding: Dp,
@@ -139,6 +147,11 @@ internal fun AnalyticsDynamicsSection(
     onSelectMuscle: (MuscleId) -> Unit,
     onSelectMuscleMetric: (DynamicsMuscleMetric) -> Unit,
     onToggleMusclePairedBars: () -> Unit,
+    onSelectExercise: (String) -> Unit = {},
+    onSelectExerciseMode: (DynamicsExerciseMode) -> Unit = {},
+    onSelectExerciseMetric: (DynamicsExerciseMetric) -> Unit = {},
+    onSelectExerciseWorkout: (Long) -> Unit = {},
+    onSelectExerciseWorkoutBaseline: (DynamicsExerciseWorkoutBaseline) -> Unit = {},
     onSelectWeek: (LocalDate) -> Unit,
     onShiftWindow: (Long) -> Unit,
     onJumpToDate: (LocalDate) -> Unit,
@@ -157,6 +170,8 @@ internal fun AnalyticsDynamicsSection(
     var showDatePicker by remember { mutableStateOf(false) }
     var showManualWeekSheet by remember { mutableStateOf(false) }
     var showMusclePickerSheet by remember { mutableStateOf(false) }
+    var showExercisePickerSheet by remember { mutableStateOf(false) }
+    var showManualWorkoutSheet by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -180,6 +195,14 @@ internal fun AnalyticsDynamicsSection(
                 onTogglePairedBars = onToggleMusclePairedBars,
             )
         }
+        if (slice == DynamicsSlice.EXERCISES && exerciseSeries != null) {
+            DynamicsExerciseSelectorRow(
+                exerciseName = exerciseSeries.exercise.displayName,
+                mode = exerciseSeries.mode,
+                onOpenExercisePicker = { showExercisePickerSheet = true },
+                onSelectMode = onSelectExerciseMode,
+            )
+        }
         DynamicsPeriodSelector(
             selectedPeriod = series.period,
             onSelectPeriod = onSelectPeriod,
@@ -190,7 +213,24 @@ internal fun AnalyticsDynamicsSection(
             weekVariantFilter = series.weekVariantFilter,
             onSelectWeekVariantFilter = onSelectWeekVariantFilter,
         )
-        if (slice == DynamicsSlice.MUSCLES && muscleSeries != null && selectedMusclePoint != null) {
+        if (slice == DynamicsSlice.EXERCISES && exerciseSeries != null) {
+            AnalyticsDynamicsExerciseBody(
+                series = exerciseSeries,
+                selectedSessionId = selectedExerciseSessionId,
+                selectedWeekStart = selectedWeekStart,
+                showAverageLine = showAverageLine,
+                onSelectWorkout = onSelectExerciseWorkout,
+                onSelectWeek = onSelectWeek,
+                onShiftWindow = onShiftWindow,
+                onSelectWorkoutBaseline = onSelectExerciseWorkoutBaseline,
+                onOpenManualWorkoutPicker = { showManualWorkoutSheet = true },
+                onSelectWeekBaseline = onSelectComparisonBaseline,
+                onOpenManualWeekPicker = { showManualWeekSheet = true },
+                onSelectMetric = onSelectExerciseMetric,
+                onOpenWeekWorkouts = { showWeekWorkoutsSheet = true },
+                onOpenWorkoutDetails = onOpenWorkoutDetails,
+            )
+        } else if (slice == DynamicsSlice.MUSCLES && muscleSeries != null && selectedMusclePoint != null) {
             DynamicsMuscleChartCard(
                 series = muscleSeries,
                 selectedPoint = selectedMusclePoint,
@@ -245,15 +285,22 @@ internal fun AnalyticsDynamicsSection(
     }
 
     if (showWeekWorkoutsSheet) {
-        val sheetWeekStart = if (slice == DynamicsSlice.MUSCLES && selectedMusclePoint != null) {
-            selectedMusclePoint.weekStart
-        } else {
-            selectedPoint.weekStart
+        val selectedExerciseWeekPoint = exerciseSeries?.weekPoints?.firstOrNull {
+            it.weekStart == selectedWeekStart
+        } ?: exerciseSeries?.weekPoints?.lastOrNull()
+        val sheetWeekStart = when {
+            slice == DynamicsSlice.EXERCISES && selectedExerciseWeekPoint != null ->
+                selectedExerciseWeekPoint.weekStart
+            slice == DynamicsSlice.MUSCLES && selectedMusclePoint != null ->
+                selectedMusclePoint.weekStart
+            else -> selectedPoint.weekStart
         }
-        val sheetWorkouts = if (slice == DynamicsSlice.MUSCLES && selectedMusclePoint != null) {
-            selectedMusclePoint.workouts
-        } else {
-            selectedPoint.workouts
+        val sheetWorkouts = when {
+            slice == DynamicsSlice.EXERCISES && selectedExerciseWeekPoint != null ->
+                selectedExerciseWeekPoint.workouts
+            slice == DynamicsSlice.MUSCLES && selectedMusclePoint != null ->
+                selectedMusclePoint.workouts
+            else -> selectedPoint.workouts
         }
         DynamicsWeekWorkoutsSheet(
             weekStart = sheetWeekStart,
@@ -262,6 +309,30 @@ internal fun AnalyticsDynamicsSection(
             onOpenWorkoutDetails = { sessionId ->
                 showWeekWorkoutsSheet = false
                 onOpenWorkoutDetails(sessionId)
+            },
+        )
+    }
+
+    if (showExercisePickerSheet && exerciseSeries != null) {
+        DynamicsExercisePickerSheet(
+            options = exerciseOptions,
+            selectedKey = exerciseSeries.exercise.key,
+            onDismiss = { showExercisePickerSheet = false },
+            onSelectExercise = { key ->
+                showExercisePickerSheet = false
+                onSelectExercise(key)
+            },
+        )
+    }
+
+    if (showManualWorkoutSheet && exerciseSeries != null) {
+        DynamicsManualWorkoutPickerSheet(
+            availableWorkouts = exerciseSeries.availableWorkouts,
+            selectedBaselineSessionId = (exerciseSeries.workoutBaseline as? DynamicsExerciseWorkoutBaseline.ManualWorkout)?.sessionId,
+            onDismiss = { showManualWorkoutSheet = false },
+            onSelectWorkout = { sessionId ->
+                showManualWorkoutSheet = false
+                onSelectExerciseWorkoutBaseline(DynamicsExerciseWorkoutBaseline.ManualWorkout(sessionId))
             },
         )
     }
@@ -350,6 +421,7 @@ private fun DynamicsSliceHeader(
                 val tag = when (slice) {
                     DynamicsSlice.WORKOUTS -> "dynamics-slice-workouts"
                     DynamicsSlice.MUSCLES -> "dynamics-slice-muscles"
+                    DynamicsSlice.EXERCISES -> "dynamics-slice-exercises"
                 }
                 Surface(
                     modifier = Modifier
@@ -504,7 +576,7 @@ private fun DynamicsControlsRow(
 }
 
 @Composable
-private fun DynamicsComparisonSelector(
+internal fun DynamicsComparisonSelector(
     baseline: DynamicsComparisonBaseline,
     onSelectPreviousWeek: () -> Unit,
     onSelectFourWeekAverage: () -> Unit,

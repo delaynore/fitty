@@ -27,6 +27,7 @@ internal enum class DynamicsPeriod(val weeks: Int, val label: String) {
 internal enum class DynamicsSlice(val label: String) {
     WORKOUTS("Тренировки"),
     MUSCLES("Мышцы"),
+    EXERCISES("Упражнения"),
 }
 
 internal enum class DynamicsChartType {
@@ -281,7 +282,7 @@ internal const val DYNAMICS_NO_CHANGE_LABEL = "Без изменений"
 internal const val DYNAMICS_NO_DATA_LABEL = "Нет данных для сравнения"
 internal const val DYNAMICS_FIRST_WEEK_LABEL = "Начало истории"
 private const val MINUS_SIGN = "\u2212"
-private const val DELTA_EPSILON = 1e-6
+internal const val DELTA_EPSILON = 1e-6
 
 private data class ValidatedSession(
     val session: WorkoutSession,
@@ -738,7 +739,7 @@ private fun formatUnsignedDeltaAmount(
     DynamicsWorkoutMetric.EXERCISE_DURATION -> formatMinSec(absDiff.roundToLong().toInt())
 }
 
-private fun formatPercentNumber(absPercent: Double): String {
+internal fun formatPercentNumber(absPercent: Double): String {
     val roundedTenths = (absPercent * 10.0).roundToLong()
     val whole = roundedTenths / 10L
     val tenth = roundedTenths % 10L
