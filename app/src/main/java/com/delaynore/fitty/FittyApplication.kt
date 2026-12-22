@@ -19,6 +19,7 @@ import com.delaynore.fitty.platform.updates.SharedPreferencesUpdateAttemptStore
 import com.delaynore.fitty.platform.updates.UpdateInstaller
 import com.delaynore.fitty.platform.workout.AndroidTimerSignalPlayer
 import com.delaynore.fitty.platform.workout.SetTimerSignals
+import com.delaynore.fitty.platform.workout.SharedPreferencesAchievementCelebrationStore
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutPreferencesStore
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutTimerStore
 import com.delaynore.fitty.ui.analytics.InteractiveMuscleMapViewportSlot
@@ -92,6 +93,7 @@ open class FittyApplication : Application() {
     }
 
     private fun clearDemoStorage() {
+        SharedPreferencesAchievementCelebrationStore.clear(this, demoDatabaseName)
         SharedPreferencesWorkoutPreferencesStore.clear(this, demoDatabaseName)
         SharedPreferencesWorkoutTimerStore.clear(this, demoDatabaseName)
         deleteDatabase(demoDatabaseName)
@@ -178,6 +180,7 @@ open class FittyApplication : Application() {
         clearDemoStorage()
         DemoModeStore.clear(this, databaseName)
         SharedPreferencesUpdateAttemptStore.clear(this, databaseName)
+        SharedPreferencesAchievementCelebrationStore.clear(this, databaseName)
         SharedPreferencesWorkoutPreferencesStore.clear(this, databaseName)
         SharedPreferencesWorkoutTimerStore.clear(this, databaseName)
         deleteDatabase(databaseName)

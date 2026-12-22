@@ -47,6 +47,7 @@ import com.delaynore.fitty.domain.SummaryPillKind
 import com.delaynore.fitty.domain.SummarySetCapsule
 import com.delaynore.fitty.domain.SummarySetTone
 import com.delaynore.fitty.domain.SummaryWeightLabel
+import com.delaynore.fitty.domain.WorkoutSummaryAchievements
 import com.delaynore.fitty.domain.WorkoutSummaryDisplay
 import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.LoadLamps
@@ -110,6 +111,8 @@ internal fun WorkoutSummaryContent(
             else -> {
                 WorkoutSummaryBody(
                     summary = state.summary,
+                    achievements = state.achievements,
+                    celebrateAchievements = state.celebrateAchievements,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -144,6 +147,8 @@ internal fun WorkoutSummaryContent(
 @Composable
 private fun WorkoutSummaryBody(
     summary: WorkoutSummaryDisplay,
+    achievements: WorkoutSummaryAchievements?,
+    celebrateAchievements: Boolean,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -160,6 +165,16 @@ private fun WorkoutSummaryBody(
         item(key = "hero") {
             Spacer(modifier = Modifier.height(4.dp))
             SummaryHeroCard(hero = summary.hero)
+        }
+
+        if (achievements != null && !achievements.isEmpty) {
+            item(key = "achievements") {
+                Spacer(modifier = Modifier.height(4.dp))
+                WorkoutSummaryAchievementsSection(
+                    achievements = achievements,
+                    celebrateAchievements = celebrateAchievements,
+                )
+            }
         }
 
         summary.externalTonnageLabel?.let { tonnageLabel ->
@@ -419,9 +434,21 @@ private fun SummaryExerciseRow(card: SummaryExerciseCard) {
                         )
                     }
                 }
-                card.badge?.let { pill ->
+                if (card.hasNewPr || card.badge != null) {
                     Spacer(modifier = Modifier.padding(start = 8.dp))
-                    SummaryBadgePill(pill = pill)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (card.hasNewPr) {
+                            SummaryNewPrBadge(
+                                modifier = Modifier.testTag("summary-exercise-pr-badge-${card.exerciseId}"),
+                            )
+                        }
+                        card.badge?.let { pill ->
+                            SummaryBadgePill(pill = pill)
+                        }
+                    }
                 }
             }
 

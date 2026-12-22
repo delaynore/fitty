@@ -276,6 +276,13 @@ internal fun FittyNavigation(
     val postUpdateNotes = viewModel {
         PostUpdateNotesViewModel(container.postUpdateNotes, container.releaseHistory, currentUpdateChannel)
     }
+    LaunchedEffect(container.workouts, container.achievementCelebrations) {
+        if (!container.achievementCelebrations.markers.value.isCutoffInitialized) {
+            val completed = container.workouts.completedWorkouts.first()
+            val latestFinishedAt = completed.maxOfOrNull { it.summary.finishedAtMillis ?: 0L }
+            container.achievementCelebrations.ensureHistoryCutoffInitialized(latestFinishedAt)
+        }
+    }
     PostUpdateNotesEffect(
         viewModel = postUpdateNotes,
         workouts = container.workouts,
@@ -667,7 +674,14 @@ internal fun FittyNavigation(
                 }
                 entry<WorkoutSummaryRoute> { route ->
                     val id = route.workoutId
-                    val summary = viewModel { WorkoutSummaryViewModel(id, container.workouts) }
+                    val summary = viewModel {
+                        WorkoutSummaryViewModel(
+                            workoutId = id,
+                            workouts = container.workouts,
+                            preferencesStore = container.workoutPreferences,
+                            celebrationStore = container.achievementCelebrations,
+                        )
+                    }
                     WorkoutSummaryScreen(
                         viewModel = summary,
                         onDone = { backStack.popUpTo { it == HomeRoute } },
