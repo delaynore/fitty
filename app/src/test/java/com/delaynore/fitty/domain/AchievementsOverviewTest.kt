@@ -171,4 +171,35 @@ class AchievementsOverviewTest {
         assertEquals("90 кг", deletedMax.valueText)
         assertEquals(2L, deletedMax.sessionId)
     }
+
+    @Test
+    fun includesAchievedTrainingAnniversariesInFeedAndRemovesWhenEarliestWorkoutDeleted() {
+        val d1 = LocalDate.of(2024, 1, 10)
+        val d2 = LocalDate.of(2025, 2, 1)
+        val today = LocalDate.of(2025, 3, 1)
+
+        val s1 = session(1L, d1, listOf(benchExercise(11L, listOf(60.0 to 10))))
+        val s2 = session(2L, d2, listOf(benchExercise(21L, listOf(80.0 to 10))))
+
+        val withAnniversary = buildAchievementsOverview(
+            completed = listOf(s1, s2),
+            selectedWeekStart = calendarWeekStart(today),
+            today = today,
+            zoneId = utc,
+        )
+        val anniversaryItem = withAnniversary.feed.firstOrNull { it.badgeText == "ГОДОВЩИНА" }
+        assertNotNull(anniversaryItem)
+        assertEquals("1 год тренировок", anniversaryItem!!.title)
+        assertEquals("1 год", anniversaryItem.valueText)
+        assertEquals(1, anniversaryItem.priorityTier)
+        assertTrue(anniversaryItem.isFestive)
+
+        val withoutEarliest = buildAchievementsOverview(
+            completed = listOf(s2),
+            selectedWeekStart = calendarWeekStart(today),
+            today = today,
+            zoneId = utc,
+        )
+        assertTrue(withoutEarliest.feed.none { it.badgeText == "ГОДОВЩИНА" })
+    }
 }

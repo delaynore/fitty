@@ -293,6 +293,24 @@ internal fun buildAchievementsOverview(
             )
         }
 
+    // Achieved training anniversaries (top priority alongside milestones & streak milestones)
+    calculateTrainingAnniversaries(finishedSessions, oneRmFormula, today, zoneId).forEach { anniversary ->
+        feedItems.add(
+            AchievementFeedItem(
+                id = "feed-anniversary-${anniversary.year}",
+                badgeText = "ГОДОВЩИНА",
+                title = formatAnniversaryTitle(anniversary.year),
+                subtitle = "${anniversary.completedWorkoutsCount} трен. · ${formatAnniversaryTonnage(anniversary.externalTonnageKg)} · ${anniversary.personalRecordCount} PR",
+                valueText = "${anniversary.year} ${formatAnniversaryYearsWord(anniversary.year)}",
+                finishedAtMillis = anniversary.achievedAtMillis,
+                sessionId = anniversary.firstWorkoutSessionId,
+                priorityTier = 1,
+                isFestive = true,
+                navigationTarget = AchievementNavigationTarget.Workout(anniversary.firstWorkoutSessionId),
+            ),
+        )
+    }
+
     val sortedExerciseRecords = currentExerciseRecords.sortedWith(
         compareBy<CurrentExerciseRecordItem> { it.priorityTier }
             .thenByDescending { it.finishedAtMillis }

@@ -76,6 +76,8 @@ import com.delaynore.fitty.ui.analytics.AchievementsScreen
 import com.delaynore.fitty.ui.analytics.AchievementsViewModel
 import com.delaynore.fitty.ui.analytics.AnalyticsScreen
 import com.delaynore.fitty.ui.analytics.AnalyticsViewModel
+import com.delaynore.fitty.ui.analytics.TrainingAnniversaryEffect
+import com.delaynore.fitty.ui.analytics.TrainingAnniversaryViewModel
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.ui.analytics.InteractiveMuscleMapViewportSlot
 import com.delaynore.fitty.ui.analytics.MuscleMapScreen
@@ -276,14 +278,29 @@ internal fun FittyNavigation(
     }
     val aboutVisible = backStack.lastOrNull() == AboutAppRoute
     UpdateInstallerEffect(container.updates, container.updateInstaller) { aboutVisible }
+    val homeVisible = onRoot && selectedTab == RootTab.Home && deepLink == null
     val postUpdateNotes = viewModel {
         PostUpdateNotesViewModel(container.postUpdateNotes, container.releaseHistory, currentUpdateChannel)
     }
+    val postUpdateEntries by postUpdateNotes.entries.collectAsStateWithLifecycle()
     PostUpdateNotesEffect(
         viewModel = postUpdateNotes,
         workouts = container.workouts,
-        homeVisible = onRoot && selectedTab == RootTab.Home && deepLink == null,
+        homeVisible = homeVisible,
         onOpenHistory = { backStack.navigateSingleTop(ReleaseHistoryRoute()) },
+    )
+    val trainingAnniversary = viewModel {
+        TrainingAnniversaryViewModel(
+            workouts = container.workouts,
+            markersStore = container.achievementMarkers,
+            preferencesStore = container.workoutPreferences,
+        )
+    }
+    TrainingAnniversaryEffect(
+        viewModel = trainingAnniversary,
+        workouts = container.workouts,
+        homeVisible = homeVisible,
+        suppressed = postUpdateEntries != null,
     )
     LaunchedEffect(container.workouts, container.achievementMarkers) {
         val completed = container.workouts.completedWorkouts.first()
