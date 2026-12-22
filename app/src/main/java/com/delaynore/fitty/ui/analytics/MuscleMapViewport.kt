@@ -74,6 +74,26 @@ internal class MuscleMapPickController {
     }
 }
 
+internal class MuscleMapPickSession(
+    private val resolveNodeName: (Int) -> String?,
+    private val onNodePicked: (String) -> Unit,
+) {
+    private var disposed = false
+
+    val isDisposed: Boolean
+        get() = disposed
+
+    fun handlePickResult(renderable: Int) {
+        if (disposed || renderable == 0) return
+        val nodeName = resolveNodeName(renderable) ?: return
+        onNodePicked(nodeName)
+    }
+
+    fun dispose() {
+        disposed = true
+    }
+}
+
 internal val LocalMuscleMapPickController = compositionLocalOf<MuscleMapPickController?> { null }
 
 internal fun facingForYaw(yawDegrees: Float): MuscleMapFacing {
@@ -283,21 +303,29 @@ internal fun MuscleMapViewport(
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     DisposableEffect(pickController, view, modelInstance) {
+        val instance = modelInstance ?: return@DisposableEffect onDispose {}
+        val asset = instance.asset
+        val pickSession = MuscleMapPickSession(
+            resolveNodeName = { renderable -> asset.getName(renderable) },
+            onNodePicked = { nodeName -> currentOnNodePicked?.invoke(nodeName) },
+        )
         val handler: (Float, Float, Int, Int) -> Unit = { x, y, boxW, boxH ->
-            val viewport = view.viewport
-            if (viewport.width > 0 && viewport.height > 0 && boxW > 0 && boxH > 0) {
-                val scaledX = (x / boxW * viewport.width).toInt().coerceIn(0, viewport.width - 1)
-                val scaledY = (y / boxH * viewport.height).toInt().coerceIn(0, viewport.height - 1)
-                val pickY = (viewport.height - 1 - scaledY).coerceIn(0, viewport.height - 1)
-                view.pick(scaledX, pickY, mainHandler) { result ->
-                    val asset = modelInstance?.asset ?: return@pick
-                    val nodeName = asset.getName(result.renderable) ?: return@pick
-                    currentOnNodePicked?.invoke(nodeName)
+            if (!pickSession.isDisposed) {
+                val viewport = view.viewport
+                if (viewport.width > 0 && viewport.height > 0 && boxW > 0 && boxH > 0) {
+                    val scaledX = (x / boxW * viewport.width).toInt().coerceIn(0, viewport.width - 1)
+                    val scaledY = (y / boxH * viewport.height).toInt().coerceIn(0, viewport.height - 1)
+                    val pickY = (viewport.height - 1 - scaledY).coerceIn(0, viewport.height - 1)
+                    view.pick(scaledX, pickY, mainHandler) { result ->
+                        pickSession.handlePickResult(result.renderable)
+                    }
                 }
             }
         }
         pickController?.onPickRequest = handler
         onDispose {
+            pickSession.dispose()
+            mainHandler.removeCallbacksAndMessages(null)
             if (pickController?.onPickRequest === handler) {
                 pickController.onPickRequest = null
             }

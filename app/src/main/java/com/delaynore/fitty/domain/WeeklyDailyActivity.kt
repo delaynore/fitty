@@ -1,0 +1,73 @@
+package com.delaynore.fitty.domain
+
+import com.delaynore.fitty.data.workouts.WorkoutSession
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+internal data class DailyActivityDay(
+    val dayOfWeek: DayOfWeek,
+    val date: LocalDate,
+    val loggedSets: Int,
+    val isFuture: Boolean,
+)
+
+internal data class WeeklyDailyActivity(
+    val days: List<DailyActivityDay>,
+    val trainingDaysCount: Int,
+    val restDaysCount: Int,
+) {
+    val maxSets: Int
+        get() = days.maxOfOrNull { it.loggedSets } ?: 0
+}
+
+internal fun calculateWeeklyDailyActivity(
+    completedWorkouts: Iterable<WorkoutSession>,
+    weekStart: LocalDate,
+    effectiveEnd: LocalDate,
+    isCurrentWeek: Boolean,
+    today: LocalDate,
+    zoneId: ZoneId,
+): WeeklyDailyActivity {
+    val setsByDate = mutableMapOf<LocalDate, Int>()
+    for (session in completedWorkouts) {
+        val finishedAt = session.summary.finishedAtMillis ?: continue
+        val localDate = Instant.ofEpochMilli(finishedAt).atZone(zoneId).toLocalDate()
+        if (localDate.isBefore(weekStart) || localDate.isAfter(effectiveEnd)) continue
+
+        val sessionValidSets = session.exercises.sumOf { exercise ->
+            exercise.sets.count { it.result.isValid() }
+        }
+        if (sessionValidSets > 0) {
+            setsByDate[localDate] = (setsByDate[localDate] ?: 0) + sessionValidSets
+        }
+    }
+
+    val days = (0L..6L).map { offset ->
+        val date = weekStart.plusDays(offset)
+        val isFuture = isCurrentWeek && date.isAfter(today)
+        DailyActivityDay(
+            dayOfWeek = date.dayOfWeek,
+            date = date,
+            loggedSets = if (isFuture) 0 else (setsByDate[date] ?: 0),
+            isFuture = isFuture,
+        )
+    }
+
+    return WeeklyDailyActivity(
+        days = days,
+        trainingDaysCount = days.count { !it.isFuture && it.loggedSets > 0 },
+        restDaysCount = days.count { !it.isFuture && it.loggedSets == 0 },
+    )
+}
+
+internal fun DayOfWeek.shortRuLabel(): String = when (this) {
+    DayOfWeek.MONDAY -> "Пн"
+    DayOfWeek.TUESDAY -> "Вт"
+    DayOfWeek.WEDNESDAY -> "Ср"
+    DayOfWeek.THURSDAY -> "Чт"
+    DayOfWeek.FRIDAY -> "Пт"
+    DayOfWeek.SATURDAY -> "Сб"
+    DayOfWeek.SUNDAY -> "Вс"
+}

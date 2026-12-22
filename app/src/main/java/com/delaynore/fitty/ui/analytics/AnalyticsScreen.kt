@@ -95,6 +95,7 @@ internal fun AnalyticsScreen(
     bottomContentPadding: Dp = 0.dp,
     onOpenMuscleMap: () -> Unit = {},
     onOpenAchievements: () -> Unit = {},
+    onOpenWeeklyBalance: () -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
     },
@@ -108,6 +109,7 @@ internal fun AnalyticsScreen(
         onReturnToCurrentWeek = viewModel::returnToCurrentWeek,
         onOpenMuscleMap = onOpenMuscleMap,
         onOpenAchievements = onOpenAchievements,
+        onOpenWeeklyBalance = onOpenWeeklyBalance,
         muscleMapViewport = muscleMapViewport,
         scrollState = scrollState,
         bottomContentPadding = bottomContentPadding,
@@ -123,6 +125,7 @@ internal fun AnalyticsContent(
     onReturnToCurrentWeek: () -> Unit = {},
     onOpenMuscleMap: () -> Unit = {},
     onOpenAchievements: () -> Unit = {},
+    onOpenWeeklyBalance: () -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
     },
@@ -190,6 +193,7 @@ internal fun AnalyticsContent(
                     onOpenDynamics = { onSelectMode(AnalyticsMode.DYNAMICS) },
                     onOpenMuscleMap = onOpenMuscleMap,
                     onOpenAchievements = onOpenAchievements,
+                    onOpenWeeklyBalance = onOpenWeeklyBalance,
                     muscleMapViewport = muscleMapViewport,
                 )
                 AnalyticsMode.DYNAMICS -> AnalyticsDynamicsPlaceholder(horizontalPadding = horizontalPadding)
@@ -334,6 +338,7 @@ private fun AnalyticsWeekSection(
     onOpenDynamics: () -> Unit,
     onOpenMuscleMap: () -> Unit,
     onOpenAchievements: () -> Unit,
+    onOpenWeeklyBalance: () -> Unit,
     muscleMapViewport: MuscleMapViewportSlot,
 ) {
     val summary = state.weeklySummary
@@ -375,6 +380,12 @@ private fun AnalyticsWeekSection(
                         onOpenMuscleMap = onOpenMuscleMap,
                         muscleMapViewport = muscleMapViewport,
                     )
+                    state.weeklyBalance?.let { balance ->
+                        AnalyticsWeeklyBalanceCard(
+                            balance = balance,
+                            onOpenWeeklyBalance = onOpenWeeklyBalance,
+                        )
+                    }
                     AnalyticsWeeklyKpiCard(summary = displayedSummary)
                 }
             }

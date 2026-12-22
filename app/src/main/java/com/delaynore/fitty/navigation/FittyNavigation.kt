@@ -83,6 +83,7 @@ import com.delaynore.fitty.ui.analytics.InteractiveMuscleMapViewportSlot
 import com.delaynore.fitty.ui.analytics.MuscleMapScreen
 import com.delaynore.fitty.ui.analytics.MuscleMapViewport
 import com.delaynore.fitty.ui.analytics.MuscleMapViewportSlot
+import com.delaynore.fitty.ui.analytics.WeeklyBalanceScreen
 import com.delaynore.fitty.ui.documents.OfflineLegalDocumentScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCardMode
 import com.delaynore.fitty.ui.exercises.ExerciseCardScreen
@@ -144,6 +145,7 @@ internal enum class RootTab { Home, History, Analytics, Settings }
 @Serializable internal data class MuscleMapRoute(
     val preselectedZone: MuscleMapZone? = null,
 ) : NavKey
+@Serializable internal data object WeeklyBalanceRoute : NavKey
 @Serializable internal data object ProgramsRoute : NavKey
 @Serializable internal data class ProgramEditorRoute(val programId: Long? = null) : NavKey
 @Serializable internal data class DayEditorRoute(val dayId: Long) : NavKey
@@ -423,6 +425,9 @@ internal fun FittyNavigation(
                                         },
                                         onOpenAchievements = {
                                             if (selectedTab == tab) backStack.navigateSingleTop(AchievementsRoute)
+                                        },
+                                        onOpenWeeklyBalance = {
+                                            if (selectedTab == tab) backStack.add(WeeklyBalanceRoute)
                                         },
                                         muscleMapViewport = muscleMapPreviewViewport,
                                     )
@@ -872,6 +877,18 @@ internal fun FittyNavigation(
                         },
                         initialSelectedZone = route.preselectedZone,
                         muscleMapViewport = muscleMapInteractiveViewport,
+                    )
+                }
+                entry<WeeklyBalanceRoute> {
+                    val analytics = viewModel {
+                        AnalyticsViewModel(
+                            workouts = container.workouts,
+                            weekSelection = container.analyticsWeekSelection,
+                        )
+                    }
+                    WeeklyBalanceScreen(
+                        viewModel = analytics,
+                        onBack = back,
                     )
                 }
                 entry<BodyMeasurementsRoute> {
