@@ -1278,15 +1278,14 @@ private fun LoggedSetRow(
         shape = MaterialTheme.shapes.small,
         modifier = Modifier.semantics { contentDescription = "Изменить подход $number" },
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
-            ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(start = metrics.rowPadStart, end = metrics.rowPadEnd, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(metrics.colGap),
+        ) {
             Box(modifier = Modifier.width(metrics.numberColWidth), contentAlignment = Alignment.Center) {
                 SetNumberBadge(number = number, style = SetNumberStyle.Done)
             }
@@ -1389,33 +1388,25 @@ private fun LoggedSetRow(
                 modifier = Modifier.width(metrics.actionColWidth),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(FittyTheme.colors.badgeDone),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.doneCheckTint) {
-                        FittyGlyph(FittyIcon.Check)
-                    }
-                }
-            }
-            }
-            if (preliminaryPr != null && onOpenPreliminaryPr != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = metrics.rowPadStart + metrics.numberColWidth + metrics.colGap, end = metrics.rowPadEnd, bottom = 6.dp),
-                    horizontalArrangement = Arrangement.Start,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                if (preliminaryPr != null && onOpenPreliminaryPr != null) {
                     PreliminaryPrBadge(
                         number = number,
                         pr = preliminaryPr,
                         animatePulse = animatePrPulse,
                         onClick = onOpenPreliminaryPr,
                     )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(FittyTheme.colors.badgeDone),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.doneCheckTint) {
+                            FittyGlyph(FittyIcon.Check)
+                        }
+                    }
                 }
             }
         }

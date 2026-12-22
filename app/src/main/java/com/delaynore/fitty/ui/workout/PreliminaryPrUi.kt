@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -71,6 +72,7 @@ internal fun PreliminaryPrBadge(
             border = BorderStroke(1.dp, FittyTheme.colors.prGoldBorder),
             shape = CircleShape,
             modifier = modifier
+                .size(32.dp)
                 .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value
@@ -78,20 +80,10 @@ internal fun PreliminaryPrBadge(
                 .testTag("workout-pr-badge-$number")
                 .semantics { contentDescription = "Предварительный рекорд, подход $number" },
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            Box(contentAlignment = Alignment.Center) {
                 CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.prGold) {
-                    FittyGlyph(FittyIcon.Trophy, size = 14.dp)
+                    FittyGlyph(FittyIcon.Trophy, size = 16.dp)
                 }
-                Text(
-                    text = "PR",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = FittyTheme.colors.prOnGoldContainer,
-                    maxLines = 1,
-                )
             }
         }
     } else {
@@ -99,18 +91,20 @@ internal fun PreliminaryPrBadge(
             onClick = onClick,
             color = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            border = BorderStroke(1.dp, FittyTheme.colors.surfaceHairline),
             shape = CircleShape,
             modifier = modifier
+                .size(32.dp)
                 .testTag("workout-pr-repeat-badge-$number")
                 .semantics { contentDescription = "Повтор рекорда, подход $number" },
         ) {
-            Text(
-                text = "Повтор рекорда",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "=",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
