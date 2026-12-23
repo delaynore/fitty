@@ -7,6 +7,8 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
 internal enum class WeeklyFactCategory(
@@ -22,6 +24,12 @@ internal enum class WeeklyFactCategory(
 }
 
 internal enum class WeeklyFactKind {
+    EXERCISE_RETURN,
+    MUSCLE_RETURN,
+    FIRST_TIME_EXERCISE,
+    FIRST_EXERCISE_PAIR,
+    UNUSUAL_DAY_OF_WEEK,
+    UNUSUAL_TIME_OF_DAY,
     MOST_FREQUENT_EXERCISE,
     PRIMARY_MUSCLES_DISTRIBUTION,
     LONGEST_WORKOUT,
@@ -137,10 +145,42 @@ internal object WeeklyFactsEngine {
             )
         }
 
-        val candidates = buildWithinWeekCandidates(
-            weekSessions = weekSessions,
-            isIncompleteCurrentWeek = isIncompleteCurrentWeek,
-        )
+        val priorSessions = completedWorkouts
+            .mapNotNull { session ->
+                val finishedAt = session.summary.finishedAtMillis ?: return@mapNotNull null
+                val localDate = Instant.ofEpochMilli(finishedAt).atZone(zoneId).toLocalDate()
+                if (localDate.isBefore(normalizedStart)) {
+                    IndexedWeekSession(
+                        session = session,
+                        finishedAtMillis = finishedAt,
+                        localDate = localDate,
+                    )
+                } else {
+                    null
+                }
+            }
+            .sortedWith(
+                compareBy<IndexedWeekSession> { it.finishedAtMillis }
+                    .thenBy { it.session.summary.id },
+            )
+
+        val candidates = buildList {
+            addAll(
+                buildUnusualEventCandidates(
+                    weekSessions = weekSessions,
+                    priorSessions = priorSessions,
+                    weekStart = normalizedStart,
+                    isIncompleteCurrentWeek = isIncompleteCurrentWeek,
+                    zoneId = zoneId,
+                ),
+            )
+            addAll(
+                buildWithinWeekCandidates(
+                    weekSessions = weekSessions,
+                    isIncompleteCurrentWeek = isIncompleteCurrentWeek,
+                ),
+            )
+        }
 
         val recentSummaryRepeatKeys = if (repeatDepth > 0) {
             buildSet {
@@ -260,6 +300,443 @@ private fun buildWithinWeekCandidates(
     buildExerciseVarietyFact(weekSessions, isIncompleteCurrentWeek)?.let(candidates::add)
 
     return candidates
+}
+
+private const val RETURN_GAP_MIN_DAYS = 28L
+private const val FIRST_TIME_MIN_PRIOR_WORKOUTS = 4
+private const val PAIR_MIN_PRIOR_EXERCISE_WORKOUTS = 3
+private const val UNUSUAL_SCHEDULE_WINDOW_WEEKS = 8L
+private const val UNUSUAL_SCHEDULE_MIN_ACTIVE_WEEKS = 4
+private val SHORT_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+
+private enum class TimeOfDayBucket(
+    val noun: String,
+    val adverb: String,
+    val rangeLabel: String,
+) {
+    MORNING("утро", "утром", "05:00–11:59"),
+    DAY("день", "днём", "12:00–16:59"),
+    EVENING("вечер", "вечером", "17:00–22:59"),
+    NIGHT("ночь", "ночью", "23:00–04:59"),
+}
+
+private data class TargetExerciseOccurrence(
+    val canonicalKey: String,
+    val displayName: String,
+    val catalogExerciseId: String?,
+    val firstDate: LocalDate,
+    val firstSessionId: Long,
+)
+
+private fun buildUnusualEventCandidates(
+    weekSessions: List<IndexedWeekSession>,
+    priorSessions: List<IndexedWeekSession>,
+    weekStart: LocalDate,
+    isIncompleteCurrentWeek: Boolean,
+    zoneId: ZoneId,
+): List<WeeklyFact> {
+    if (priorSessions.isEmpty()) return emptyList()
+
+    val candidates = mutableListOf<WeeklyFact>()
+    candidates.addAll(buildExerciseReturnFacts(weekSessions, priorSessions, isIncompleteCurrentWeek))
+    candidates.addAll(buildMuscleReturnFacts(weekSessions, priorSessions, isIncompleteCurrentWeek))
+    candidates.addAll(buildFirstTimeExerciseFacts(weekSessions, priorSessions, isIncompleteCurrentWeek))
+    candidates.addAll(buildFirstExercisePairFacts(weekSessions, priorSessions, isIncompleteCurrentWeek))
+    candidates.addAll(buildUnusualScheduleFacts(weekSessions, priorSessions, weekStart, isIncompleteCurrentWeek, zoneId))
+    return candidates
+}
+
+private fun buildExerciseReturnFacts(
+    weekSessions: List<IndexedWeekSession>,
+    priorSessions: List<IndexedWeekSession>,
+    isIncompleteCurrentWeek: Boolean,
+): List<WeeklyFact> {
+    val lastPriorDateByKey = linkedMapOf<String, LocalDate>()
+    for (indexed in priorSessions) {
+        for (exercise in indexed.session.exercises) {
+            if (exercise.sets.none { it.result.isValid() }) continue
+            val key = canonicalExerciseKey(exercise)
+            val prev = lastPriorDateByKey[key]
+            if (prev == null || indexed.localDate.isAfter(prev)) {
+                lastPriorDateByKey[key] = indexed.localDate
+            }
+        }
+    }
+
+    val targetOccurrences = collectTargetExerciseOccurrences(weekSessions)
+    val periodPrefix = if (isIncompleteCurrentWeek) "На этой неделе" else "За неделю"
+
+    return targetOccurrences.values.mapNotNull { occ ->
+        val lastPriorDate = lastPriorDateByKey[occ.canonicalKey] ?: return@mapNotNull null
+        val gapDays = ChronoUnit.DAYS.between(lastPriorDate, occ.firstDate)
+        if (gapDays < RETURN_GAP_MIN_DAYS) return@mapNotNull null
+        val gapWeeks = (gapDays / 7L).toInt()
+        val gapLabel = formatRussianWeeks(gapWeeks)
+
+        WeeklyFact(
+            id = "unusual:exercise_return:${occ.canonicalKey}",
+            kind = WeeklyFactKind.EXERCISE_RETURN,
+            category = WeeklyFactCategory.UNUSUAL_EVENT,
+            title = "Возвращение — ${occ.displayName}",
+            body = "$periodPrefix ты вернулся к «${occ.displayName}» после перерыва в $gapLabel.",
+            details = WeeklyFactDetails(
+                summary = "Возвращение к упражнению после перерыва",
+                lines = listOf(
+                    "Перерыв: $gapLabel ($gapDays дн.)",
+                    "Предыдущее выполнение: ${lastPriorDate.format(SHORT_DATE_FORMATTER)}",
+                    "Возвращение: ${occ.firstDate.format(SHORT_DATE_FORMATTER)}",
+                    "Правило: факт появляется, если упражнения не было в истории минимум 4 полные недели при наличии более ранней записи.",
+                ),
+            ),
+            dedupKeys = setOf("exercise:${occ.canonicalKey}"),
+            repeatKey = "EXERCISE_RETURN:${occ.canonicalKey}",
+            sortScore = 1000.0 + gapDays.toDouble(),
+            action = occ.catalogExerciseId?.let(WeeklyFactAction::OpenExercise)
+                ?: WeeklyFactAction.OpenWorkout(occ.firstSessionId),
+        )
+    }
+}
+
+private fun buildMuscleReturnFacts(
+    weekSessions: List<IndexedWeekSession>,
+    priorSessions: List<IndexedWeekSession>,
+    isIncompleteCurrentWeek: Boolean,
+): List<WeeklyFact> {
+    val lastPriorDateByZone = linkedMapOf<MuscleMapZone, LocalDate>()
+    for (indexed in priorSessions) {
+        for (zone in directMuscleZonesInSession(indexed.session)) {
+            val prev = lastPriorDateByZone[zone]
+            if (prev == null || indexed.localDate.isAfter(prev)) {
+                lastPriorDateByZone[zone] = indexed.localDate
+            }
+        }
+    }
+
+    val firstTargetDateByZone = linkedMapOf<MuscleMapZone, LocalDate>()
+    for (indexed in weekSessions) {
+        for (zone in directMuscleZonesInSession(indexed.session)) {
+            if (zone !in firstTargetDateByZone) {
+                firstTargetDateByZone[zone] = indexed.localDate
+            }
+        }
+    }
+
+    val periodPrefix = if (isIncompleteCurrentWeek) "На этой неделе" else "За неделю"
+
+    return firstTargetDateByZone.entries.mapNotNull { (zone, firstDate) ->
+        val lastPriorDate = lastPriorDateByZone[zone] ?: return@mapNotNull null
+        val gapDays = ChronoUnit.DAYS.between(lastPriorDate, firstDate)
+        if (gapDays < RETURN_GAP_MIN_DAYS) return@mapNotNull null
+        val gapWeeks = (gapDays / 7L).toInt()
+        val gapLabel = formatRussianWeeks(gapWeeks)
+        val zoneLabel = zone.russianLabel()
+
+        WeeklyFact(
+            id = "unusual:muscle_return:${zone.name}",
+            kind = WeeklyFactKind.MUSCLE_RETURN,
+            category = WeeklyFactCategory.UNUSUAL_EVENT,
+            title = "Возвращение нагрузки — $zoneLabel",
+            body = "$periodPrefix ты вернул прямую нагрузку на «$zoneLabel» после перерыва в $gapLabel.",
+            details = WeeklyFactDetails(
+                summary = "Возвращение прямой нагрузки на группу мышц",
+                lines = listOf(
+                    "Перерыв: $gapLabel ($gapDays дн.)",
+                    "Предыдущая прямая нагрузка: ${lastPriorDate.format(SHORT_DATE_FORMATTER)}",
+                    "Возвращение: ${firstDate.format(SHORT_DATE_FORMATTER)}",
+                    "Правило: учитывается прямая (основная) нагрузка на группу мышц при перерыве минимум 4 полные недели.",
+                ),
+            ),
+            dedupKeys = setOf("muscle:${zone.name}"),
+            repeatKey = "MUSCLE_RETURN:${zone.name}",
+            sortScore = 900.0 + gapDays.toDouble(),
+            action = WeeklyFactAction.OpenMuscleMap(zone),
+        )
+    }
+}
+
+private fun buildFirstTimeExerciseFacts(
+    weekSessions: List<IndexedWeekSession>,
+    priorSessions: List<IndexedWeekSession>,
+    isIncompleteCurrentWeek: Boolean,
+): List<WeeklyFact> {
+    if (priorSessions.size < FIRST_TIME_MIN_PRIOR_WORKOUTS) return emptyList()
+
+    val priorExerciseKeys = buildSet {
+        for (indexed in priorSessions) {
+            for (exercise in indexed.session.exercises) {
+                if (exercise.sets.none { it.result.isValid() }) continue
+                add(canonicalExerciseKey(exercise))
+            }
+        }
+    }
+
+    val targetOccurrences = collectTargetExerciseOccurrences(weekSessions)
+    val periodPrefix = if (isIncompleteCurrentWeek) "На этой неделе" else "За неделю"
+
+    return targetOccurrences.values.mapNotNull { occ ->
+        if (occ.canonicalKey in priorExerciseKeys) return@mapNotNull null
+
+        WeeklyFact(
+            id = "unusual:first_exercise:${occ.canonicalKey}",
+            kind = WeeklyFactKind.FIRST_TIME_EXERCISE,
+            category = WeeklyFactCategory.UNUSUAL_EVENT,
+            title = "Впервые — ${occ.displayName}",
+            body = "$periodPrefix ты впервые выполнил «${occ.displayName}» за всю историю тренировок.",
+            details = WeeklyFactDetails(
+                summary = "Первое появление упражнения в истории",
+                lines = listOf(
+                    "Предыдущих завершённых тренировок в истории: ${priorSessions.size}",
+                    "Первое выполнение: ${occ.firstDate.format(SHORT_DATE_FORMATTER)}",
+                    "Правило: факт появляется при наличии минимум $FIRST_TIME_MIN_PRIOR_WORKOUTS предыдущих завершённых тренировок.",
+                ),
+            ),
+            dedupKeys = setOf("exercise:${occ.canonicalKey}"),
+            repeatKey = "FIRST_TIME_EXERCISE:${occ.canonicalKey}",
+            sortScore = 800.0,
+            action = occ.catalogExerciseId?.let(WeeklyFactAction::OpenExercise)
+                ?: WeeklyFactAction.OpenWorkout(occ.firstSessionId),
+        )
+    }
+}
+
+private fun buildFirstExercisePairFacts(
+    weekSessions: List<IndexedWeekSession>,
+    priorSessions: List<IndexedWeekSession>,
+    isIncompleteCurrentWeek: Boolean,
+): List<WeeklyFact> {
+    if (priorSessions.size < FIRST_TIME_MIN_PRIOR_WORKOUTS) return emptyList()
+
+    val priorCountByKey = linkedMapOf<String, Int>()
+    val priorPairs = hashSetOf<String>()
+
+    for (indexed in priorSessions) {
+        val keysInWorkout = indexed.session.exercises
+            .filter { it.sets.any { set -> set.result.isValid() } }
+            .map(::canonicalExerciseKey)
+            .distinct()
+            .sorted()
+        for (key in keysInWorkout) {
+            priorCountByKey[key] = (priorCountByKey[key] ?: 0) + 1
+        }
+        for (i in keysInWorkout.indices) {
+            for (j in i + 1 until keysInWorkout.size) {
+                priorPairs.add("${keysInWorkout[i]}+${keysInWorkout[j]}")
+            }
+        }
+    }
+
+    val seenTargetPairs = linkedSetOf<String>()
+    val facts = mutableListOf<WeeklyFact>()
+    val periodPrefix = if (isIncompleteCurrentWeek) "На этой неделе" else "За неделю"
+
+    for (indexed in weekSessions) {
+        val uniqueInWorkout = linkedMapOf<String, String>()
+        for (exercise in indexed.session.exercises) {
+            if (exercise.sets.none { it.result.isValid() }) continue
+            val key = canonicalExerciseKey(exercise)
+            uniqueInWorkout.putIfAbsent(key, canonicalExerciseDisplayName(exercise))
+        }
+        val ordered = uniqueInWorkout.entries
+            .sortedWith(compareBy<Map.Entry<String, String>> { it.value.lowercase() }.thenBy { it.key })
+
+        for (i in ordered.indices) {
+            for (j in i + 1 until ordered.size) {
+                val (keyA, nameA) = ordered[i]
+                val (keyB, nameB) = ordered[j]
+                val canonicalPairKey = if (keyA <= keyB) "$keyA+$keyB" else "$keyB+$keyA"
+                if (canonicalPairKey in priorPairs) continue
+                val countA = priorCountByKey[keyA] ?: 0
+                val countB = priorCountByKey[keyB] ?: 0
+                if (countA < PAIR_MIN_PRIOR_EXERCISE_WORKOUTS || countB < PAIR_MIN_PRIOR_EXERCISE_WORKOUTS) {
+                    continue
+                }
+                if (!seenTargetPairs.add(canonicalPairKey)) continue
+
+                facts.add(
+                    WeeklyFact(
+                        id = "unusual:first_pair:$canonicalPairKey",
+                        kind = WeeklyFactKind.FIRST_EXERCISE_PAIR,
+                        category = WeeklyFactCategory.UNUSUAL_EVENT,
+                        title = "Новое сочетание — $nameA и $nameB",
+                        body = "$periodPrefix ты впервые объединил «$nameA» и «$nameB» в одной тренировке.",
+                        details = WeeklyFactDetails(
+                            summary = "Первое сочетание двух упражнений в одной тренировке",
+                            lines = listOf(
+                                "$nameA: $countA предыдущих тренировок",
+                                "$nameB: $countB предыдущих тренировок",
+                                "Всего предыдущих завершённых тренировок: ${priorSessions.size}",
+                                "Тренировка: ${indexed.session.summary.dayName} (${indexed.localDate.format(SHORT_DATE_FORMATTER)})",
+                                "Правило: минимум $FIRST_TIME_MIN_PRIOR_WORKOUTS предыдущих тренировок и минимум $PAIR_MIN_PRIOR_EXERCISE_WORKOUTS отдельных тренировок для каждого упражнения.",
+                            ),
+                        ),
+                        dedupKeys = setOf("exercise_pair:$canonicalPairKey"),
+                        repeatKey = "FIRST_EXERCISE_PAIR:$canonicalPairKey",
+                        sortScore = 700.0 + (countA + countB).toDouble(),
+                        action = WeeklyFactAction.OpenWorkout(indexed.session.summary.id),
+                    ),
+                )
+            }
+        }
+    }
+
+    return facts
+}
+
+private fun buildUnusualScheduleFacts(
+    weekSessions: List<IndexedWeekSession>,
+    priorSessions: List<IndexedWeekSession>,
+    weekStart: LocalDate,
+    isIncompleteCurrentWeek: Boolean,
+    zoneId: ZoneId,
+): List<WeeklyFact> {
+    val windowStart = weekStart.minusWeeks(UNUSUAL_SCHEDULE_WINDOW_WEEKS)
+    val windowEnd = weekStart.minusDays(1)
+    val earliestPriorWeekStart = priorSessions.firstOrNull()?.let { calendarWeekStart(it.localDate) }
+        ?: return emptyList()
+    if (earliestPriorWeekStart.isAfter(windowStart)) return emptyList()
+
+    val windowSessions = priorSessions.filter {
+        !it.localDate.isBefore(windowStart) && !it.localDate.isAfter(windowEnd)
+    }
+    val activeWeeksInWindow = windowSessions
+        .map { calendarWeekStart(it.localDate) }
+        .distinct()
+        .size
+    if (activeWeeksInWindow < UNUSUAL_SCHEDULE_MIN_ACTIVE_WEEKS) return emptyList()
+
+    val windowDays = windowSessions
+        .map { it.startLocalDate(zoneId).dayOfWeek }
+        .toSet()
+    val windowBuckets = windowSessions
+        .mapNotNull { it.startTimeBucket(zoneId) }
+        .toSet()
+
+    val facts = mutableListOf<WeeklyFact>()
+    val seenUnusualDays = linkedSetOf<DayOfWeek>()
+    val seenUnusualBuckets = linkedSetOf<TimeOfDayBucket>()
+    val periodPrefix = if (isIncompleteCurrentWeek) "На этой неделе" else "За неделю"
+    val windowRangeText = "${windowStart.format(SHORT_DATE_FORMATTER)}–${windowEnd.format(SHORT_DATE_FORMATTER)}"
+
+    for (indexed in weekSessions) {
+        val day = indexed.startLocalDate(zoneId).dayOfWeek
+        if (day !in windowDays && seenUnusualDays.add(day)) {
+            facts.add(
+                WeeklyFact(
+                    id = "unusual:day:${day.name}",
+                    kind = WeeklyFactKind.UNUSUAL_DAY_OF_WEEK,
+                    category = WeeklyFactCategory.UNUSUAL_EVENT,
+                    title = "Необычный день — ${day.russianNominative()}",
+                    body = "$periodPrefix ты провёл тренировку ${day.russianAccusative()} — за 8 предыдущих недель в этот день тренировок не было.",
+                    details = WeeklyFactDetails(
+                        summary = "Необычный день недели за 8 предыдущих недель",
+                        lines = listOf(
+                            "Окно сравнения: 8 предыдущих недель ($windowRangeText)",
+                            "Активных недель в окне: $activeWeeksInWindow из 8",
+                            "Тренировка: ${indexed.session.summary.dayName} (${indexed.localDate.format(SHORT_DATE_FORMATTER)})",
+                            "Правило: требуется покрытие истории минимум 8 предыдущих недель и не менее $UNUSUAL_SCHEDULE_MIN_ACTIVE_WEEKS активных недель в этом окне.",
+                        ),
+                    ),
+                    dedupKeys = setOf("unusual_day:${day.name}"),
+                    repeatKey = "UNUSUAL_DAY_OF_WEEK:${day.name}",
+                    sortScore = 600.0,
+                    action = WeeklyFactAction.OpenWorkout(indexed.session.summary.id),
+                ),
+            )
+        }
+
+        val bucket = indexed.startTimeBucket(zoneId)
+        if (bucket != null && windowBuckets.isNotEmpty() && bucket !in windowBuckets && seenUnusualBuckets.add(bucket)) {
+            facts.add(
+                WeeklyFact(
+                    id = "unusual:time:${bucket.name}",
+                    kind = WeeklyFactKind.UNUSUAL_TIME_OF_DAY,
+                    category = WeeklyFactCategory.UNUSUAL_EVENT,
+                    title = "Необычное время — ${bucket.adverb}",
+                    body = "$periodPrefix ты потренировался ${bucket.adverb} (${bucket.rangeLabel}) — за 8 предыдущих недель такого времени начала не было.",
+                    details = WeeklyFactDetails(
+                        summary = "Необычное время суток за 8 предыдущих недель",
+                        lines = listOf(
+                            "Период: ${bucket.noun} (${bucket.rangeLabel})",
+                            "Окно сравнения: 8 предыдущих недель ($windowRangeText)",
+                            "Активных недель в окне: $activeWeeksInWindow из 8",
+                            "Тренировка: ${indexed.session.summary.dayName} (${indexed.localDate.format(SHORT_DATE_FORMATTER)})",
+                            "Правило: время определяется по местному времени начала тренировки при покрытии минимум 8 недель и не менее $UNUSUAL_SCHEDULE_MIN_ACTIVE_WEEKS активных недель.",
+                        ),
+                    ),
+                    dedupKeys = setOf("unusual_time:${bucket.name}"),
+                    repeatKey = "UNUSUAL_TIME_OF_DAY:${bucket.name}",
+                    sortScore = 550.0,
+                    action = WeeklyFactAction.OpenWorkout(indexed.session.summary.id),
+                ),
+            )
+        }
+    }
+
+    return facts
+}
+
+private fun collectTargetExerciseOccurrences(
+    weekSessions: List<IndexedWeekSession>,
+): Map<String, TargetExerciseOccurrence> {
+    val result = linkedMapOf<String, TargetExerciseOccurrence>()
+    for (indexed in weekSessions) {
+        for (exercise in indexed.session.exercises) {
+            if (exercise.sets.none { it.result.isValid() }) continue
+            val key = canonicalExerciseKey(exercise)
+            result.putIfAbsent(
+                key,
+                TargetExerciseOccurrence(
+                    canonicalKey = key,
+                    displayName = canonicalExerciseDisplayName(exercise),
+                    catalogExerciseId = exercise.catalogExerciseId?.trim()?.takeIf(String::isNotEmpty),
+                    firstDate = indexed.localDate,
+                    firstSessionId = indexed.session.summary.id,
+                ),
+            )
+        }
+    }
+    return result
+}
+
+private fun directMuscleZonesInSession(session: WorkoutSession): Set<MuscleMapZone> {
+    val zones = linkedSetOf<MuscleMapZone>()
+    for (exercise in session.exercises) {
+        if (exercise.type == ExerciseType.DISTANCE) continue
+        if (exercise.sets.none { it.result.isValid() }) continue
+        val primaryZones = exercise.snapshot?.muscles?.primary
+            ?.mapNotNull { it.toMuscleMapZone() }
+            .orEmpty()
+        zones.addAll(primaryZones)
+    }
+    return zones
+}
+
+private fun IndexedWeekSession.startLocalDate(zoneId: ZoneId): LocalDate {
+    val millis = session.summary.startedAtMillis ?: finishedAtMillis
+    return Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate()
+}
+
+private fun IndexedWeekSession.startTimeBucket(zoneId: ZoneId): TimeOfDayBucket? {
+    val startedAt = session.summary.startedAtMillis ?: return null
+    val hour = Instant.ofEpochMilli(startedAt).atZone(zoneId).hour
+    return when (hour) {
+        in 5..11 -> TimeOfDayBucket.MORNING
+        in 12..16 -> TimeOfDayBucket.DAY
+        in 17..22 -> TimeOfDayBucket.EVENING
+        else -> TimeOfDayBucket.NIGHT
+    }
+}
+
+private fun formatRussianWeeks(count: Int): String {
+    val mod100 = count % 100
+    val mod10 = count % 10
+    val word = when {
+        mod100 in 11..14 -> "недель"
+        mod10 == 1 -> "неделю"
+        mod10 in 2..4 -> "недели"
+        else -> "недель"
+    }
+    return "$count $word"
 }
 
 private fun canonicalExerciseKey(exercise: WorkoutExercise): String =

@@ -166,6 +166,69 @@ class WeeklyFactsScreenTest {
         assertTrue(wentBack)
     }
 
+    @Test
+    fun unusualEventCardRendersOnWeekAndAllFactsWithInlineCalculationDetails() {
+        val workouts = CompletedWorkoutsRepository(
+            listOf(
+                workout(
+                    id = 1L,
+                    dayName = "Старая",
+                    date = weekStart.minusWeeks(5),
+                    durationMinutes = 45,
+                    exercises = listOf(
+                        weightedExercise(1, "Жим лёжа", "bench", MuscleId.CHEST, sets = 4),
+                    ),
+                ),
+                workout(
+                    id = 2L,
+                    dayName = "Недавняя",
+                    date = weekStart.minusWeeks(1),
+                    durationMinutes = 45,
+                    exercises = listOf(
+                        weightedExercise(2, "Разводка", "fly", MuscleId.CHEST, sets = 3),
+                    ),
+                ),
+                workout(
+                    id = 3L,
+                    dayName = "Возвращение",
+                    date = weekStart,
+                    durationMinutes = 50,
+                    exercises = listOf(
+                        weightedExercise(3, "Жим лёжа", "bench", MuscleId.CHEST, sets = 4),
+                    ),
+                ),
+            ),
+        )
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
+            today = { today },
+            zoneId = { utc },
+        )
+
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+
+        compose.onNodeWithTag("analytics-fact-card-EXERCISE_RETURN").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Необычное событие").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("analytics-fact-details-toggle-EXERCISE_RETURN")
+            .performScrollTo()
+            .performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("analytics-fact-details-EXERCISE_RETURN")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithText("Перерыв: 5 недель (35 дн.)").performScrollTo().assertIsDisplayed()
+    }
+
     private fun fourFactsWorkouts(): List<WorkoutSession> = listOf(
         workout(
             id = 1L,
