@@ -87,6 +87,9 @@ import com.delaynore.fitty.domain.formatLightenedSessionTarget
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatRussianSetCount
 import com.delaynore.fitty.domain.isWorkoutExerciseDone
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyModalSheet
@@ -94,6 +97,9 @@ import com.delaynore.fitty.ui.FullWrapText
 import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.buildSessionLoadLamps
 import com.delaynore.fitty.ui.theme.FittyTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1134,6 +1140,136 @@ private fun DifficultyBars(difficulty: TechniqueDifficulty) {
                         },
                     ),
             )
+        }
+    }
+}
+
+private const val HOUR_MILLIS = 3_600_000L
+private const val DAY_MILLIS = 86_400_000L
+
+@Composable
+internal fun QuickBodyWeightSheet(
+    state: QuickBodyWeightSheetState,
+    onDismiss: () -> Unit,
+    onWeightTextChange: (String) -> Unit,
+    onMinuteChange: (Long) -> Unit,
+    onSave: () -> Unit,
+) {
+    val dateTimeText = remember(state.recordedAtMinuteMillis) {
+        SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.forLanguageTag("ru"))
+            .format(Date(state.recordedAtMinuteMillis))
+    }
+    FittyModalSheet(
+        onDismissRequest = onDismiss,
+        dismissible = !state.saving,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Масса тела",
+                style = MaterialTheme.typography.titleLarge,
+            )
+            DraftTextField(
+                value = state.weightText,
+                onValueChange = onWeightTextChange,
+                resetKey = state.draftResetVersion,
+                enabled = !state.saving,
+                label = { Text("Масса тела, кг") },
+                placeholder = { Text("Например, 80") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("quick-body-weight-input"),
+            )
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Дата и время замера",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = dateTimeText,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.testTag("quick-body-weight-datetime"),
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        OutlinedButton(
+                            onClick = { onMinuteChange(state.recordedAtMinuteMillis - DAY_MILLIS) },
+                            enabled = !state.saving,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("quick-body-weight-minus-day"),
+                        ) {
+                            Text("−1 дн")
+                        }
+                        OutlinedButton(
+                            onClick = { onMinuteChange(state.recordedAtMinuteMillis - HOUR_MILLIS) },
+                            enabled = !state.saving,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("quick-body-weight-minus-hour"),
+                        ) {
+                            Text("−1 ч")
+                        }
+                        OutlinedButton(
+                            onClick = { onMinuteChange(state.recordedAtMinuteMillis + HOUR_MILLIS) },
+                            enabled = !state.saving,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("quick-body-weight-plus-hour"),
+                        ) {
+                            Text("+1 ч")
+                        }
+                        OutlinedButton(
+                            onClick = { onMinuteChange(state.recordedAtMinuteMillis + DAY_MILLIS) },
+                            enabled = !state.saving,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("quick-body-weight-plus-day"),
+                        ) {
+                            Text("+1 дн")
+                        }
+                    }
+                }
+            }
+            state.error?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("quick-body-weight-error"),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    enabled = !state.saving,
+                ) {
+                    Text("Отмена")
+                }
+                Button(
+                    onClick = onSave,
+                    enabled = !state.saving,
+                    modifier = Modifier.testTag("quick-body-weight-save"),
+                ) {
+                    Text("Сохранить")
+                }
+            }
         }
     }
 }

@@ -64,6 +64,7 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
         timerStore = SharedPreferencesWorkoutTimerStore(application, application.activeDatabaseName),
         preferencesStore = workoutPreferences,
         onWorkoutFinished = analyticsWeekSelection::resetToCurrent,
+        bodyMeasurements = bodyMeasurements,
     )
 
     fun saveState() = Bundle().apply {
