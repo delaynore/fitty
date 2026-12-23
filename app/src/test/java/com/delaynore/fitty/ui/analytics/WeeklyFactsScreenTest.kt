@@ -1,6 +1,7 @@
 package com.delaynore.fitty.ui.analytics
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,12 +17,18 @@ import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.DynamicsPeriod
+import com.delaynore.fitty.domain.DynamicsSlice
+import com.delaynore.fitty.domain.DynamicsWorkoutMetric
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import com.delaynore.fitty.domain.MuscleId
+import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.MuscleMarkup
+import com.delaynore.fitty.domain.WeeklyFactAction
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -296,6 +303,153 @@ class WeeklyFactsScreenTest {
         compose.onNodeWithText(
             "Тоннаж за неделю — 15 240 кг. Для сравнения используем условную массу слона 5 000 кг.",
         ).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun clickingMuscleWorkoutAndExerciseFactsOnWeekTriggersDeepLinks() {
+        val workouts = CompletedWorkoutsRepository(fourFactsWorkouts())
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
+            today = { today },
+            zoneId = { utc },
+        )
+        var openedMuscleZone: MuscleMapZone? = null
+        var openedWorkoutId: Long? = null
+
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    onOpenMuscleMap = { openedMuscleZone = it },
+                    onOpenWorkoutDetails = { openedWorkoutId = it },
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+
+        compose.onNodeWithTag("analytics-fact-card-PRIMARY_MUSCLES_DISTRIBUTION")
+            .performScrollTo()
+            .performClick()
+        compose.waitForIdle()
+        assertEquals(MuscleMapZone.CHEST, openedMuscleZone)
+
+        compose.onNodeWithTag("analytics-fact-card-LONGEST_WORKOUT")
+            .performScrollTo()
+            .performClick()
+        compose.waitForIdle()
+        assertEquals(2L, openedWorkoutId)
+
+        compose.onNodeWithTag("analytics-fact-card-MOST_FREQUENT_EXERCISE")
+            .performScrollTo()
+            .performClick()
+        compose.waitUntil(2_000) { viewModel.uiState.value.mode == AnalyticsMode.DYNAMICS }
+        assertEquals(DynamicsSlice.EXERCISES, viewModel.uiState.value.dynamicsSlice)
+        assertEquals("exercise:bench", viewModel.uiState.value.dynamicsExerciseSeries?.exercise?.key)
+    }
+
+    @Test
+    fun clickingFunComparisonFactOnWeekOpensDynamicsWithMatchingMetricAndPeriod() {
+        val workouts = CompletedWorkoutsRepository(
+            listOf(
+                workout(
+                    id = 1L,
+                    dayName = "Ноги",
+                    date = weekStart,
+                    durationMinutes = null,
+                    exercises = listOf(
+                        WorkoutExercise(
+                            id = 1,
+                            name = "Приседания",
+                            catalogExerciseId = "squat",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            sets = (1..12).map { LoggedSet(it, SetResult.WeightAndReps(127.0, 10)) },
+                            snapshot = WorkoutExerciseSnapshot(
+                                exerciseName = "Приседания",
+                                muscles = MuscleMarkup(primary = setOf(MuscleId.QUADRICEPS)),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
+            today = { today },
+            zoneId = { utc },
+        )
+
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+
+        compose.onNodeWithTag("analytics-fact-card-FUN_COMPARISON")
+            .performScrollTo()
+            .performClick()
+        compose.waitUntil(2_000) { viewModel.uiState.value.mode == AnalyticsMode.DYNAMICS }
+        assertEquals(DynamicsSlice.WORKOUTS, viewModel.uiState.value.dynamicsSlice)
+        assertEquals(DynamicsWorkoutMetric.EXTERNAL_TONNAGE, viewModel.uiState.value.dynamicsSeries?.selectedMetric)
+        assertEquals(DynamicsPeriod.WEEKS_8, viewModel.uiState.value.dynamicsSeries?.period)
+    }
+
+    @Test
+    fun allFactsScreenTriggersDeepLinksAndKeepsUnmappedFactNonClickable() {
+        val workouts = CompletedWorkoutsRepository(fourFactsWorkouts())
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
+            today = { today },
+            zoneId = { utc },
+        )
+        var openedMuscleZone: MuscleMapZone? = null
+        var openedWorkoutId: Long? = null
+        var openedDynamicsAction: WeeklyFactAction? = null
+
+        compose.setContent {
+            FittyTheme {
+                WeeklyFactsScreen(
+                    viewModel = viewModel,
+                    onBack = {},
+                    onOpenMuscleMap = { openedMuscleZone = it },
+                    onOpenWorkoutDetails = { openedWorkoutId = it },
+                    onOpenDynamicsFact = { openedDynamicsAction = it },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+
+        compose.onNodeWithTag("weekly-facts-item-PRIMARY_MUSCLES_DISTRIBUTION")
+            .performScrollTo()
+            .performClick()
+        compose.waitForIdle()
+        assertEquals(MuscleMapZone.CHEST, openedMuscleZone)
+
+        compose.onNodeWithTag("weekly-facts-item-LONGEST_WORKOUT")
+            .performScrollTo()
+            .performClick()
+        compose.waitForIdle()
+        assertEquals(2L, openedWorkoutId)
+
+        compose.onNodeWithTag("weekly-facts-item-MOST_FREQUENT_EXERCISE")
+            .performScrollTo()
+            .performClick()
+        compose.waitForIdle()
+        assertEquals(WeeklyFactAction.OpenExercise("bench"), openedDynamicsAction)
+
+        compose.onNodeWithTag("weekly-facts-item-EXERCISE_VARIETY")
+            .performScrollTo()
+            .assertHasNoClickAction()
     }
 
     private fun fourFactsWorkouts(): List<WorkoutSession> = listOf(

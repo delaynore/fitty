@@ -40,6 +40,23 @@ internal data class MuscleMapZoneParticipation(
     val assistingZones: Set<MuscleMapZone>,
 )
 
+internal fun MuscleMapZone.toMuscleId(): MuscleId = when (this) {
+    MuscleMapZone.ABS -> MuscleId.ABS
+    MuscleMapZone.BACK -> MuscleId.BACK
+    MuscleMapZone.BICEPS -> MuscleId.BICEPS
+    MuscleMapZone.CALVES -> MuscleId.CALVES
+    MuscleMapZone.CHEST -> MuscleId.CHEST
+    MuscleMapZone.FOREARMS -> MuscleId.FOREARMS
+    MuscleMapZone.GLUTES -> MuscleId.GLUTES
+    MuscleMapZone.HAMSTRINGS -> MuscleId.HAMSTRINGS
+    MuscleMapZone.HIP_FLEXORS -> MuscleId.HIP_FLEXORS
+    MuscleMapZone.LOWER_BACK -> MuscleId.LOWER_BACK
+    MuscleMapZone.QUADRICEPS -> MuscleId.QUADRICEPS
+    MuscleMapZone.SHOULDERS -> MuscleId.SHOULDERS
+    MuscleMapZone.TRICEPS -> MuscleId.TRICEPS
+    MuscleMapZone.UPPER_TRAPS -> MuscleId.TRAPEZIUS_UPPER
+}
+
 internal fun MuscleId.toMuscleMapZone(): MuscleMapZone? = when (this) {
     MuscleId.CHEST,
     MuscleId.PECTORALIS_MAJOR,

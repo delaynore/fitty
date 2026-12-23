@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +74,7 @@ import com.delaynore.fitty.domain.DynamicsMuscleMetric
 import com.delaynore.fitty.domain.DynamicsSlice
 import com.delaynore.fitty.domain.MuscleId
 import com.delaynore.fitty.domain.MuscleMapZone
+import com.delaynore.fitty.domain.WeeklyFactAction
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import java.time.LocalDate
 import com.delaynore.fitty.domain.formatHistoryGroupedNumber
@@ -104,7 +106,7 @@ internal fun AnalyticsScreen(
     viewModel: AnalyticsViewModel,
     scrollState: ScrollState = rememberScrollState(),
     bottomContentPadding: Dp = 0.dp,
-    onOpenMuscleMap: () -> Unit = {},
+    onOpenMuscleMap: (MuscleMapZone?) -> Unit = {},
     onOpenAchievements: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
     onOpenWeeklyFacts: () -> Unit = {},
@@ -114,6 +116,12 @@ internal fun AnalyticsScreen(
     },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingDynamicsFactAction by viewModel.pendingDynamicsFactAction.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingDynamicsFactAction) {
+        if (pendingDynamicsFactAction != null) {
+            viewModel.consumePendingDynamicsFactAction()
+        }
+    }
     AnalyticsContent(
         state = state,
         onSelectMode = viewModel::selectMode,
@@ -144,6 +152,7 @@ internal fun AnalyticsScreen(
         onOpenWeeklyBalance = onOpenWeeklyBalance,
         onOpenWeeklyFacts = onOpenWeeklyFacts,
         onOpenWorkoutDetails = onOpenWorkoutDetails,
+        onOpenDynamicsFact = viewModel::openDynamicsFromFact,
         muscleMapViewport = muscleMapViewport,
         scrollState = scrollState,
         bottomContentPadding = bottomContentPadding,
@@ -176,11 +185,12 @@ internal fun AnalyticsContent(
     onSelectDynamicsComparisonBaseline: (DynamicsComparisonBaseline) -> Unit = {},
     onToggleDynamicsAverageLine: () -> Unit = {},
     onSelectDynamicsWeekVariantFilter: (WeekVariant?) -> Unit = {},
-    onOpenMuscleMap: () -> Unit = {},
+    onOpenMuscleMap: (MuscleMapZone?) -> Unit = {},
     onOpenAchievements: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
     onOpenWeeklyFacts: () -> Unit = {},
     onOpenWorkoutDetails: (Long) -> Unit = {},
+    onOpenDynamicsFact: (WeeklyFactAction) -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
     },
@@ -234,6 +244,8 @@ internal fun AnalyticsContent(
                         onOpenAchievements = onOpenAchievements,
                         onOpenWeeklyBalance = onOpenWeeklyBalance,
                         onOpenWeeklyFacts = onOpenWeeklyFacts,
+                        onOpenWorkoutDetails = onOpenWorkoutDetails,
+                        onOpenDynamicsFact = onOpenDynamicsFact,
                         muscleMapViewport = muscleMapViewport,
                     )
                 }
@@ -414,10 +426,12 @@ private fun AnalyticsWeekSection(
     onNextWeek: () -> Unit,
     onReturnToCurrentWeek: () -> Unit,
     onOpenDynamics: () -> Unit,
-    onOpenMuscleMap: () -> Unit,
+    onOpenMuscleMap: (MuscleMapZone?) -> Unit,
     onOpenAchievements: () -> Unit,
     onOpenWeeklyBalance: () -> Unit,
     onOpenWeeklyFacts: () -> Unit,
+    onOpenWorkoutDetails: (Long) -> Unit,
+    onOpenDynamicsFact: (WeeklyFactAction) -> Unit,
     muscleMapViewport: MuscleMapViewportSlot,
 ) {
     val summary = state.weeklySummary
@@ -456,7 +470,7 @@ private fun AnalyticsWeekSection(
                     )
                     AnalyticsMuscleMapPreviewCard(
                         zoneLoads = state.muscleMapZones,
-                        onOpenMuscleMap = onOpenMuscleMap,
+                        onOpenMuscleMap = { onOpenMuscleMap(null) },
                         muscleMapViewport = muscleMapViewport,
                     )
                     state.weeklyBalance?.let { balance ->
@@ -470,6 +484,16 @@ private fun AnalyticsWeekSection(
                         AnalyticsWeeklyFactsSection(
                             facts = facts,
                             onOpenAllFacts = onOpenWeeklyFacts,
+                            onFactClick = { action ->
+                                when (action) {
+                                    is WeeklyFactAction.OpenMuscleMap -> onOpenMuscleMap(action.zone)
+                                    is WeeklyFactAction.OpenWorkout -> onOpenWorkoutDetails(action.sessionId)
+                                    is WeeklyFactAction.OpenExercise,
+                                    is WeeklyFactAction.OpenDynamicsWorkoutMetric,
+                                    is WeeklyFactAction.OpenDynamicsMuscle,
+                                    -> onOpenDynamicsFact(action)
+                                }
+                            },
                         )
                     }
                 }

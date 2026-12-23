@@ -423,8 +423,8 @@ internal fun FittyNavigation(
                                         viewModel = analytics,
                                         scrollState = analyticsScroll,
                                         bottomContentPadding = BottomBarContentPadding,
-                                        onOpenMuscleMap = {
-                                            if (selectedTab == tab) backStack.add(MuscleMapRoute())
+                                        onOpenMuscleMap = { zone ->
+                                            if (selectedTab == tab) backStack.add(MuscleMapRoute(preselectedZone = zone))
                                         },
                                         onOpenAchievements = {
                                             if (selectedTab == tab) backStack.navigateSingleTop(AchievementsRoute)
@@ -913,6 +913,16 @@ internal fun FittyNavigation(
                     WeeklyFactsScreen(
                         viewModel = analytics,
                         onBack = back,
+                        onOpenMuscleMap = { zone ->
+                            backStack.add(MuscleMapRoute(preselectedZone = zone))
+                        },
+                        onOpenWorkoutDetails = { workoutId ->
+                            backStack.add(WorkoutDetailsRoute(workoutId))
+                        },
+                        onOpenDynamicsFact = { action ->
+                            container.analyticsWeekSelection.requestDynamicsFactAction(action)
+                            back()
+                        },
                     )
                 }
                 entry<BodyMeasurementsRoute> {

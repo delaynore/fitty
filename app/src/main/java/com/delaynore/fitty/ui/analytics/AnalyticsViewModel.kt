@@ -24,6 +24,7 @@ import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeeklyBalanceSummary
+import com.delaynore.fitty.domain.WeeklyFactAction
 import com.delaynore.fitty.domain.WeeklyFactsSummary
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.WorkoutDynamicsSeries
@@ -38,6 +39,7 @@ import com.delaynore.fitty.domain.calculateWeeklyLoadSummary
 import com.delaynore.fitty.domain.calculateWorkoutDynamicsSeries
 import com.delaynore.fitty.domain.calendarWeekStart
 import com.delaynore.fitty.domain.listDynamicsExerciseOptions
+import com.delaynore.fitty.domain.toMuscleId
 import com.delaynore.fitty.domain.toZoneLoads
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -329,6 +331,44 @@ internal class AnalyticsViewModel(
             dynamicsSelectedWeekStart = calendarWeekStart(today()),
         ),
     )
+
+    val pendingDynamicsFactAction: StateFlow<WeeklyFactAction?>
+        get() = weekSelection.pendingDynamicsFactAction
+
+    fun consumePendingDynamicsFactAction() {
+        val action = weekSelection.consumeDynamicsFactAction() ?: return
+        openDynamicsFromFact(action)
+    }
+
+    fun openDynamicsFromFact(action: WeeklyFactAction) {
+        when (action) {
+            is WeeklyFactAction.OpenExercise -> {
+                val options = uiState.value.dynamicsExerciseOptions
+                val resolvedKey = options.firstOrNull { it.key == action.exerciseId }?.key
+                    ?: options.firstOrNull { it.key == "exercise:${action.exerciseId}" }?.key
+                    ?: options.firstOrNull { it.key.startsWith("variant:${action.exerciseId}:") }?.key
+                    ?: "exercise:${action.exerciseId}"
+                selectMode(AnalyticsMode.DYNAMICS)
+                selectDynamicsSlice(DynamicsSlice.EXERCISES)
+                selectDynamicsExercise(resolvedKey)
+            }
+            is WeeklyFactAction.OpenDynamicsWorkoutMetric -> {
+                selectMode(AnalyticsMode.DYNAMICS)
+                selectDynamicsSlice(DynamicsSlice.WORKOUTS)
+                selectDynamicsMetric(action.metric)
+                selectDynamicsPeriod(action.period)
+            }
+            is WeeklyFactAction.OpenDynamicsMuscle -> {
+                selectMode(AnalyticsMode.DYNAMICS)
+                selectDynamicsSlice(DynamicsSlice.MUSCLES)
+                selectDynamicsMuscle(action.zone.toMuscleId())
+                selectDynamicsPeriod(action.period)
+            }
+            is WeeklyFactAction.OpenWorkout,
+            is WeeklyFactAction.OpenMuscleMap,
+            -> Unit
+        }
+    }
 
     fun selectMode(mode: AnalyticsMode) {
         if (mode == AnalyticsMode.DYNAMICS && selectedMode.value != AnalyticsMode.DYNAMICS) {

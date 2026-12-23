@@ -34,7 +34,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyFact
+import com.delaynore.fitty.domain.WeeklyFactAction
 import com.delaynore.fitty.domain.WeeklyFactCategory
 import com.delaynore.fitty.domain.WeeklyFactsSummary
 import com.delaynore.fitty.domain.formatWeeklyRangeLabel
@@ -46,6 +48,7 @@ import com.delaynore.fitty.ui.theme.FittyTheme
 internal fun AnalyticsWeeklyFactsSection(
     facts: WeeklyFactsSummary,
     onOpenAllFacts: () -> Unit,
+    onFactClick: (WeeklyFactAction) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (facts.isEmpty) return
@@ -96,6 +99,7 @@ internal fun AnalyticsWeeklyFactsSection(
                 fact = fact,
                 expanded = expanded,
                 onToggleDetails = { expandedById[fact.id] = !expanded },
+                onActionClick = fact.action?.let { action -> { onFactClick(action) } },
                 cardTag = "analytics-fact-card-${fact.kind.name}",
                 detailsToggleTag = "analytics-fact-details-toggle-${fact.kind.name}",
                 detailsContentTag = "analytics-fact-details-${fact.kind.name}",
@@ -108,6 +112,9 @@ internal fun AnalyticsWeeklyFactsSection(
 internal fun WeeklyFactsScreen(
     viewModel: AnalyticsViewModel,
     onBack: () -> Unit,
+    onOpenMuscleMap: (MuscleMapZone?) -> Unit = {},
+    onOpenWorkoutDetails: (Long) -> Unit = {},
+    onOpenDynamicsFact: (WeeklyFactAction) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     WeeklyFactsScreenContent(
@@ -115,6 +122,16 @@ internal fun WeeklyFactsScreen(
         onBack = onBack,
         onPreviousWeek = viewModel::selectPreviousWeek,
         onNextWeek = viewModel::selectNextWeek,
+        onFactClick = { action ->
+            when (action) {
+                is WeeklyFactAction.OpenMuscleMap -> onOpenMuscleMap(action.zone)
+                is WeeklyFactAction.OpenWorkout -> onOpenWorkoutDetails(action.sessionId)
+                is WeeklyFactAction.OpenExercise,
+                is WeeklyFactAction.OpenDynamicsWorkoutMetric,
+                is WeeklyFactAction.OpenDynamicsMuscle,
+                -> onOpenDynamicsFact(action)
+            }
+        },
     )
 }
 
@@ -124,6 +141,7 @@ internal fun WeeklyFactsScreenContent(
     onBack: () -> Unit,
     onPreviousWeek: () -> Unit,
     onNextWeek: () -> Unit,
+    onFactClick: (WeeklyFactAction) -> Unit = {},
 ) {
     val facts = state.weeklyFacts
     val expandedById = remember(state.selectedWeekStart) { mutableStateMapOf<String, Boolean>() }
@@ -181,6 +199,7 @@ internal fun WeeklyFactsScreenContent(
                     fact = fact,
                     expanded = expanded,
                     onToggleDetails = { expandedById[fact.id] = !expanded },
+                    onActionClick = fact.action?.let { action -> { onFactClick(action) } },
                     cardTag = "weekly-facts-item-${fact.kind.name}",
                     detailsToggleTag = "weekly-facts-details-toggle-${fact.kind.name}",
                     detailsContentTag = "weekly-facts-details-${fact.kind.name}",
@@ -195,10 +214,16 @@ private fun WeeklyFactCard(
     fact: WeeklyFact,
     expanded: Boolean,
     onToggleDetails: () -> Unit,
+    onActionClick: (() -> Unit)?,
     cardTag: String,
     detailsToggleTag: String,
     detailsContentTag: String,
 ) {
+    val clickableModifier = if (onActionClick != null) {
+        Modifier.clickable(role = Role.Button, onClick = onActionClick)
+    } else {
+        Modifier
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -213,40 +238,54 @@ private fun WeeklyFactCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
+                    .then(clickableModifier),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
-                        FittyGlyph(fact.category.icon(), size = 16.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
+                            FittyGlyph(fact.category.icon(), size = 16.dp)
+                        }
+                    }
+                    Text(
+                        text = fact.category.label,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = FittyTheme.colors.textDim,
+                    )
+                    if (onActionClick != null) {
+                        CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.textDim) {
+                            FittyGlyph(FittyIcon.ChevronRight, size = 16.dp)
+                        }
                     }
                 }
+
                 Text(
-                    text = fact.category.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = FittyTheme.colors.textDim,
+                    text = fact.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                Text(
+                    text = fact.body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-
-            Text(
-                text = fact.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            Text(
-                text = fact.body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
             Row(
                 modifier = Modifier
