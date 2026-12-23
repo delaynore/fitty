@@ -164,4 +164,3 @@ private fun EstimatedLoadIncompletenessReason.label(): String = when (this) {
     EstimatedLoadIncompletenessReason.PARTIAL_BODY_WEIGHT_PARTICIPATION -> "Масса тела участвует частично"
     EstimatedLoadIncompletenessReason.UNSPECIFIED_BODY_WEIGHT_PARTICIPATION -> "Участие массы тела не указано"
 }
-
