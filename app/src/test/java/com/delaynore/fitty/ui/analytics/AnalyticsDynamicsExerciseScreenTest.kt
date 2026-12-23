@@ -400,6 +400,7 @@ class AnalyticsDynamicsExerciseScreenTest {
 
         // Switch to TOTAL_WEIGHT series -> updates chart & value to 60 kg without mixing
         val totalWeightKey = "WEIGHT_AND_REPS|TOTAL_WEIGHT|false|FULL_WEIGHT"
+        compose.onNodeWithTag("dynamics-exercise-series-switcher").performScrollTo()
         compose.onNodeWithTag("dynamics-exercise-series-$totalWeightKey").performScrollTo().performClick()
         compose.waitForIdle()
 

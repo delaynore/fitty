@@ -208,6 +208,8 @@ internal fun AnalyticsDynamicsExerciseBody(
                     DynamicsExerciseChartCard(
                         metric = series.selectedMetric,
                         chartValues = series.workoutPoints.map { it.value },
+                        axisStartLabel = series.workoutPoints.firstOrNull()?.let { "${it.localDate.dayOfMonth} ${formatHistoryShortMonth(it.localDate.month)}" },
+                        axisEndLabel = series.workoutPoints.lastOrNull()?.let { "${it.localDate.dayOfMonth} ${formatHistoryShortMonth(it.localDate.month)}" },
                         selectedIndex = series.workoutPoints.indexOfFirst {
                             it.sessionId == selectedPoint?.sessionId
                         }.coerceAtLeast(0),
@@ -247,6 +249,8 @@ internal fun AnalyticsDynamicsExerciseBody(
                     DynamicsExerciseChartCard(
                         metric = series.selectedMetric,
                         chartValues = series.weekPoints.map { it.value },
+                        axisStartLabel = series.weekPoints.firstOrNull()?.let { "${it.weekStart.dayOfMonth} ${formatHistoryShortMonth(it.weekStart.month)}" },
+                        axisEndLabel = series.weekPoints.lastOrNull()?.let { "${it.weekStart.dayOfMonth} ${formatHistoryShortMonth(it.weekStart.month)}" },
                         selectedIndex = series.weekPoints.indexOfFirst {
                             it.weekStart == selectedPoint?.weekStart
                         }.coerceAtLeast(0),
@@ -290,6 +294,8 @@ internal fun AnalyticsDynamicsExerciseBody(
 private fun DynamicsExerciseChartCard(
     metric: DynamicsExerciseMetric,
     chartValues: List<Double?>,
+    axisStartLabel: String?,
+    axisEndLabel: String?,
     selectedIndex: Int,
     averageValue: Double?,
     showAverageLine: Boolean,
@@ -352,7 +358,7 @@ private fun DynamicsExerciseChartCard(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(170.dp)
+                        .height(152.dp)
                         .testTag("dynamics-exercise-chart-canvas")
                         .pointerInput(chartValues.size) {
                             detectTapGestures { offset ->
@@ -456,10 +462,11 @@ private fun DynamicsExerciseChartCard(
                                     val x = index * slotWidth + slotWidth / 2f
                                     val ratio = (value / maxVal).toFloat().coerceIn(0f, 1f)
                                     val y = topPad + chartHeight * (1f - ratio)
-                                    if (segmentPath == null) {
+                                    val currentPath = segmentPath
+                                    if (currentPath == null) {
                                         segmentPath = Path().apply { moveTo(x, y) }
                                     } else {
-                                        segmentPath?.lineTo(x, y)
+                                        currentPath.lineTo(x, y)
                                     }
                                 }
                             }
@@ -513,6 +520,23 @@ private fun DynamicsExerciseChartCard(
                                 center = Offset(centerX, 6.dp.toPx()),
                             )
                         }
+                    }
+                }
+                if (axisStartLabel != null && axisEndLabel != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = axisStartLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FittyTheme.colors.textDim,
+                        )
+                        Text(
+                            text = axisEndLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FittyTheme.colors.textDim,
+                        )
                     }
                 }
             }

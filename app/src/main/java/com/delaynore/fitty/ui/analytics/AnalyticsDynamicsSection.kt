@@ -195,10 +195,7 @@ internal fun AnalyticsDynamicsSection(
     ) {
         DynamicsSliceHeader(
             selectedSlice = slice,
-            isViewingCurrentPeriod = series.isViewingCurrentPeriod,
             onSelectSlice = actions.onSelectSlice,
-            onOpenDatePicker = { showDatePicker = true },
-            onReturnToToday = actions.onReturnToToday,
         )
         if (slice == DynamicsSlice.MUSCLES && muscleSeries != null) {
             DynamicsMuscleSelectorRow(
@@ -218,7 +215,10 @@ internal fun AnalyticsDynamicsSection(
         }
         DynamicsPeriodSelector(
             selectedPeriod = series.period,
+            isViewingCurrentPeriod = series.isViewingCurrentPeriod,
             onSelectPeriod = actions.onSelectPeriod,
+            onOpenDatePicker = { showDatePicker = true },
+            onReturnToToday = actions.onReturnToToday,
         )
         DynamicsControlsRow(
             showAverageLine = showAverageLine,
@@ -426,91 +426,56 @@ internal fun AnalyticsDynamicsSection(
 @Composable
 private fun DynamicsSliceHeader(
     selectedSlice: DynamicsSlice,
-    isViewingCurrentPeriod: Boolean,
     onSelectSlice: (DynamicsSlice) -> Unit,
-    onOpenDatePicker: () -> Unit,
-    onReturnToToday: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DynamicsSlice.entries.forEach { slice ->
-                val isSelected = slice == selectedSlice
-                val tag = when (slice) {
-                    DynamicsSlice.WORKOUTS -> "dynamics-slice-workouts"
-                    DynamicsSlice.MUSCLES -> "dynamics-slice-muscles"
-                    DynamicsSlice.EXERCISES -> "dynamics-slice-exercises"
-                }
-                Surface(
-                    modifier = Modifier
-                        .testTag(tag)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Tab) { onSelectSlice(slice) }
-                        .semantics {
-                            selected = isSelected
-                            role = Role.Tab
-                        },
-                    shape = CircleShape,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surface
+        DynamicsSlice.entries.forEach { slice ->
+            val isSelected = slice == selectedSlice
+            val tag = when (slice) {
+                DynamicsSlice.WORKOUTS -> "dynamics-slice-workouts"
+                DynamicsSlice.MUSCLES -> "dynamics-slice-muscles"
+                DynamicsSlice.EXERCISES -> "dynamics-slice-exercises"
+            }
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(tag)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Tab) { onSelectSlice(slice) }
+                    .semantics {
+                        selected = isSelected
+                        role = Role.Tab
                     },
+                shape = CircleShape,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = slice.label,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                         style = MaterialTheme.typography.labelLarge,
                         color = if (isSelected) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!isViewingCurrentPeriod) {
-                Surface(
-                    modifier = Modifier
-                        .testTag("dynamics-today-button")
-                        .clip(CircleShape)
-                        .clickable(onClick = onReturnToToday),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
-                    Text(
-                        text = "Сегодня",
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-            }
-            Surface(
-                modifier = Modifier
-                    .testTag("dynamics-date-picker-button")
-                    .clip(CircleShape)
-                    .clickable(onClick = onOpenDatePicker),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface,
-            ) {
-                Text(
-                    text = "Дата",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }
@@ -553,6 +518,7 @@ private fun DynamicsControlsRow(
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 maxLines = 1,
+                softWrap = false,
             )
         }
 
@@ -680,44 +646,90 @@ private fun DynamicsBaselineChip(
 @Composable
 private fun DynamicsPeriodSelector(
     selectedPeriod: DynamicsPeriod,
+    isViewingCurrentPeriod: Boolean,
     onSelectPeriod: (DynamicsPeriod) -> Unit,
+    onOpenDatePicker: () -> Unit,
+    onReturnToToday: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        DynamicsPeriod.entries.forEach { period ->
-            val isSelected = period == selectedPeriod
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DynamicsPeriod.entries.forEach { period ->
+                val isSelected = period == selectedPeriod
+                Surface(
+                    modifier = Modifier
+                        .testTag("dynamics-period-${period.weeks}")
+                        .clip(CircleShape)
+                        .clickable(role = Role.Tab) { onSelectPeriod(period) }
+                        .semantics {
+                            selected = isSelected
+                            role = Role.Tab
+                        },
+                    shape = CircleShape,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                ) {
+                    Text(
+                        text = period.label,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+        if (!isViewingCurrentPeriod) {
             Surface(
                 modifier = Modifier
-                    .testTag("dynamics-period-${period.weeks}")
+                    .testTag("dynamics-today-button")
                     .clip(CircleShape)
-                    .clickable(role = Role.Tab) { onSelectPeriod(period) }
-                    .semantics {
-                        selected = isSelected
-                        role = Role.Tab
-                    },
+                    .clickable(onClick = onReturnToToday),
                 shape = CircleShape,
-                color = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surface
-                },
+                color = MaterialTheme.colorScheme.primaryContainer,
             ) {
                 Text(
-                    text = period.label,
+                    text = "Сегодня",
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
+        }
+        Surface(
+            modifier = Modifier
+                .testTag("dynamics-date-picker-button")
+                .clip(CircleShape)
+                .clickable(onClick = onOpenDatePicker),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Text(
+                text = "Дата",
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
