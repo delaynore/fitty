@@ -90,6 +90,7 @@ import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
 import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.PageHeader
+import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.screenContentPadding
 import com.delaynore.fitty.ui.theme.FittyTheme
 
@@ -116,10 +117,9 @@ internal fun AnalyticsScreen(
     },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val pendingDynamicsFactAction by viewModel.pendingDynamicsFactAction.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingDynamicsFactAction) {
-        if (pendingDynamicsFactAction != null) {
-            viewModel.consumePendingDynamicsFactAction()
+    UiEventEffect(state.pendingEvent, viewModel::consumeEvent) { event ->
+        when (event) {
+            is AnalyticsEvent.OpenDynamicsFact -> viewModel.openDynamicsFromFact(event.action)
         }
     }
     AnalyticsContent(
@@ -485,14 +485,12 @@ private fun AnalyticsWeekSection(
                             facts = facts,
                             onOpenAllFacts = onOpenWeeklyFacts,
                             onFactClick = { action ->
-                                when (action) {
-                                    is WeeklyFactAction.OpenMuscleMap -> onOpenMuscleMap(action.zone)
-                                    is WeeklyFactAction.OpenWorkout -> onOpenWorkoutDetails(action.sessionId)
-                                    is WeeklyFactAction.OpenExercise,
-                                    is WeeklyFactAction.OpenDynamicsWorkoutMetric,
-                                    is WeeklyFactAction.OpenDynamicsMuscle,
-                                    -> onOpenDynamicsFact(action)
-                                }
+                                dispatchWeeklyFactAction(
+                                    action = action,
+                                    onOpenMuscleMap = onOpenMuscleMap,
+                                    onOpenWorkoutDetails = onOpenWorkoutDetails,
+                                    onOpenDynamicsFact = onOpenDynamicsFact,
+                                )
                             },
                         )
                     }

@@ -42,7 +42,9 @@ internal enum class WeeklyFactKind {
 internal sealed interface WeeklyFactAction {
     data class OpenWorkout(val sessionId: Long) : WeeklyFactAction
     data class OpenMuscleMap(val zone: MuscleMapZone?) : WeeklyFactAction
-    data class OpenExercise(val exerciseId: String) : WeeklyFactAction
+
+    /** [exerciseKey] is the canonical Dynamics key produced by [dynamicsExerciseKeyOf]. */
+    data class OpenExercise(val exerciseKey: String) : WeeklyFactAction
     data class OpenDynamicsWorkoutMetric(
         val metric: DynamicsWorkoutMetric,
         val period: DynamicsPeriod,
@@ -70,6 +72,8 @@ internal data class WeeklyFact(
     val isDemotedByRepeat: Boolean = false,
     val sortScore: Double = 0.0,
     val action: WeeklyFactAction? = null,
+    /** Fun comparison equivalent used by the 4-week cooldown. Null for other facts. */
+    val equivalentId: String? = null,
 )
 
 internal data class WeeklyFactsSelection(
@@ -97,61 +101,52 @@ internal object WeeklyFactsEngine {
     private const val REPEAT_LOOKBACK_WEEKS = 2
     private const val COMPARISON_COOLDOWN_WEEKS = 4
 
+    /**
+     * Evaluates every week chronologically from the first workout week up to [weekStart], so each
+     * week sees the same full repeat and cooldown windows regardless of which week is viewed.
+     */
     fun calculate(
         completedWorkouts: Iterable<WorkoutSession>,
         weekStart: LocalDate,
         today: LocalDate = LocalDate.now(),
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): WeeklyFactsSummary {
-        val workoutsList = completedWorkouts.toList()
-        return calculateInternal(
-            completedWorkouts = workoutsList,
-            weekStart = weekStart,
-            today = today,
-            zoneId = zoneId,
-            repeatDepth = REPEAT_LOOKBACK_WEEKS,
-            cooldownDepth = COMPARISON_COOLDOWN_WEEKS,
-            memo = hashMapOf(),
-        )
+        val indexed = indexWeeklyFactSessions(completedWorkouts, zoneId)
+        val targetWeek = calendarWeekStart(weekStart)
+        val firstWeek = indexed.firstOrNull()?.let { calendarWeekStart(it.localDate) }
+        val summaries = hashMapOf<LocalDate, WeeklyFactsSummary>()
+
+        var week = if (firstWeek != null && firstWeek.isBefore(targetWeek)) firstWeek else targetWeek
+        while (true) {
+            val summary = calculateWeek(
+                indexed = indexed,
+                normalizedStart = week,
+                today = today,
+                zoneId = zoneId,
+                summaries = summaries,
+            )
+            summaries[week] = summary
+            if (week == targetWeek) return summary
+            week = week.plusWeeks(1)
+        }
     }
 
-    private fun calculateInternal(
-        completedWorkouts: List<WorkoutSession>,
-        weekStart: LocalDate,
+    private fun calculateWeek(
+        indexed: List<IndexedWeekSession>,
+        normalizedStart: LocalDate,
         today: LocalDate,
         zoneId: ZoneId,
-        repeatDepth: Int,
-        cooldownDepth: Int,
-        memo: MutableMap<Triple<LocalDate, Int, Int>, WeeklyFactsSummary>,
+        summaries: Map<LocalDate, WeeklyFactsSummary>,
     ): WeeklyFactsSummary {
-        val normalizedStart = calendarWeekStart(weekStart)
-        val cacheKey = Triple(normalizedStart, repeatDepth, cooldownDepth)
-        memo[cacheKey]?.let { return it }
-
         val weekEnd = normalizedStart.plusDays(6)
         val currentWeekStart = calendarWeekStart(today)
         val isCurrentWeek = normalizedStart == currentWeekStart
         val isIncompleteCurrentWeek = isCurrentWeek && today.isBefore(weekEnd)
         val effectiveEnd = if (isIncompleteCurrentWeek) today else weekEnd
 
-        val weekSessions = completedWorkouts
-            .mapNotNull { session ->
-                val finishedAt = session.summary.finishedAtMillis ?: return@mapNotNull null
-                val localDate = Instant.ofEpochMilli(finishedAt).atZone(zoneId).toLocalDate()
-                if (localDate.isBefore(normalizedStart) || localDate.isAfter(effectiveEnd)) {
-                    null
-                } else {
-                    IndexedWeekSession(
-                        session = session,
-                        finishedAtMillis = finishedAt,
-                        localDate = localDate,
-                    )
-                }
-            }
-            .sortedWith(
-                compareBy<IndexedWeekSession> { it.finishedAtMillis }
-                    .thenBy { it.session.summary.id },
-            )
+        val weekSessions = indexed.filter {
+            !it.localDate.isBefore(normalizedStart) && !it.localDate.isAfter(effectiveEnd)
+        }
 
         if (weekSessions.isEmpty()) {
             return WeeklyFactsSummary(
@@ -164,53 +159,17 @@ internal object WeeklyFactsEngine {
             )
         }
 
-        val priorSessions = completedWorkouts
-            .mapNotNull { session ->
-                val finishedAt = session.summary.finishedAtMillis ?: return@mapNotNull null
-                val localDate = Instant.ofEpochMilli(finishedAt).atZone(zoneId).toLocalDate()
-                if (localDate.isBefore(normalizedStart)) {
-                    IndexedWeekSession(
-                        session = session,
-                        finishedAtMillis = finishedAt,
-                        localDate = localDate,
-                    )
-                } else {
-                    null
-                }
-            }
-            .sortedWith(
-                compareBy<IndexedWeekSession> { it.finishedAtMillis }
-                    .thenBy { it.session.summary.id },
-            )
+        val priorSessions = indexed.filter { it.localDate.isBefore(normalizedStart) }
 
         val recentSummaryRepeatKeys = linkedSetOf<String>()
         val cooldownEquivalentIds = linkedSetOf<String>()
-        val maxLookback = maxOf(
-            if (repeatDepth > 0) REPEAT_LOOKBACK_WEEKS else 0,
-            if (cooldownDepth > 0) COMPARISON_COOLDOWN_WEEKS else 0,
-        )
-        for (offset in 1..maxLookback) {
-            val priorWeekStart = normalizedStart.minusWeeks(offset.toLong())
-            val priorSummary = calculateInternal(
-                completedWorkouts = completedWorkouts,
-                weekStart = priorWeekStart,
-                today = today,
-                zoneId = zoneId,
-                repeatDepth = (repeatDepth - 1).coerceAtLeast(0),
-                cooldownDepth = (cooldownDepth - 1).coerceAtLeast(0),
-                memo = memo,
-            )
-            if (repeatDepth > 0 && offset <= REPEAT_LOOKBACK_WEEKS) {
+        for (offset in 1..maxOf(REPEAT_LOOKBACK_WEEKS, COMPARISON_COOLDOWN_WEEKS)) {
+            val priorSummary = summaries[normalizedStart.minusWeeks(offset.toLong())] ?: continue
+            if (offset <= REPEAT_LOOKBACK_WEEKS) {
                 priorSummary.summaryFacts.forEach { recentSummaryRepeatKeys.add(it.repeatKey) }
             }
-            if (cooldownDepth > 0 && offset <= COMPARISON_COOLDOWN_WEEKS) {
-                priorSummary.allFacts
-                    .filter { it.category == WeeklyFactCategory.FUN_COMPARISON }
-                    .forEach { fact ->
-                        if (fact.repeatKey.startsWith(FUN_COMPARISON_REPEAT_PREFIX)) {
-                            cooldownEquivalentIds.add(fact.repeatKey.removePrefix(FUN_COMPARISON_REPEAT_PREFIX))
-                        }
-                    }
+            if (offset <= COMPARISON_COOLDOWN_WEEKS) {
+                priorSummary.allFacts.forEach { fact -> fact.equivalentId?.let(cooldownEquivalentIds::add) }
             }
         }
 
@@ -226,7 +185,7 @@ internal object WeeklyFactsEngine {
             )
             addAll(
                 buildTrendCandidates(
-                    completedWorkouts = completedWorkouts,
+                    indexedAll = indexed,
                     weekStart = normalizedStart,
                     today = today,
                     isIncompleteCurrentWeek = isIncompleteCurrentWeek,
@@ -261,7 +220,7 @@ internal object WeeklyFactsEngine {
             isIncompleteCurrentWeek = isIncompleteCurrentWeek,
             summaryFacts = selection.summaryFacts,
             allFacts = selection.allFacts,
-        ).also { memo[cacheKey] = it }
+        )
     }
 }
 
@@ -277,6 +236,11 @@ internal fun calculateWeeklyFacts(
     zoneId = zoneId,
 )
 
+private val categoryPriorityOrder: Comparator<WeeklyFact> =
+    compareBy<WeeklyFact> { it.category.ordinal }
+        .thenByDescending { it.sortScore }
+        .thenBy { it.id }
+
 internal fun selectWeeklyFacts(
     candidates: List<WeeklyFact>,
     recentSummaryRepeatKeys: Set<String>,
@@ -286,26 +250,22 @@ internal fun selectWeeklyFacts(
         return WeeklyFactsSelection(summaryFacts = emptyList(), allFacts = emptyList())
     }
 
-    val ranked = candidates
+    // Semantic deduplication runs strictly by category priority, before repeat demotion,
+    // so a higher-priority fact always wins an overlapping dedupKey.
+    val usedDedupKeys = mutableSetOf<String>()
+    val deduped = mutableListOf<WeeklyFact>()
+    for (fact in candidates.sortedWith(categoryPriorityOrder)) {
+        if (fact.dedupKeys.any { it in usedDedupKeys }) continue
+        deduped.add(fact)
+        usedDedupKeys.addAll(fact.dedupKeys)
+    }
+
+    val dedupedAll = deduped
         .map { fact ->
             val demoted = fact.repeatKey in recentSummaryRepeatKeys
             if (fact.isDemotedByRepeat == demoted) fact else fact.copy(isDemotedByRepeat = demoted)
         }
-        .sortedWith(
-            compareBy<WeeklyFact> { it.isDemotedByRepeat }
-                .thenBy { it.category.ordinal }
-                .thenByDescending { it.sortScore }
-                .thenBy { it.id },
-        )
-
-    // Semantic deduplication: keep the highest-priority fact for any overlapping dedupKey.
-    val usedDedupKeys = mutableSetOf<String>()
-    val dedupedAll = mutableListOf<WeeklyFact>()
-    for (fact in ranked) {
-        if (fact.dedupKeys.any { it in usedDedupKeys }) continue
-        dedupedAll.add(fact)
-        usedDedupKeys.addAll(fact.dedupKeys)
-    }
+        .sortedWith(compareBy<WeeklyFact> { it.isDemotedByRepeat }.then(categoryPriorityOrder))
 
     // Summary: up to summaryLimit facts from distinct categories.
     val usedCategories = mutableSetOf<WeeklyFactCategory>()
@@ -323,16 +283,10 @@ internal fun selectWeeklyFacts(
     )
 }
 
-internal data class IndexedWeekSession(
-    val session: WorkoutSession,
-    val finishedAtMillis: Long,
-    val localDate: LocalDate,
-)
-
 private data class CanonicalExerciseStats(
     val canonicalKey: String,
     val displayName: String,
-    val catalogExerciseId: String?,
+    val dynamicsKey: String,
     val workoutCount: Int,
 )
 
@@ -371,7 +325,7 @@ internal enum class TimeOfDayBucket(
 private data class TargetExerciseOccurrence(
     val canonicalKey: String,
     val displayName: String,
-    val catalogExerciseId: String?,
+    val dynamicsKey: String,
     val firstDate: LocalDate,
     val firstSessionId: Long,
 )
@@ -439,8 +393,7 @@ private fun buildExerciseReturnFacts(
             dedupKeys = setOf("exercise:${occ.canonicalKey}"),
             repeatKey = "EXERCISE_RETURN:${occ.canonicalKey}",
             sortScore = 1000.0 + gapDays.toDouble(),
-            action = occ.catalogExerciseId?.let(WeeklyFactAction::OpenExercise)
-                ?: WeeklyFactAction.OpenWorkout(occ.firstSessionId),
+            action = WeeklyFactAction.OpenExercise(occ.dynamicsKey),
         )
     }
 }
@@ -541,8 +494,7 @@ private fun buildFirstTimeExerciseFacts(
             dedupKeys = setOf("exercise:${occ.canonicalKey}"),
             repeatKey = "FIRST_TIME_EXERCISE:${occ.canonicalKey}",
             sortScore = 800.0,
-            action = occ.catalogExerciseId?.let(WeeklyFactAction::OpenExercise)
-                ?: WeeklyFactAction.OpenWorkout(occ.firstSessionId),
+            action = WeeklyFactAction.OpenExercise(occ.dynamicsKey),
         )
     }
 }
@@ -736,7 +688,7 @@ private fun collectTargetExerciseOccurrences(
                 TargetExerciseOccurrence(
                     canonicalKey = key,
                     displayName = canonicalExerciseDisplayName(exercise),
-                    catalogExerciseId = exercise.catalogExerciseId?.trim()?.takeIf(String::isNotEmpty),
+                    dynamicsKey = dynamicsExerciseKeyOf(exercise),
                     firstDate = indexed.localDate,
                     firstSessionId = indexed.session.summary.id,
                 ),
@@ -775,17 +727,8 @@ internal fun IndexedWeekSession.startTimeBucket(zoneId: ZoneId): TimeOfDayBucket
     }
 }
 
-private fun formatRussianWeeks(count: Int): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    val word = when {
-        mod100 in 11..14 -> "недель"
-        mod10 == 1 -> "неделю"
-        mod10 in 2..4 -> "недели"
-        else -> "недель"
-    }
-    return "$count $word"
-}
+private fun formatRussianWeeks(count: Int): String =
+    "$count ${pluralRussian(count, "неделю", "недели", "недель")}"
 
 internal fun canonicalExerciseKey(exercise: WorkoutExercise): String =
     exercise.catalogExerciseId
@@ -804,7 +747,7 @@ private fun buildMostFrequentExerciseFact(
 ): WeeklyFact? {
     val workoutCountByKey = linkedMapOf<String, Int>()
     val displayNameByKey = linkedMapOf<String, String>()
-    val catalogIdByKey = linkedMapOf<String, String?>()
+    val dynamicsKeyByKey = linkedMapOf<String, String>()
 
     for (indexed in weekSessions) {
         val seenInWorkout = linkedSetOf<String>()
@@ -812,7 +755,7 @@ private fun buildMostFrequentExerciseFact(
             if (exercise.sets.none { it.result.isValid() }) continue
             val key = canonicalExerciseKey(exercise)
             displayNameByKey[key] = canonicalExerciseDisplayName(exercise)
-            catalogIdByKey[key] = exercise.catalogExerciseId?.trim()?.takeIf(String::isNotEmpty)
+            dynamicsKeyByKey.putIfAbsent(key, dynamicsExerciseKeyOf(exercise))
             if (seenInWorkout.add(key)) {
                 workoutCountByKey[key] = (workoutCountByKey[key] ?: 0) + 1
             }
@@ -829,7 +772,7 @@ private fun buildMostFrequentExerciseFact(
             CanonicalExerciseStats(
                 canonicalKey = key,
                 displayName = displayNameByKey[key].orEmpty(),
-                catalogExerciseId = catalogIdByKey[key],
+                dynamicsKey = dynamicsKeyByKey.getValue(key),
                 workoutCount = maxCount,
             )
         }
@@ -873,7 +816,7 @@ private fun buildMostFrequentExerciseFact(
         dedupKeys = leaderKeysSorted.map { "exercise:$it" }.toSet(),
         repeatKey = "MOST_FREQUENT_EXERCISE:${leaderKeysSorted.joinToString("+")}",
         sortScore = maxCount.toDouble(),
-        action = leaders.singleOrNull()?.catalogExerciseId?.let(WeeklyFactAction::OpenExercise),
+        action = leaders.singleOrNull()?.dynamicsKey?.let(WeeklyFactAction::OpenExercise),
     )
 }
 
@@ -962,36 +905,43 @@ private fun buildLongestWorkoutFact(
     isIncompleteCurrentWeek: Boolean,
 ): WeeklyFact? {
     val withDuration = weekSessions.mapNotNull { indexed ->
-        val startedAt = indexed.session.summary.startedAtMillis ?: return@mapNotNull null
-        val durationMillis = indexed.finishedAtMillis - startedAt
-        if (durationMillis <= 0L) return@mapNotNull null
-        indexed to durationMillis
+        indexed.validDurationMillis()?.let { duration -> indexed to duration }
     }
 
     if (withDuration.size < 2) return null
 
-    val (longestIndexed, longestDuration) = withDuration.maxWith(
-        compareBy<Pair<IndexedWeekSession, Long>> { it.second }
-            .thenByDescending { -it.first.finishedAtMillis }
-            .thenByDescending { -it.first.session.summary.id },
-    )
+    val longestDuration = withDuration.maxOf { it.second }
+    val leaders = withDuration.filter { it.second == longestDuration }.map { it.first }
+    if (leaders.size >= 3) return null
 
-    val dayOfWeekLabel = longestIndexed.localDate.dayOfWeek.russianAccusative()
-    val dayOfWeekNom = longestIndexed.localDate.dayOfWeek.russianNominative()
     val durationText = formatTotalWorkoutDuration(longestDuration)
-    val periodPrefix = if (isIncompleteCurrentWeek) "Пока самая долгая тренировка недели" else "Самая долгая тренировка недели"
-
-    val title = "Самая долгая — $durationText"
-    val body = "$periodPrefix прошла $dayOfWeekLabel (${longestIndexed.session.summary.dayName}) и заняла $durationText."
-
-    val detailsLines = buildList {
-        add("Лидер: $dayOfWeekNom · ${longestIndexed.session.summary.dayName} — $durationText")
-        add("Всего тренировок с известной длительностью за неделю: ${withDuration.size}")
-        add("Правило: факт появляется, если за неделю есть минимум 2 тренировки с известной длительностью.")
+    val leaderIds = leaders.map { it.session.summary.id }
+    val leaderLabels = leaders.map { indexed ->
+        "${indexed.localDate.dayOfWeek.russianAccusative()} (${indexed.session.summary.dayName})"
     }
 
+    val title: String
+    val body: String
+    val detailsLines = mutableListOf<String>()
+    if (leaders.size == 1) {
+        val leader = leaders.single()
+        val periodPrefix = if (isIncompleteCurrentWeek) "Пока самая долгая тренировка недели" else "Самая долгая тренировка недели"
+        title = "Самая долгая — $durationText"
+        body = "$periodPrefix прошла ${leaderLabels.single()} и заняла $durationText."
+        detailsLines.add("Лидер: ${leader.localDate.dayOfWeek.russianNominative()} · ${leader.session.summary.dayName} — $durationText")
+    } else {
+        val periodPrefix = if (isIncompleteCurrentWeek) "Пока две самые долгие тренировки недели" else "Две самые долгие тренировки недели"
+        title = "Самые долгие — $durationText"
+        body = "$periodPrefix прошли ${leaderLabels[0]} и ${leaderLabels[1]}: каждая заняла $durationText."
+        leaders.forEach { leader ->
+            detailsLines.add("Лидер: ${leader.localDate.dayOfWeek.russianNominative()} · ${leader.session.summary.dayName} — $durationText")
+        }
+    }
+    detailsLines.add("Всего тренировок с известной длительностью за неделю: ${withDuration.size}")
+    detailsLines.add("Правило: факт появляется, если за неделю есть минимум 2 тренировки с известной длительностью (не больше 8 часов); при 3 и более равных лидерах факт пропускается.")
+
     return WeeklyFact(
-        id = "within_week:longest_workout:${longestIndexed.session.summary.id}",
+        id = "within_week:longest_workout:${leaderIds.joinToString("+")}",
         kind = WeeklyFactKind.LONGEST_WORKOUT,
         category = WeeklyFactCategory.TIME,
         title = title,
@@ -1000,10 +950,13 @@ private fun buildLongestWorkoutFact(
             summary = "Сравнение длительности тренировок недели",
             lines = detailsLines,
         ),
-        dedupKeys = setOf("metric:longest_workout", "workout:${longestIndexed.session.summary.id}"),
+        dedupKeys = buildSet {
+            add("metric:longest_workout")
+            leaderIds.forEach { add("workout:$it") }
+        },
         repeatKey = "LONGEST_WORKOUT",
         sortScore = longestDuration.toDouble(),
-        action = WeeklyFactAction.OpenWorkout(longestIndexed.session.summary.id),
+        action = leaders.singleOrNull()?.let { WeeklyFactAction.OpenWorkout(it.session.summary.id) },
     )
 }
 
@@ -1058,23 +1011,6 @@ private fun buildExerciseVarietyFact(
     )
 }
 
-internal fun MuscleMapZone.russianLabel(): String = when (this) {
-    MuscleMapZone.ABS -> "Пресс"
-    MuscleMapZone.BACK -> "Спина"
-    MuscleMapZone.BICEPS -> "Бицепсы"
-    MuscleMapZone.CALVES -> "Икры"
-    MuscleMapZone.CHEST -> "Грудь"
-    MuscleMapZone.FOREARMS -> "Предплечья"
-    MuscleMapZone.GLUTES -> "Ягодицы"
-    MuscleMapZone.HAMSTRINGS -> "Задняя поверхность бедра"
-    MuscleMapZone.HIP_FLEXORS -> "Сгибатели бедра"
-    MuscleMapZone.LOWER_BACK -> "Поясница"
-    MuscleMapZone.QUADRICEPS -> "Квадрицепсы"
-    MuscleMapZone.SHOULDERS -> "Плечи"
-    MuscleMapZone.TRICEPS -> "Трицепсы"
-    MuscleMapZone.UPPER_TRAPS -> "Верх трапеции"
-}
-
 private fun DayOfWeek.russianNominative(): String = when (this) {
     DayOfWeek.MONDAY -> "Понедельник"
     DayOfWeek.TUESDAY -> "Вторник"
@@ -1095,24 +1031,8 @@ private fun DayOfWeek.russianAccusative(): String = when (this) {
     DayOfWeek.SUNDAY -> "в воскресенье"
 }
 
-private fun formatRussianWorkoutCountPrepositional(count: Int): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    val word = when {
-        mod100 in 11..14 -> "тренировках"
-        mod10 == 1 -> "тренировке"
-        else -> "тренировках"
-    }
-    return "$count $word"
-}
+private fun formatRussianWorkoutCountPrepositional(count: Int): String =
+    "$count ${pluralRussian(count, "тренировке", "тренировках", "тренировках")}"
 
-private fun formatRussianDifferentExercises(count: Int): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    return when {
-        mod100 in 11..14 -> "разных упражнений"
-        mod10 == 1 -> "разное упражнение"
-        mod10 in 2..4 -> "разных упражнения"
-        else -> "разных упражнений"
-    }
-}
+private fun formatRussianDifferentExercises(count: Int): String =
+    pluralRussian(count, "разное упражнение", "разных упражнения", "разных упражнений")

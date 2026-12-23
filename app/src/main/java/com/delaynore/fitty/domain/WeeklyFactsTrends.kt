@@ -1,9 +1,6 @@
 package com.delaynore.fitty.domain
 
 import com.delaynore.fitty.data.exercises.ExerciseType
-import com.delaynore.fitty.data.workouts.SetResult
-import com.delaynore.fitty.data.workouts.WorkoutSession
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -48,11 +45,12 @@ private enum class TrendMetricFormat {
 
 private data class TrendMetricSpec(
     val key: String,
-    val dedupKey: String,
+    val dedupKeys: Set<String>,
     val titleSubject: String,
     val bodySubjectNominative: String,
     val format: TrendMetricFormat,
-    val actionForPeriod: (DynamicsPeriod) -> WeeklyFactAction,
+    /** Null when Dynamics has no chart that matches the metric, which keeps the card non-clickable. */
+    val actionForPeriod: (DynamicsPeriod) -> WeeklyFactAction?,
     val thresholdCheck: (base: Double, current: Double) -> Double?,
 )
 
@@ -65,7 +63,8 @@ private data class PeriodMetricsSnapshot(
     val totalSets: Int,
     val externalTonnageKg: Double,
     val distanceKm: Double,
-    val totalReps: Int,
+    val weightedReps: Int,
+    val bodyweightReps: Int,
     val durationExerciseMinutes: Double,
     val uniqueExercisesSumAcrossWeeks: Int,
     val directSetsByMuscle: Map<MuscleMapZone, Int>,
@@ -92,7 +91,7 @@ private data class PeriodMetricsSnapshot(
         get() = distanceKm / weeksDivisor
 
     val repsPerWeek: Double
-        get() = totalReps / weeksDivisor
+        get() = (weightedReps + bodyweightReps) / weeksDivisor
 
     val durationExerciseMinPerWeek: Double
         get() = durationExerciseMinutes / weeksDivisor
@@ -147,28 +146,13 @@ private data class PeriodContextFlags(
 }
 
 internal fun buildTrendCandidates(
-    completedWorkouts: List<WorkoutSession>,
+    indexedAll: List<IndexedWeekSession>,
     weekStart: LocalDate,
     today: LocalDate,
     isIncompleteCurrentWeek: Boolean,
     zoneId: ZoneId,
 ): List<WeeklyFact> {
-    if (completedWorkouts.isEmpty()) return emptyList()
-
-    val indexedAll = completedWorkouts
-        .mapNotNull { session ->
-            val finishedAt = session.summary.finishedAtMillis ?: return@mapNotNull null
-            val localDate = Instant.ofEpochMilli(finishedAt).atZone(zoneId).toLocalDate()
-            IndexedWeekSession(
-                session = session,
-                finishedAtMillis = finishedAt,
-                localDate = localDate,
-            )
-        }
-        .sortedWith(
-            compareBy<IndexedWeekSession> { it.finishedAtMillis }
-                .thenBy { it.session.summary.id },
-        )
+    if (indexedAll.isEmpty()) return emptyList()
 
     val candidates = mutableListOf<WeeklyFact>()
     candidates.addAll(
@@ -279,7 +263,7 @@ private fun buildSequentialTrendCandidates(
                     summary = "Последовательное изменение за 4 недели",
                     lines = detailsLines,
                 ),
-                dedupKeys = setOf(spec.dedupKey),
+                dedupKeys = spec.dedupKeys,
                 repeatKey = "TREND_SEQUENTIAL:${spec.key}:${direction.key}",
                 sortScore = multiple,
                 action = spec.actionForPeriod(DynamicsPeriod.WEEKS_4),
@@ -375,7 +359,7 @@ private fun buildHabitShiftTrendCandidates(
                     summary = "Смена привычки: 4 недели к предыдущим 4 неделям",
                     lines = detailsLines,
                 ),
-                dedupKeys = setOf(spec.dedupKey),
+                dedupKeys = spec.dedupKeys,
                 repeatKey = "TREND_HABIT_SHIFT:${spec.key}:${direction.key}",
                 sortScore = multiple,
                 action = spec.actionForPeriod(DynamicsPeriod.WEEKS_8),
@@ -391,11 +375,19 @@ private fun buildMetricSpecs(
 ): List<Pair<TrendMetricSpec, (PeriodMetricsSnapshot) -> Double?>> {
     val specs = mutableListOf<Pair<TrendMetricSpec, (PeriodMetricsSnapshot) -> Double?>>()
 
+    // Reps trend sums weighted and bodyweight reps. Dynamics charts them separately,
+    // so link only when a single kind is present in every compared period.
+    val repsDynamicsMetric = when {
+        snapshots.all { it.bodyweightReps == 0 } -> DynamicsWorkoutMetric.WEIGHTED_REPS
+        snapshots.all { it.weightedReps == 0 } -> DynamicsWorkoutMetric.BODYWEIGHT_REPS
+        else -> null
+    }
+
     // 1. Workout frequency (>= 1 workout/week)
     specs.add(
         TrendMetricSpec(
             key = "workout_frequency",
-            dedupKey = "metric:workout_frequency",
+            dedupKeys = setOf("metric:workout_frequency"),
             titleSubject = "Частота тренировок",
             bodySubjectNominative = "Частота тренировок",
             format = TrendMetricFormat.WORKOUTS_PER_WEEK,
@@ -408,7 +400,7 @@ private fun buildMetricSpecs(
     specs.add(
         TrendMetricSpec(
             key = "average_duration",
-            dedupKey = "metric:average_duration",
+            dedupKeys = setOf("metric:average_duration"),
             titleSubject = "Средняя длительность",
             bodySubjectNominative = "Средняя длительность тренировок",
             format = TrendMetricFormat.MINUTES,
@@ -421,7 +413,7 @@ private fun buildMetricSpecs(
     specs.add(
         TrendMetricSpec(
             key = "sets",
-            dedupKey = "metric:sets",
+            dedupKeys = setOf("metric:sets"),
             titleSubject = "Подходы",
             bodySubjectNominative = "Количество подходов",
             format = TrendMetricFormat.SETS_PER_WEEK,
@@ -434,7 +426,7 @@ private fun buildMetricSpecs(
     specs.add(
         TrendMetricSpec(
             key = "external_tonnage",
-            dedupKey = "metric:external_tonnage",
+            dedupKeys = setOf("metric:external_tonnage"),
             titleSubject = "Внешний тоннаж",
             bodySubjectNominative = "Внешний тоннаж",
             format = TrendMetricFormat.TONNAGE_KG,
@@ -447,7 +439,7 @@ private fun buildMetricSpecs(
     specs.add(
         TrendMetricSpec(
             key = "distance",
-            dedupKey = "metric:distance",
+            dedupKeys = setOf("metric:distance"),
             titleSubject = "Дистанция",
             bodySubjectNominative = "Дистанция",
             format = TrendMetricFormat.DISTANCE_KM,
@@ -460,11 +452,13 @@ private fun buildMetricSpecs(
     specs.add(
         TrendMetricSpec(
             key = "reps",
-            dedupKey = "metric:reps",
+            dedupKeys = setOf("metric:reps"),
             titleSubject = "Повторения",
             bodySubjectNominative = "Количество повторений",
             format = TrendMetricFormat.REPS_PER_WEEK,
-            actionForPeriod = { period -> WeeklyFactAction.OpenDynamicsWorkoutMetric(DynamicsWorkoutMetric.WEIGHTED_REPS, period) },
+            actionForPeriod = { period ->
+                repsDynamicsMetric?.let { WeeklyFactAction.OpenDynamicsWorkoutMetric(it, period) }
+            },
             thresholdCheck = { base, current -> percentAndAbsoluteThresholdMultiple(base, current, THRESHOLD_PERCENT, THRESHOLD_REPS_PER_WEEK) },
         ) to { it.repsPerWeek },
     )
@@ -473,7 +467,7 @@ private fun buildMetricSpecs(
     specs.add(
         TrendMetricSpec(
             key = "duration_exercise",
-            dedupKey = "metric:duration_exercise",
+            dedupKeys = setOf("metric:duration_exercise"),
             titleSubject = "Время упражнений",
             bodySubjectNominative = "Время упражнений на удержание",
             format = TrendMetricFormat.DURATION_EXERCISE_MIN,
@@ -486,7 +480,7 @@ private fun buildMetricSpecs(
     specs.add(
         TrendMetricSpec(
             key = "unique_exercises",
-            dedupKey = "metric:unique_exercises",
+            dedupKeys = setOf("metric:unique_exercises"),
             titleSubject = "Разнообразие упражнений",
             bodySubjectNominative = "Количество уникальных упражнений",
             format = TrendMetricFormat.UNIQUE_EXERCISES,
@@ -505,7 +499,7 @@ private fun buildMetricSpecs(
         specs.add(
             TrendMetricSpec(
                 key = "muscle_share:${zone.name}",
-                dedupKey = "metric:muscle_share:${zone.name}",
+                dedupKeys = setOf("metric:muscle_share:${zone.name}", "muscle:${zone.name}"),
                 titleSubject = "Доля мышц — $label",
                 bodySubjectNominative = "Доля подходов на «$label»",
                 format = TrendMetricFormat.PERCENT_POINTS,
@@ -525,11 +519,11 @@ private fun buildMetricSpecs(
         specs.add(
             TrendMetricSpec(
                 key = "equipment_share:$equipmentKey",
-                dedupKey = "metric:equipment_share:$equipmentKey",
+                dedupKeys = setOf("metric:equipment_share:$equipmentKey"),
                 titleSubject = "Оборудование — $label",
                 bodySubjectNominative = "Доля подходов с оборудованием «$label»",
                 format = TrendMetricFormat.PERCENT_POINTS,
-                actionForPeriod = { period -> WeeklyFactAction.OpenDynamicsWorkoutMetric(DynamicsWorkoutMetric.WORKOUTS, period) },
+                actionForPeriod = { null },
                 thresholdCheck = { base, current -> absoluteThresholdMultiple(base, current, THRESHOLD_EQUIPMENT_SHARE_PP) },
             ) to { it.equipmentSharePercent(equipmentKey) },
         )
@@ -544,11 +538,11 @@ private fun buildMetricSpecs(
         specs.add(
             TrendMetricSpec(
                 key = "time_of_day_share:${bucket.name}",
-                dedupKey = "metric:time_of_day_share:${bucket.name}",
+                dedupKeys = setOf("metric:time_of_day_share:${bucket.name}"),
                 titleSubject = "Время суток — ${bucket.noun}",
                 bodySubjectNominative = "Доля тренировок ${bucket.adverb}",
                 format = TrendMetricFormat.PERCENT_POINTS,
-                actionForPeriod = { period -> WeeklyFactAction.OpenDynamicsWorkoutMetric(DynamicsWorkoutMetric.WORKOUTS, period) },
+                actionForPeriod = { null },
                 thresholdCheck = { base, current -> absoluteThresholdMultiple(base, current, THRESHOLD_TIME_OF_DAY_SHARE_PP) },
             ) to { it.timeOfDaySharePercent(bucket) },
         )
@@ -568,10 +562,7 @@ private fun computePeriodSnapshot(
     var totalDurationMinutes = 0.0
     var workoutsWithDurationCount = 0
     var totalSets = 0
-    var externalTonnageKg = 0.0
-    var distanceMeters = 0.0
-    var totalReps = 0
-    var durationExerciseSeconds = 0
+    val volumeTotals = SetVolumeTotals()
 
     val directSetsByMuscle = linkedMapOf<MuscleMapZone, Int>()
     var totalDirectMuscleSets = 0
@@ -587,9 +578,9 @@ private fun computePeriodSnapshot(
         val weekKey = calendarWeekStart(indexed.localDate)
         activeWeeks.add(weekKey)
 
-        val startedAt = indexed.session.summary.startedAtMillis
-        if (startedAt != null && indexed.finishedAtMillis > startedAt) {
-            totalDurationMinutes += (indexed.finishedAtMillis - startedAt).toDouble() / 60_000.0
+        val durationMillis = indexed.validDurationMillis()
+        if (durationMillis != null) {
+            totalDurationMinutes += durationMillis.toDouble() / 60_000.0
             workoutsWithDurationCount += 1
         }
 
@@ -608,32 +599,7 @@ private fun computePeriodSnapshot(
             weekExerciseKeys.add(canonicalExerciseKey(exercise))
             val setCount = validSets.size
             totalSets += setCount
-
-            val weightMethod = exercise.effectiveWeightRecordingMethod()
-            val isPerSideSet = exercise.snapshot?.isPerSideSet == true && isPerSideSetAllowed(exercise.type)
-
-            for (set in validSets) {
-                val volume = calculateSetVolume(
-                    result = set.result,
-                    weightRecordingMethod = weightMethod,
-                    isPerSideSet = isPerSideSet,
-                )
-                when (set.result) {
-                    is SetResult.WeightAndReps -> {
-                        totalReps += volume.repetitions
-                        externalTonnageKg += volume.externalTonnageKg
-                    }
-                    is SetResult.Reps -> {
-                        totalReps += volume.repetitions
-                    }
-                    is SetResult.Duration -> {
-                        durationExerciseSeconds += volume.durationSeconds
-                    }
-                    is SetResult.Distance -> {
-                        distanceMeters += volume.distanceMeters
-                    }
-                }
-            }
+            volumeTotals.add(exercise, validSets)
 
             if (exercise.type != ExerciseType.DISTANCE) {
                 val primaryZones = exercise.snapshot?.muscles?.primary
@@ -674,10 +640,11 @@ private fun computePeriodSnapshot(
         totalDurationMinutes = totalDurationMinutes,
         workoutsWithDurationCount = workoutsWithDurationCount,
         totalSets = totalSets,
-        externalTonnageKg = externalTonnageKg,
-        distanceKm = distanceMeters / 1000.0,
-        totalReps = totalReps,
-        durationExerciseMinutes = durationExerciseSeconds / 60.0,
+        externalTonnageKg = volumeTotals.externalTonnageKg,
+        distanceKm = volumeTotals.distanceMeters / 1000.0,
+        weightedReps = volumeTotals.weightedReps,
+        bodyweightReps = volumeTotals.bodyweightReps,
+        durationExerciseMinutes = volumeTotals.durationExerciseSeconds / 60.0,
         uniqueExercisesSumAcrossWeeks = uniqueExercisesSumAcrossWeeks,
         directSetsByMuscle = directSetsByMuscle,
         totalDirectMuscleSets = totalDirectMuscleSets,

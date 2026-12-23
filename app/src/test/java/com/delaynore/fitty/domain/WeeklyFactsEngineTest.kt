@@ -1,4 +1,4 @@
-package com.delaynore.fitty.domain
+﻿package com.delaynore.fitty.domain
 
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.workouts.LoggedSet
@@ -352,6 +352,116 @@ class WeeklyFactsEngineTest {
     }
 
     @Test
+    fun semanticDeduplicationRunsByCategoryPriorityBeforeRepeatDemotion() {
+        val trend = WeeklyFact(
+            id = "trend:sets",
+            kind = WeeklyFactKind.TREND_SEQUENTIAL,
+            category = WeeklyFactCategory.TREND,
+            title = "Подходы",
+            body = "Тест",
+            details = WeeklyFactDetails("Детали", listOf("Строка 1")),
+            dedupKeys = setOf("metric:external_tonnage"),
+            repeatKey = "TREND:tonnage",
+        )
+        val comparison = WeeklyFact(
+            id = "fun:tonnage",
+            kind = WeeklyFactKind.FUN_COMPARISON,
+            category = WeeklyFactCategory.FUN_COMPARISON,
+            title = "Сравнение",
+            body = "Тест",
+            details = WeeklyFactDetails("Детали", listOf("Строка 1")),
+            dedupKeys = setOf("metric:external_tonnage"),
+            repeatKey = "FUN_COMPARISON:car",
+        )
+
+        val selected = selectWeeklyFacts(
+            candidates = listOf(comparison, trend),
+            recentSummaryRepeatKeys = setOf("TREND:tonnage"),
+        )
+
+        assertEquals(listOf("trend:sets"), selected.allFacts.map(WeeklyFact::id))
+        assertTrue(selected.allFacts.single().isDemotedByRepeat)
+    }
+
+    @Test
+    fun twoWorkoutsTiedForLongestAreBothMentionedWithoutAction() {
+        val sessions = listOf(
+            workout(1L, "День A", weekStart, 60, listOf(weightedExercise(1, "Жим лёжа", "bench", MuscleId.CHEST, sets = 3))),
+            workout(2L, "День B", weekStart.plusDays(2), 60, listOf(weightedExercise(2, "Тяга", "row", MuscleId.BACK, sets = 3))),
+            workout(3L, "День C", weekStart.plusDays(4), 30, listOf(weightedExercise(3, "Присед", "squat", MuscleId.QUADRICEPS, sets = 3))),
+        )
+
+        val fact = calculateWeeklyFacts(sessions, weekStart, today = weekStart.plusDays(6), zoneId = utc)
+            .allFacts.first { it.kind == WeeklyFactKind.LONGEST_WORKOUT }
+
+        assertTrue(fact.body.contains("День A") && fact.body.contains("День B"))
+        assertEquals(null, fact.action)
+        assertTrue("workout:1" in fact.dedupKeys && "workout:2" in fact.dedupKeys)
+    }
+
+    @Test
+    fun threeWorkoutsTiedForLongestSkipLongestFact() {
+        val sessions = (0 until 3).map { index ->
+            workout(
+                id = index + 1L,
+                dayName = "День $index",
+                date = weekStart.plusDays(index * 2L),
+                durationMinutes = 60,
+                exercises = listOf(weightedExercise(index + 1L, "Жим лёжа", "bench", MuscleId.CHEST, sets = 3)),
+            )
+        }
+
+        val result = calculateWeeklyFacts(sessions, weekStart, today = weekStart.plusDays(6), zoneId = utc)
+
+        assertFalse(result.allFacts.any { it.kind == WeeklyFactKind.LONGEST_WORKOUT })
+    }
+
+    @Test
+    fun forgottenTimerWorkoutIsExcludedFromLongestWorkout() {
+        val sessions = listOf(
+            workout(1L, "Забытый", weekStart, 9 * 60, listOf(weightedExercise(1, "Жим лёжа", "bench", MuscleId.CHEST, sets = 3))),
+            workout(2L, "Обычная", weekStart.plusDays(2), 60, listOf(weightedExercise(2, "Тяга", "row", MuscleId.BACK, sets = 3))),
+            workout(3L, "Короткая", weekStart.plusDays(4), 30, listOf(weightedExercise(3, "Присед", "squat", MuscleId.QUADRICEPS, sets = 3))),
+        )
+
+        val fact = calculateWeeklyFacts(sessions, weekStart, today = weekStart.plusDays(6), zoneId = utc)
+            .allFacts.first { it.kind == WeeklyFactKind.LONGEST_WORKOUT }
+
+        assertEquals(WeeklyFactAction.OpenWorkout(2L), fact.action)
+        assertTrue(fact.body.contains("1 ч"))
+    }
+
+    @Test
+    fun zeroSetWorkoutsDoNotCountAsActiveWorkouts() {
+        val session = workout(1L, "Пустая", weekStart, 45, emptyList())
+
+        val result = calculateWeeklyFacts(listOf(session), weekStart, today = weekStart.plusDays(6), zoneId = utc)
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun nonCatalogExerciseFrequencyFactOpensDynamicsWithCanonicalKey() {
+        fun adHoc(id: Long) = WorkoutExercise(
+            id = id,
+            name = "Свой жим",
+            catalogExerciseId = null,
+            type = ExerciseType.WEIGHT_AND_REPS,
+            sets = listOf(LoggedSet(1, SetResult.WeightAndReps(50.0, 10))),
+            snapshot = WorkoutExerciseSnapshot(exerciseName = "Свой жим"),
+        )
+        val sessions = listOf(
+            workout(1L, "День A", weekStart, 45, listOf(adHoc(1))),
+            workout(2L, "День B", weekStart.plusDays(2), 45, listOf(adHoc(2))),
+        )
+
+        val fact = calculateWeeklyFacts(sessions, weekStart, today = weekStart.plusDays(6), zoneId = utc)
+            .allFacts.first { it.kind == WeeklyFactKind.MOST_FREQUENT_EXERCISE }
+
+        assertEquals(WeeklyFactAction.OpenExercise(dynamicsExerciseKeyOf(adHoc(1))), fact.action)
+    }
+
+    @Test
     fun returningToExerciseAfterAtLeastFourFullWeeksProducesReturnFactAndDisplacesFrequencyWhileAllowingMuscleFact() {
         val fiveWeeksAgo = weekStart.minusWeeks(5)
         val priorSession = workout(
@@ -406,7 +516,7 @@ class WeeklyFactsEngineTest {
         assertEquals(WeeklyFactCategory.UNUSUAL_EVENT, returnFact.category)
         assertTrue(returnFact.title.contains("Жим лёжа"))
         assertTrue(returnFact.body.contains("5 недель"))
-        assertEquals(WeeklyFactAction.OpenExercise("bench"), returnFact.action)
+        assertEquals(WeeklyFactAction.OpenExercise("exercise:bench"), returnFact.action)
         assertTrue(returnFact.details.lines.any { it.contains("5 недель") })
 
         // Displaces MOST_FREQUENT_EXERCISE for bench, but keeps PRIMARY_MUSCLES_DISTRIBUTION for CHEST
@@ -531,7 +641,7 @@ class WeeklyFactsEngineTest {
         val firstFact = atThreshold.allFacts.first { it.kind == WeeklyFactKind.FIRST_TIME_EXERCISE }
         assertEquals(WeeklyFactCategory.UNUSUAL_EVENT, firstFact.category)
         assertTrue(firstFact.title.contains("Подтягивания"))
-        assertEquals(WeeklyFactAction.OpenExercise("pullup"), firstFact.action)
+        assertEquals(WeeklyFactAction.OpenExercise("exercise:pullup"), firstFact.action)
         assertTrue(firstFact.details.lines.any { it.contains("4") })
     }
 

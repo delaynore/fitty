@@ -1,12 +1,10 @@
 package com.delaynore.fitty.domain
 
-import com.delaynore.fitty.data.workouts.SetResult
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
-internal const val FUN_COMPARISON_REPEAT_PREFIX = "FUN_COMPARISON:"
 private const val FUN_COMPARISON_CATEGORY_DEDUP_KEY = "category:fun_comparison"
 private const val PREFERRED_MAX_SCALE = 10.0
 private const val TARGET_SWEET_SPOT_SCALE = 3.0
@@ -252,36 +250,21 @@ internal fun buildFunComparisonCandidates(
 ): List<WeeklyFact> {
     if (weekSessions.isEmpty()) return emptyList()
 
-    var externalTonnageKg = 0.0
-    var distanceMeters = 0.0
+    val volumeTotals = SetVolumeTotals()
     var totalDurationMillis = 0L
 
     for (indexed in weekSessions) {
-        val startedAt = indexed.session.summary.startedAtMillis
-        if (startedAt != null && indexed.finishedAtMillis > startedAt) {
-            totalDurationMillis += indexed.finishedAtMillis - startedAt
-        }
+        indexed.validDurationMillis()?.let { totalDurationMillis += it }
 
         for (exercise in indexed.session.exercises) {
             val validSets = exercise.sets.filter { it.result.isValid() }
             if (validSets.isEmpty()) continue
-            val weightMethod = exercise.effectiveWeightRecordingMethod()
-            val isPerSideSet = exercise.snapshot?.isPerSideSet == true && isPerSideSetAllowed(exercise.type)
-
-            for (set in validSets) {
-                val volume = calculateSetVolume(
-                    result = set.result,
-                    weightRecordingMethod = weightMethod,
-                    isPerSideSet = isPerSideSet,
-                )
-                when (set.result) {
-                    is SetResult.WeightAndReps -> externalTonnageKg += volume.externalTonnageKg
-                    is SetResult.Distance -> distanceMeters += volume.distanceMeters
-                    is SetResult.Reps, is SetResult.Duration -> Unit
-                }
-            }
+            volumeTotals.add(exercise, validSets)
         }
     }
+
+    val externalTonnageKg = volumeTotals.externalTonnageKg
+    val distanceMeters = volumeTotals.distanceMeters
 
     val totalDurationMinutes = totalDurationMillis.toDouble() / 60_000.0
     val periodPrefix = if (isIncompleteCurrentWeek) "Пока на этой неделе" else "За неделю"
@@ -307,12 +290,12 @@ internal fun buildFunComparisonCandidates(
 
         val (body, detailsLine) = when (metric) {
             FunComparisonMetric.EXTERNAL_TONNAGE -> {
-                val actualFormatted = formatGroupedInt(rawValue)
+                val actualFormatted = formatWholeGroupedNumber(rawValue)
                 "$periodPrefix ты поднял примерно как $accusativePhrase." to
                     "Тоннаж за неделю — $actualFormatted кг. Для сравнения используем условную массу ${selected.genitiveLabel} ${selected.unitDescription}."
             }
             FunComparisonMetric.DISTANCE -> {
-                val actualFormatted = formatWeeklyDistance(rawValue)
+                val actualFormatted = formatWeeklyDistanceText(rawValue)
                 "$periodPrefix ты преодолел примерно $accusativePhrase." to
                     "Дистанция за неделю — $actualFormatted. Для сравнения используем условную длину ${selected.genitiveLabel} ${selected.unitDescription}."
             }
@@ -339,7 +322,8 @@ internal fun buildFunComparisonCandidates(
                 ),
             ),
             dedupKeys = setOf(metric.dedupKey, FUN_COMPARISON_CATEGORY_DEDUP_KEY),
-            repeatKey = "$FUN_COMPARISON_REPEAT_PREFIX${selected.id}",
+            repeatKey = "FUN_COMPARISON:${selected.id}",
+            equivalentId = selected.id,
             sortScore = metric.priorityWeight + scaleScore,
             action = WeeklyFactAction.OpenDynamicsWorkoutMetric(
                 metric = metric.dynamicsMetric,
@@ -392,29 +376,5 @@ private fun formatComparisonNumber(roundedTenths: Int): String {
         whole.toString()
     } else {
         "$whole,$frac"
-    }
-}
-
-private fun formatGroupedInt(value: Double): String {
-    val rounded = value.roundToInt()
-    val raw = rounded.toString()
-    val sb = StringBuilder()
-    for (i in raw.indices) {
-        if (i > 0 && (raw.length - i) % 3 == 0) {
-            sb.append(' ')
-        }
-        sb.append(raw[i])
-    }
-    return sb.toString()
-}
-
-private fun pluralRussian(count: Int, one: String, few: String, many: String): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    return when {
-        mod100 in 11..14 -> many
-        mod10 == 1 -> one
-        mod10 in 2..4 -> few
-        else -> many
     }
 }

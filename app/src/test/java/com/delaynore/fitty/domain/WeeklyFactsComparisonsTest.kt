@@ -58,6 +58,29 @@ class WeeklyFactsComparisonsTest {
     }
 
     @Test
+    fun distanceDetailsFormatValueAndUnitWithoutPairToString() {
+        val session = workout(
+            id = 1L,
+            date = weekStart,
+            durationMinutes = null,
+            exercises = listOf(
+                distanceExercise(1, "Бег", "run", distanceMeters = 3_500.0),
+            ),
+        )
+
+        val fact = calculateWeeklyFacts(
+            completedWorkouts = listOf(session),
+            weekStart = weekStart,
+            today = weekStart.plusDays(6),
+            zoneId = utc,
+        ).allFacts.single { it.category == WeeklyFactCategory.FUN_COMPARISON }
+
+        val detail = fact.details.lines.first()
+        assertTrue(detail, detail.startsWith("Дистанция за неделю — 3,5 км."))
+        assertFalse(detail, detail.contains("("))
+    }
+
+    @Test
     fun distanceUsesNaturalUnitUpTo100ForStadiumLapsAndNeverGeneratesForReps() {
         // 10 000 m = 25 stadium laps (400 m)
         val distanceSession = workout(

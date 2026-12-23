@@ -416,6 +416,7 @@ internal fun FittyNavigation(
                                             workouts = container.workouts,
                                             preferencesStore = container.workoutPreferences,
                                             weekSelection = container.analyticsWeekSelection,
+                                            dynamicsHandoff = container.analyticsDynamicsHandoff,
                                             oneRmFormula = oneRmFormula,
                                         )
                                     }
@@ -920,7 +921,7 @@ internal fun FittyNavigation(
                             backStack.add(WorkoutDetailsRoute(workoutId))
                         },
                         onOpenDynamicsFact = { action ->
-                            container.analyticsWeekSelection.requestDynamicsFactAction(action)
+                            container.analyticsDynamicsHandoff.request(action)
                             back()
                         },
                     )

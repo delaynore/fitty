@@ -57,6 +57,23 @@ internal fun MuscleMapZone.toMuscleId(): MuscleId = when (this) {
     MuscleMapZone.UPPER_TRAPS -> MuscleId.TRAPEZIUS_UPPER
 }
 
+internal fun MuscleMapZone.russianLabel(): String = when (this) {
+    MuscleMapZone.ABS -> "Пресс"
+    MuscleMapZone.BACK -> "Спина"
+    MuscleMapZone.BICEPS -> "Бицепсы"
+    MuscleMapZone.CALVES -> "Икры"
+    MuscleMapZone.CHEST -> "Грудь"
+    MuscleMapZone.FOREARMS -> "Предплечья"
+    MuscleMapZone.GLUTES -> "Ягодицы"
+    MuscleMapZone.HAMSTRINGS -> "Задняя поверхность бедра"
+    MuscleMapZone.HIP_FLEXORS -> "Сгибатели бедра"
+    MuscleMapZone.LOWER_BACK -> "Поясница"
+    MuscleMapZone.QUADRICEPS -> "Квадрицепсы"
+    MuscleMapZone.SHOULDERS -> "Плечи"
+    MuscleMapZone.TRICEPS -> "Трицепсы"
+    MuscleMapZone.UPPER_TRAPS -> "Верх трапеции"
+}
+
 internal fun MuscleId.toMuscleMapZone(): MuscleMapZone? = when (this) {
     MuscleId.CHEST,
     MuscleId.PECTORALIS_MAJOR,

@@ -56,6 +56,10 @@ internal enum class AnalyticsMode {
     DYNAMICS,
 }
 
+internal sealed interface AnalyticsEvent {
+    data class OpenDynamicsFact(val action: WeeklyFactAction) : AnalyticsEvent
+}
+
 internal data class AnalyticsUiState(
     val isLoading: Boolean = true,
     val hasCompletedWorkouts: Boolean = false,
@@ -77,6 +81,7 @@ internal data class AnalyticsUiState(
     val dynamicsExerciseOptions: List<DynamicsExerciseOption> = emptyList(),
     val dynamicsExerciseSeries: ExerciseDynamicsSeries? = null,
     val dynamicsSelectedExerciseSessionId: Long? = null,
+    val pendingEvent: AnalyticsEvent? = null,
 ) {
     val canGoNextWeek: Boolean
         get() = selectedWeekStart.isBefore(currentWeekStart)
@@ -110,10 +115,16 @@ private data class DynamicsAllControls(
     val exercise: DynamicsExerciseControlsState,
 )
 
+private data class AnalyticsSelectionInputs(
+    val chosenWeekStart: LocalDate?,
+    val pendingDynamicsAction: WeeklyFactAction?,
+)
+
 internal class AnalyticsViewModel(
     workouts: WorkoutsRepository,
     private val preferencesStore: WorkoutPreferencesStore,
     private val weekSelection: AnalyticsWeekSelection = AnalyticsWeekSelection(),
+    private val dynamicsHandoff: AnalyticsDynamicsHandoff = AnalyticsDynamicsHandoff(),
     private val oneRmFormula: Flow<OneRmFormula> = flowOf(OneRmFormula.DEFAULT),
     private val today: () -> LocalDate = LocalDate::now,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
@@ -189,13 +200,21 @@ internal class AnalyticsViewModel(
         )
     }
 
+    private val selectionInputsFlow = combine(
+        weekSelection.selectedWeekStart,
+        dynamicsHandoff.pendingAction,
+    ) { chosenWeekStart, pendingAction ->
+        AnalyticsSelectionInputs(chosenWeekStart, pendingAction)
+    }
+
     val uiState: StateFlow<AnalyticsUiState> = combine(
         workouts.completedWorkouts,
         selectedMode,
-        weekSelection.selectedWeekStart,
+        selectionInputsFlow,
         dynamicsAllControlsFlow,
         oneRmFormula,
-    ) { completedWorkouts, mode, chosenWeekStart, controls, formula ->
+    ) { completedWorkouts, mode, selectionInputs, controls, formula ->
+        val chosenWeekStart = selectionInputs.chosenWeekStart
         val dynamicsPrefs = controls.preferences
         val session = controls.session
         val muscleControls = controls.muscle
@@ -321,6 +340,7 @@ internal class AnalyticsViewModel(
             dynamicsExerciseOptions = dynamicsExerciseOptions,
             dynamicsExerciseSeries = dynamicsExerciseSeries,
             dynamicsSelectedExerciseSessionId = effectiveExerciseSessionId,
+            pendingEvent = selectionInputs.pendingDynamicsAction?.let(AnalyticsEvent::OpenDynamicsFact),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -332,42 +352,48 @@ internal class AnalyticsViewModel(
         ),
     )
 
-    val pendingDynamicsFactAction: StateFlow<WeeklyFactAction?>
-        get() = weekSelection.pendingDynamicsFactAction
-
-    fun consumePendingDynamicsFactAction() {
-        val action = weekSelection.consumeDynamicsFactAction() ?: return
-        openDynamicsFromFact(action)
+    fun consumeEvent(event: AnalyticsEvent) {
+        when (event) {
+            is AnalyticsEvent.OpenDynamicsFact -> dynamicsHandoff.consume(event.action)
+        }
     }
 
+    /**
+     * Opens the Dynamics view for a weekly fact. The week the fact was shown for stays selected,
+     * so a fact from a past week lands on that week instead of the current one.
+     */
     fun openDynamicsFromFact(action: WeeklyFactAction) {
+        val contextWeek = uiState.value.selectedWeekStart
         when (action) {
             is WeeklyFactAction.OpenExercise -> {
-                val options = uiState.value.dynamicsExerciseOptions
-                val resolvedKey = options.firstOrNull { it.key == action.exerciseId }?.key
-                    ?: options.firstOrNull { it.key == "exercise:${action.exerciseId}" }?.key
-                    ?: options.firstOrNull { it.key.startsWith("variant:${action.exerciseId}:") }?.key
-                    ?: "exercise:${action.exerciseId}"
-                selectMode(AnalyticsMode.DYNAMICS)
-                selectDynamicsSlice(DynamicsSlice.EXERCISES)
-                selectDynamicsExercise(resolvedKey)
+                enterDynamics(DynamicsSlice.EXERCISES, contextWeek)
+                selectDynamicsExercise(action.exerciseKey)
             }
             is WeeklyFactAction.OpenDynamicsWorkoutMetric -> {
-                selectMode(AnalyticsMode.DYNAMICS)
-                selectDynamicsSlice(DynamicsSlice.WORKOUTS)
+                enterDynamics(DynamicsSlice.WORKOUTS, contextWeek)
                 selectDynamicsMetric(action.metric)
                 selectDynamicsPeriod(action.period)
             }
             is WeeklyFactAction.OpenDynamicsMuscle -> {
-                selectMode(AnalyticsMode.DYNAMICS)
-                selectDynamicsSlice(DynamicsSlice.MUSCLES)
+                enterDynamics(DynamicsSlice.MUSCLES, contextWeek)
                 selectDynamicsMuscle(action.zone.toMuscleId())
+                selectDynamicsMuscleMetric(DynamicsMuscleMetric.PRIMARY_SHARE)
                 selectDynamicsPeriod(action.period)
             }
             is WeeklyFactAction.OpenWorkout,
             is WeeklyFactAction.OpenMuscleMap,
             -> Unit
         }
+        // Switch to Dynamics last, so observers never see the mode before the target is applied.
+        if (action !is WeeklyFactAction.OpenWorkout && action !is WeeklyFactAction.OpenMuscleMap) {
+            selectedMode.value = AnalyticsMode.DYNAMICS
+        }
+    }
+
+    private fun enterDynamics(slice: DynamicsSlice, contextWeek: LocalDate) {
+        if (selectedMode.value != AnalyticsMode.DYNAMICS) resetDynamicsTransientState()
+        jumpDynamicsToDate(contextWeek)
+        selectDynamicsSlice(slice)
     }
 
     fun selectMode(mode: AnalyticsMode) {

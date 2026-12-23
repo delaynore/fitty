@@ -123,16 +123,31 @@ internal fun WeeklyFactsScreen(
         onPreviousWeek = viewModel::selectPreviousWeek,
         onNextWeek = viewModel::selectNextWeek,
         onFactClick = { action ->
-            when (action) {
-                is WeeklyFactAction.OpenMuscleMap -> onOpenMuscleMap(action.zone)
-                is WeeklyFactAction.OpenWorkout -> onOpenWorkoutDetails(action.sessionId)
-                is WeeklyFactAction.OpenExercise,
-                is WeeklyFactAction.OpenDynamicsWorkoutMetric,
-                is WeeklyFactAction.OpenDynamicsMuscle,
-                -> onOpenDynamicsFact(action)
-            }
+            dispatchWeeklyFactAction(
+                action = action,
+                onOpenMuscleMap = onOpenMuscleMap,
+                onOpenWorkoutDetails = onOpenWorkoutDetails,
+                onOpenDynamicsFact = onOpenDynamicsFact,
+            )
         },
     )
+}
+
+/** Routes a weekly fact card tap to the matching screen callback. */
+internal fun dispatchWeeklyFactAction(
+    action: WeeklyFactAction,
+    onOpenMuscleMap: (MuscleMapZone?) -> Unit,
+    onOpenWorkoutDetails: (Long) -> Unit,
+    onOpenDynamicsFact: (WeeklyFactAction) -> Unit,
+) {
+    when (action) {
+        is WeeklyFactAction.OpenMuscleMap -> onOpenMuscleMap(action.zone)
+        is WeeklyFactAction.OpenWorkout -> onOpenWorkoutDetails(action.sessionId)
+        is WeeklyFactAction.OpenExercise,
+        is WeeklyFactAction.OpenDynamicsWorkoutMetric,
+        is WeeklyFactAction.OpenDynamicsMuscle,
+        -> onOpenDynamicsFact(action)
+    }
 }
 
 @Composable

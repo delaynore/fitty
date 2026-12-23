@@ -345,7 +345,8 @@ class WeeklyFactsScreenTest {
         compose.onNodeWithTag("analytics-fact-card-MOST_FREQUENT_EXERCISE")
             .performScrollTo()
             .performClick()
-        compose.waitUntil(2_000) { viewModel.uiState.value.mode == AnalyticsMode.DYNAMICS }
+        compose.waitForIdle()
+        assertEquals(AnalyticsMode.DYNAMICS, viewModel.uiState.value.mode)
         assertEquals(DynamicsSlice.EXERCISES, viewModel.uiState.value.dynamicsSlice)
         assertEquals("exercise:bench", viewModel.uiState.value.dynamicsExerciseSeries?.exercise?.key)
     }
@@ -396,10 +397,12 @@ class WeeklyFactsScreenTest {
         compose.onNodeWithTag("analytics-fact-card-FUN_COMPARISON")
             .performScrollTo()
             .performClick()
-        compose.waitUntil(2_000) { viewModel.uiState.value.mode == AnalyticsMode.DYNAMICS }
-        assertEquals(DynamicsSlice.WORKOUTS, viewModel.uiState.value.dynamicsSlice)
-        assertEquals(DynamicsWorkoutMetric.EXTERNAL_TONNAGE, viewModel.uiState.value.dynamicsSeries?.selectedMetric)
-        assertEquals(DynamicsPeriod.WEEKS_8, viewModel.uiState.value.dynamicsSeries?.period)
+        compose.waitForIdle()
+        val after = viewModel.uiState.value
+        assertEquals(AnalyticsMode.DYNAMICS, after.mode)
+        assertEquals(DynamicsSlice.WORKOUTS, after.dynamicsSlice)
+        assertEquals(DynamicsWorkoutMetric.EXTERNAL_TONNAGE, after.dynamicsSeries?.selectedMetric)
+        assertEquals(DynamicsPeriod.WEEKS_8, after.dynamicsSeries?.period)
     }
 
     @Test
@@ -445,7 +448,7 @@ class WeeklyFactsScreenTest {
             .performScrollTo()
             .performClick()
         compose.waitForIdle()
-        assertEquals(WeeklyFactAction.OpenExercise("bench"), openedDynamicsAction)
+        assertEquals(WeeklyFactAction.OpenExercise("exercise:bench"), openedDynamicsAction)
 
         compose.onNodeWithTag("weekly-facts-item-EXERCISE_VARIETY")
             .performScrollTo()
