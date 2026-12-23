@@ -149,6 +149,10 @@ internal data class FittyExtendedColors(
     val muscleLoadModerate: Color,
     val muscleLoadHigh: Color,
     val muscleLoadAssisting: Color,
+    val prGold: Color,
+    val prGoldContainer: Color,
+    val prGoldBorder: Color,
+    val prOnGoldContainer: Color,
 )
 
 internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
@@ -250,6 +254,10 @@ internal val FittyDarkExtendedColors: FittyExtendedColors = FittyExtendedColors(
     muscleLoadModerate = MuscleLoadModerate,
     muscleLoadHigh = MuscleLoadHigh,
     muscleLoadAssisting = MuscleLoadAssisting,
+    prGold = PrGold,
+    prGoldContainer = PrGoldContainer,
+    prGoldBorder = PrGoldBorder,
+    prOnGoldContainer = PrOnGoldContainer,
 )
 
 private val LocalFittyExtendedColors = staticCompositionLocalOf { FittyDarkExtendedColors }

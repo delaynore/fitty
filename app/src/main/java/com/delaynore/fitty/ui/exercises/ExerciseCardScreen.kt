@@ -9,17 +9,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -56,20 +59,32 @@ import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExercisePrMetric
 import com.delaynore.fitty.domain.ExerciseRemovalAction
+import com.delaynore.fitty.domain.ExerciseVariantPrSummary
 import com.delaynore.fitty.domain.LightWeekRule
+import com.delaynore.fitty.domain.MilestoneMetric
+import com.delaynore.fitty.domain.MilestoneMetricProgress
+import com.delaynore.fitty.domain.MilestonesSummary
+import com.delaynore.fitty.domain.formatMilestoneNumber
+import com.delaynore.fitty.domain.milestoneLabel
+import com.delaynore.fitty.domain.milestoneUnit
 import com.delaynore.fitty.domain.OverridableProperty
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.PropertyOrigin
+import com.delaynore.fitty.domain.RECORD_EPSILON
+import com.delaynore.fitty.domain.RepMaxRecord
 import com.delaynore.fitty.domain.VariantMergeAction
 import com.delaynore.fitty.domain.defaultProgressionEnabled
 import com.delaynore.fitty.domain.hasAnyPersonalOverrides
 import com.delaynore.fitty.domain.isCompatibleForDayReplacement
 import com.delaynore.fitty.domain.propertyOrigin
+import com.delaynore.fitty.domain.supportsFullWeightedPrs
 import com.delaynore.fitty.ui.AnchoredMenuAction
 import com.delaynore.fitty.ui.DraftTextField
 import com.delaynore.fitty.ui.FittyAnchoredMenu
 import com.delaynore.fitty.ui.FittyConfirmationSheet
+import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.FittyModalSheet
 import com.delaynore.fitty.ui.FittySheetContent
 import com.delaynore.fitty.ui.FullWrapText
@@ -78,6 +93,7 @@ import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.theme.FittyTheme
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 
 internal sealed interface ExerciseCardMode {
     data object SettingsBrowse : ExerciseCardMode
@@ -161,13 +177,18 @@ internal fun ExerciseCardScreen(
     val displayedExercise = remember(activeVariant, exercise) {
         activeVariant?.toLegacyCatalogExercise() ?: exercise
     }
+    val activeVariantId = activeVariant?.variantId ?: selectedVariantId
+    val activePrSummary = state.prSummaryByVariantId[activeVariantId]
+    val activeMilestonesSummary = state.milestonesByVariantId[activeVariantId]
 
     ExerciseCardContent(
         exercise = displayedExercise,
         mode = mode,
         domainExercise = state.domainExercise,
         variants = variants,
-        selectedVariantId = activeVariant?.variantId ?: selectedVariantId,
+        selectedVariantId = activeVariantId,
+        prSummary = activePrSummary,
+        milestonesSummary = activeMilestonesSummary,
         onSelectVariant = { selectedVariantId = it },
         isExerciseArchived = state.domainExercise?.isArchived == true,
         deleteSheet = state.deleteSheet,
@@ -223,6 +244,8 @@ internal fun ExerciseCardContent(
     domainExercise: Exercise? = null,
     variants: List<EffectiveExerciseVariant> = emptyList(),
     selectedVariantId: String = exercise.effectiveVariantId,
+    prSummary: ExerciseVariantPrSummary? = null,
+    milestonesSummary: MilestonesSummary? = null,
     onSelectVariant: (String) -> Unit = {},
     isExerciseArchived: Boolean = false,
     deleteSheet: ExerciseDeleteSheet? = null,
@@ -496,6 +519,19 @@ internal fun ExerciseCardContent(
             }
 
             ExercisePassportCard(exercise = exercise)
+
+            if (prSummary != null &&
+                supportsFullWeightedPrs(prSummary.type, prSummary.weightRecordingMethod) &&
+                prSummary.repMaxTable.isNotEmpty()
+            ) {
+                ExerciseRepMaxTableCard(prSummary = prSummary)
+            }
+
+            if (milestonesSummary != null &&
+                milestonesSummary.progress.any { it.currentValue > RECORD_EPSILON }
+            ) {
+                ExerciseVariantMilestonesCard(milestonesSummary = milestonesSummary)
+            }
 
             if (showBrowseActions && domainExercise != null) {
                 OutlinedButton(
@@ -1482,6 +1518,222 @@ private fun HistoryMarkupRefreshModalSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Отмена")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExerciseRepMaxTableCard(prSummary: ExerciseVariantPrSummary) {
+    val dateFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.forLanguageTag("ru")) }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.testTag("exercise-card-rep-max-table"),
+    ) {
+        Text(
+            text = "Рекорды по повторениям",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.large,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Один подход может удерживать сразу несколько рекордов.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FittyTheme.colors.textDim,
+                )
+                prSummary.repMaxTable.forEachIndexed { index, record ->
+                    if (index > 0) {
+                        HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
+                    }
+                    RepMaxTableRow(
+                        record = record,
+                        formattedDate = dateFormat.format(Date(record.finishedAtMillis)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepMaxTableRow(
+    record: RepMaxRecord,
+    formattedDate: String,
+) {
+    val badgeLabels = remember(record.sharedMetrics) {
+        buildList {
+            if (ExercisePrMetric.MAX_WEIGHT in record.sharedMetrics) add("Макс. вес")
+            if (ExercisePrMetric.ESTIMATED_ONE_RM in record.sharedMetrics) add("e1RM")
+            if (ExercisePrMetric.SET_TONNAGE in record.sharedMetrics) add("Тоннаж")
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("exercise-rep-max-row-${record.reps}"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FittyMetricText(
+                value = record.reps.toString(),
+                unit = "повт.",
+                valueStyle = FittyTheme.typography.metric,
+                unitStyle = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            FittyMetricText(
+                value = formatPrWeightKg(record.weightKg),
+                unit = "кг",
+                valueStyle = FittyTheme.typography.metric,
+                unitStyle = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = formattedDate,
+                style = MaterialTheme.typography.bodySmall,
+                color = FittyTheme.colors.textDim,
+            )
+        }
+        if (badgeLabels.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                badgeLabels.forEach { label ->
+                    CardQuietBadge(
+                        text = label,
+                        containerColor = FittyTheme.colors.badgeDone,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatPrWeightKg(weightKg: Double): String {
+    val rounded = kotlin.math.round(weightKg * 100.0) / 100.0
+    return if (rounded % 1.0 == 0.0) {
+        rounded.toLong().toString()
+    } else {
+        rounded.toString().trimEnd('0').trimEnd('.').replace('.', ',')
+    }
+}
+
+@Composable
+private fun ExerciseVariantMilestonesCard(milestonesSummary: MilestonesSummary) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.testTag("exercise-card-milestones"),
+    ) {
+        Text(
+            text = "Рубежи варианта",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.large,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                milestonesSummary.progress.forEachIndexed { index, item ->
+                    if (index > 0) {
+                        HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
+                    }
+                    MilestoneProgressRow(item = item)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MilestoneProgressRow(item: MilestoneMetricProgress) {
+    val label = milestoneLabel(item.metric)
+    val unit = when (item.metric) {
+        MilestoneMetric.WORKOUTS,
+        MilestoneMetric.TRAINING_DAYS,
+        MilestoneMetric.LOGGED_SETS,
+        MilestoneMetric.REPETITIONS,
+        -> ""
+        else -> milestoneUnit(item.metric)
+    }
+    val currentText = formatMilestoneNumber(item.metric, item.currentValue)
+    val nextText = formatMilestoneNumber(item.metric, item.nextThreshold.toDouble())
+    val remainingText = formatMilestoneNumber(item.metric, item.remainingValue)
+    val unitSuffix = if (unit.isNotEmpty()) " $unit" else ""
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("exercise-milestone-row-${item.metric.name}"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = "$currentText / $nextText$unitSuffix",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        LinearProgressIndicator(
+            progress = { item.progressFraction },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = FittyTheme.colors.surfaceHairline,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
+        )
+        Text(
+            text = "Осталось: $remainingText$unitSuffix",
+            style = MaterialTheme.typography.bodySmall,
+            color = FittyTheme.colors.textDim,
+        )
+        if (item.achieved.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                item.achieved.takeLast(4).forEach { achieved ->
+                    CardQuietBadge(
+                        text = "${achieved.threshold}$unitSuffix",
+                        containerColor = FittyTheme.colors.badgeDone,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
             }
         }
     }

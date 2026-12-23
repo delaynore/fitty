@@ -8,11 +8,18 @@ import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.AchievementCelebrationMarkersStore
+import com.delaynore.fitty.domain.AchievementCutoff
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SummaryPill
 import com.delaynore.fitty.domain.SummaryPillKind
 import com.delaynore.fitty.domain.TrainingWeekVariant
 import com.delaynore.fitty.domain.WeekVariant
+import com.delaynore.fitty.domain.WorkoutPreferences
+import com.delaynore.fitty.domain.WorkoutPreferencesStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -216,6 +223,77 @@ class WorkoutSummaryViewModelTest {
             val card = summary.sections.single().exercises.single()
             assertEquals(SummaryPill("Впервые", SummaryPillKind.FIRST), card.badge)
             assertNull(card.previousLine)
+        } finally {
+            collection?.cancel()
+            store.clear()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun disablesCelebrationFlagWhenPreferenceIsOffOrSessionIsAtOrBeforeCutoff() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        var collection: Job? = null
+        try {
+            val template = WorkoutSession(
+                summary = WorkoutSummary(0, "Силовая", "День А", null),
+                exercises = listOf(
+                    WorkoutExercise(1, "Жим штанги лёжа", emptyList(), type = ExerciseType.WEIGHT_AND_REPS),
+                ),
+            )
+            val repo = FakeWorkoutsRepository(mapOf(1L to template))
+
+            val firstId = requireNotNull(repo.startWorkout(dayId = 1L))
+            val firstEx = requireNotNull(repo.observeWorkout(firstId).first()).exercises.single()
+            assertTrue(repo.logSet(firstId, firstEx, LoggedSet(1, SetResult.WeightAndReps(60.0, 5))))
+            assertTrue(repo.finishWorkout(firstId))
+
+            val secondId = requireNotNull(repo.startWorkout(dayId = 1L))
+            val secondEx = requireNotNull(repo.observeWorkout(secondId).first()).exercises.single()
+            assertTrue(repo.logSet(secondId, secondEx, LoggedSet(1, SetResult.WeightAndReps(80.0, 5))))
+            assertTrue(repo.finishWorkout(secondId))
+
+            val prefsStore = object : WorkoutPreferencesStore {
+                private val state = MutableStateFlow(WorkoutPreferences(celebrateAchievementsEnabled = false))
+                override val preferences: StateFlow<WorkoutPreferences> = state.asStateFlow()
+                override fun update(transform: (WorkoutPreferences) -> WorkoutPreferences) {
+                    state.value = transform(state.value)
+                }
+            }
+            val markers = object : AchievementCelebrationMarkersStore {
+                private val cutoff = MutableStateFlow<AchievementCutoff?>(null)
+                private val years = MutableStateFlow<Set<Int>>(emptySet())
+                override val historyCutoff: StateFlow<AchievementCutoff?> = cutoff.asStateFlow()
+                override val shownAnniversaryYears: StateFlow<Set<Int>> = years.asStateFlow()
+                override fun ensureHistoryCutoffInitialized(completed: List<WorkoutSession>) {
+                    val max = completed.maxWithOrNull(
+                        compareBy<WorkoutSession> { it.summary.finishedAtMillis ?: Long.MIN_VALUE }
+                            .thenBy { it.summary.id },
+                    )
+                    cutoff.value = max?.summary?.finishedAtMillis?.let { AchievementCutoff(it, max.summary.id) }
+                }
+                override fun markAnniversaryShown(year: Int) {
+                    years.value = years.value + year
+                }
+            }
+
+            val viewModel = WorkoutSummaryViewModel(secondId, repo, prefsStore, markers)
+            store.put("summary-achievements", viewModel)
+            collection = backgroundScope.launch { viewModel.uiState.collect() }
+            runCurrent()
+
+            assertTrue(viewModel.uiState.value.achievements.cards.isNotEmpty())
+            assertFalse("Setting off should suppress celebration", viewModel.uiState.value.achievements.shouldCelebrate)
+
+            prefsStore.update { it.copy(celebrateAchievementsEnabled = true) }
+            runCurrent()
+            assertTrue("Setting on with no cutoff should celebrate", viewModel.uiState.value.achievements.shouldCelebrate)
+
+            markers.ensureHistoryCutoffInitialized(repo.completedWorkouts.first())
+            runCurrent()
+            assertFalse("Pre-cutoff session should not celebrate", viewModel.uiState.value.achievements.shouldCelebrate)
         } finally {
             collection?.cancel()
             store.clear()

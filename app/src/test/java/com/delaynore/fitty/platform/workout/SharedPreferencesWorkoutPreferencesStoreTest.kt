@@ -38,6 +38,7 @@ class SharedPreferencesWorkoutPreferencesStoreTest {
                 timerVibrationEnabled = true,
                 readinessCheckInEnabled = true,
                 loadPromptsEnabled = true,
+                celebrateAchievementsEnabled = true,
                 historyViewMode = HistoryViewMode.CALENDAR,
             ),
             store.preferences.value,
@@ -54,6 +55,7 @@ class SharedPreferencesWorkoutPreferencesStoreTest {
             timerVibrationEnabled = false,
             readinessCheckInEnabled = false,
             loadPromptsEnabled = false,
+            celebrateAchievementsEnabled = false,
             historyViewMode = HistoryViewMode.LIST,
             chartPeriodSelection = ChartPeriodSelection(
                 type = ChartPeriodType.CUSTOM,

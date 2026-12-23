@@ -345,6 +345,57 @@ internal object DemoDatasetSeeder {
                 ),
             )
 
+            // ===== 4–7 WEEKS AGO: STREAK HISTORY & REP-MAX PROGRESSION (for Achievements & Exercise Card) =====
+            val progressionWeeks = listOf(
+                Triple(7L, 60.0 to 10, 62.5 to 10),
+                Triple(6L, 65.0 to 10, 70.0 to 8),
+                Triple(5L, 75.0 to 6, 82.5 to 5),
+                Triple(4L, 85.0 to 5, 90.0 to 3),
+            )
+            progressionWeeks.forEach { (weeksAgo, earlyBench, lateBench) ->
+                val ws = currentWeekStart.minusWeeks(weeksAgo)
+                insertCompleted(
+                    programName = "Верх / Низ 4 дня",
+                    dayName = "Верх тела · Прогрессия жима",
+                    startedAt = millis(ws.plusDays(1), 18, 0),
+                    finishedAt = millis(ws.plusDays(1), 18, 52),
+                    weekVariant = WeekVariant.REGULAR,
+                    dayId = day1Id,
+                    exercises = listOf(
+                        DemoExercise.weighted(
+                            "Жим штанги лёжа",
+                            listOf(earlyBench, earlyBench, earlyBench),
+                            "barbell-bench-press",
+                        ),
+                        DemoExercise.weighted(
+                            "Тяга штанги в наклоне",
+                            listOf((55.0 + (7 - weeksAgo) * 2.5) to 8, (55.0 + (7 - weeksAgo) * 2.5) to 8),
+                            "barbell-row",
+                        ),
+                    ),
+                )
+                insertCompleted(
+                    programName = "Верх / Низ 4 дня",
+                    dayName = "Силовая · Пик недели",
+                    startedAt = millis(ws.plusDays(4), 18, 20),
+                    finishedAt = millis(ws.plusDays(4), 19, 12),
+                    weekVariant = WeekVariant.HEAVY,
+                    dayId = day1Id,
+                    exercises = listOf(
+                        DemoExercise.weighted(
+                            "Жим штанги лёжа",
+                            listOf(lateBench, lateBench),
+                            "barbell-bench-press",
+                        ),
+                        DemoExercise.weighted(
+                            "Приседания со штангой",
+                            listOf((75.0 + (7 - weeksAgo) * 2.5) to 6, (75.0 + (7 - weeksAgo) * 2.5) to 6),
+                            "barbell-squat",
+                        ),
+                    ),
+                )
+            }
+
             // ===== 1 MONTH AGO (full span: 1st, mid, last day + < 1 min session) =====
             val currentMonth = YearMonth.from(today)
             val prevMonth = currentMonth.minusMonths(1)

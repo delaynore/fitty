@@ -3,6 +3,7 @@ package com.delaynore.fitty.ui.analytics
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.AchievementsTileSummary
 import com.delaynore.fitty.domain.DynamicsAutoComparisonBaseline
 import com.delaynore.fitty.domain.DynamicsComparisonBaseline
 import com.delaynore.fitty.domain.DynamicsExerciseMetric
@@ -26,6 +27,7 @@ import com.delaynore.fitty.domain.WeeklyBalanceSummary
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.WorkoutDynamicsSeries
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
+import com.delaynore.fitty.domain.buildAchievementsOverview
 import com.delaynore.fitty.domain.calculateExerciseDynamicsSeries
 import com.delaynore.fitty.domain.calculateMuscleDynamicsSeries
 import com.delaynore.fitty.domain.calculateMuscleMapRating
@@ -35,10 +37,12 @@ import com.delaynore.fitty.domain.calculateWorkoutDynamicsSeries
 import com.delaynore.fitty.domain.calendarWeekStart
 import com.delaynore.fitty.domain.listDynamicsExerciseOptions
 import com.delaynore.fitty.domain.toZoneLoads
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.ZoneId
@@ -58,6 +62,7 @@ internal data class AnalyticsUiState(
     val weeklyBalance: WeeklyBalanceSummary? = null,
     val muscleMapZones: Map<MuscleMapZone, MuscleLoadLevel> = emptyMap(),
     val muscleMapRating: MuscleMapRatingSummary? = null,
+    val achievementsTile: AchievementsTileSummary = AchievementsTileSummary(),
     val dynamicsSlice: DynamicsSlice = DynamicsSlice.WORKOUTS,
     val dynamicsMusclePairedBars: Boolean = false,
     val dynamicsSelectedWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
@@ -104,6 +109,7 @@ internal class AnalyticsViewModel(
     workouts: WorkoutsRepository,
     private val preferencesStore: WorkoutPreferencesStore,
     private val weekSelection: AnalyticsWeekSelection = AnalyticsWeekSelection(),
+    private val oneRmFormula: Flow<OneRmFormula> = flowOf(OneRmFormula.DEFAULT),
     private val today: () -> LocalDate = LocalDate::now,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
 ) : ViewModel() {
@@ -183,7 +189,8 @@ internal class AnalyticsViewModel(
         selectedMode,
         weekSelection.selectedWeekStart,
         dynamicsAllControlsFlow,
-    ) { completedWorkouts, mode, chosenWeekStart, controls ->
+        oneRmFormula,
+    ) { completedWorkouts, mode, chosenWeekStart, controls, formula ->
         val dynamicsPrefs = controls.preferences
         val session = controls.session
         val muscleControls = controls.muscle
@@ -210,6 +217,17 @@ internal class AnalyticsViewModel(
             today = currentDate,
             zoneId = currentZone,
         )
+        val achievementsTile = if (hasCompleted) {
+            buildAchievementsOverview(
+                completed = completedWorkouts,
+                oneRmFormula = formula,
+                selectedWeekStart = effectiveWeekStart,
+                today = currentDate,
+                zoneId = currentZone,
+            ).tileSummary
+        } else {
+            AchievementsTileSummary()
+        }
         val weeklyBalance = calculateWeeklyBalanceSummary(
             completedWorkouts = completedWorkouts,
             weekStart = effectiveWeekStart,
@@ -281,6 +299,7 @@ internal class AnalyticsViewModel(
             weeklyBalance = weeklyBalance,
             muscleMapZones = muscleMapRating.toZoneLoads(),
             muscleMapRating = muscleMapRating,
+            achievementsTile = achievementsTile,
             dynamicsSlice = muscleControls.slice,
             dynamicsMusclePairedBars = muscleControls.pairedBars,
             dynamicsSelectedWeekStart = effectiveDynamicsWeekStart,

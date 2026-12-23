@@ -460,4 +460,42 @@ class AnalyticsScreenTest {
         compose.onNodeWithTag("analytics-muscle-map-card").assertDoesNotExist()
         compose.onNodeWithTag("analytics-empty-week-state").assertIsDisplayed()
     }
+
+    @Test
+    fun achievementsBentoTileDisplaysStreakProgressAndInvokesOpenCallback() {
+        val workouts = FakeWorkoutsRepository(
+            trainingDays = mapOf(1L to sampleDay()),
+        )
+        runBlocking {
+            val sessionId = checkNotNull(workouts.startWorkout(1L))
+            val session = checkNotNull(workouts.observeWorkout(sessionId).first())
+            val exercise = session.exercises.first()
+            assertTrue(workouts.logSet(sessionId, exercise, LoggedSet(1, SetResult.WeightAndReps(80.0, 6))))
+            assertTrue(workouts.finishWorkout(sessionId))
+        }
+
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
+            today = { epochWeekToday },
+            zoneId = { utc },
+        )
+        var opened = false
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    onOpenAchievements = { opened = true },
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+        compose.onNodeWithTag("analytics-achievements-card").assertIsDisplayed()
+        compose.onNodeWithTag("analytics-achievements-streak", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("analytics-achievements-progress", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("analytics-achievements-card").performClick()
+        assertTrue(opened)
+    }
 }

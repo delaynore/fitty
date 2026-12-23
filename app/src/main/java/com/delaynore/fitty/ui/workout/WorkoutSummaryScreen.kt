@@ -47,6 +47,7 @@ import com.delaynore.fitty.domain.SummaryPillKind
 import com.delaynore.fitty.domain.SummarySetCapsule
 import com.delaynore.fitty.domain.SummarySetTone
 import com.delaynore.fitty.domain.SummaryWeightLabel
+import com.delaynore.fitty.domain.WorkoutSummaryAchievements
 import com.delaynore.fitty.domain.WorkoutSummaryDisplay
 import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.LoadLamps
@@ -109,7 +110,9 @@ internal fun WorkoutSummaryContent(
 
             else -> {
                 WorkoutSummaryBody(
+                    workoutId = state.workoutId,
                     summary = state.summary,
+                    achievements = state.achievements,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -143,7 +146,9 @@ internal fun WorkoutSummaryContent(
 
 @Composable
 private fun WorkoutSummaryBody(
+    workoutId: Long,
     summary: WorkoutSummaryDisplay,
+    achievements: WorkoutSummaryAchievements,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -160,6 +165,16 @@ private fun WorkoutSummaryBody(
         item(key = "hero") {
             Spacer(modifier = Modifier.height(4.dp))
             SummaryHeroCard(hero = summary.hero)
+        }
+
+        if (achievements.cards.isNotEmpty()) {
+            item(key = "achievements") {
+                Spacer(modifier = Modifier.height(2.dp))
+                WorkoutSummaryAchievementsBlock(
+                    workoutId = workoutId,
+                    achievements = achievements,
+                )
+            }
         }
 
         summary.externalTonnageLabel?.let { tonnageLabel ->

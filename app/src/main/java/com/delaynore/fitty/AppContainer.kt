@@ -11,8 +11,10 @@ import com.delaynore.fitty.ui.analytics.AnalyticsWeekSelection
 import com.delaynore.fitty.ui.settings.InstalledApp
 import com.delaynore.fitty.ui.settings.UpdateCoordinator
 import com.delaynore.fitty.ui.workout.ActiveWorkoutState
+import com.delaynore.fitty.domain.AchievementCelebrationMarkersStore
 import com.delaynore.fitty.domain.TimerSignalPlayer
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
+import com.delaynore.fitty.platform.achievements.SharedPreferencesAchievementCelebrationMarkersStore
 import com.delaynore.fitty.platform.updates.PostUpdateNotesStore
 import com.delaynore.fitty.platform.updates.getPackageInfoCompat
 import com.delaynore.fitty.platform.workout.SharedPreferencesWorkoutPreferencesStore
@@ -32,6 +34,8 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
     val analyticsWeekSelection = AnalyticsWeekSelection()
     val workoutPreferences: WorkoutPreferencesStore =
         SharedPreferencesWorkoutPreferencesStore(application, application.activeDatabaseName)
+    val achievementMarkers: AchievementCelebrationMarkersStore =
+        SharedPreferencesAchievementCelebrationMarkersStore(application, application.activeDatabaseName)
     val timerSignalPlayer: TimerSignalPlayer = application.createTimerSignalPlayer(scope)
     val updateInstaller = application.updateInstaller
     val releaseHistory by lazy { application.releaseHistoryRepository }

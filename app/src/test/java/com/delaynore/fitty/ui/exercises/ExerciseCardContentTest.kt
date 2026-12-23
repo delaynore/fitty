@@ -18,10 +18,18 @@ import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.AchievedMilestone
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExercisePrMetric
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.ExerciseVariantPrSummary
+import com.delaynore.fitty.domain.MachineStartingResistanceMode
+import com.delaynore.fitty.domain.MilestoneMetric
+import com.delaynore.fitty.domain.MilestoneMetricProgress
+import com.delaynore.fitty.domain.MilestonesSummary
 import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.RepMaxRecord
 import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.ui.theme.FittyTheme
 import org.junit.Assert.assertEquals
@@ -305,5 +313,150 @@ class ExerciseCardContentTest {
 
         compose.onNodeWithTag("history-markup-confirm").performClick()
         assertTrue(confirmed)
+    }
+
+    @Test
+    fun repMaxTableShowsOnlyPerformedRepCountsWithDatesAndSharedRecordBadges() {
+        val exercise = CatalogExercise(
+            id = "barbell-bench-press",
+            name = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val prSummary = ExerciseVariantPrSummary(
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+            isPerSideSet = false,
+            machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+            hasComparableHistory = true,
+            repMaxTable = listOf(
+                RepMaxRecord(
+                    reps = 5,
+                    weightKg = 100.0,
+                    sessionId = 1L,
+                    finishedAtMillis = 1_700_000_000_000L,
+                    setId = 10L,
+                    sharedMetrics = setOf(
+                        ExercisePrMetric.MAX_WEIGHT,
+                        ExercisePrMetric.ESTIMATED_ONE_RM,
+                        ExercisePrMetric.SET_TONNAGE,
+                    ),
+                ),
+                RepMaxRecord(
+                    reps = 8,
+                    weightKg = 82.5,
+                    sessionId = 2L,
+                    finishedAtMillis = 1_700_086_400_000L,
+                    setId = 20L,
+                    sharedMetrics = emptySet(),
+                ),
+            ),
+            currentRecords = emptyMap(),
+            currentRepsAtWeight = emptyMap(),
+            events = emptyList(),
+            sessionEvents = emptyMap(),
+        )
+
+        compose.setContent {
+            FittyTheme {
+                ExerciseCardContent(
+                    exercise = exercise,
+                    mode = ExerciseCardMode.SettingsBrowse,
+                    prSummary = prSummary,
+                    onBack = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("exercise-card-rep-max-table").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("exercise-rep-max-row-5").assertIsDisplayed()
+        compose.onNodeWithTag("exercise-rep-max-row-8").assertIsDisplayed()
+        compose.onNodeWithTag("exercise-rep-max-row-6").assertDoesNotExist()
+        compose.onNodeWithText("Макс. вес").assertIsDisplayed()
+        compose.onNodeWithText("e1RM").assertIsDisplayed()
+        compose.onNodeWithText("Тоннаж").assertIsDisplayed()
+        compose.onNodeWithText("100 кг").assertIsDisplayed()
+        compose.onNodeWithText("82,5 кг").assertIsDisplayed()
+    }
+
+    @Test
+    fun repMaxTableIsHiddenWhenNoComparableHistoryOrUnsupportedMethod() {
+        val exercise = CatalogExercise(
+            id = "weighted-pullup",
+            name = "Подтягивания с весом",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val emptySummary = ExerciseVariantPrSummary(
+            type = ExerciseType.WEIGHT_AND_REPS,
+            weightRecordingMethod = WeightRecordingMethod.ADDED_WEIGHT,
+            isPerSideSet = false,
+            machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+            hasComparableHistory = false,
+            repMaxTable = emptyList(),
+            currentRecords = emptyMap(),
+            currentRepsAtWeight = emptyMap(),
+            events = emptyList(),
+            sessionEvents = emptyMap(),
+        )
+
+        compose.setContent {
+            FittyTheme {
+                ExerciseCardContent(
+                    exercise = exercise,
+                    mode = ExerciseCardMode.SettingsBrowse,
+                    prSummary = emptySummary,
+                    onBack = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("exercise-card-rep-max-table").assertDoesNotExist()
+    }
+
+    @Test
+    fun variantMilestonesCardShowsAchievedBadgesAndProgressToNext() {
+        val exercise = CatalogExercise(
+            id = "barbell-bench-press",
+            name = "Жим штанги лёжа",
+            type = ExerciseType.WEIGHT_AND_REPS,
+        )
+        val milestones = MilestonesSummary(
+            progress = listOf(
+                MilestoneMetricProgress(
+                    metric = MilestoneMetric.EXTERNAL_TONNAGE_TONS,
+                    currentValue = 1.2,
+                    achieved = listOf(
+                        AchievedMilestone(
+                            metric = MilestoneMetric.EXTERNAL_TONNAGE_TONS,
+                            threshold = 1L,
+                            sessionId = 1L,
+                            finishedAtMillis = 1_700_000_000_000L,
+                            isCelebrationTarget = true,
+                        ),
+                    ),
+                    nextThreshold = 10L,
+                    progressFraction = 0.12f,
+                    remainingValue = 8.8,
+                ),
+            ),
+            events = emptyList(),
+            eventsBySession = emptyMap(),
+        )
+
+        compose.setContent {
+            FittyTheme {
+                ExerciseCardContent(
+                    exercise = exercise,
+                    mode = ExerciseCardMode.SettingsBrowse,
+                    milestonesSummary = milestones,
+                    onBack = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("exercise-card-milestones").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Рубежи варианта").assertIsDisplayed()
+        compose.onNodeWithText("Тоннаж").assertIsDisplayed()
+        compose.onNodeWithText("1 т").assertIsDisplayed()
+        compose.onNodeWithText("Осталось: 8,8 т").assertIsDisplayed()
     }
 }

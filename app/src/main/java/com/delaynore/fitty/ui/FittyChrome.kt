@@ -122,6 +122,7 @@ internal enum class FittyIcon {
     Reset,
     Expand,
     Collapse,
+    Trophy,
 }
 
 @Composable
@@ -467,6 +468,22 @@ internal fun FittyGlyph(
                 path.moveTo(10 * scale, 14 * scale)
                 path.lineTo(5 * scale, 14 * scale)
                 drawLine(color, Offset(5 * scale, 19 * scale), Offset(10 * scale, 14 * scale), stroke.width, StrokeCap.Round)
+            }
+            FittyIcon.Trophy -> {
+                path.moveTo(8 * scale, 4 * scale)
+                path.lineTo(16 * scale, 4 * scale)
+                path.lineTo(15.2f * scale, 10.5f * scale)
+                path.quadraticTo(14.8f * scale, 14 * scale, 12 * scale, 14 * scale)
+                path.quadraticTo(9.2f * scale, 14 * scale, 8.8f * scale, 10.5f * scale)
+                path.close()
+                path.moveTo(8 * scale, 6 * scale)
+                path.lineTo(5 * scale, 6 * scale)
+                path.quadraticTo(5 * scale, 10.5f * scale, 8.6f * scale, 10.5f * scale)
+                path.moveTo(16 * scale, 6 * scale)
+                path.lineTo(19 * scale, 6 * scale)
+                path.quadraticTo(19 * scale, 10.5f * scale, 15.4f * scale, 10.5f * scale)
+                drawLine(color, Offset(12 * scale, 14 * scale), Offset(12 * scale, 18.5f * scale), stroke.width, StrokeCap.Round)
+                drawLine(color, Offset(8.5f * scale, 19.5f * scale), Offset(15.5f * scale, 19.5f * scale), stroke.width, StrokeCap.Round)
             }
         }
         drawPath(path, color, style = stroke)
