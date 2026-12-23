@@ -16,6 +16,13 @@ internal enum class WeightRecordingMethod(val label: String) {
     ASSISTANCE("Вес помощи"),
 }
 
+internal enum class BodyWeightParticipation(val label: String) {
+    NONE("Нет участия"),
+    FULL("Полное"),
+    PARTIAL("Частичное"),
+    UNSPECIFIED("Не указано"),
+}
+
 internal enum class MachineStartingResistanceMode {
     FULL_WEIGHT,
     PLATES_ONLY,

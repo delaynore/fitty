@@ -6,6 +6,7 @@ internal enum class OverridableProperty {
     ADDITIONAL_EQUIPMENT,
     DIFFICULTY,
     TECHNIQUE,
+    BODY_WEIGHT_PARTICIPATION,
 }
 
 internal enum class PropertyOrigin {
@@ -38,6 +39,8 @@ private fun Exercise.BuiltIn.builtInPropertyOrigin(
             OverridableProperty.ADDITIONAL_EQUIPMENT -> personalOverrides.additionalEquipment != PersonalPropertyOverride.None
             OverridableProperty.DIFFICULTY -> personalOverrides.difficulty != PersonalPropertyOverride.None
             OverridableProperty.TECHNIQUE -> personalOverrides.technique != PersonalPropertyOverride.None
+            OverridableProperty.BODY_WEIGHT_PARTICIPATION ->
+                personalOverrides.bodyWeightParticipation != PersonalPropertyOverride.None
         }
         return if (overridden) PropertyOrigin.PERSONAL else PropertyOrigin.DEFAULT
     }
@@ -49,6 +52,8 @@ private fun Exercise.BuiltIn.builtInPropertyOrigin(
                 OverridableProperty.ADDITIONAL_EQUIPMENT -> variant.personalOverrides.additionalEquipment != null
                 OverridableProperty.DIFFICULTY -> variant.personalOverrides.difficulty != null
                 OverridableProperty.TECHNIQUE -> variant.personalOverrides.technique != null
+                OverridableProperty.BODY_WEIGHT_PARTICIPATION ->
+                    variant.personalOverrides.bodyWeightParticipation != null
             }
             if (personal) {
                 PropertyOrigin.PERSONAL
@@ -79,6 +84,8 @@ private fun VariantOverrides.isInherited(property: OverridableProperty): Boolean
     OverridableProperty.ADDITIONAL_EQUIPMENT -> additionalEquipment == VariantPropertyOverride.Inherited
     OverridableProperty.DIFFICULTY -> difficulty == VariantPropertyOverride.Inherited
     OverridableProperty.TECHNIQUE -> technique == VariantPropertyOverride.Inherited
+    OverridableProperty.BODY_WEIGHT_PARTICIPATION ->
+        bodyWeightParticipation == VariantPropertyOverride.Inherited
 }
 
 internal fun Exercise.BuiltIn.hasAnyPersonalOverrides(): Boolean =

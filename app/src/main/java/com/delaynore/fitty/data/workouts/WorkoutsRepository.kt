@@ -5,6 +5,7 @@ import com.delaynore.fitty.data.exercises.ExerciseGoal
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.domain.AdditionalEquipment
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.MovementSelection
 import com.delaynore.fitty.domain.MuscleMarkup
@@ -57,6 +58,7 @@ internal data class WorkoutExerciseSnapshot(
     val technique: String? = null,
     val isPerSideSet: Boolean = false,
     val machineStartingResistanceMode: MachineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+    val bodyWeightParticipation: BodyWeightParticipation = BodyWeightParticipation.UNSPECIFIED,
 )
 
 internal data class OriginalWorkoutExercise(
@@ -95,6 +97,7 @@ internal data class CompletedExerciseSnapshotEdit(
     val weightRecordingMethod: WeightRecordingMethod?,
     val technique: String? = null,
     val machineStartingResistanceMode: MachineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+    val bodyWeightParticipation: BodyWeightParticipation = BodyWeightParticipation.UNSPECIFIED,
 )
 
 internal data class CompletedPlatesOnlyEntry(
@@ -207,6 +210,13 @@ internal interface WorkoutsRepository {
         markup: VariantMarkupUpdate,
         sessionIds: Set<Long>? = null,
     ): Int
+    suspend fun refreshHistoryBodyWeightParticipationForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean = false,
+        bodyWeightParticipation: BodyWeightParticipation,
+        sessionIds: Set<Long>? = null,
+    ): Int = 0
     suspend fun updateExerciseStartingResistanceMode(
         sessionId: Long,
         exerciseId: Long,

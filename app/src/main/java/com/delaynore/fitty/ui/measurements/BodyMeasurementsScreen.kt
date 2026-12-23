@@ -96,6 +96,8 @@ internal fun BodyMeasurementsScreen(
             onDismissConflicts = viewModel::dismissConflicts,
             onConfirmDeviation = viewModel::confirmDeviationWarnings,
             onDismissDeviation = viewModel::dismissDeviationWarnings,
+            onConfirmAffectedWorkouts = viewModel::confirmAffectedWorkoutsWarning,
+            onDismissAffectedWorkouts = viewModel::dismissAffectedWorkoutsWarning,
             onOpenCreateCustomMetric = viewModel::openCreateCustomMetric,
             onEditCustomMetric = viewModel::openEditCustomMetric,
             onOpenArchive = onOpenArchive,
@@ -143,6 +145,8 @@ internal fun BodyMeasurementsContent(
     onDismissConflicts: () -> Unit,
     onConfirmDeviation: () -> Unit,
     onDismissDeviation: () -> Unit,
+    onConfirmAffectedWorkouts: () -> Unit = {},
+    onDismissAffectedWorkouts: () -> Unit = {},
     onOpenCreateCustomMetric: () -> Unit = {},
     onEditCustomMetric: (BodyMetric) -> Unit = {},
     onOpenArchive: () -> Unit = {},
@@ -324,6 +328,26 @@ internal fun BodyMeasurementsContent(
             },
             dismissButton = {
                 TextButton(onClick = onDismissDeviation) {
+                    Text("Отмена")
+                }
+            },
+        )
+    }
+
+    state.pendingAffectedWorkoutsCount?.let { affectedCount ->
+        AlertDialog(
+            onDismissRequest = onDismissAffectedWorkouts,
+            title = { Text("Пересчёт тренировок") },
+            text = {
+                Text("Затронуто завершённых тренировок: $affectedCount. Расчётный тоннаж будет пересчитан. Сохранить?")
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmAffectedWorkouts) {
+                    Text("Сохранить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissAffectedWorkouts) {
                     Text("Отмена")
                 }
             },

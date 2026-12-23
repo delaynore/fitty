@@ -8,6 +8,7 @@ import com.delaynore.fitty.data.exercises.TechniqueDifficulty.ADVANCED
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty.BEGINNER
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty.INTERMEDIATE
 import com.delaynore.fitty.domain.AdditionalEquipment
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.ChestAccent
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.EquipmentRequirement
@@ -31,6 +32,7 @@ internal object BuiltInExercises {
             name = "Планка на предплечьях",
             type = DURATION,
             primaryEquipment = PrimaryEquipment.EquipmentFree,
+            bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
             primaryMovement = Movement.ANTI_EXTENSION,
             additionalMovements = setOf(Movement.BODY_POSITION_HOLD),
             primaryMuscles = setOf(MuscleId.ABS, MuscleId.CORE),
@@ -43,6 +45,7 @@ internal object BuiltInExercises {
             name = "Бег",
             type = DISTANCE,
             primaryEquipment = PrimaryEquipment.EquipmentFree,
+            bodyWeightParticipation = BodyWeightParticipation.NONE,
             primaryMovement = Movement.RUNNING,
             primaryMuscles = setOf(MuscleId.QUADRICEPS),
             assistingMuscles = setOf(MuscleId.GLUTES, MuscleId.CALVES, MuscleId.HAMSTRINGS),
@@ -54,6 +57,7 @@ internal object BuiltInExercises {
             name = "Отжимания",
             type = REPS,
             primaryEquipment = PrimaryEquipment.EquipmentFree,
+            bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
             primaryMovement = Movement.HORIZONTAL_PRESS,
             additionalMovements = setOf(Movement.ANTI_EXTENSION),
             primaryMuscles = setOf(MuscleId.PECTORALIS_MAJOR),
@@ -72,6 +76,7 @@ internal object BuiltInExercises {
             name = "Отжимания от опоры",
             type = REPS,
             primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BENCH),
+            bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
             primaryMovement = Movement.HORIZONTAL_PRESS,
             additionalMovements = setOf(Movement.ANTI_EXTENSION),
             primaryMuscles = setOf(MuscleId.PECTORALIS_MAJOR),
@@ -147,6 +152,7 @@ internal object BuiltInExercises {
             name = "Подтягивания",
             type = REPS,
             primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.PULL_UP_BAR),
+            bodyWeightParticipation = BodyWeightParticipation.FULL,
             additionalEquipment = setOf(optional(EquipmentKind.BAND)),
             primaryMovement = Movement.VERTICAL_PULL,
             primaryMuscles = setOf(MuscleId.LATISSIMUS_DORSI),
@@ -165,6 +171,7 @@ internal object BuiltInExercises {
             name = "Подтягивания с отягощением",
             type = WEIGHT_AND_REPS,
             primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.PULL_UP_BAR),
+            bodyWeightParticipation = BodyWeightParticipation.FULL,
             additionalEquipment = setOf(
                 required(EquipmentKind.WEIGHT_BELT),
                 required(EquipmentKind.PLATES),
@@ -274,6 +281,7 @@ internal object BuiltInExercises {
             name = "Приседания без веса",
             type = REPS,
             primaryEquipment = PrimaryEquipment.EquipmentFree,
+            bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
             primaryMovement = Movement.SQUAT,
             primaryMuscles = setOf(MuscleId.QUADRICEPS),
             assistingMuscles = setOf(MuscleId.GLUTEUS_MAXIMUS, MuscleId.ABS, MuscleId.CORE),
@@ -319,6 +327,7 @@ internal object BuiltInExercises {
             name = "Выпады назад",
             type = REPS,
             primaryEquipment = PrimaryEquipment.EquipmentFree,
+            bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
             primaryMovement = Movement.LUNGE,
             primaryMuscles = setOf(MuscleId.QUADRICEPS),
             assistingMuscles = setOf(MuscleId.GLUTEUS_MAXIMUS, MuscleId.ABS, MuscleId.CORE),
@@ -366,6 +375,7 @@ internal object BuiltInExercises {
             name = "Стульчик у стены",
             type = DURATION,
             primaryEquipment = PrimaryEquipment.EquipmentFree,
+            bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
             primaryMovement = Movement.BODY_POSITION_HOLD,
             additionalMovements = setOf(Movement.SQUAT),
             primaryMuscles = setOf(MuscleId.QUADRICEPS),
@@ -420,6 +430,7 @@ internal object BuiltInExercises {
             name = "Ягодичный мостик",
             type = REPS,
             primaryEquipment = PrimaryEquipment.EquipmentFree,
+            bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
             primaryMovement = Movement.GLUTE_BRIDGE,
             primaryMuscles = setOf(MuscleId.GLUTEUS_MAXIMUS, MuscleId.HIP_EXTENSORS),
             assistingMuscles = setOf(MuscleId.HAMSTRINGS, MuscleId.ABS, MuscleId.CORE),
@@ -456,6 +467,7 @@ internal object BuiltInExercises {
             name = "Подъём на носки",
             type = REPS,
             primaryEquipment = PrimaryEquipment.EquipmentFree,
+            bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
             primaryMovement = Movement.ANKLE_PLANTAR_FLEXION,
             primaryMuscles = setOf(MuscleId.CALVES),
             difficulty = BEGINNER,
@@ -538,6 +550,7 @@ internal object BuiltInExercises {
             name = "Мёртвый жук",
             type = REPS,
             primaryEquipment = PrimaryEquipment.EquipmentFree,
+            bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
             primaryMovement = Movement.ANTI_EXTENSION,
             primaryMuscles = setOf(MuscleId.ABS, MuscleId.CORE),
             assistingMuscles = setOf(MuscleId.HIP_FLEXORS),
@@ -549,6 +562,7 @@ internal object BuiltInExercises {
             name = "Боковая планка",
             type = DURATION,
             primaryEquipment = PrimaryEquipment.EquipmentFree,
+            bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
             isPerSideSet = true,
             primaryMovement = Movement.ANTI_LATERAL_FLEXION,
             additionalMovements = setOf(Movement.BODY_POSITION_HOLD),
@@ -587,6 +601,7 @@ private fun builtInExercise(
     chestAccents: Set<ChestAccent> = emptySet(),
     difficulty: TechniqueDifficulty,
     technique: String,
+    bodyWeightParticipation: BodyWeightParticipation = BodyWeightParticipation.NONE,
 ): Exercise.BuiltIn = Exercise.BuiltIn(
     id = id,
     name = name,
@@ -604,6 +619,7 @@ private fun builtInExercise(
         additionalEquipment = additionalEquipment,
         difficulty = difficulty,
         technique = technique,
+        bodyWeightParticipation = bodyWeightParticipation,
     ),
     baseVariant = ExerciseVariant.Base(
         id = "$id:base",

@@ -8,6 +8,7 @@ import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.data.exercises.toEntity
 import com.delaynore.fitty.data.workouts.toStoredSnapshot
 import com.delaynore.fitty.domain.BodyMetricKind
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.Exercise
@@ -78,6 +79,7 @@ internal object DemoDatasetSeeder {
                     ),
                     difficulty = TechniqueDifficulty.BEGINNER,
                     technique = "Выбери противовес так, чтобы выполнить подход чисто и без рывков.",
+                    bodyWeightParticipation = BodyWeightParticipation.FULL,
                 ),
             )
             customExercises.insert(demoGravitron.toEntity())

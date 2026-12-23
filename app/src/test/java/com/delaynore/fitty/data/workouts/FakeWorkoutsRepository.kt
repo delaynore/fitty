@@ -2,6 +2,7 @@ package com.delaynore.fitty.data.workouts
 
 import com.delaynore.fitty.data.exercises.CatalogExercise
 import com.delaynore.fitty.data.programs.FakeProgramsRepository
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.ProgressionPrompt
 import com.delaynore.fitty.domain.SessionLighteningMode
@@ -461,6 +462,46 @@ internal class FakeWorkoutsRepository(
         return updatedCount
     }
 
+    override suspend fun refreshHistoryBodyWeightParticipationForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean,
+        bodyWeightParticipation: BodyWeightParticipation,
+        sessionIds: Set<Long>?,
+    ): Int {
+        if (sessionIds != null && sessionIds.isEmpty()) return 0
+        var updatedCount = 0
+        val updated = sessions.value.mapValues { (id, session) ->
+            if (session.summary.finishedAtMillis == null) return@mapValues session
+            if (sessionIds != null && id !in sessionIds) return@mapValues session
+            var matched = false
+            val newExercises = session.exercises.map { exercise ->
+                if (!exercise.matchesVariant(catalogExerciseId, catalogVariantId, includeLegacyBaseWithoutVariantId)) {
+                    exercise
+                } else {
+                    matched = true
+                    val baseSnapshot = exercise.snapshot ?: WorkoutExerciseSnapshot(
+                        exerciseName = exercise.name,
+                        type = exercise.type,
+                    )
+                    exercise.copy(
+                        snapshot = baseSnapshot.copy(
+                            bodyWeightParticipation = bodyWeightParticipation,
+                        ),
+                    )
+                }
+            }
+            if (matched) {
+                updatedCount++
+                session.copy(exercises = newExercises)
+            } else {
+                session
+            }
+        }
+        sessions.value = updated
+        return updatedCount
+    }
+
     private fun WorkoutExercise.matchesVariant(
         catalogExerciseId: String,
         catalogVariantId: String,
@@ -507,6 +548,7 @@ internal class FakeWorkoutsRepository(
                     additionalEquipment = edit.additionalEquipment,
                     weightRecordingMethod = edit.weightRecordingMethod,
                     machineStartingResistanceMode = edit.machineStartingResistanceMode,
+                    bodyWeightParticipation = edit.bodyWeightParticipation,
                 ),
             )
         }
