@@ -195,9 +195,9 @@ internal fun calculateWeeklyLoadSummary(
         muscleParticipation = calculateMuscleParticipation(muscleRecords),
         tonnageComparison = measurements?.let {
             TonnageComparison(
-                current = calculateWeeklyTonnageTotals(currentSessions, it),
+                current = calculateTonnageTotals(currentSessions, it),
                 previous = previousSessions.takeIf(List<WorkoutSession>::isNotEmpty)?.let { sessions ->
-                    calculateWeeklyTonnageTotals(sessions, it)
+                    calculateTonnageTotals(sessions, it)
                 },
             )
         },
@@ -205,18 +205,6 @@ internal fun calculateWeeklyLoadSummary(
             compareByDescending<WeeklyWorkoutEntry> { it.finishedAtMillis }.thenByDescending { it.sessionId },
         ),
     )
-}
-
-private fun calculateWeeklyTonnageTotals(
-    sessions: List<WorkoutSession>,
-    measurements: List<BodyMeasurementEntry>,
-): TonnageTotals {
-    val totals = calculateTonnageTotals(sessions, measurements)
-    return if (totals.externalKg == null && totals.estimated.totalApplicableSets > 0 && totals.includesBodyWeight) {
-        totals.copy(externalKg = 0.0)
-    } else {
-        totals
-    }
 }
 
 internal fun formatWeeklyRangeLabel(weekStart: LocalDate): String {

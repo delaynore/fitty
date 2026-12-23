@@ -450,6 +450,15 @@ internal class RoomBodyMeasurementsRepository(
         return onSaved()
     }
 
+    override suspend fun countAffectedCompletedWorkoutsForEdit(
+        originalMinute: Long,
+        newMinute: Long,
+        hadWeight: Boolean,
+        hasWeight: Boolean,
+    ): Int = runStorageOperation {
+        database.withTransaction { countAffectedForUpdate(originalMinute, newMinute, hadWeight, hasWeight) }
+    }
+
     private suspend fun countAffectedForUpdate(
         oldMinuteMillis: Long,
         newMinuteMillis: Long,
@@ -471,12 +480,21 @@ internal class RoomBodyMeasurementsRepository(
             null
         }
         val secondRange = if (newHasWeight) {
-            val end = dao.getNextRecordedMinuteAfter(
+            val next = dao.getNextRecordedMinuteAfter(
                 metricId = BuiltInBodyMetrics.BODY_WEIGHT_ID,
                 side = MeasurementSide.UNSPECIFIED,
                 afterMinuteMillis = newMinuteMillis,
-            ) ?: Long.MAX_VALUE
-            newMinuteMillis to end
+            )
+            val end = if (oldHadWeight && next == oldMinuteMillis) {
+                dao.getNextRecordedMinuteAfter(
+                    metricId = BuiltInBodyMetrics.BODY_WEIGHT_ID,
+                    side = MeasurementSide.UNSPECIFIED,
+                    afterMinuteMillis = oldMinuteMillis,
+                )
+            } else {
+                next
+            }
+            newMinuteMillis to (end ?: Long.MAX_VALUE)
         } else {
             null
         }

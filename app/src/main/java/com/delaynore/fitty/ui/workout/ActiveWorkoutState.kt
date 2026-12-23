@@ -12,6 +12,8 @@ import com.delaynore.fitty.ui.launchPersistenceSave
 import com.delaynore.fitty.domain.BodyMeasurementEntry
 import com.delaynore.fitty.domain.BodyMeasurementInput
 import com.delaynore.fitty.domain.BodyMeasurementsRepository
+import com.delaynore.fitty.domain.SaveEntryResult
+import com.delaynore.fitty.domain.checkEntryWarnings
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.CalibrationTrialErrors
 import com.delaynore.fitty.domain.CalibrationTrialParseResult
@@ -169,6 +171,8 @@ internal data class QuickBodyWeightSheetState(
     val weightText: String = "",
     val recordedAtMinuteMillis: Long,
     val error: String? = null,
+    val warnings: List<String> = emptyList(),
+    val hasConflicts: Boolean = false,
     val saving: Boolean = false,
     val draftResetVersion: Long = 0L,
 )
@@ -661,12 +665,13 @@ internal class ActiveWorkoutState(
     fun openQuickBodyWeightSheet() {
         val startedAtMillis = state.value.session?.summary?.startedAtMillis ?: return
         val currentWeight = state.value.resolvedBodyWeight?.weightKg?.let(::formatDecimal).orEmpty()
+        val version = ++nextEditVersion
         state.update {
             it.copy(
                 quickBodyWeightSheet = QuickBodyWeightSheetState(
                     weightText = currentWeight,
                     recordedAtMinuteMillis = normalizeToMinuteMillis(startedAtMillis),
-                    draftResetVersion = ++nextEditVersion,
+                    draftResetVersion = version,
                 ),
             )
         }
@@ -679,7 +684,7 @@ internal class ActiveWorkoutState(
     fun updateQuickBodyWeightText(text: String) {
         state.update { current ->
             val sheet = current.quickBodyWeightSheet ?: return@update current
-            current.copy(quickBodyWeightSheet = sheet.copy(weightText = text, error = null))
+            current.copy(quickBodyWeightSheet = sheet.copy(weightText = text, error = null, warnings = emptyList(), hasConflicts = false))
         }
     }
 
@@ -690,6 +695,8 @@ internal class ActiveWorkoutState(
                 quickBodyWeightSheet = sheet.copy(
                     recordedAtMinuteMillis = normalizeToMinuteMillis(minuteMillis),
                     error = null,
+                    warnings = emptyList(),
+                    hasConflicts = false,
                 ),
             )
         }
@@ -714,18 +721,24 @@ internal class ActiveWorkoutState(
                 }
                 scope.launch {
                     try {
-                        repo.saveEntry(
-                            recordedAtMinuteMillis = sheet.recordedAtMinuteMillis,
-                            inputs = listOf(
-                                BodyMeasurementInput(
-                                    metricId = BuiltInBodyMetrics.BODY_WEIGHT_ID,
-                                    side = MeasurementSide.UNSPECIFIED,
-                                    value = parsed.value,
-                                ),
-                            ),
-                            replaceExisting = true,
+                        val minute = sheet.recordedAtMinuteMillis
+                        val inputs = listOf(
+                            BodyMeasurementInput(metric.id, MeasurementSide.UNSPECIFIED, parsed.value),
                         )
-                        state.update { it.copy(quickBodyWeightSheet = null) }
+                        if (sheet.warnings.isEmpty() && !sheet.hasConflicts) {
+                            val warnings = repo.checkEntryWarnings(minute, inputs, listOf(metric))
+                            if (warnings.isNotEmpty()) {
+                                state.update {
+                                    it.copy(quickBodyWeightSheet = sheet.copy(warnings = warnings))
+                                }
+                                return@launch
+                            }
+                        }
+                        val nextSheet = when (repo.saveEntry(minute, inputs, replaceExisting = sheet.hasConflicts)) {
+                            is SaveEntryResult.Saved -> null
+                            is SaveEntryResult.Conflict -> sheet.copy(hasConflicts = true)
+                        }
+                        state.update { it.copy(quickBodyWeightSheet = nextSheet) }
                     } catch (failure: CancellationException) {
                         throw failure
                     } catch (_: Exception) {

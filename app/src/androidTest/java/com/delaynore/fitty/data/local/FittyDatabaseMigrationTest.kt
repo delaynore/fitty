@@ -130,6 +130,16 @@ class FittyDatabaseMigrationTest {
                 ) VALUES (2, 1, 1, 'Without snapshot', 'REPS', 0, 0)
                 """.trimIndent(),
             )
+            execSQL(
+                """
+                INSERT OR IGNORE INTO body_metrics (
+                    id, name, unit, kind, supportsSide, isBuiltIn, isPinned,
+                    defaultOrder, isArchived, createdAtMillis
+                ) VALUES ('body_weight', 'Body weight', 'kg', 'BODY_WEIGHT', 0, 1, 1, 0, 0, 0)
+                """.trimIndent(),
+            )
+            execSQL("INSERT INTO body_measurement_entries VALUES (1, 1764999960000)")
+            execSQL("INSERT INTO body_measurements VALUES (1, 1, 'body_weight', 'UNSPECIFIED', 80.5)")
             close()
         }
 
@@ -157,6 +167,8 @@ class FittyDatabaseMigrationTest {
                 session?.exercises?.first()?.snapshot?.bodyWeightParticipation,
             )
             assertEquals(null, requireNotNull(session).exercises[1].snapshot)
+            val measurements = RoomBodyMeasurementsRepository(database)
+            assertEquals(80.5, measurements.getLatestBodyWeightAtOrBefore(1765000000000)?.value)
         }
     }
 

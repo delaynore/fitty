@@ -410,6 +410,14 @@ internal fun ExerciseEditorContent(
                             )
                         }
                     }
+                    state.defaultBodyWeightParticipation?.let { default ->
+                        TextButton(
+                            onClick = { onBodyWeightParticipationSelected(default) },
+                            enabled = !state.saving && state.bodyWeightParticipation != default,
+                        ) {
+                            Text("Сбросить участие массы тела")
+                        }
+                    }
                 }
             }
 

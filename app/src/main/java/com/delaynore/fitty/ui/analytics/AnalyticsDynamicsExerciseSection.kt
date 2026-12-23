@@ -979,10 +979,13 @@ private fun DynamicsExerciseWeekDetailCard(
                     }
                 }
             }
-            if (series.selectedMetric == DynamicsExerciseMetric.EXTERNAL_TONNAGE &&
-                tonnageMode != TonnageDisplayMode.EXTERNAL
-            ) {
-                EstimatedLoadReadout(point.peakEstimatedLoadKg)
+            if (tonnageMode != TonnageDisplayMode.EXTERNAL) {
+                val increase = point.bodyWeightLoadIncrease
+                if (increase != null) {
+                    BodyWeightLoadIncreaseText(increase)
+                } else if (series.selectedMetric == DynamicsExerciseMetric.EXTERNAL_TONNAGE) {
+                    EstimatedLoadReadout(point.peakEstimatedLoadKg)
+                }
             }
             val contextBadges = buildList {
                 if (point.programNames.isNotEmpty()) {

@@ -391,6 +391,7 @@ private class StubWorkoutsRepository : WorkoutsRepository {
         catalogExerciseId: String,
         catalogVariantId: String,
         includeLegacyBaseWithoutVariantId: Boolean,
+        newParticipation: com.delaynore.fitty.domain.BodyWeightParticipation?,
     ): List<WorkoutSummary> = emptyList()
     override suspend fun refreshHistoryMarkupForVariant(
         catalogExerciseId: String,

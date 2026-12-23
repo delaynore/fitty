@@ -27,6 +27,7 @@ import com.delaynore.fitty.domain.MuscleMarkup
 import com.delaynore.fitty.domain.PersonalPropertyOverride
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.StorageException
+import com.delaynore.fitty.domain.isPerSideSetAllowed
 import com.delaynore.fitty.domain.WeightRecordingMethod
 import com.delaynore.fitty.domain.excludePrimaryFromAdditional
 import com.delaynore.fitty.domain.isPrimaryEquipmentAllowed
@@ -69,6 +70,7 @@ internal data class ExerciseEditorSnapshot(
 internal data class ExerciseEditorState(
     val editingId: String? = null,
     val isEditingBuiltIn: Boolean = false,
+    val defaultBodyWeightParticipation: BodyWeightParticipation? = null,
     val name: String,
     val type: ExerciseType? = null,
     val primaryMuscle: MuscleGroup? = null,
@@ -181,6 +183,7 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
             ExerciseEditorState(
                 editingId = exercise.id,
                 isEditingBuiltIn = isBuiltIn,
+                defaultBodyWeightParticipation = (domain as? Exercise.BuiltIn)?.defaultProperties?.bodyWeightParticipation,
                 name = exercise.name,
                 type = exercise.type,
                 primaryMuscle = exercise.primaryMuscle,
@@ -230,6 +233,8 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
                 current.copy(
                     draft = draft.copy(
                         isEditingBuiltIn = updatedIsBuiltIn,
+                        defaultBodyWeightParticipation = (loadedDomain as? Exercise.BuiltIn)
+                            ?.defaultProperties?.bodyWeightParticipation,
                         primaryEquipment = updatedPrimaryEquipment,
                         weightRecordingMethod = updatedWeightMethod,
                         primaryMovement = updatedPrimaryMovement,
@@ -575,6 +580,12 @@ internal class ExerciseEditorViewModel(private val catalog: ExerciseCatalogRepos
                             existingCustom.copy(
                                 name = current.name.trim(),
                                 type = type,
+                                baseVariant = existingCustom.baseVariant.let { variant ->
+                                    if (isPerSideSetAllowed(type)) variant else variant.copy(isPerSideSet = false)
+                                },
+                                namedVariants = existingCustom.namedVariants.map { variant ->
+                                    if (isPerSideSetAllowed(type)) variant else variant.copy(isPerSideSet = false)
+                                },
                                 primaryEquipment = updatedPrimaryEquipment,
                                 weightRecordingMethod = updatedWeightMethod,
                                 primaryMovement = current.primaryMovement,

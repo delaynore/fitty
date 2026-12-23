@@ -1244,6 +1244,8 @@ internal fun QuickBodyWeightSheet(
                     }
                 }
             }
+            state.warnings.forEach { Text(it) }
+            if (state.hasConflicts) Text("Заменить существующий замер за эту минуту?")
             state.error?.let { message ->
                 Text(
                     text = message,
@@ -1267,7 +1269,7 @@ internal fun QuickBodyWeightSheet(
                     enabled = !state.saving,
                     modifier = Modifier.testTag("quick-body-weight-save"),
                 ) {
-                    Text("Сохранить")
+                    Text(if (state.hasConflicts || state.warnings.isNotEmpty()) "Подтвердить" else "Сохранить")
                 }
             }
         }

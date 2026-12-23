@@ -202,6 +202,7 @@ internal interface WorkoutsRepository {
         catalogExerciseId: String,
         catalogVariantId: String,
         includeLegacyBaseWithoutVariantId: Boolean = false,
+        newParticipation: BodyWeightParticipation? = null,
     ): List<WorkoutSummary>
     suspend fun refreshHistoryMarkupForVariant(
         catalogExerciseId: String,

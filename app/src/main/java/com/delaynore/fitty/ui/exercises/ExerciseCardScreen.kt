@@ -298,7 +298,7 @@ internal fun ExerciseCardContent(
     onDismissHistoryMarkupRefreshSheet: () -> Unit = {},
 ) {
     val showBrowseActions = mode is ExerciseCardMode.SettingsBrowse && !isExerciseArchived
-    val showCustomEdit = showBrowseActions && exercise.isCustom
+    val showEdit = showBrowseActions && onEdit != null
     val inContextVariantIds = when (mode) {
         ExerciseCardMode.SettingsBrowse -> emptySet()
         is ExerciseCardMode.DayPick -> mode.inDayVariantIds
@@ -335,9 +335,9 @@ internal fun ExerciseCardContent(
                 actions = if (showBrowseActions) {
                     {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (showCustomEdit) {
+                            if (showEdit) {
                                 IconButton(
-                                    onClick = { onEdit?.invoke() },
+                                    onClick = onEdit,
                                     modifier = Modifier
                                         .semantics { contentDescription = "Редактировать" }
                                         .testTag("exercise-card-edit"),

@@ -1,6 +1,10 @@
 package com.delaynore.fitty.ui.analytics
 
 import androidx.lifecycle.ViewModel
+import com.delaynore.fitty.domain.BuiltInBodyMetrics
+import com.delaynore.fitty.domain.SaveEntryResult
+import com.delaynore.fitty.domain.StorageException
+import com.delaynore.fitty.domain.checkEntryWarnings
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.AchievementsTileSummary
@@ -421,11 +425,11 @@ internal class AnalyticsViewModel(
         val pinnedMetrics = latestActiveMetrics
             .filter { !it.isArchived && it.isPinned }
             .sortedWith(compareBy<BodyMetric> { it.pinnedOrder ?: Int.MAX_VALUE }.thenBy { it.defaultOrder })
-        val entryMetrics = pinnedMetrics.ifEmpty {
+        val entryMetrics = (pinnedMetrics.ifEmpty {
             latestActiveMetrics.filterNot { it.isArchived }
         }.ifEmpty {
             items.map { it.metric }.distinctBy { it.id }
-        }
+        } + listOfNotNull(BuiltInBodyMetrics.byId(BuiltInBodyMetrics.BODY_WEIGHT_ID))).distinctBy { it.id }
         val latestByKey = items
             .mapNotNull { item ->
                 item.latestValue?.let { value ->
@@ -451,16 +455,21 @@ internal class AnalyticsViewModel(
             state?.copy(
                 draftValues = state.draftValues + (key to raw),
                 fieldErrors = state.fieldErrors - key,
+                warnings = emptyList(),
+                hasConflicts = false,
             )
         }
     }
 
     fun updateQuickMeasurementUseCurrentTime(enabled: Boolean) {
+        val minute = normalizeToMinuteMillis(nowMillis())
         quickMeasurementState.update { state ->
             state?.copy(
                 useCurrentTimeOnSave = enabled,
-                entryMinuteMillis = if (enabled) state.entryMinuteMillis else normalizeToMinuteMillis(nowMillis()),
+                entryMinuteMillis = if (enabled) state.entryMinuteMillis else minute,
                 timeError = null,
+                warnings = emptyList(),
+                hasConflicts = false,
             )
         }
     }
@@ -477,6 +486,8 @@ internal class AnalyticsViewModel(
                 useCurrentTimeOnSave = false,
                 entryMinuteMillis = normalized,
                 timeError = futureError,
+                warnings = emptyList(),
+                hasConflicts = false,
             )
         }
     }
@@ -485,7 +496,7 @@ internal class AnalyticsViewModel(
         val repo = bodyMeasurements ?: return
         val state = quickMeasurementState.value ?: return
         if (state.isSaving) return
-        val minute = if (state.useCurrentTimeOnSave) {
+        val minute = if (state.useCurrentTimeOnSave && state.warnings.isEmpty() && !state.hasConflicts) {
             normalizeToMinuteMillis(nowMillis())
         } else {
             state.entryMinuteMillis
@@ -515,14 +526,29 @@ internal class AnalyticsViewModel(
             quickMeasurementState.value = null
             return
         }
-        quickMeasurementState.update { it?.copy(isSaving = true) }
+        quickMeasurementState.update { it?.copy(isSaving = true, saveError = null) }
         viewModelScope.launch {
-            repo.saveEntry(
-                recordedAtMinuteMillis = minute,
-                inputs = inputs,
-                replaceExisting = true,
-            )
-            quickMeasurementState.value = null
+            try {
+                if (state.warnings.isEmpty() && !state.hasConflicts) {
+                    val warnings = repo.checkEntryWarnings(minute, inputs, state.metrics)
+                    if (warnings.isNotEmpty()) {
+                        quickMeasurementState.update {
+                            it?.copy(isSaving = false, entryMinuteMillis = minute, warnings = warnings)
+                        }
+                        return@launch
+                    }
+                }
+                when (repo.saveEntry(minute, inputs, replaceExisting = state.hasConflicts)) {
+                    is SaveEntryResult.Saved -> quickMeasurementState.value = null
+                    is SaveEntryResult.Conflict -> quickMeasurementState.update {
+                        it?.copy(isSaving = false, entryMinuteMillis = minute, hasConflicts = true)
+                    }
+                }
+            } catch (_: StorageException) {
+                quickMeasurementState.update {
+                    it?.copy(isSaving = false, saveError = "Не удалось сохранить замер")
+                }
+            }
         }
     }
 

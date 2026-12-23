@@ -22,9 +22,11 @@ import com.delaynore.fitty.domain.BodyWeightLoadIncrease
 import com.delaynore.fitty.domain.EstimatedLoadIncompletenessReason
 import com.delaynore.fitty.domain.TonnageComparison
 import com.delaynore.fitty.domain.TonnageDisplayMode
+import com.delaynore.fitty.domain.WorkoutEstimatedTonnage
 import com.delaynore.fitty.domain.formatDecimal
 import com.delaynore.fitty.domain.formatHistoryGroupedNumber
 import com.delaynore.fitty.domain.formatHistoryMonthlyTonnage
+import kotlin.math.round
 
 internal fun TonnageComparison.showsEstimated(mode: TonnageDisplayMode): Boolean =
     current.estimated.totalApplicableSets > 0 && when (mode) {
@@ -41,11 +43,16 @@ internal fun TonnageCard(
     modifier: Modifier = Modifier,
     monthly: Boolean = false,
     showEqualEstimates: Boolean = false,
+    showIncompletePeriods: Boolean = false,
 ) {
     val current = comparison.current
     val previous = comparison.previous
     val showExternal = mode != TonnageDisplayMode.ESTIMATED && current.externalKg != null
-    val showEstimated = comparison.showsEstimated(mode) ||
+    val previousEstimate = previous?.estimated
+    val compareIncomplete = showIncompletePeriods && previousEstimate != null &&
+        (!current.estimated.isComplete || !previousEstimate.isComplete)
+    val showEstimated = (compareIncomplete && mode != TonnageDisplayMode.EXTERNAL) ||
+        comparison.showsEstimated(mode) ||
         (showEqualEstimates && mode == TonnageDisplayMode.BOTH && current.estimated.totalApplicableSets > 0)
     if (!showExternal && !showEstimated) return
 
@@ -75,7 +82,18 @@ internal fun TonnageCard(
                 } else {
                     null
                 }
-                if (estimate.isComplete) {
+                if (compareIncomplete) {
+                    TextButton(
+                        onClick = { showReasons = true },
+                        modifier = Modifier.testTag("tonnage-incompleteness"),
+                    ) {
+                        Column {
+                            Text("Расчётный тоннаж", style = MaterialTheme.typography.labelMedium)
+                            Text("Выбранная неделя · ${estimate.completenessLabel(monthly)}")
+                            Text("Предыдущая неделя · ${previousEstimate.completenessLabel(monthly)}")
+                        }
+                    }
+                } else if (estimate.isComplete) {
                     TonnageValue("Расчётный тоннаж", label, delta)
                 } else {
                     TextButton(
@@ -84,7 +102,7 @@ internal fun TonnageCard(
                     ) {
                         TonnageValue(
                             label = "Расчётный тоннаж",
-                            value = "$label · Полностью учтено ${estimate.completeSets} из ${estimate.totalApplicableSets} подходов",
+                            value = estimate.completenessLabel(monthly),
                             delta = null,
                         )
                     }
@@ -93,7 +111,7 @@ internal fun TonnageCard(
         }
     }
 
-    if (showReasons && showEstimated && !estimate.isComplete) {
+    if (showReasons && showEstimated && (!estimate.isComplete || compareIncomplete)) {
         FittyModalSheet(onDismissRequest = { showReasons = false }) {
             Column(
                 modifier = Modifier.fillMaxWidth()
@@ -104,7 +122,12 @@ internal fun TonnageCard(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Почему тоннаж рассчитан не полностью", style = MaterialTheme.typography.titleLarge)
-                estimate.incompleteExercises.groupBy { it.reason }.forEach { (reason, exercises) ->
+                val incomplete = if (compareIncomplete) {
+                    estimate.incompleteExercises + previousEstimate.incompleteExercises
+                } else {
+                    estimate.incompleteExercises
+                }
+                incomplete.groupBy { it.reason }.forEach { (reason, exercises) ->
                     Text(reason.label(), style = MaterialTheme.typography.titleSmall)
                     exercises.groupBy { it.exerciseName }.forEach { (name, entries) ->
                         Text("$name · Подходов: ${entries.sumOf { it.incompleteSets }}")
@@ -132,7 +155,7 @@ internal fun BodyWeightLoadIncreaseText(increase: BodyWeightLoadIncrease) {
     Text("Результат для прогрессии без изменений", style = MaterialTheme.typography.bodyMedium)
     Text(
         "Расчётная нагрузка ${formatDecimal(before)} → ${formatDecimal(after)} кг " +
-            "(+${formatDecimal(delta)} кг, +${formatDecimal(delta / before * 100)}%)",
+            "(+${formatDecimal(delta)} кг, +${formatDecimal(round(delta / before * 1000) / 10)}%)",
         style = MaterialTheme.typography.bodySmall,
     )
     Text(
@@ -143,6 +166,12 @@ internal fun BodyWeightLoadIncreaseText(increase: BodyWeightLoadIncrease) {
         "Подсказки прогрессии опираются на записанное отягощение или помощь и повторы.",
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+private fun WorkoutEstimatedTonnage.completenessLabel(monthly: Boolean): String {
+    val value = tonnageLabel(tonnageKg, monthly && isComplete)
+    val label = if (isLowerBound) "≥ $value" else value
+    return "$label · Полностью учтено подходов: $completeSets из $totalApplicableSets"
 }
 
 private fun tonnageLabel(kg: Double?, monthly: Boolean): String = when {
@@ -157,7 +186,7 @@ private fun tonnageDelta(current: Double?, previous: Double?): String? {
     val prefix = if (delta > 0) "+" else ""
     val weight = "$prefix${formatHistoryGroupedNumber(delta)} кг"
     if (previous == 0.0) return weight
-    return "$weight ($prefix${formatDecimal(delta / previous * 100)}%)"
+    return "$weight ($prefix${formatDecimal(round(delta / previous * 1000) / 10)}%)"
 }
 
 private fun EstimatedLoadIncompletenessReason.label(): String = when (this) {

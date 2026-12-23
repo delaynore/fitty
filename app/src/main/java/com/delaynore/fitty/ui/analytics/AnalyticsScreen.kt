@@ -538,7 +538,7 @@ private fun AnalyticsWeekSection(
             }
         }
 
-        if (state.bodyMeasurementItems.isNotEmpty()) {
+        if (state.bodyMeasurementItems.isNotEmpty() || state.hasCompletedWorkouts) {
             AnalyticsBodyMeasurementsSection(
                 items = state.bodyMeasurementItems,
                 onOpenChart = onOpenBodyMetricChart,
@@ -718,6 +718,7 @@ private fun AnalyticsWeeklyKpiCard(
                     comparison = comparison,
                     mode = tonnageMode,
                     modifier = Modifier.fillMaxWidth().testTag("analytics-kpi-tonnage"),
+                    showIncompletePeriods = true,
                 )
             }
         }

@@ -1127,7 +1127,7 @@ internal fun FittyNavigation(
                     LaunchedEffect(route) {
                         if (exercise.uiState.value.draft != null) return@LaunchedEffect
                         val stored = if (editorOpened) null
-                        else container.catalog.allExercises.first().find { it.id == id && it.isCustom }
+                        else container.catalog.allExercises.first().find { it.id == id }
                         if (stored == null) backStack.popBack()
                         else {
                             exercise.open(stored)

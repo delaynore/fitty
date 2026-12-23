@@ -30,14 +30,16 @@ internal fun calculateTonnageTotals(
                 exercise.sets.any { it.result.type == ExerciseType.WEIGHT_AND_REPS || it.result.type == ExerciseType.REPS }
         }
     }
+    val applicableSets = estimates.sumOf { it.totalApplicableSets }
     return TonnageTotals(
-        externalKg = externalKg.takeIf { it.isNotEmpty() }?.sum(),
+        externalKg = externalKg.takeIf { it.isNotEmpty() }?.sum()
+            ?: 0.0.takeIf { includesBodyWeight && applicableSets > 0 },
         estimated = WorkoutEstimatedTonnage(
             tonnageKg = known.takeIf { it.isNotEmpty() }?.sum(),
             isComplete = isComplete,
             isLowerBound = !isComplete && known.isNotEmpty(),
             completeSets = estimates.sumOf { it.completeSets },
-            totalApplicableSets = estimates.sumOf { it.totalApplicableSets },
+            totalApplicableSets = applicableSets,
             incompleteExercises = estimates.flatMap { it.incompleteExercises },
         ),
         includesBodyWeight = includesBodyWeight,

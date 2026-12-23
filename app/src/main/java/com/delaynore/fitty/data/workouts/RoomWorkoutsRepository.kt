@@ -512,12 +512,18 @@ internal class RoomWorkoutsRepository(
         catalogExerciseId: String,
         catalogVariantId: String,
         includeLegacyBaseWithoutVariantId: Boolean,
+        newParticipation: BodyWeightParticipation?,
     ): List<WorkoutSummary> = runStorageOperation {
+        val changedSessions = newParticipation?.let {
+            workouts.completedExercisesForVariant(catalogExerciseId, catalogVariantId, includeLegacyBaseWithoutVariantId)
+                .filter { row -> row.snapshotParticipation() != newParticipation }
+                .mapTo(HashSet()) { row -> row.sessionId }
+        }
         workouts.completedSessionsForVariant(
             exerciseId = catalogExerciseId,
             variantId = catalogVariantId,
             includeLegacyBase = includeLegacyBaseWithoutVariantId,
-        ).map { it.toSummary() }
+        ).filter { changedSessions == null || it.id in changedSessions }.map { it.toSummary() }
     }
 
     override suspend fun refreshHistoryMarkupForVariant(
@@ -588,11 +594,15 @@ internal class RoomWorkoutsRepository(
 
                 val updatedSessionIds = LinkedHashSet<Long>()
                 for (exercise in matchingExercises) {
-                    val baseSnapshot = exercise.snapshot ?: resolveSnapshot(
-                        catalogExerciseId = exercise.catalogExerciseId,
-                        catalogVariantId = exercise.catalogVariantId,
-                        fallbackName = exercise.name,
-                        fallbackType = exercise.type,
+                    if (exercise.snapshotParticipation() == bodyWeightParticipation) continue
+                    val baseSnapshot = exercise.snapshot ?: StoredWorkoutExerciseSnapshot(
+                        exerciseName = exercise.name,
+                        primaryEquipment = PrimaryEquipment.Unspecified.encode(),
+                        weightRecordingMethod = if (exercise.type == ExerciseType.WEIGHT_AND_REPS) {
+                            WeightRecordingMethod.TOTAL_WEIGHT
+                        } else {
+                            null
+                        },
                     )
                     val updatedSnapshot = baseSnapshot.copy(
                         bodyWeightParticipation = bodyWeightParticipation,
@@ -606,6 +616,9 @@ internal class RoomWorkoutsRepository(
         }
         return updatedCount
     }
+
+    private fun WorkoutExerciseEntity.snapshotParticipation(): BodyWeightParticipation =
+        snapshot?.bodyWeightParticipation ?: BodyWeightParticipation.UNSPECIFIED
 
     override suspend fun updateExerciseStartingResistanceMode(
         sessionId: Long,

@@ -18,6 +18,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -91,22 +93,26 @@ internal fun DynamicsTonnageChart(
                     )
                 }
             }
-            if (showExternal) {
-                Text(
-                    "Внешний тоннаж",
-                    modifier = Modifier.testTag("dynamics-tonnage-external-series"),
-                    color = externalColor,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-            if (showEstimated) {
-                Text(
-                    "Расчётный тоннаж · полая точка — неполный расчёт",
-                    modifier = Modifier.testTag("dynamics-tonnage-estimated-series"),
-                    color = estimatedColor,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
+            Text(
+                "Внешний тоннаж",
+                modifier = if (showExternal) {
+                    Modifier.testTag("dynamics-tonnage-external-series")
+                } else {
+                    Modifier.alpha(0f).clearAndSetSemantics {}
+                },
+                color = externalColor,
+                style = MaterialTheme.typography.labelMedium,
+            )
+            Text(
+                "Расчётный тоннаж · полая точка — неполный расчёт",
+                modifier = if (showEstimated) {
+                    Modifier.testTag("dynamics-tonnage-estimated-series")
+                } else {
+                    Modifier.alpha(0f).clearAndSetSemantics {}
+                },
+                color = estimatedColor,
+                style = MaterialTheme.typography.labelMedium,
+            )
             if (points.isEmpty()) {
                 Text("Нет тренировок за выбранный период")
                 return@Column

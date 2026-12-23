@@ -167,6 +167,7 @@ internal data class DynamicsExerciseWeekPoint(
     val hasLightenedSession: Boolean = false,
     val tonnage: TonnageComparison? = null,
     val peakEstimatedLoadKg: Double? = null,
+    val bodyWeightLoadIncrease: BodyWeightLoadIncrease? = null,
 ) {
     fun metricValue(metric: DynamicsExerciseMetric): Double? = metrics.valueOf(metric)
 }
@@ -885,6 +886,7 @@ internal fun calculateExerciseDynamicsSeries(
         )
     }
 
+    val workoutPointsByDate = allWorkoutPoints.groupBy { calendarWeekStart(it.localDate) }
     val visibleWorkoutPoints = allWorkoutPoints.filter { point ->
         !point.localDate.isBefore(windowStart) && !point.localDate.isAfter(windowEndDate)
     }
@@ -1056,6 +1058,8 @@ internal fun calculateExerciseDynamicsSeries(
             hasLightenedSession = weekMatches.any { it.session.summary.isLightened },
             tonnage = tonnageForWeek(weekStart),
             peakEstimatedLoadKg = weekMatches.mapNotNull { estimatedPeaks[it.session.summary.id] }.maxOrNull(),
+            bodyWeightLoadIncrease = workoutPointsByDate[weekStart].orEmpty()
+                .mapNotNull { it.bodyWeightLoadIncrease }.lastOrNull(),
         )
     }
 

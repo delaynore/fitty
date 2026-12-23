@@ -12,6 +12,9 @@ import com.delaynore.fitty.data.exercises.FakeExerciseCatalogRepository
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.domain.EquipmentKind
+import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.domain.MovementFamily
 import com.delaynore.fitty.domain.MovementSelection
 import com.delaynore.fitty.domain.PrimaryEquipment
@@ -215,6 +218,33 @@ class ExerciseEditorViewModelTest {
             vm.selectType(ExerciseType.DURATION)
             assertEquals(ExerciseType.REPS, requireNotNull(vm.uiState.value.draft).type)
             assertFalse(requireNotNull(vm.uiState.value.draft).isDirty)
+        }
+    }
+
+    @Test
+    fun changingAnUnusedPerSideExerciseToDistanceClearsPerSideVariants() = runTest(dispatcher) {
+        val repo = FakeExerciseCatalogRepository()
+        val exercise = Exercise.Custom(
+            id = "custom:side",
+            name = "Ходьба",
+            type = ExerciseType.REPS,
+            primaryEquipment = PrimaryEquipment.Unspecified,
+            baseVariant = ExerciseVariant.Base("custom:side:base", isBuiltIn = false, isPerSideSet = true),
+            namedVariants = listOf(
+                ExerciseVariant.Named.Custom("custom:side:named", "Вариант", isPerSideSet = true),
+            ),
+        )
+        repo.customDomainExercises.value = listOf(exercise)
+        withViewModel(repo) { vm ->
+            vm.open(exercise.resolveBaseVariant().toLegacyCatalogExercise())
+            runCurrent()
+            vm.selectType(ExerciseType.DISTANCE)
+            vm.save()
+            runCurrent()
+            val saved = repo.customDomainExercises.value.single()
+            assertEquals(ExerciseType.DISTANCE, saved.type)
+            assertFalse(saved.baseVariant.isPerSideSet)
+            assertFalse(saved.namedVariants.single().isPerSideSet)
         }
     }
 

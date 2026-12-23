@@ -74,16 +74,17 @@ internal fun calculateExternalTonnageKg(
     isPerSideSet: Boolean = false,
 ): Double {
     require(result.isValid()) { "Invalid set result: $result" }
-    val perRepExternalWeightKg = when (weightRecordingMethod) {
-        WeightRecordingMethod.TOTAL_WEIGHT,
-        WeightRecordingMethod.ADDED_WEIGHT,
-        WeightRecordingMethod.MACHINE_LOAD,
-        -> result.weightKg
-        WeightRecordingMethod.WEIGHT_PER_IMPLEMENT -> result.weightKg * 2.0
-        WeightRecordingMethod.ASSISTANCE -> 0.0
-    }
     val sideMultiplier = if (isPerSideSet) 2 else 1
-    return perRepExternalWeightKg * result.repetitions * sideMultiplier
+    return externalWeightPerRepKg(result.weightKg, weightRecordingMethod) * result.repetitions * sideMultiplier
+}
+
+internal fun externalWeightPerRepKg(rawWeightKg: Double, method: WeightRecordingMethod?): Double = when (method) {
+    WeightRecordingMethod.TOTAL_WEIGHT,
+    WeightRecordingMethod.ADDED_WEIGHT,
+    WeightRecordingMethod.MACHINE_LOAD,
+    -> rawWeightKg
+    WeightRecordingMethod.WEIGHT_PER_IMPLEMENT -> rawWeightKg * 2.0
+    WeightRecordingMethod.ASSISTANCE, null -> 0.0
 }
 
 internal data class SetVolume(

@@ -116,13 +116,17 @@ internal fun calculateEstimatedPerRepLoad(
     val rawWeight = if (exerciseType == ExerciseType.WEIGHT_AND_REPS) (weightKg ?: 0.0) else 0.0
     val isAssistance = effectiveMethod == WeightRecordingMethod.ASSISTANCE
     val isPairedImplement = effectiveMethod == WeightRecordingMethod.WEIGHT_PER_IMPLEMENT
-    val externalWeightPerRepKg = when (effectiveMethod) {
-        WeightRecordingMethod.TOTAL_WEIGHT,
-        WeightRecordingMethod.ADDED_WEIGHT,
-        WeightRecordingMethod.MACHINE_LOAD,
-        -> rawWeight
-        WeightRecordingMethod.WEIGHT_PER_IMPLEMENT -> rawWeight * 2.0
-        WeightRecordingMethod.ASSISTANCE, null -> 0.0
+    val externalWeightPerRepKg = externalWeightPerRepKg(rawWeight, effectiveMethod)
+
+    fun incomplete(reason: EstimatedLoadIncompletenessReason): EstimatedSetLoad {
+        val hasKnownExternal = externalWeightPerRepKg > 0.0
+        return EstimatedSetLoad(
+            perRepLoadKg = externalWeightPerRepKg.takeIf { hasKnownExternal },
+            tonnageKg = null,
+            isComplete = false,
+            isLowerBound = hasKnownExternal,
+            incompletenessReason = reason,
+        )
     }
 
     return when (participation) {
@@ -136,14 +140,7 @@ internal fun calculateEstimatedPerRepLoad(
 
         BodyWeightParticipation.FULL -> {
             if (bodyWeightKg == null) {
-                val hasKnownExternal = externalWeightPerRepKg > 0.0
-                EstimatedSetLoad(
-                    perRepLoadKg = if (hasKnownExternal) externalWeightPerRepKg else null,
-                    tonnageKg = null,
-                    isComplete = false,
-                    isLowerBound = hasKnownExternal,
-                    incompletenessReason = EstimatedLoadIncompletenessReason.MISSING_BODY_WEIGHT,
-                )
+                incomplete(EstimatedLoadIncompletenessReason.MISSING_BODY_WEIGHT)
             } else if (isAssistance && rawWeight >= bodyWeightKg) {
                 EstimatedSetLoad(
                     perRepLoadKg = null,
@@ -185,25 +182,11 @@ internal fun calculateEstimatedPerRepLoad(
         }
 
         BodyWeightParticipation.PARTIAL -> {
-            val hasKnownExternal = externalWeightPerRepKg > 0.0
-            EstimatedSetLoad(
-                perRepLoadKg = if (hasKnownExternal) externalWeightPerRepKg else null,
-                tonnageKg = null,
-                isComplete = false,
-                isLowerBound = hasKnownExternal,
-                incompletenessReason = EstimatedLoadIncompletenessReason.PARTIAL_BODY_WEIGHT_PARTICIPATION,
-            )
+            incomplete(EstimatedLoadIncompletenessReason.PARTIAL_BODY_WEIGHT_PARTICIPATION)
         }
 
         BodyWeightParticipation.UNSPECIFIED -> {
-            val hasKnownExternal = externalWeightPerRepKg > 0.0
-            EstimatedSetLoad(
-                perRepLoadKg = if (hasKnownExternal) externalWeightPerRepKg else null,
-                tonnageKg = null,
-                isComplete = false,
-                isLowerBound = hasKnownExternal,
-                incompletenessReason = EstimatedLoadIncompletenessReason.UNSPECIFIED_BODY_WEIGHT_PARTICIPATION,
-            )
+            incomplete(EstimatedLoadIncompletenessReason.UNSPECIFIED_BODY_WEIGHT_PARTICIPATION)
         }
     }
 }

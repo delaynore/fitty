@@ -810,6 +810,7 @@ class CatalogNavigationTest {
         }
         compose.onNodeWithTag("workout-finish-button").performSemanticsAction(SemanticsActions.OnLongClick)
         awaitText("Тренировка завершена")
+        compose.onNodeWithTag("summary-list").performScrollToNode(hasText("Жим гантелей лёжа"))
         compose.onNodeWithText("Жим гантелей лёжа").assertIsDisplayed()
         compose.onNodeWithText("24 кг").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("summary-done-button").performClick()

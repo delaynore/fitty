@@ -410,11 +410,13 @@ internal class FakeWorkoutsRepository(
         catalogExerciseId: String,
         catalogVariantId: String,
         includeLegacyBaseWithoutVariantId: Boolean,
+        newParticipation: BodyWeightParticipation?,
     ): List<WorkoutSummary> = sessions.value.values
         .filter { session ->
             session.summary.finishedAtMillis != null &&
                 session.exercises.any { exercise ->
-                    exercise.matchesVariant(catalogExerciseId, catalogVariantId, includeLegacyBaseWithoutVariantId)
+                    exercise.matchesVariant(catalogExerciseId, catalogVariantId, includeLegacyBaseWithoutVariantId) &&
+                        (newParticipation == null || exercise.snapshotParticipation() != newParticipation)
                 }
         }
         .sortedWith(compareByDescending<WorkoutSession> { it.summary.finishedAtMillis }.thenByDescending { it.summary.id })
@@ -476,7 +478,9 @@ internal class FakeWorkoutsRepository(
             if (sessionIds != null && id !in sessionIds) return@mapValues session
             var matched = false
             val newExercises = session.exercises.map { exercise ->
-                if (!exercise.matchesVariant(catalogExerciseId, catalogVariantId, includeLegacyBaseWithoutVariantId)) {
+                if (!exercise.matchesVariant(catalogExerciseId, catalogVariantId, includeLegacyBaseWithoutVariantId) ||
+                    exercise.snapshotParticipation() == bodyWeightParticipation
+                ) {
                     exercise
                 } else {
                     matched = true
@@ -501,6 +505,9 @@ internal class FakeWorkoutsRepository(
         sessions.value = updated
         return updatedCount
     }
+
+    private fun WorkoutExercise.snapshotParticipation(): BodyWeightParticipation =
+        snapshot?.bodyWeightParticipation ?: BodyWeightParticipation.UNSPECIFIED
 
     private fun WorkoutExercise.matchesVariant(
         catalogExerciseId: String,

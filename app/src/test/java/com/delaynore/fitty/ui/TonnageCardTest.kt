@@ -2,6 +2,9 @@ package com.delaynore.fitty.ui
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import com.delaynore.fitty.ui.analytics.DynamicsTonnageChart
+import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -24,6 +27,32 @@ import org.robolectric.annotation.Config
 class TonnageCardTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun dynamicsCanvasStaysInPlaceWhenChangingTonnageMode() {
+        val mode = mutableStateOf(TonnageDisplayMode.BOTH)
+        compose.setContent {
+            FittyTheme {
+                DynamicsTonnageChart(
+                    points = listOf(null),
+                    selectedIndex = 0,
+                    mode = mode.value,
+                    onSelectMode = { mode.value = it },
+                    onSelectIndex = {},
+                    onShiftWindow = {},
+                    axisStart = null,
+                    axisEnd = null,
+                    canvasTag = "canvas",
+                )
+            }
+        }
+        val canvas = compose.onNodeWithTag("canvas")
+        val initialBounds = canvas.getUnclippedBoundsInRoot()
+        compose.onNodeWithTag("dynamics-tonnage-external").performClick()
+        assertEquals(initialBounds, canvas.getUnclippedBoundsInRoot())
+        compose.onNodeWithTag("dynamics-tonnage-estimated").performClick()
+        assertEquals(initialBounds, canvas.getUnclippedBoundsInRoot())
+    }
 
     @Test
     fun modesSelectValuesAndIncompleteEstimateOpensReasons() {
@@ -54,7 +83,7 @@ class TonnageCardTest {
         }
 
         compose.onNodeWithText("Внешний тоннаж").assertIsDisplayed()
-        compose.onNodeWithText("≥ 600 кг · Полностью учтено 1 из 2 подходов").assertIsDisplayed()
+        compose.onNodeWithText("≥ 600 кг · Полностью учтено подходов: 1 из 2").assertIsDisplayed()
 
         compose.runOnIdle { mode.value = TonnageDisplayMode.EXTERNAL }
         compose.onNodeWithText("Внешний тоннаж").assertIsDisplayed()

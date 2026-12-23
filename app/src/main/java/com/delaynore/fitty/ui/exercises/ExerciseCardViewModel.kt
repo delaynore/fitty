@@ -939,6 +939,9 @@ internal class ExerciseCardViewModel(
                     catalogExerciseId = domainExercise.id,
                     catalogVariantId = effective.variantId,
                     includeLegacyBaseWithoutVariantId = effective.isBaseVariant,
+                    newParticipation = effective.bodyWeightParticipation.takeIf {
+                        target == HistoryRefreshTarget.BODY_WEIGHT_PARTICIPATION
+                    },
                 )
                 localState.update {
                     it.copy(

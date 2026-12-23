@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.delaynore.fitty.data.exercises.ExerciseType
@@ -54,7 +55,7 @@ class WorkoutEstimatedLoadTest {
         workouts: FakeWorkoutsRepository,
         bodyMeasurements: FakeBodyMeasurementsRepository,
         sessionId: Long,
-        block: () -> Unit,
+        block: (ActiveWorkoutState) -> Unit,
     ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val activeWorkout = ActiveWorkoutState(
@@ -83,7 +84,7 @@ class WorkoutEstimatedLoadTest {
                 }
             }
             compose.waitForIdle()
-            block()
+            block(activeWorkout)
         } finally {
             scope.cancel()
         }
@@ -139,7 +140,7 @@ class WorkoutEstimatedLoadTest {
             compose.onNodeWithText("Расчётная нагрузка 95 кг").assertIsDisplayed()
 
             // Tap to expand formula
-            compose.onNodeWithTag("workout-estimated-load").performClick()
+            compose.onNodeWithTag("workout-estimated-load").performScrollTo().performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("workout-estimated-load-formula").assertIsDisplayed()
             compose.onNodeWithText("80 кг массы тела + 15 кг отягощения").assertIsDisplayed()
@@ -179,7 +180,7 @@ class WorkoutEstimatedLoadTest {
                 .assertTextContains("Помощь (85 кг) не меньше массы тела (80 кг)", substring = true)
 
             // Logging must NOT be blocked
-            compose.onNodeWithContentDescription("Записать подход 1").performClick()
+            compose.onNodeWithContentDescription("Записать подход 1").performScrollTo().performClick()
             compose.waitForIdle()
 
             val updated = runBlocking { workouts.observeWorkout(sessionId).first() }!!
@@ -211,7 +212,7 @@ class WorkoutEstimatedLoadTest {
             compose.onNodeWithTag("workout-add-body-weight").assertIsDisplayed()
 
             // Open quick entry sheet
-            compose.onNodeWithTag("workout-add-body-weight").performClick()
+            compose.onNodeWithTag("workout-add-body-weight").performScrollTo().performClick()
             compose.waitForIdle()
 
             compose.onNodeWithTag("quick-body-weight-input").assertIsDisplayed()
@@ -223,6 +224,43 @@ class WorkoutEstimatedLoadTest {
 
             // Load appears immediately
             compose.onNodeWithTag("workout-estimated-load").assertIsDisplayed()
+            compose.onNodeWithText("Расчётная нагрузка 80 кг").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun quickBodyWeightEntryRequiresConfirmationBeforeReplacingTheSameMinute() {
+        val exercise = WorkoutExercise(
+            id = 14L,
+            name = "Подтягивания",
+            type = ExerciseType.REPS,
+            recommendedSets = 3,
+            sets = emptyList(),
+            snapshot = WorkoutExerciseSnapshot(
+                exerciseName = "Подтягивания",
+                bodyWeightParticipation = BodyWeightParticipation.FULL,
+            ),
+        )
+        val (workouts, sessionId) = seedSession(exercise)
+        val measurements = FakeBodyMeasurementsRepository()
+        runBlocking {
+            measurements.saveEntry(
+                workoutStartMs,
+                listOf(BodyMeasurementInput(BuiltInBodyMetrics.BODY_WEIGHT_ID, value = 75.0)),
+            )
+        }
+
+        renderWorkout(workouts, measurements, sessionId) { activeWorkout ->
+            compose.runOnIdle { activeWorkout.openQuickBodyWeightSheet() }
+            compose.onNodeWithTag("quick-body-weight-input").performTextReplacement("80")
+            val save = compose.onNodeWithTag("quick-body-weight-save")
+            save.performClick()
+            compose.onNodeWithText("Заменить существующий замер за эту минуту?").assertIsDisplayed()
+            org.junit.Assert.assertEquals(
+                75.0,
+                runBlocking { measurements.getLatestBodyWeightAtOrBefore(workoutStartMs)?.value },
+            )
+            save.performClick()
             compose.onNodeWithText("Расчётная нагрузка 80 кг").assertIsDisplayed()
         }
     }
@@ -256,7 +294,7 @@ class WorkoutEstimatedLoadTest {
             compose.onNodeWithTag("workout-update-body-weight").assertIsDisplayed()
 
             // Update via quick sheet
-            compose.onNodeWithTag("workout-update-body-weight").performClick()
+            compose.onNodeWithTag("workout-update-body-weight").performScrollTo().performClick()
             compose.waitForIdle()
             compose.onNodeWithTag("quick-body-weight-input").performTextReplacement("80")
             compose.onNodeWithTag("quick-body-weight-save").performClick()

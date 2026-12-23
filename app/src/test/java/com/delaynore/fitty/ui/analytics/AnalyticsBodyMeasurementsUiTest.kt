@@ -83,7 +83,7 @@ class AnalyticsBodyMeasurementsUiTest {
         compose.onNodeWithTag("analytics-empty-state").assertIsDisplayed()
         compose.onNodeWithTag("analytics-body-measurements-section").assertDoesNotExist()
 
-        compose.onNodeWithTag("analytics-mode-dynamics").performClick()
+        compose.onNodeWithTag("analytics-mode-dynamics").performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("analytics-dynamics-empty-state").assertIsDisplayed()
         compose.onNodeWithTag("dynamics-open-body-measurements").assertDoesNotExist()
@@ -147,7 +147,7 @@ class AnalyticsBodyMeasurementsUiTest {
         compose.onNodeWithText("1 390 кг").assertExists()
 
         // Select previous week to verify week selection is preserved when opening chart
-        compose.onNodeWithTag("analytics-week-prev").performClick()
+        compose.onNodeWithTag("analytics-week-prev").performScrollTo().performClick()
         compose.waitForIdle()
         val chosenWeek = viewModel.uiState.value.selectedWeekStart
 

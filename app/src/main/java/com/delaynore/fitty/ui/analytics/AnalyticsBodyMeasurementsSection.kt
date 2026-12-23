@@ -64,6 +64,9 @@ internal data class AnalyticsQuickMeasurementState(
     val fieldErrors: Map<MeasurementFieldKey, String> = emptyMap(),
     val timeError: String? = null,
     val isSaving: Boolean = false,
+    val warnings: List<String> = emptyList(),
+    val hasConflicts: Boolean = false,
+    val saveError: String? = null,
 )
 
 @Composable
@@ -382,6 +385,9 @@ internal fun AnalyticsQuickMeasurementSheet(
                 }
             }
 
+            state.warnings.forEach { Text(it) }
+            if (state.hasConflicts) Text("Заменить существующие значения за эту минуту?")
+            state.saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(
                 onClick = onSubmit,
                 enabled = !state.isSaving && state.timeError == null,
@@ -389,7 +395,7 @@ internal fun AnalyticsQuickMeasurementSheet(
                     .fillMaxWidth()
                     .testTag("analytics-quick-measurement-save"),
             ) {
-                Text("Сохранить")
+                Text(if (state.hasConflicts || state.warnings.isNotEmpty()) "Подтвердить" else "Сохранить")
             }
         }
     }

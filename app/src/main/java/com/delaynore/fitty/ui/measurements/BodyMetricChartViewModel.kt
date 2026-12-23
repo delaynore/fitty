@@ -65,6 +65,7 @@ private data class ChartLocalState(
     val entryRightError: String? = null,
     val pendingConflicts: List<BodyMetricConflict> = emptyList(),
     val pendingDeviations: List<DeviationWarning> = emptyList(),
+    val pendingAffectedWorkouts: Int? = null,
     val pendingEvent: BodyMetricChartEvent? = null,
 )
 
@@ -101,6 +102,7 @@ internal data class BodyMetricChartUiState(
     val entryRightError: String? = null,
     val pendingConflicts: List<BodyMetricConflict> = emptyList(),
     val pendingDeviations: List<DeviationWarning> = emptyList(),
+    val pendingAffectedWorkouts: Int? = null,
     val pendingEvent: BodyMetricChartEvent? = null,
 ) {
     val isBodyWeight: Boolean
@@ -255,6 +257,7 @@ internal class BodyMetricChartViewModel(
                 entryRightError = null,
                 pendingConflicts = emptyList(),
                 pendingDeviations = emptyList(),
+                pendingAffectedWorkouts = null,
             )
         }
     }
@@ -267,6 +270,7 @@ internal class BodyMetricChartViewModel(
                     entryError = null,
                     pendingConflicts = emptyList(),
                     pendingDeviations = emptyList(),
+                    pendingAffectedWorkouts = null,
                 )
             } else {
                 it.copy(
@@ -275,6 +279,7 @@ internal class BodyMetricChartViewModel(
                     entryError = null,
                     pendingConflicts = emptyList(),
                     pendingDeviations = emptyList(),
+                    pendingAffectedWorkouts = null,
                 )
             }
         }
@@ -291,6 +296,7 @@ internal class BodyMetricChartViewModel(
                 entryRightError = null,
                 pendingConflicts = emptyList(),
                 pendingDeviations = emptyList(),
+                pendingAffectedWorkouts = null,
             )
         }
     }
@@ -323,6 +329,7 @@ internal class BodyMetricChartViewModel(
                 entryError = futureError,
                 pendingConflicts = emptyList(),
                 pendingDeviations = emptyList(),
+                pendingAffectedWorkouts = null,
             )
         }
     }
@@ -402,16 +409,17 @@ internal class BodyMetricChartViewModel(
     fun confirmDeviationWarnings() {
         val inputs = pendingInputs.takeIf { it.isNotEmpty() } ?: return
         val minuteMillis = pendingMinuteMillis ?: return
-        localState.update { it.copy(pendingDeviations = emptyList()) }
+        val confirmAffectedWorkouts = localState.value.pendingAffectedWorkouts != null
+        localState.update { it.copy(pendingDeviations = emptyList(), pendingAffectedWorkouts = null) }
         viewModelScope.launch {
-            persistEntry(minuteMillis, inputs, replaceExisting = false)
+            persistEntry(minuteMillis, inputs, replaceExisting = false, confirmAffectedWorkouts = confirmAffectedWorkouts)
         }
     }
 
     fun dismissDeviationWarnings() {
         pendingInputs = emptyList()
         pendingMinuteMillis = null
-        localState.update { it.copy(pendingDeviations = emptyList()) }
+        localState.update { it.copy(pendingDeviations = emptyList(), pendingAffectedWorkouts = null) }
     }
 
     fun confirmReplaceConflicts() {
@@ -438,7 +446,17 @@ internal class BodyMetricChartViewModel(
         minuteMillis: Long,
         inputs: List<BodyMeasurementInput>,
         replaceExisting: Boolean,
+        confirmAffectedWorkouts: Boolean = false,
     ) {
+        if (!replaceExisting && !confirmAffectedWorkouts && inputs.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID }) {
+            val affected = repository.countAffectedCompletedWorkouts(minuteMillis)
+            if (affected > 0) {
+                pendingInputs = inputs
+                pendingMinuteMillis = minuteMillis
+                localState.update { it.copy(pendingAffectedWorkouts = affected) }
+                return
+            }
+        }
         when (val result = repository.saveEntry(minuteMillis, inputs, replaceExisting)) {
             is SaveEntryResult.Conflict -> {
                 pendingInputs = inputs
@@ -471,6 +489,7 @@ internal class BodyMetricChartViewModel(
                         entryRightError = null,
                         pendingConflicts = emptyList(),
                         pendingDeviations = emptyList(),
+                        pendingAffectedWorkouts = null,
                         pendingEvent = event,
                     )
                 }
@@ -517,6 +536,7 @@ internal class BodyMetricChartViewModel(
                 entryRightError = local.entryRightError,
                 pendingConflicts = local.pendingConflicts,
                 pendingDeviations = local.pendingDeviations,
+                pendingAffectedWorkouts = local.pendingAffectedWorkouts,
                 pendingEvent = local.pendingEvent,
             )
         }
@@ -596,6 +616,7 @@ internal class BodyMetricChartViewModel(
             entryRightError = local.entryRightError,
             pendingConflicts = local.pendingConflicts,
             pendingDeviations = local.pendingDeviations,
+                pendingAffectedWorkouts = local.pendingAffectedWorkouts,
             pendingEvent = local.pendingEvent,
         )
     }
