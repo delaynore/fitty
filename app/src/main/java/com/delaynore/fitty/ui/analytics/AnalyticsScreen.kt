@@ -61,9 +61,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.domain.AchievementsTileSummary
+import com.delaynore.fitty.domain.DynamicsComparisonBaseline
+import com.delaynore.fitty.domain.DynamicsExerciseMetric
+import com.delaynore.fitty.domain.DynamicsExerciseMode
+import com.delaynore.fitty.domain.DynamicsExerciseWorkoutBaseline
+import com.delaynore.fitty.domain.DynamicsPeriod
+import com.delaynore.fitty.domain.DynamicsWorkoutMetric
+import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.MuscleLoadLevel
+import com.delaynore.fitty.domain.DynamicsMuscleMetric
+import com.delaynore.fitty.domain.DynamicsSlice
+import com.delaynore.fitty.domain.MuscleId
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyLoadSummary
+import java.time.LocalDate
 import com.delaynore.fitty.domain.formatHistoryGroupedNumber
 import com.delaynore.fitty.domain.formatMilestoneCurrentValue
 import com.delaynore.fitty.domain.formatMilestoneValue
@@ -96,6 +107,7 @@ internal fun AnalyticsScreen(
     onOpenMuscleMap: () -> Unit = {},
     onOpenAchievements: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
+    onOpenWorkoutDetails: (Long) -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
     },
@@ -107,9 +119,29 @@ internal fun AnalyticsScreen(
         onPreviousWeek = viewModel::selectPreviousWeek,
         onNextWeek = viewModel::selectNextWeek,
         onReturnToCurrentWeek = viewModel::returnToCurrentWeek,
+        onSelectDynamicsSlice = viewModel::selectDynamicsSlice,
+        onSelectDynamicsPeriod = viewModel::selectDynamicsPeriod,
+        onSelectDynamicsMetric = viewModel::selectDynamicsMetric,
+        onSelectDynamicsMuscle = viewModel::selectDynamicsMuscle,
+        onSelectDynamicsMuscleMetric = viewModel::selectDynamicsMuscleMetric,
+        onToggleDynamicsMusclePairedBars = viewModel::toggleDynamicsMusclePairedBars,
+        onSelectDynamicsExercise = viewModel::selectDynamicsExercise,
+        onSelectDynamicsExerciseSnapshotSeries = viewModel::selectDynamicsExerciseSnapshotSeries,
+        onSelectDynamicsExerciseMode = viewModel::selectDynamicsExerciseMode,
+        onSelectDynamicsExerciseMetric = viewModel::selectDynamicsExerciseMetric,
+        onSelectDynamicsExerciseWorkout = viewModel::selectDynamicsExerciseWorkout,
+        onSelectDynamicsExerciseWorkoutBaseline = viewModel::selectDynamicsExerciseWorkoutBaseline,
+        onSelectDynamicsWeek = viewModel::selectDynamicsWeek,
+        onShiftDynamicsWindow = viewModel::shiftDynamicsWindow,
+        onJumpDynamicsToDate = viewModel::jumpDynamicsToDate,
+        onReturnDynamicsToToday = viewModel::returnDynamicsToToday,
+        onSelectDynamicsComparisonBaseline = viewModel::selectDynamicsComparisonBaseline,
+        onToggleDynamicsAverageLine = viewModel::toggleDynamicsAverageLine,
+        onSelectDynamicsWeekVariantFilter = viewModel::selectDynamicsWeekVariantFilter,
         onOpenMuscleMap = onOpenMuscleMap,
         onOpenAchievements = onOpenAchievements,
         onOpenWeeklyBalance = onOpenWeeklyBalance,
+        onOpenWorkoutDetails = onOpenWorkoutDetails,
         muscleMapViewport = muscleMapViewport,
         scrollState = scrollState,
         bottomContentPadding = bottomContentPadding,
@@ -123,9 +155,29 @@ internal fun AnalyticsContent(
     onPreviousWeek: () -> Unit = {},
     onNextWeek: () -> Unit = {},
     onReturnToCurrentWeek: () -> Unit = {},
+    onSelectDynamicsSlice: (DynamicsSlice) -> Unit = {},
+    onSelectDynamicsPeriod: (DynamicsPeriod) -> Unit = {},
+    onSelectDynamicsMetric: (DynamicsWorkoutMetric) -> Unit = {},
+    onSelectDynamicsMuscle: (MuscleId) -> Unit = {},
+    onSelectDynamicsMuscleMetric: (DynamicsMuscleMetric) -> Unit = {},
+    onToggleDynamicsMusclePairedBars: () -> Unit = {},
+    onSelectDynamicsExercise: (String) -> Unit = {},
+    onSelectDynamicsExerciseSnapshotSeries: (String) -> Unit = {},
+    onSelectDynamicsExerciseMode: (DynamicsExerciseMode) -> Unit = {},
+    onSelectDynamicsExerciseMetric: (DynamicsExerciseMetric) -> Unit = {},
+    onSelectDynamicsExerciseWorkout: (Long) -> Unit = {},
+    onSelectDynamicsExerciseWorkoutBaseline: (DynamicsExerciseWorkoutBaseline) -> Unit = {},
+    onSelectDynamicsWeek: (LocalDate) -> Unit = {},
+    onShiftDynamicsWindow: (Long) -> Unit = {},
+    onJumpDynamicsToDate: (LocalDate) -> Unit = {},
+    onReturnDynamicsToToday: () -> Unit = {},
+    onSelectDynamicsComparisonBaseline: (DynamicsComparisonBaseline) -> Unit = {},
+    onToggleDynamicsAverageLine: () -> Unit = {},
+    onSelectDynamicsWeekVariantFilter: (WeekVariant?) -> Unit = {},
     onOpenMuscleMap: () -> Unit = {},
     onOpenAchievements: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
+    onOpenWorkoutDetails: (Long) -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
     },
@@ -148,29 +200,6 @@ internal fun AnalyticsContent(
         return
     }
 
-    if (!state.hasCompletedWorkouts) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(bottom = 14.dp + bottomContentPadding),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalPadding, vertical = 14.dp),
-            ) {
-                PageHeader("Аналитика")
-            }
-            AnalyticsEmptyHistoryState(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 36.dp),
-            )
-        }
-        return
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -184,19 +213,64 @@ internal fun AnalyticsContent(
         )
         Crossfade(targetState = state.mode, label = "analytics-mode") { mode ->
             when (mode) {
-                AnalyticsMode.WEEK -> AnalyticsWeekSection(
-                    state = state,
-                    horizontalPadding = horizontalPadding,
-                    onPreviousWeek = onPreviousWeek,
-                    onNextWeek = onNextWeek,
-                    onReturnToCurrentWeek = onReturnToCurrentWeek,
-                    onOpenDynamics = { onSelectMode(AnalyticsMode.DYNAMICS) },
-                    onOpenMuscleMap = onOpenMuscleMap,
-                    onOpenAchievements = onOpenAchievements,
-                    onOpenWeeklyBalance = onOpenWeeklyBalance,
-                    muscleMapViewport = muscleMapViewport,
-                )
-                AnalyticsMode.DYNAMICS -> AnalyticsDynamicsPlaceholder(horizontalPadding = horizontalPadding)
+                AnalyticsMode.WEEK -> if (!state.hasCompletedWorkouts) {
+                    AnalyticsEmptyHistoryState(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 36.dp),
+                    )
+                } else {
+                    AnalyticsWeekSection(
+                        state = state,
+                        horizontalPadding = horizontalPadding,
+                        onPreviousWeek = onPreviousWeek,
+                        onNextWeek = onNextWeek,
+                        onReturnToCurrentWeek = onReturnToCurrentWeek,
+                        onOpenDynamics = { onSelectMode(AnalyticsMode.DYNAMICS) },
+                        onOpenMuscleMap = onOpenMuscleMap,
+                        onOpenAchievements = onOpenAchievements,
+                        onOpenWeeklyBalance = onOpenWeeklyBalance,
+                        muscleMapViewport = muscleMapViewport,
+                    )
+                }
+                AnalyticsMode.DYNAMICS -> if (!state.hasCompletedWorkouts || state.dynamicsSeries == null) {
+                    AnalyticsDynamicsEmptyState(horizontalPadding = horizontalPadding)
+                } else {
+                    AnalyticsDynamicsSection(
+                        slice = state.dynamicsSlice,
+                        series = state.dynamicsSeries,
+                        muscleSeries = state.dynamicsMuscleSeries,
+                        musclePairedBars = state.dynamicsMusclePairedBars,
+                        exerciseOptions = state.dynamicsExerciseOptions,
+                        exerciseSeries = state.dynamicsExerciseSeries,
+                        selectedExerciseSessionId = state.dynamicsSelectedExerciseSessionId,
+                        selectedWeekStart = state.dynamicsSelectedWeekStart,
+                        showAverageLine = state.dynamicsShowAverageLine,
+                        horizontalPadding = horizontalPadding,
+                        actions = AnalyticsDynamicsActions(
+                            onSelectSlice = onSelectDynamicsSlice,
+                            onSelectPeriod = onSelectDynamicsPeriod,
+                            onSelectMetric = onSelectDynamicsMetric,
+                            onSelectMuscle = onSelectDynamicsMuscle,
+                            onSelectMuscleMetric = onSelectDynamicsMuscleMetric,
+                            onToggleMusclePairedBars = onToggleDynamicsMusclePairedBars,
+                            onSelectExercise = onSelectDynamicsExercise,
+                            onSelectExerciseSnapshotSeries = onSelectDynamicsExerciseSnapshotSeries,
+                            onSelectExerciseMode = onSelectDynamicsExerciseMode,
+                            onSelectExerciseMetric = onSelectDynamicsExerciseMetric,
+                            onSelectExerciseWorkout = onSelectDynamicsExerciseWorkout,
+                            onSelectExerciseWorkoutBaseline = onSelectDynamicsExerciseWorkoutBaseline,
+                            onSelectWeek = onSelectDynamicsWeek,
+                            onShiftWindow = onShiftDynamicsWindow,
+                            onJumpToDate = onJumpDynamicsToDate,
+                            onReturnToToday = onReturnDynamicsToToday,
+                            onSelectComparisonBaseline = onSelectDynamicsComparisonBaseline,
+                            onToggleAverageLine = onToggleDynamicsAverageLine,
+                            onSelectWeekVariantFilter = onSelectDynamicsWeekVariantFilter,
+                            onOpenWorkoutDetails = onOpenWorkoutDetails,
+                        ),
+                    )
+                }
             }
         }
     }
@@ -748,43 +822,6 @@ private fun AnalyticsEmptyWeekState(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun AnalyticsDynamicsPlaceholder(horizontalPadding: Dp) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = horizontalPadding, vertical = 36.dp)
-            .testTag("analytics-dynamics-placeholder"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(52.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surface),
-            contentAlignment = Alignment.Center,
-        ) {
-            CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.textDim) {
-                FittyGlyph(FittyIcon.TrendUp, size = 24.dp)
-            }
-        }
-        Text(
-            text = "Динамика появится позже",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = "Многонедельные графики и тренды по упражнениям будут добавлены в следующем обновлении.",
-            modifier = Modifier.widthIn(max = 280.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = FittyTheme.colors.textDim,
-            textAlign = TextAlign.Center,
-        )
     }
 }
 

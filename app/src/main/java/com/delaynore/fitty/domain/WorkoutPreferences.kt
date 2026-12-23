@@ -1,6 +1,73 @@
 package com.delaynore.fitty.domain
 
+import com.delaynore.fitty.data.exercises.ExerciseType
 import kotlinx.coroutines.flow.StateFlow
+
+internal enum class DynamicsExerciseMetricCategory {
+    WEIGHTED,
+    ADDED_WEIGHT,
+    ASSISTANCE,
+    REPS,
+    DISTANCE,
+    DURATION,
+    ;
+
+    fun availableMetrics(): List<DynamicsExerciseMetric> = when (this) {
+        WEIGHTED -> availableExerciseMetrics(ExerciseType.WEIGHT_AND_REPS, WeightRecordingMethod.TOTAL_WEIGHT)
+        ADDED_WEIGHT -> availableExerciseMetrics(ExerciseType.WEIGHT_AND_REPS, WeightRecordingMethod.ADDED_WEIGHT)
+        ASSISTANCE -> availableExerciseMetrics(ExerciseType.WEIGHT_AND_REPS, WeightRecordingMethod.ASSISTANCE)
+        REPS -> availableExerciseMetrics(ExerciseType.REPS, null)
+        DISTANCE -> availableExerciseMetrics(ExerciseType.DISTANCE, null)
+        DURATION -> availableExerciseMetrics(ExerciseType.DURATION, null)
+    }
+
+    companion object {
+        fun of(
+            type: ExerciseType,
+            weightRecordingMethod: WeightRecordingMethod?,
+        ): DynamicsExerciseMetricCategory = when (type) {
+            ExerciseType.WEIGHT_AND_REPS -> when (weightRecordingMethod) {
+                WeightRecordingMethod.ADDED_WEIGHT -> ADDED_WEIGHT
+                WeightRecordingMethod.ASSISTANCE -> ASSISTANCE
+                else -> WEIGHTED
+            }
+            ExerciseType.REPS -> REPS
+            ExerciseType.DISTANCE -> DISTANCE
+            ExerciseType.DURATION -> DURATION
+        }
+    }
+}
+
+internal enum class DynamicsAutoComparisonBaseline {
+    PREVIOUS_WEEK,
+    FOUR_WEEK_AVERAGE,
+    ;
+
+    fun toComparisonBaseline(): DynamicsComparisonBaseline = when (this) {
+        PREVIOUS_WEEK -> DynamicsComparisonBaseline.PreviousWeek
+        FOUR_WEEK_AVERAGE -> DynamicsComparisonBaseline.FourWeekAverage
+    }
+
+    companion object {
+        val DEFAULT: DynamicsAutoComparisonBaseline = PREVIOUS_WEEK
+    }
+}
+
+internal data class DynamicsPreferences(
+    val period: DynamicsPeriod = DynamicsPeriod.DEFAULT,
+    val workoutMetric: DynamicsWorkoutMetric = DynamicsWorkoutMetric.DEFAULT,
+    val muscleMetric: DynamicsMuscleMetric = DynamicsMuscleMetric.DEFAULT,
+    val exerciseMetricsByCategory: Map<DynamicsExerciseMetricCategory, DynamicsExerciseMetric> = emptyMap(),
+    val exerciseMode: DynamicsExerciseMode = DynamicsExerciseMode.BY_WORKOUT,
+    val showAverageLine: Boolean = false,
+    val autoComparisonBaseline: DynamicsAutoComparisonBaseline = DynamicsAutoComparisonBaseline.DEFAULT,
+) {
+    fun normalized(): DynamicsPreferences = copy(
+        exerciseMetricsByCategory = exerciseMetricsByCategory.filter { (category, metric) ->
+            metric in category.availableMetrics()
+        },
+    )
+}
 
 internal enum class TimerSound(val durationMillis: Int) {
     SOFT_CHIME(650),
@@ -28,10 +95,12 @@ internal data class WorkoutPreferences(
     val durationManualMode: Boolean = false,
     val historyViewMode: HistoryViewMode = HistoryViewMode.CALENDAR,
     val chartPeriodSelection: ChartPeriodSelection = ChartPeriodSelection(),
+    val dynamicsPreferences: DynamicsPreferences = DynamicsPreferences(),
 ) {
     fun normalized(): WorkoutPreferences = copy(
         restDefaultSeconds = normalizeRestSeconds(restDefaultSeconds),
         chartPeriodSelection = chartPeriodSelection.normalized(),
+        dynamicsPreferences = dynamicsPreferences.normalized(),
     )
 
     companion object {

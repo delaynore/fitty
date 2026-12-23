@@ -412,6 +412,7 @@ internal fun FittyNavigation(
                                     val analytics = viewModel {
                                         AnalyticsViewModel(
                                             workouts = container.workouts,
+                                            preferencesStore = container.workoutPreferences,
                                             weekSelection = container.analyticsWeekSelection,
                                             oneRmFormula = oneRmFormula,
                                         )
@@ -428,6 +429,9 @@ internal fun FittyNavigation(
                                         },
                                         onOpenWeeklyBalance = {
                                             if (selectedTab == tab) backStack.add(WeeklyBalanceRoute)
+                                        },
+                                        onOpenWorkoutDetails = { workoutId ->
+                                            if (selectedTab == tab) backStack.add(WorkoutDetailsRoute(workoutId))
                                         },
                                         muscleMapViewport = muscleMapPreviewViewport,
                                     )
@@ -866,6 +870,7 @@ internal fun FittyNavigation(
                     val analytics = viewModel {
                         AnalyticsViewModel(
                             workouts = container.workouts,
+                            preferencesStore = container.workoutPreferences,
                             weekSelection = container.analyticsWeekSelection,
                         )
                     }
@@ -883,6 +888,7 @@ internal fun FittyNavigation(
                     val analytics = viewModel {
                         AnalyticsViewModel(
                             workouts = container.workouts,
+                            preferencesStore = container.workoutPreferences,
                             weekSelection = container.analyticsWeekSelection,
                         )
                     }

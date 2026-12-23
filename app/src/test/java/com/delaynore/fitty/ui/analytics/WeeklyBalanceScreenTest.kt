@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.analytics
 
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -106,6 +107,7 @@ class WeeklyBalanceScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
@@ -177,6 +179,7 @@ class WeeklyBalanceScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
@@ -202,6 +205,7 @@ class WeeklyBalanceScreenTest {
         val repo = FakeWorkoutsRepository()
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
@@ -242,6 +246,7 @@ class WeeklyBalanceScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
@@ -290,6 +295,7 @@ class WeeklyBalanceScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
@@ -333,6 +339,7 @@ class WeeklyBalanceScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
@@ -387,6 +394,7 @@ class WeeklyBalanceScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
@@ -437,6 +445,7 @@ class WeeklyBalanceScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
@@ -504,6 +513,7 @@ class WeeklyBalanceScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             weekSelection = AnalyticsWeekSelection(LocalDate.of(1969, 12, 29)),
             today = { LocalDate.of(1970, 1, 8) },
             zoneId = { utc },
@@ -555,6 +565,7 @@ class WeeklyBalanceScreenTest {
         // 1970-01-01 is Thursday: Mon-Wed are past rest days (3), Thu is training day (1), Fri-Sun are future
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { LocalDate.of(1970, 1, 1) },
             zoneId = { utc },
         )
@@ -601,6 +612,7 @@ class WeeklyBalanceScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { LocalDate.of(1970, 1, 1) },
             zoneId = { utc },
         )
@@ -661,6 +673,7 @@ class WeeklyBalanceScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { LocalDate.of(1970, 1, 1) },
             zoneId = { utc },
         )
@@ -705,6 +718,7 @@ class WeeklyBalanceScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
