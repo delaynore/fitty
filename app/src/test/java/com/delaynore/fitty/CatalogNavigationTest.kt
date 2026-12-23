@@ -820,7 +820,7 @@ class CatalogNavigationTest {
         awaitText("День А")
         tap("День А")
         awaitText("24 кг × 10")
-        compose.onNodeWithText("Жим гантелей лёжа").assertIsDisplayed()
+        compose.onNodeWithText("Жим гантелей лёжа").performScrollTo().assertIsDisplayed()
     }
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

@@ -233,6 +233,24 @@ class HistoryMarkupRefreshRoomTest {
             BodyWeightParticipation.PARTIAL,
             workouts.observeWorkout(session2).first()?.exercises?.single()?.snapshot?.bodyWeightParticipation,
         )
+        assertEquals(
+            emptyList<WorkoutSummary>(),
+            workouts.completedWorkoutsForVariant(
+                catalogExerciseId = builtIn.id,
+                catalogVariantId = builtIn.baseVariant.id,
+                includeLegacyBaseWithoutVariantId = true,
+                newParticipation = BodyWeightParticipation.PARTIAL,
+            ),
+        )
+        assertEquals(
+            0,
+            workouts.refreshHistoryBodyWeightParticipationForVariant(
+                catalogExerciseId = builtIn.id,
+                catalogVariantId = builtIn.baseVariant.id,
+                includeLegacyBaseWithoutVariantId = true,
+                bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
+            ),
+        )
     }
 
     private suspend fun saveSingleDayProgram(
