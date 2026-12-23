@@ -30,6 +30,8 @@ internal enum class WeeklyFactKind {
     FIRST_EXERCISE_PAIR,
     UNUSUAL_DAY_OF_WEEK,
     UNUSUAL_TIME_OF_DAY,
+    TREND_SEQUENTIAL,
+    TREND_HABIT_SHIFT,
     MOST_FREQUENT_EXERCISE,
     PRIMARY_MUSCLES_DISTRIBUTION,
     LONGEST_WORKOUT,
@@ -40,6 +42,14 @@ internal sealed interface WeeklyFactAction {
     data class OpenWorkout(val sessionId: Long) : WeeklyFactAction
     data class OpenMuscleMap(val zone: MuscleMapZone?) : WeeklyFactAction
     data class OpenExercise(val exerciseId: String) : WeeklyFactAction
+    data class OpenDynamicsWorkoutMetric(
+        val metric: DynamicsWorkoutMetric,
+        val period: DynamicsPeriod,
+    ) : WeeklyFactAction
+    data class OpenDynamicsMuscle(
+        val zone: MuscleMapZone,
+        val period: DynamicsPeriod,
+    ) : WeeklyFactAction
 }
 
 internal data class WeeklyFactDetails(
@@ -175,6 +185,15 @@ internal object WeeklyFactsEngine {
                 ),
             )
             addAll(
+                buildTrendCandidates(
+                    completedWorkouts = completedWorkouts,
+                    weekStart = normalizedStart,
+                    today = today,
+                    isIncompleteCurrentWeek = isIncompleteCurrentWeek,
+                    zoneId = zoneId,
+                ),
+            )
+            addAll(
                 buildWithinWeekCandidates(
                     weekSessions = weekSessions,
                     isIncompleteCurrentWeek = isIncompleteCurrentWeek,
@@ -275,7 +294,7 @@ internal fun selectWeeklyFacts(
     )
 }
 
-private data class IndexedWeekSession(
+internal data class IndexedWeekSession(
     val session: WorkoutSession,
     val finishedAtMillis: Long,
     val localDate: LocalDate,
@@ -307,9 +326,9 @@ private const val FIRST_TIME_MIN_PRIOR_WORKOUTS = 4
 private const val PAIR_MIN_PRIOR_EXERCISE_WORKOUTS = 3
 private const val UNUSUAL_SCHEDULE_WINDOW_WEEKS = 8L
 private const val UNUSUAL_SCHEDULE_MIN_ACTIVE_WEEKS = 4
-private val SHORT_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+internal val SHORT_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
-private enum class TimeOfDayBucket(
+internal enum class TimeOfDayBucket(
     val noun: String,
     val adverb: String,
     val rangeLabel: String,
@@ -716,7 +735,7 @@ private fun IndexedWeekSession.startLocalDate(zoneId: ZoneId): LocalDate {
     return Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate()
 }
 
-private fun IndexedWeekSession.startTimeBucket(zoneId: ZoneId): TimeOfDayBucket? {
+internal fun IndexedWeekSession.startTimeBucket(zoneId: ZoneId): TimeOfDayBucket? {
     val startedAt = session.summary.startedAtMillis ?: return null
     val hour = Instant.ofEpochMilli(startedAt).atZone(zoneId).hour
     return when (hour) {
@@ -739,7 +758,7 @@ private fun formatRussianWeeks(count: Int): String {
     return "$count $word"
 }
 
-private fun canonicalExerciseKey(exercise: WorkoutExercise): String =
+internal fun canonicalExerciseKey(exercise: WorkoutExercise): String =
     exercise.catalogExerciseId
         ?.trim()
         ?.takeIf(String::isNotEmpty)
