@@ -14,6 +14,7 @@ internal data class ExerciseOverridableProperties(
     val additionalEquipment: Set<AdditionalEquipment> = emptySet(),
     val difficulty: TechniqueDifficulty? = null,
     val technique: String? = null,
+    val bodyWeightParticipation: BodyWeightParticipation = BodyWeightParticipation.UNSPECIFIED,
 ) {
     init {
         requireNoDuplicateAdditionalEquipment(additionalEquipment)
@@ -45,6 +46,7 @@ internal data class VariantOverrides(
     val additionalEquipment: VariantPropertyOverride<Set<AdditionalEquipment>> = VariantPropertyOverride.Inherited,
     val difficulty: VariantPropertyOverride<TechniqueDifficulty> = VariantPropertyOverride.Inherited,
     val technique: VariantPropertyOverride<String> = VariantPropertyOverride.Inherited,
+    val bodyWeightParticipation: VariantPropertyOverride<BodyWeightParticipation> = VariantPropertyOverride.Inherited,
 ) {
     init {
         validateVariantOverrideValues(
@@ -78,6 +80,7 @@ internal data class ExercisePersonalOverrides(
     val additionalEquipment: PersonalPropertyOverride<Set<AdditionalEquipment>> = PersonalPropertyOverride.None,
     val difficulty: PersonalPropertyOverride<TechniqueDifficulty> = PersonalPropertyOverride.None,
     val technique: PersonalPropertyOverride<String> = PersonalPropertyOverride.None,
+    val bodyWeightParticipation: PersonalPropertyOverride<BodyWeightParticipation> = PersonalPropertyOverride.None,
 ) {
     init {
         validateOverriddenValues(
@@ -93,7 +96,8 @@ internal data class ExercisePersonalOverrides(
             additionalMovements == PersonalPropertyOverride.None &&
             additionalEquipment == PersonalPropertyOverride.None &&
             difficulty == PersonalPropertyOverride.None &&
-            technique == PersonalPropertyOverride.None
+            technique == PersonalPropertyOverride.None &&
+            bodyWeightParticipation == PersonalPropertyOverride.None
 
     fun applyTo(defaults: ExerciseOverridableProperties): ExerciseOverridableProperties =
         ExerciseOverridableProperties(
@@ -102,6 +106,10 @@ internal data class ExercisePersonalOverrides(
             additionalEquipment = additionalEquipment.resolve(defaults.additionalEquipment, emptySet()),
             difficulty = difficulty.resolve(defaults.difficulty, null),
             technique = technique.resolve(defaults.technique, null),
+            bodyWeightParticipation = bodyWeightParticipation.resolve(
+                defaults.bodyWeightParticipation,
+                BodyWeightParticipation.UNSPECIFIED,
+            ),
         )
 
     companion object {
@@ -119,6 +127,7 @@ internal data class VariantPersonalOverrides(
     val additionalEquipment: VariantPropertyOverride<Set<AdditionalEquipment>>? = null,
     val difficulty: VariantPropertyOverride<TechniqueDifficulty>? = null,
     val technique: VariantPropertyOverride<String>? = null,
+    val bodyWeightParticipation: VariantPropertyOverride<BodyWeightParticipation>? = null,
 ) {
     init {
         validateVariantOverrideValues(
@@ -134,7 +143,8 @@ internal data class VariantPersonalOverrides(
             additionalMovements == null &&
             additionalEquipment == null &&
             difficulty == null &&
-            technique == null
+            technique == null &&
+            bodyWeightParticipation == null
 
     fun applyTo(defaults: VariantOverrides): VariantOverrides = VariantOverrides(
         muscles = muscles ?: defaults.muscles,
@@ -142,6 +152,7 @@ internal data class VariantPersonalOverrides(
         additionalEquipment = additionalEquipment ?: defaults.additionalEquipment,
         difficulty = difficulty ?: defaults.difficulty,
         technique = technique ?: defaults.technique,
+        bodyWeightParticipation = bodyWeightParticipation ?: defaults.bodyWeightParticipation,
     )
 
     companion object {
@@ -244,6 +255,7 @@ internal data class EffectiveExerciseVariant(
     val movementClassification: ExerciseMovementClassification,
     val difficulty: TechniqueDifficulty?,
     val technique: String?,
+    val bodyWeightParticipation: BodyWeightParticipation = BodyWeightParticipation.UNSPECIFIED,
     val isArchived: Boolean = false,
 ) {
     val displayName: String
@@ -375,6 +387,10 @@ internal sealed interface Exercise {
             technique = overrides.technique.resolve(
                 parentValue = parent.technique,
                 clearedValue = null,
+            ),
+            bodyWeightParticipation = overrides.bodyWeightParticipation.resolve(
+                parentValue = parent.bodyWeightParticipation,
+                clearedValue = BodyWeightParticipation.UNSPECIFIED,
             ),
             isArchived = isArchived || variant.isArchived,
         )

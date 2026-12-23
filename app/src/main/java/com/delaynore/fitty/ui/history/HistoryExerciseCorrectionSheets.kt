@@ -41,6 +41,7 @@ import com.delaynore.fitty.data.workouts.CompletedPlatesOnlyEntry
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.AdditionalEquipment
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.EquipmentRequirement
@@ -78,6 +79,9 @@ internal fun HistorySnapshotEditorSheet(
     }
     var startingResistanceMode by remember(exercise.id) {
         mutableStateOf(snapshot?.machineStartingResistanceMode ?: MachineStartingResistanceMode.FULL_WEIGHT)
+    }
+    var bodyWeightParticipation by remember(exercise.id) {
+        mutableStateOf(snapshot?.bodyWeightParticipation ?: BodyWeightParticipation.UNSPECIFIED)
     }
 
     val canSave = exerciseName.isNotBlank() &&
@@ -212,6 +216,22 @@ internal fun HistorySnapshotEditorSheet(
                 }
             }
 
+            Text("Участие массы тела", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BodyWeightParticipation.entries.forEach { option ->
+                    FilterChip(
+                        selected = bodyWeightParticipation == option,
+                        onClick = { bodyWeightParticipation = option },
+                        enabled = !saving,
+                        label = { Text(option.label) },
+                        modifier = Modifier.testTag("history-snapshot-bodyweight-${option.name}"),
+                    )
+                }
+            }
+
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
             Row(
@@ -236,6 +256,7 @@ internal fun HistorySnapshotEditorSheet(
                                 weightRecordingMethod = weightRecordingMethod,
                                 technique = technique.ifBlank { null },
                                 machineStartingResistanceMode = startingResistanceMode,
+                                bodyWeightParticipation = bodyWeightParticipation,
                             ),
                         )
                     },

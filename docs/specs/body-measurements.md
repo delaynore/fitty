@@ -4,7 +4,10 @@
 
 ## Overview
 
-- Accessed from **Settings** (`Настройки`) → **Profile** (`Профиль`) → **Body measurements** (`Замеры тела`).
+- Accessed from **Settings** (`Настройки`) → **Profile** (`Профиль`) → **Body measurements** (`Замеры тела`), as well as from **Analytics** (`Аналитика`) once at least one completed workout exists in `Workout history`:
+  - **Analytics → Week** (`Неделя`) shows a **Замеры тела** section at the bottom with tracked metrics (pinned metrics first in pinned order, then remaining active metrics with recorded entries), mini-sparklines, latest value, change direction (`↑` / `↓`, preserving `LEFT` / `RIGHT` separation for paired metrics), quick entry without leaving Analytics, and tap-through to each metric's detailed chart while preserving the selected week on Back.
+  - **Analytics → Dynamics** (`Динамика`) provides a link card to open body measurement charts and returns to `Динамика` on Back.
+  - When `Workout history` is empty, Analytics keeps its calm empty placeholder without the **Замеры тела** section or links.
 - Displays pinned metrics (default: body weight) in user-defined order, plus remaining active built-in and custom metrics.
 - Supports named presets (for example, «Ежедневные», «Обхваты») that pre-populate quick entry forms.
 - Paired metrics (bicep, forearm, wrist, thigh, calf, and custom paired metrics) store two independent histories: `LEFT` and `RIGHT`. Quick entry and chart add forms show two separate `Слева` and `Справа` inputs (leaving one empty records only the filled side).

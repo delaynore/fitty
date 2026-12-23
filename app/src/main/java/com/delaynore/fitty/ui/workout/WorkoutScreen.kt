@@ -120,6 +120,11 @@ private class WorkoutCallbacks(
     val onToggleCalculatorPlatesOnly: (Boolean) -> Unit = {},
     val onApplyWeightCalculator: () -> Unit = {},
     val onSetExercisePlatesOnlyMode: (WorkoutExercise, Boolean) -> Unit = { _, _ -> },
+    val onOpenQuickBodyWeight: () -> Unit = {},
+    val onCloseQuickBodyWeight: () -> Unit = {},
+    val onChangeQuickBodyWeightText: (String) -> Unit = {},
+    val onChangeQuickBodyWeightMinute: (Long) -> Unit = {},
+    val onSaveQuickBodyWeight: () -> Unit = {},
     val calibration: WorkoutCalibrationCallbacks,
 )
 
@@ -250,6 +255,11 @@ internal fun WorkoutScreen(
         onSetExercisePlatesOnlyMode = { currentExercise, platesOnly ->
             activeWorkout.setExercisePlatesOnlyMode(id, currentExercise, platesOnly)
         },
+        onOpenQuickBodyWeight = activeWorkout::openQuickBodyWeightSheet,
+        onCloseQuickBodyWeight = activeWorkout::closeQuickBodyWeightSheet,
+        onChangeQuickBodyWeightText = activeWorkout::updateQuickBodyWeightText,
+        onChangeQuickBodyWeightMinute = activeWorkout::updateQuickBodyWeightMinute,
+        onSaveQuickBodyWeight = activeWorkout::saveQuickBodyWeight,
         calibration = WorkoutCalibrationCallbacks(
             onOpen = activeWorkout::openCalibration,
             onClose = activeWorkout::closeCalibration,
@@ -458,6 +468,8 @@ private fun WorkoutContent(
                                 focus.clearFocus()
                                 selectedPrDetails = mark
                             },
+                            resolvedBodyWeight = uiState.resolvedBodyWeight,
+                            onOpenQuickBodyWeight = callbacks.onOpenQuickBodyWeight,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -514,6 +526,15 @@ private fun WorkoutContent(
                     onPerSideChange = callbacks.onChangeCalculatorPerSide,
                     onTogglePlatesOnly = callbacks.onToggleCalculatorPlatesOnly,
                     onApply = callbacks.onApplyWeightCalculator,
+                )
+            }
+            uiState.quickBodyWeightSheet?.let { sheetState ->
+                QuickBodyWeightSheet(
+                    state = sheetState,
+                    onDismiss = callbacks.onCloseQuickBodyWeight,
+                    onWeightTextChange = callbacks.onChangeQuickBodyWeightText,
+                    onMinuteChange = callbacks.onChangeQuickBodyWeightMinute,
+                    onSave = callbacks.onSaveQuickBodyWeight,
                 )
             }
             if (activeCalibration != null) {

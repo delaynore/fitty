@@ -9,9 +9,19 @@ import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.ui.launchPersistenceSave
+import com.delaynore.fitty.domain.BodyMeasurementEntry
+import com.delaynore.fitty.domain.BodyMeasurementInput
+import com.delaynore.fitty.domain.BodyMeasurementsRepository
+import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.CalibrationTrialErrors
 import com.delaynore.fitty.domain.CalibrationTrialParseResult
 import com.delaynore.fitty.domain.DistanceUnit
+import com.delaynore.fitty.domain.MeasurementParseResult
+import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.ResolvedBodyWeight
+import com.delaynore.fitty.domain.normalizeToMinuteMillis
+import com.delaynore.fitty.domain.parseBodyMeasurementValue
+import com.delaynore.fitty.domain.resolveBodyWeightAtOrBefore
 import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.LiveExerciseNotification
 import com.delaynore.fitty.domain.LiveRestNotification
@@ -155,6 +165,14 @@ internal data class CalibrationSnackbar(
     val message: String,
 )
 
+internal data class QuickBodyWeightSheetState(
+    val weightText: String = "",
+    val recordedAtMinuteMillis: Long,
+    val error: String? = null,
+    val saving: Boolean = false,
+    val draftResetVersion: Long = 0L,
+)
+
 internal data class WorkoutUiState(
     val sessionId: Long? = null,
     val session: WorkoutSession? = null,
@@ -192,6 +210,8 @@ internal data class WorkoutUiState(
     val calibrationSnackbar: CalibrationSnackbar? = null,
     val weightCalculator: WeightCalculatorSheetState? = null,
     val setTimer: SetTimer? = null,
+    val resolvedBodyWeight: ResolvedBodyWeight? = null,
+    val quickBodyWeightSheet: QuickBodyWeightSheetState? = null,
 ) {
     val activeLighteningMode: SessionLighteningMode?
         get() = session?.summary?.activeLighteningMode
@@ -337,6 +357,7 @@ internal class ActiveWorkoutState(
     private val preferencesStore: WorkoutPreferencesStore,
     private val tokenGenerator: () -> String = { UUID.randomUUID().toString() },
     private val onWorkoutFinished: () -> Unit = {},
+    private val bodyMeasurements: BodyMeasurementsRepository? = null,
 ) {
     private var timers = timerStore.read()
     private val state = MutableStateFlow(
@@ -360,6 +381,7 @@ internal class ActiveWorkoutState(
     private var nextCalibrationSnackbarKey = 0L
     private var nextPrCelebrationToken = 1L
     private var completedWorkoutsCache: List<WorkoutSession> = emptyList()
+    private var bodyMeasurementEntriesCache: List<BodyMeasurementEntry> = emptyList()
     private val cachedVariantCalculatorBases = mutableMapOf<String, Double>()
 
     init {
@@ -452,6 +474,28 @@ internal class ActiveWorkoutState(
         }
         requestHistoryRefresh(id)
         sessionJob = scope.launch {
+            if (bodyMeasurements != null) {
+                launch {
+                    bodyMeasurements.entries
+                        .retryWhen { failure, _ ->
+                            if (failure !is StorageException) return@retryWhen false
+                            delay(1_000)
+                            true
+                        }
+                        .collect { entries ->
+                            bodyMeasurementEntriesCache = entries
+                            if (state.value.sessionId == id) {
+                                state.update { current ->
+                                    current.copy(
+                                        resolvedBodyWeight = current.session?.summary?.startedAtMillis?.let { started ->
+                                            resolveBodyWeightAtOrBefore(started, entries)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                }
+            }
             launch {
                 workouts.completedWorkouts
                     .retryWhen { failure, _ ->
@@ -596,6 +640,9 @@ internal class ActiveWorkoutState(
                 calibration = activeCalibration,
                 calibrationSnackbar = nextSnackbar,
                 preliminaryPrsByExercise = computePreliminaryPrs(workout, it.oneRmFormula),
+                resolvedBodyWeight = workout?.summary?.startedAtMillis?.let { started ->
+                    resolveBodyWeightAtOrBefore(started, bodyMeasurementEntriesCache)
+                },
             )
         }
         if (targetsChanged || focusedIndex != null) {
@@ -608,6 +655,92 @@ internal class ActiveWorkoutState(
         }
         if (replaced.isNotEmpty() && workout != null) {
             requestHistoryRefresh(workout.summary.id)
+        }
+    }
+
+    fun openQuickBodyWeightSheet() {
+        val startedAtMillis = state.value.session?.summary?.startedAtMillis ?: return
+        val currentWeight = state.value.resolvedBodyWeight?.weightKg?.let(::formatDecimal).orEmpty()
+        state.update {
+            it.copy(
+                quickBodyWeightSheet = QuickBodyWeightSheetState(
+                    weightText = currentWeight,
+                    recordedAtMinuteMillis = normalizeToMinuteMillis(startedAtMillis),
+                    draftResetVersion = ++nextEditVersion,
+                ),
+            )
+        }
+    }
+
+    fun closeQuickBodyWeightSheet() {
+        state.update { it.copy(quickBodyWeightSheet = null) }
+    }
+
+    fun updateQuickBodyWeightText(text: String) {
+        state.update { current ->
+            val sheet = current.quickBodyWeightSheet ?: return@update current
+            current.copy(quickBodyWeightSheet = sheet.copy(weightText = text, error = null))
+        }
+    }
+
+    fun updateQuickBodyWeightMinute(minuteMillis: Long) {
+        state.update { current ->
+            val sheet = current.quickBodyWeightSheet ?: return@update current
+            current.copy(
+                quickBodyWeightSheet = sheet.copy(
+                    recordedAtMinuteMillis = normalizeToMinuteMillis(minuteMillis),
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun saveQuickBodyWeight() {
+        val repo = bodyMeasurements ?: return
+        val sheet = state.value.quickBodyWeightSheet ?: return
+        if (sheet.saving) return
+        val metric = BuiltInBodyMetrics.byId(BuiltInBodyMetrics.BODY_WEIGHT_ID) ?: return
+        when (val parsed = parseBodyMeasurementValue(sheet.weightText, metric)) {
+            is MeasurementParseResult.Invalid -> {
+                state.update { current ->
+                    val active = current.quickBodyWeightSheet ?: return@update current
+                    current.copy(quickBodyWeightSheet = active.copy(error = parsed.message))
+                }
+            }
+            is MeasurementParseResult.Valid -> {
+                state.update { current ->
+                    val active = current.quickBodyWeightSheet ?: return@update current
+                    current.copy(quickBodyWeightSheet = active.copy(saving = true, error = null))
+                }
+                scope.launch {
+                    try {
+                        repo.saveEntry(
+                            recordedAtMinuteMillis = sheet.recordedAtMinuteMillis,
+                            inputs = listOf(
+                                BodyMeasurementInput(
+                                    metricId = BuiltInBodyMetrics.BODY_WEIGHT_ID,
+                                    side = MeasurementSide.UNSPECIFIED,
+                                    value = parsed.value,
+                                ),
+                            ),
+                            replaceExisting = true,
+                        )
+                        state.update { it.copy(quickBodyWeightSheet = null) }
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (_: Exception) {
+                        state.update { current ->
+                            val active = current.quickBodyWeightSheet ?: return@update current
+                            current.copy(
+                                quickBodyWeightSheet = active.copy(
+                                    saving = false,
+                                    error = "Не удалось сохранить замер",
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 

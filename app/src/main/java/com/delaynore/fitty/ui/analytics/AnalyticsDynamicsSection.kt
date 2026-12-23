@@ -157,6 +157,7 @@ internal data class AnalyticsDynamicsActions(
     val onToggleAverageLine: () -> Unit = {},
     val onSelectWeekVariantFilter: (WeekVariant?) -> Unit = {},
     val onOpenWorkoutDetails: (Long) -> Unit = {},
+    val onOpenBodyMeasurements: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -306,6 +307,10 @@ internal fun AnalyticsDynamicsSection(
                 }
             }
         }
+
+        DynamicsBodyMeasurementsLinkCard(
+            onClick = actions.onOpenBodyMeasurements,
+        )
     }
 
     if (showWeekWorkoutsSheet) {
@@ -419,6 +424,51 @@ internal fun AnalyticsDynamicsSection(
                 state = datePickerState,
                 modifier = Modifier.testTag("dynamics-date-picker-dialog"),
             )
+        }
+    }
+}
+
+@Composable
+private fun DynamicsBodyMeasurementsLinkCard(
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onClick)
+            .testTag("dynamics-open-body-measurements"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) {
+                FittyGlyph(FittyIcon.Scale, size = 20.dp)
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Замеры тела",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Графики и история замеров",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FittyTheme.colors.textDim,
+                )
+            }
+            CompositionLocalProvider(LocalContentColor provides FittyTheme.colors.textDim) {
+                FittyGlyph(FittyIcon.ChevronRight, size = 18.dp)
+            }
         }
     }
 }

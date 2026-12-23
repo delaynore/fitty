@@ -4,7 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.AchievementsTileSummary
+import com.delaynore.fitty.domain.AnalyticsBodyMeasurementItem
+import com.delaynore.fitty.domain.BodyMeasurementInput
+import com.delaynore.fitty.domain.BodyMeasurementsRepository
+import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.DynamicsAutoComparisonBaseline
+import com.delaynore.fitty.domain.MeasurementParseResult
+import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.buildAnalyticsBodyMeasurementItems
+import com.delaynore.fitty.domain.isFutureMinute
+import com.delaynore.fitty.domain.normalizeToMinuteMillis
+import com.delaynore.fitty.domain.parseBodyMeasurementValue
+import com.delaynore.fitty.ui.measurements.MeasurementFieldKey
 import com.delaynore.fitty.domain.DynamicsComparisonBaseline
 import com.delaynore.fitty.domain.DynamicsExerciseMetric
 import com.delaynore.fitty.domain.DynamicsExerciseMode
@@ -44,6 +55,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -72,6 +85,8 @@ internal data class AnalyticsUiState(
     val dynamicsExerciseOptions: List<DynamicsExerciseOption> = emptyList(),
     val dynamicsExerciseSeries: ExerciseDynamicsSeries? = null,
     val dynamicsSelectedExerciseSessionId: Long? = null,
+    val bodyMeasurementItems: List<AnalyticsBodyMeasurementItem> = emptyList(),
+    val quickMeasurementEntry: AnalyticsQuickMeasurementState? = null,
 ) {
     val canGoNextWeek: Boolean
         get() = selectedWeekStart.isBefore(currentWeekStart)
@@ -110,8 +125,10 @@ internal class AnalyticsViewModel(
     private val preferencesStore: WorkoutPreferencesStore,
     private val weekSelection: AnalyticsWeekSelection = AnalyticsWeekSelection(),
     private val oneRmFormula: Flow<OneRmFormula> = flowOf(OneRmFormula.DEFAULT),
+    private val bodyMeasurements: BodyMeasurementsRepository? = null,
     private val today: () -> LocalDate = LocalDate::now,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     private val selectedMode = MutableStateFlow(AnalyticsMode.WEEK)
     private val selectedDynamicsSlice = MutableStateFlow(DynamicsSlice.WORKOUTS)
@@ -128,6 +145,25 @@ internal class AnalyticsViewModel(
         MutableStateFlow<DynamicsExerciseWorkoutBaseline>(
             DynamicsExerciseWorkoutBaseline.PreviousWorkout,
         )
+    private val quickMeasurementState = MutableStateFlow<AnalyticsQuickMeasurementState?>(null)
+    private var latestActiveMetrics: List<BodyMetric> = emptyList()
+
+    private val bodyMeasurementsItemsFlow: Flow<List<AnalyticsBodyMeasurementItem>> =
+        if (bodyMeasurements == null) {
+            flowOf(emptyList())
+        } else {
+            combine(bodyMeasurements.metrics, bodyMeasurements.entries) { metrics, entries ->
+                latestActiveMetrics = metrics
+                buildAnalyticsBodyMeasurementItems(metrics = metrics, entries = entries)
+            }
+        }
+
+    private val bodyMeasurementsPanelFlow = combine(
+        bodyMeasurementsItemsFlow,
+        quickMeasurementState,
+    ) { items, quickEntry ->
+        items to quickEntry
+    }
 
     private val dynamicsExerciseFlow = combine(
         selectedDynamicsExerciseKey,
@@ -184,7 +220,7 @@ internal class AnalyticsViewModel(
         )
     }
 
-    val uiState: StateFlow<AnalyticsUiState> = combine(
+    private val coreAnalyticsFlow = combine(
         workouts.completedWorkouts,
         selectedMode,
         weekSelection.selectedWeekStart,
@@ -310,6 +346,16 @@ internal class AnalyticsViewModel(
             dynamicsExerciseSeries = dynamicsExerciseSeries,
             dynamicsSelectedExerciseSessionId = effectiveExerciseSessionId,
         )
+    }
+
+    val uiState: StateFlow<AnalyticsUiState> = combine(
+        coreAnalyticsFlow,
+        bodyMeasurementsPanelFlow,
+    ) { core, (items, quickEntry) ->
+        core.copy(
+            bodyMeasurementItems = items,
+            quickMeasurementEntry = quickEntry,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -319,6 +365,119 @@ internal class AnalyticsViewModel(
             dynamicsSelectedWeekStart = calendarWeekStart(today()),
         ),
     )
+
+    fun currentTimeMillis(): Long = nowMillis()
+
+    fun openQuickMeasurementEntry() {
+        val repo = bodyMeasurements ?: return
+        val items = uiState.value.bodyMeasurementItems
+        val pinnedMetrics = latestActiveMetrics
+            .filter { !it.isArchived && it.isPinned }
+            .sortedWith(compareBy<BodyMetric> { it.pinnedOrder ?: Int.MAX_VALUE }.thenBy { it.defaultOrder })
+        val entryMetrics = pinnedMetrics.ifEmpty {
+            latestActiveMetrics.filterNot { it.isArchived }
+        }.ifEmpty {
+            items.map { it.metric }.distinctBy { it.id }
+        }
+        val latestByKey = items
+            .mapNotNull { item ->
+                item.latestValue?.let { value ->
+                    MeasurementFieldKey(item.metric.id, item.side) to value
+                }
+            }
+            .toMap()
+        quickMeasurementState.value = AnalyticsQuickMeasurementState(
+            metrics = entryMetrics,
+            latestByKey = latestByKey,
+            useCurrentTimeOnSave = true,
+            entryMinuteMillis = normalizeToMinuteMillis(nowMillis()),
+        )
+    }
+
+    fun dismissQuickMeasurementEntry() {
+        quickMeasurementState.value = null
+    }
+
+    fun updateQuickMeasurementDraft(metricId: String, side: MeasurementSide, raw: String) {
+        val key = MeasurementFieldKey(metricId, side)
+        quickMeasurementState.update { state ->
+            state?.copy(
+                draftValues = state.draftValues + (key to raw),
+                fieldErrors = state.fieldErrors - key,
+            )
+        }
+    }
+
+    fun updateQuickMeasurementUseCurrentTime(enabled: Boolean) {
+        quickMeasurementState.update { state ->
+            state?.copy(
+                useCurrentTimeOnSave = enabled,
+                entryMinuteMillis = if (enabled) state.entryMinuteMillis else normalizeToMinuteMillis(nowMillis()),
+                timeError = null,
+            )
+        }
+    }
+
+    fun updateQuickMeasurementMinute(timestampMillis: Long) {
+        val normalized = normalizeToMinuteMillis(timestampMillis)
+        val futureError = if (isFutureMinute(normalized, nowMillis())) {
+            "Нельзя сохранить замер в будущем"
+        } else {
+            null
+        }
+        quickMeasurementState.update { state ->
+            state?.copy(
+                useCurrentTimeOnSave = false,
+                entryMinuteMillis = normalized,
+                timeError = futureError,
+            )
+        }
+    }
+
+    fun submitQuickMeasurementEntry() {
+        val repo = bodyMeasurements ?: return
+        val state = quickMeasurementState.value ?: return
+        if (state.isSaving) return
+        val minute = if (state.useCurrentTimeOnSave) {
+            normalizeToMinuteMillis(nowMillis())
+        } else {
+            state.entryMinuteMillis
+        }
+        if (isFutureMinute(minute, nowMillis())) {
+            quickMeasurementState.update { it?.copy(timeError = "Нельзя сохранить замер в будущем") }
+            return
+        }
+        val metricsById = state.metrics.associateBy { it.id }
+        val errors = mutableMapOf<MeasurementFieldKey, String>()
+        val inputs = mutableListOf<BodyMeasurementInput>()
+        for ((key, raw) in state.draftValues) {
+            if (raw.isBlank()) continue
+            val metric = metricsById[key.metricId] ?: continue
+            when (val parsed = parseBodyMeasurementValue(raw, metric)) {
+                is MeasurementParseResult.Valid -> inputs.add(
+                    BodyMeasurementInput(metric.id, key.side, parsed.value),
+                )
+                is MeasurementParseResult.Invalid -> errors[key] = parsed.message
+            }
+        }
+        if (errors.isNotEmpty()) {
+            quickMeasurementState.update { it?.copy(fieldErrors = errors) }
+            return
+        }
+        if (inputs.isEmpty()) {
+            quickMeasurementState.value = null
+            return
+        }
+        quickMeasurementState.update { it?.copy(isSaving = true) }
+        viewModelScope.launch {
+            repo.saveEntry(
+                recordedAtMinuteMillis = minute,
+                inputs = inputs,
+                replaceExisting = true,
+            )
+            quickMeasurementState.value = null
+        }
+    }
 
     fun selectMode(mode: AnalyticsMode) {
         if (mode == AnalyticsMode.DYNAMICS && selectedMode.value != AnalyticsMode.DYNAMICS) {

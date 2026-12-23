@@ -2,6 +2,7 @@ package com.delaynore.fitty.data.local
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
@@ -37,7 +38,39 @@ internal abstract class FittyDatabase : RoomDatabase() {
     abstract fun bodyMeasurements(): BodyMeasurementsDao
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE custom_exercises ADD COLUMN bodyWeightParticipation TEXT NOT NULL DEFAULT 'UNSPECIFIED'",
+                )
+                db.execSQL(
+                    "ALTER TABLE custom_exercise_variants ADD COLUMN bodyWeightParticipationState TEXT NOT NULL DEFAULT 'INHERITED'",
+                )
+                db.execSQL(
+                    "ALTER TABLE custom_exercise_variants ADD COLUMN bodyWeightParticipation TEXT",
+                )
+                db.execSQL(
+                    "ALTER TABLE built_in_exercise_overrides ADD COLUMN bodyWeightParticipationState TEXT NOT NULL DEFAULT 'NONE'",
+                )
+                db.execSQL(
+                    "ALTER TABLE built_in_exercise_overrides ADD COLUMN bodyWeightParticipation TEXT",
+                )
+                db.execSQL(
+                    "ALTER TABLE built_in_variant_overrides ADD COLUMN bodyWeightParticipationState TEXT NOT NULL DEFAULT 'NONE'",
+                )
+                db.execSQL(
+                    "ALTER TABLE built_in_variant_overrides ADD COLUMN bodyWeightParticipation TEXT",
+                )
+                db.execSQL(
+                    "ALTER TABLE workout_exercises ADD COLUMN snapshot_bodyWeightParticipation TEXT DEFAULT 'UNSPECIFIED'",
+                )
+                db.execSQL(
+                    "ALTER TABLE workout_exercises ADD COLUMN originalSnapshot_bodyWeightParticipation TEXT DEFAULT 'UNSPECIFIED'",
+                )
+            }
+        }
 
         private val BUILT_IN_METRICS_CALLBACK = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
@@ -51,6 +84,7 @@ internal abstract class FittyDatabase : RoomDatabase() {
 
         fun configureBuilder(builder: Builder<FittyDatabase>): Builder<FittyDatabase> =
             builder
+                .addMigrations(MIGRATION_1_2)
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .addCallback(BUILT_IN_METRICS_CALLBACK)
     }
