@@ -62,12 +62,13 @@ class WeeklyFactsEngineTest {
             listOf(
                 WeeklyFactKind.PRIMARY_MUSCLES_DISTRIBUTION,
                 WeeklyFactKind.EXERCISE_VARIETY,
+                WeeklyFactKind.FUN_COMPARISON,
             ),
             kinds,
         )
         assertFalse(WeeklyFactKind.LONGEST_WORKOUT in kinds)
         assertFalse(WeeklyFactKind.MOST_FREQUENT_EXERCISE in kinds)
-        assertEquals(2, result.summaryFacts.size)
+        assertEquals(3, result.summaryFacts.size)
         assertFalse(result.hasMoreFacts)
         assertTrue(result.allFacts.all { it.details.summary.isNotBlank() && it.details.lines.isNotEmpty() })
     }
@@ -112,6 +113,7 @@ class WeeklyFactsEngineTest {
                 WeeklyFactKind.PRIMARY_MUSCLES_DISTRIBUTION,
                 WeeklyFactKind.LONGEST_WORKOUT,
                 WeeklyFactKind.EXERCISE_VARIETY,
+                WeeklyFactKind.FUN_COMPARISON,
             ),
             result.allFacts.map(WeeklyFact::kind),
         )

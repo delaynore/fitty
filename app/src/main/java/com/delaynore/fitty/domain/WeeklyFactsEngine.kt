@@ -36,6 +36,7 @@ internal enum class WeeklyFactKind {
     PRIMARY_MUSCLES_DISTRIBUTION,
     LONGEST_WORKOUT,
     EXERCISE_VARIETY,
+    FUN_COMPARISON,
 }
 
 internal sealed interface WeeklyFactAction {
@@ -94,6 +95,7 @@ internal data class WeeklyFactsSummary(
 internal object WeeklyFactsEngine {
     const val SUMMARY_LIMIT = 3
     private const val REPEAT_LOOKBACK_WEEKS = 2
+    private const val COMPARISON_COOLDOWN_WEEKS = 4
 
     fun calculate(
         completedWorkouts: Iterable<WorkoutSession>,
@@ -108,6 +110,8 @@ internal object WeeklyFactsEngine {
             today = today,
             zoneId = zoneId,
             repeatDepth = REPEAT_LOOKBACK_WEEKS,
+            cooldownDepth = COMPARISON_COOLDOWN_WEEKS,
+            memo = hashMapOf(),
         )
     }
 
@@ -117,8 +121,13 @@ internal object WeeklyFactsEngine {
         today: LocalDate,
         zoneId: ZoneId,
         repeatDepth: Int,
+        cooldownDepth: Int,
+        memo: MutableMap<Triple<LocalDate, Int, Int>, WeeklyFactsSummary>,
     ): WeeklyFactsSummary {
         val normalizedStart = calendarWeekStart(weekStart)
+        val cacheKey = Triple(normalizedStart, repeatDepth, cooldownDepth)
+        memo[cacheKey]?.let { return it }
+
         val weekEnd = normalizedStart.plusDays(6)
         val currentWeekStart = calendarWeekStart(today)
         val isCurrentWeek = normalizedStart == currentWeekStart
@@ -174,6 +183,37 @@ internal object WeeklyFactsEngine {
                     .thenBy { it.session.summary.id },
             )
 
+        val recentSummaryRepeatKeys = linkedSetOf<String>()
+        val cooldownEquivalentIds = linkedSetOf<String>()
+        val maxLookback = maxOf(
+            if (repeatDepth > 0) REPEAT_LOOKBACK_WEEKS else 0,
+            if (cooldownDepth > 0) COMPARISON_COOLDOWN_WEEKS else 0,
+        )
+        for (offset in 1..maxLookback) {
+            val priorWeekStart = normalizedStart.minusWeeks(offset.toLong())
+            val priorSummary = calculateInternal(
+                completedWorkouts = completedWorkouts,
+                weekStart = priorWeekStart,
+                today = today,
+                zoneId = zoneId,
+                repeatDepth = (repeatDepth - 1).coerceAtLeast(0),
+                cooldownDepth = (cooldownDepth - 1).coerceAtLeast(0),
+                memo = memo,
+            )
+            if (repeatDepth > 0 && offset <= REPEAT_LOOKBACK_WEEKS) {
+                priorSummary.summaryFacts.forEach { recentSummaryRepeatKeys.add(it.repeatKey) }
+            }
+            if (cooldownDepth > 0 && offset <= COMPARISON_COOLDOWN_WEEKS) {
+                priorSummary.allFacts
+                    .filter { it.category == WeeklyFactCategory.FUN_COMPARISON }
+                    .forEach { fact ->
+                        if (fact.repeatKey.startsWith(FUN_COMPARISON_REPEAT_PREFIX)) {
+                            cooldownEquivalentIds.add(fact.repeatKey.removePrefix(FUN_COMPARISON_REPEAT_PREFIX))
+                        }
+                    }
+            }
+        }
+
         val candidates = buildList {
             addAll(
                 buildUnusualEventCandidates(
@@ -199,24 +239,13 @@ internal object WeeklyFactsEngine {
                     isIncompleteCurrentWeek = isIncompleteCurrentWeek,
                 ),
             )
-        }
-
-        val recentSummaryRepeatKeys = if (repeatDepth > 0) {
-            buildSet {
-                for (offset in 1..REPEAT_LOOKBACK_WEEKS) {
-                    val priorWeekStart = normalizedStart.minusWeeks(offset.toLong())
-                    val priorSummary = calculateInternal(
-                        completedWorkouts = completedWorkouts,
-                        weekStart = priorWeekStart,
-                        today = today,
-                        zoneId = zoneId,
-                        repeatDepth = repeatDepth - 1,
-                    )
-                    priorSummary.summaryFacts.forEach { add(it.repeatKey) }
-                }
-            }
-        } else {
-            emptySet()
+            addAll(
+                buildFunComparisonCandidates(
+                    weekSessions = weekSessions,
+                    isIncompleteCurrentWeek = isIncompleteCurrentWeek,
+                    cooldownEquivalentIds = cooldownEquivalentIds,
+                ),
+            )
         }
 
         val selection = selectWeeklyFacts(
@@ -232,7 +261,7 @@ internal object WeeklyFactsEngine {
             isIncompleteCurrentWeek = isIncompleteCurrentWeek,
             summaryFacts = selection.summaryFacts,
             allFacts = selection.allFacts,
-        )
+        ).also { memo[cacheKey] = it }
     }
 }
 

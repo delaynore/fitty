@@ -43,16 +43,27 @@ class WeeklyFactsScreenTest {
 
     @Test
     fun hidesFactsSectionWhenNoFactsQualify() {
-        // Single workout with 1 exercise on 1 muscle -> no facts qualify
+        // Single reps-only workout with 1 exercise on 1 muscle and no duration -> no facts qualify
         val workouts = CompletedWorkoutsRepository(
             listOf(
                 workout(
                     id = 1L,
                     dayName = "A",
                     date = weekStart,
-                    durationMinutes = 40,
+                    durationMinutes = null,
                     exercises = listOf(
-                        weightedExercise(1, "Жим лёжа", "bench", MuscleId.CHEST, sets = 3),
+                        WorkoutExercise(
+                            id = 1,
+                            name = "Отжимания",
+                            catalogExerciseId = "pushups",
+                            type = ExerciseType.REPS,
+                            sets = (1..3).map { LoggedSet(it, SetResult.Reps(15)) },
+                            snapshot = WorkoutExerciseSnapshot(
+                                exerciseName = "Отжимания",
+                                type = ExerciseType.REPS,
+                                muscles = MuscleMarkup(primary = setOf(MuscleId.CHEST)),
+                            ),
+                        ),
                     ),
                 ),
             ),
@@ -227,6 +238,64 @@ class WeeklyFactsScreenTest {
             .performScrollTo()
             .assertIsDisplayed()
         compose.onNodeWithText("Перерыв: 5 недель (35 дн.)").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun funComparisonCardRendersOnWeekAndExpandsCalculationDetails() {
+        // 15 240 kg -> ~3 elephants
+        val workouts = CompletedWorkoutsRepository(
+            listOf(
+                workout(
+                    id = 1L,
+                    dayName = "Ноги",
+                    date = weekStart,
+                    durationMinutes = null,
+                    exercises = listOf(
+                        WorkoutExercise(
+                            id = 1,
+                            name = "Приседания",
+                            catalogExerciseId = "squat",
+                            type = ExerciseType.WEIGHT_AND_REPS,
+                            sets = (1..12).map { LoggedSet(it, SetResult.WeightAndReps(127.0, 10)) },
+                            snapshot = WorkoutExerciseSnapshot(
+                                exerciseName = "Приседания",
+                                muscles = MuscleMarkup(primary = setOf(MuscleId.QUADRICEPS)),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val viewModel = AnalyticsViewModel(
+            workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
+            today = { today },
+            zoneId = { utc },
+        )
+
+        compose.setContent {
+            FittyTheme {
+                AnalyticsScreen(
+                    viewModel = viewModel,
+                    muscleMapViewport = { _, _, modifier -> Box(modifier) },
+                )
+            }
+        }
+
+        compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
+
+        compose.onNodeWithTag("analytics-fact-card-FUN_COMPARISON").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Сравнение").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("analytics-fact-details-toggle-FUN_COMPARISON")
+            .performScrollTo()
+            .performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("analytics-fact-details-FUN_COMPARISON")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithText(
+            "Тоннаж за неделю — 15 240 кг. Для сравнения используем условную массу слона 5 000 кг.",
+        ).performScrollTo().assertIsDisplayed()
     }
 
     private fun fourFactsWorkouts(): List<WorkoutSession> = listOf(
