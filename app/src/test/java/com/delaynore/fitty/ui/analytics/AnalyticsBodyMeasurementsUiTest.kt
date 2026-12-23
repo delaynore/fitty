@@ -18,6 +18,7 @@ import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutSummary
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.BodyMeasurementInput
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
@@ -143,6 +144,8 @@ class AnalyticsBodyMeasurementsUiTest {
 
         compose.waitUntil(2_000) { !viewModel.uiState.value.isLoading }
 
+        compose.onNodeWithText("1 390 кг").assertExists()
+
         // Select previous week to verify week selection is preserved when opening chart
         compose.onNodeWithTag("analytics-week-prev").performClick()
         compose.waitForIdle()
@@ -161,7 +164,10 @@ class AnalyticsBodyMeasurementsUiTest {
         assertEquals(BuiltInBodyMetrics.BODY_WEIGHT_ID, openedChartMetricId)
         assertEquals(chosenWeek, viewModel.uiState.value.selectedWeekStart)
 
-        // Quick entry from Analytics updates value and direction immediately
+        compose.onNodeWithTag("analytics-week-next").performScrollTo().performClick()
+        val currentWeek = viewModel.uiState.value.selectedWeekStart
+
+        // Quick entry updates the measurement and the visible weekly tonnage.
         compose.onNodeWithTag("analytics-body-measurements-add").performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("analytics-quick-measurement-sheet").assertIsDisplayed()
@@ -179,7 +185,8 @@ class AnalyticsBodyMeasurementsUiTest {
         compose.onNodeWithTag("analytics-body-metric-body_weight")
             .performScrollTo()
             .assertTextContains("↑", substring = true)
-        assertEquals(chosenWeek, viewModel.uiState.value.selectedWeekStart)
+        assertEquals(currentWeek, viewModel.uiState.value.selectedWeekStart)
+        compose.onNodeWithText("1 415 кг").assertExists()
 
         // Switch to Dynamics -> link opens Body Measurements and mode stays DYNAMICS
         compose.onNodeWithTag("analytics-mode-dynamics").performScrollTo().performClick()
@@ -195,6 +202,7 @@ class AnalyticsBodyMeasurementsUiTest {
             id = 0L,
             programName = "Strength",
             dayName = "Day 1",
+            startedAtMillis = 240_000L,
             finishedAtMillis = null,
             programId = 1L,
             trainingDayId = 1L,
@@ -209,7 +217,8 @@ class AnalyticsBodyMeasurementsUiTest {
                 snapshot = WorkoutExerciseSnapshot(
                     exerciseName = "Жим лёжа",
                     type = ExerciseType.WEIGHT_AND_REPS,
-                    weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                    weightRecordingMethod = WeightRecordingMethod.ADDED_WEIGHT,
+                    bodyWeightParticipation = BodyWeightParticipation.FULL,
                 ),
             ),
         ),

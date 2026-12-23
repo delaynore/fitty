@@ -33,6 +33,7 @@ import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.OneRmFormula
+import com.delaynore.fitty.domain.TonnageDisplayMode
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeeklyBalanceSummary
 import com.delaynore.fitty.domain.WeeklyFactAction
@@ -80,6 +81,7 @@ internal data class AnalyticsUiState(
     val selectedWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val currentWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val weeklySummary: WeeklyLoadSummary? = null,
+    val tonnageMode: TonnageDisplayMode = TonnageDisplayMode.BOTH,
     val weeklyBalance: WeeklyBalanceSummary? = null,
     val weeklyFacts: WeeklyFactsSummary? = null,
     val muscleMapZones: Map<MuscleMapZone, MuscleLoadLevel> = emptyMap(),
@@ -122,8 +124,9 @@ private data class DynamicsSessionControlsState(
     val weekVariantFilter: WeekVariant?,
 )
 
-private data class DynamicsAllControls(
+private data class AnalyticsControls(
     val preferences: DynamicsPreferences,
+    val tonnageMode: TonnageDisplayMode,
     val oneRmFormula: OneRmFormula,
     val session: DynamicsSessionControlsState,
     val muscle: DynamicsMuscleControlsState,
@@ -221,14 +224,15 @@ internal class AnalyticsViewModel(
         )
     }
 
-    private val dynamicsAllControlsFlow = combine(
+    private val analyticsControlsFlow = combine(
         preferencesStore.preferences,
         dynamicsSessionFlow,
         dynamicsMuscleFlow,
         dynamicsExerciseFlow,
     ) { workoutPreferences, session, muscle, exercise ->
-        DynamicsAllControls(
+        AnalyticsControls(
             preferences = workoutPreferences.dynamicsPreferences,
+            tonnageMode = workoutPreferences.tonnageDisplayMode,
             oneRmFormula = workoutPreferences.oneRmFormula,
             session = session,
             muscle = muscle,
@@ -243,13 +247,19 @@ internal class AnalyticsViewModel(
         AnalyticsSelectionInputs(chosenWeekStart, pendingAction)
     }
 
+    private val formulaAndMeasurementsFlow = combine(
+        oneRmFormula,
+        bodyMeasurements?.entries ?: flowOf(emptyList()),
+        ::Pair,
+    )
+
     private val coreAnalyticsFlow = combine(
         workouts.completedWorkouts,
         selectedMode,
         selectionInputsFlow,
-        dynamicsAllControlsFlow,
-        oneRmFormula,
-    ) { completedWorkouts, mode, selectionInputs, controls, formula ->
+        analyticsControlsFlow,
+        formulaAndMeasurementsFlow,
+    ) { completedWorkouts, mode, selectionInputs, controls, (formula, measurements) ->
         val chosenWeekStart = selectionInputs.chosenWeekStart
         val dynamicsPrefs = controls.preferences
         val session = controls.session
@@ -267,6 +277,7 @@ internal class AnalyticsViewModel(
             weekStart = effectiveWeekStart,
             today = currentDate,
             zoneId = currentZone,
+            measurements = measurements,
         )
         val hasCompleted = completedWorkouts.any { sessionItem ->
             sessionItem.exercises.any { exercise -> exercise.sets.any { it.result.isValid() } }
@@ -362,6 +373,7 @@ internal class AnalyticsViewModel(
             selectedWeekStart = effectiveWeekStart,
             currentWeekStart = currentWeekStart,
             weeklySummary = summary,
+            tonnageMode = controls.tonnageMode,
             weeklyBalance = weeklyBalance,
             weeklyFacts = weeklyFacts,
             muscleMapZones = muscleMapRating.toZoneLoads(),

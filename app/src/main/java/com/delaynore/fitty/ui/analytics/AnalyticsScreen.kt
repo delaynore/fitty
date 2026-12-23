@@ -78,7 +78,8 @@ import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyFactAction
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import java.time.LocalDate
-import com.delaynore.fitty.domain.formatHistoryGroupedNumber
+import com.delaynore.fitty.domain.TonnageDisplayMode
+import com.delaynore.fitty.ui.TonnageCard
 import com.delaynore.fitty.domain.formatMilestoneCurrentValue
 import com.delaynore.fitty.domain.formatMilestoneValue
 import com.delaynore.fitty.domain.formatMinSec
@@ -517,7 +518,7 @@ private fun AnalyticsWeekSection(
                             onOpenWeeklyBalance = onOpenWeeklyBalance,
                         )
                     }
-                    AnalyticsWeeklyKpiCard(summary = displayedSummary)
+                    AnalyticsWeeklyKpiCard(summary = displayedSummary, tonnageMode = state.tonnageMode)
                     state.weeklyFacts?.takeUnless { it.isEmpty }?.let { facts ->
                         AnalyticsWeeklyFactsSection(
                             facts = facts,
@@ -672,7 +673,10 @@ private fun WeekArrowButton(
 }
 
 @Composable
-private fun AnalyticsWeeklyKpiCard(summary: WeeklyLoadSummary) {
+private fun AnalyticsWeeklyKpiCard(
+    summary: WeeklyLoadSummary,
+    tonnageMode: TonnageDisplayMode,
+) {
     val metrics = buildWeeklyKpiMetrics(summary)
     val rows = metrics.chunked(3)
     Surface(
@@ -707,6 +711,13 @@ private fun AnalyticsWeeklyKpiCard(summary: WeeklyLoadSummary) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
+            }
+            summary.tonnageComparison?.let { comparison ->
+                TonnageCard(
+                    comparison = comparison,
+                    mode = tonnageMode,
+                    modifier = Modifier.fillMaxWidth().testTag("analytics-kpi-tonnage"),
+                )
             }
         }
     }
@@ -781,16 +792,6 @@ private fun buildWeeklyKpiMetrics(summary: WeeklyLoadSummary): List<WeeklyKpiMet
             value = summary.uniqueExercisesCount.toString(),
         ),
     )
-    summary.externalTonnageKg?.let { tonnage ->
-        add(
-            WeeklyKpiMetric(
-                tag = "analytics-kpi-tonnage",
-                label = "Тоннаж",
-                value = formatHistoryGroupedNumber(tonnage),
-                unit = "кг",
-            ),
-        )
-    }
     summary.weightedReps?.let { reps ->
         add(
             WeeklyKpiMetric(
