@@ -14,6 +14,8 @@ import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.WeeklyFactCategory
+import com.delaynore.fitty.domain.calculateWeeklyFacts
 import com.delaynore.fitty.domain.calculateWeeklyLoadSummary
 import com.delaynore.fitty.domain.calendarWeekStart
 import java.time.LocalDate
@@ -113,6 +115,37 @@ class DemoModeTest {
 
         val emptyWeekSummary = calculateWeeklyLoadSummary(completedWorkouts, currentWeekStart.minusWeeks(2), today, zoneId)
         assertEquals("Two weeks ago should be an empty week for Analytics testing", 0, emptyWeekSummary.completedWorkoutsCount)
+
+        // Weekly facts coverage in Demo mode: all 4 families present deterministically on current week
+        val currentWeekFacts = calculateWeeklyFacts(completedWorkouts, currentWeekStart, today, zoneId)
+        assertEquals(
+            "Current week should show 3 summary facts, got: ${currentWeekFacts.allFacts.map { it.kind }}",
+            3,
+            currentWeekFacts.summaryFacts.size,
+        )
+        assertTrue("Current week should have more than 3 facts for 'Все факты'", currentWeekFacts.hasMoreFacts)
+        val factCategories = currentWeekFacts.allFacts.map { it.category }.toSet()
+        assertTrue(
+            "Demo current week should include an unusual event fact, got: $factCategories",
+            WeeklyFactCategory.UNUSUAL_EVENT in factCategories,
+        )
+        assertTrue(
+            "Demo current week should include a trend fact, got: $factCategories",
+            WeeklyFactCategory.TREND in factCategories,
+        )
+        assertTrue(
+            "Demo current week should include a within-week fact, got: $factCategories",
+            factCategories.any {
+                it == WeeklyFactCategory.EXERCISE_FREQUENCY ||
+                    it == WeeklyFactCategory.MUSCLES ||
+                    it == WeeklyFactCategory.TIME ||
+                    it == WeeklyFactCategory.VARIETY
+            },
+        )
+        assertTrue(
+            "Demo current week should include a fun comparison fact, got: $factCategories",
+            WeeklyFactCategory.FUN_COMPARISON in factCategories,
+        )
 
         // Body Measurements coverage: pinned, paired, custom, archived, and presets
         val summaries = demoContainer.bodyMeasurements.summaries.first()

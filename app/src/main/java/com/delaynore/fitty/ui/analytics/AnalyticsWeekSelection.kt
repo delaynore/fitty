@@ -7,7 +7,7 @@ import java.time.LocalDate
 
 /**
  * Process-scoped holder for the calendar week selected in Analytics.
- * A null value tracks the current calendar week.
+ * A null weekStart tracks the current calendar week.
  */
 internal class AnalyticsWeekSelection(
     initialWeekStart: LocalDate? = null,

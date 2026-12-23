@@ -84,6 +84,7 @@ import com.delaynore.fitty.ui.analytics.MuscleMapScreen
 import com.delaynore.fitty.ui.analytics.MuscleMapViewport
 import com.delaynore.fitty.ui.analytics.MuscleMapViewportSlot
 import com.delaynore.fitty.ui.analytics.WeeklyBalanceScreen
+import com.delaynore.fitty.ui.analytics.WeeklyFactsScreen
 import com.delaynore.fitty.ui.documents.OfflineLegalDocumentScreen
 import com.delaynore.fitty.ui.exercises.ExerciseCardMode
 import com.delaynore.fitty.ui.exercises.ExerciseCardScreen
@@ -146,6 +147,7 @@ internal enum class RootTab { Home, History, Analytics, Settings }
     val preselectedZone: MuscleMapZone? = null,
 ) : NavKey
 @Serializable internal data object WeeklyBalanceRoute : NavKey
+@Serializable internal data object WeeklyFactsRoute : NavKey
 @Serializable internal data object ProgramsRoute : NavKey
 @Serializable internal data class ProgramEditorRoute(val programId: Long? = null) : NavKey
 @Serializable internal data class DayEditorRoute(val dayId: Long) : NavKey
@@ -414,6 +416,7 @@ internal fun FittyNavigation(
                                             workouts = container.workouts,
                                             preferencesStore = container.workoutPreferences,
                                             weekSelection = container.analyticsWeekSelection,
+                                            dynamicsHandoff = container.analyticsDynamicsHandoff,
                                             oneRmFormula = oneRmFormula,
                                         )
                                     }
@@ -421,14 +424,17 @@ internal fun FittyNavigation(
                                         viewModel = analytics,
                                         scrollState = analyticsScroll,
                                         bottomContentPadding = BottomBarContentPadding,
-                                        onOpenMuscleMap = {
-                                            if (selectedTab == tab) backStack.add(MuscleMapRoute())
+                                        onOpenMuscleMap = { zone ->
+                                            if (selectedTab == tab) backStack.add(MuscleMapRoute(preselectedZone = zone))
                                         },
                                         onOpenAchievements = {
                                             if (selectedTab == tab) backStack.navigateSingleTop(AchievementsRoute)
                                         },
                                         onOpenWeeklyBalance = {
                                             if (selectedTab == tab) backStack.add(WeeklyBalanceRoute)
+                                        },
+                                        onOpenWeeklyFacts = {
+                                            if (selectedTab == tab) backStack.add(WeeklyFactsRoute)
                                         },
                                         onOpenWorkoutDetails = { workoutId ->
                                             if (selectedTab == tab) backStack.add(WorkoutDetailsRoute(workoutId))
@@ -895,6 +901,29 @@ internal fun FittyNavigation(
                     WeeklyBalanceScreen(
                         viewModel = analytics,
                         onBack = back,
+                    )
+                }
+                entry<WeeklyFactsRoute> {
+                    val analytics = viewModel {
+                        AnalyticsViewModel(
+                            workouts = container.workouts,
+                            preferencesStore = container.workoutPreferences,
+                            weekSelection = container.analyticsWeekSelection,
+                        )
+                    }
+                    WeeklyFactsScreen(
+                        viewModel = analytics,
+                        onBack = back,
+                        onOpenMuscleMap = { zone ->
+                            backStack.add(MuscleMapRoute(preselectedZone = zone))
+                        },
+                        onOpenWorkoutDetails = { workoutId ->
+                            backStack.add(WorkoutDetailsRoute(workoutId))
+                        },
+                        onOpenDynamicsFact = { action ->
+                            container.analyticsDynamicsHandoff.request(action)
+                            back()
+                        },
                     )
                 }
                 entry<BodyMeasurementsRoute> {
