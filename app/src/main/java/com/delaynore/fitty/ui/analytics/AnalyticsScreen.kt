@@ -107,6 +107,7 @@ internal fun AnalyticsScreen(
     onOpenMuscleMap: () -> Unit = {},
     onOpenAchievements: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
+    onOpenWeeklyFacts: () -> Unit = {},
     onOpenWorkoutDetails: (Long) -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
@@ -141,6 +142,7 @@ internal fun AnalyticsScreen(
         onOpenMuscleMap = onOpenMuscleMap,
         onOpenAchievements = onOpenAchievements,
         onOpenWeeklyBalance = onOpenWeeklyBalance,
+        onOpenWeeklyFacts = onOpenWeeklyFacts,
         onOpenWorkoutDetails = onOpenWorkoutDetails,
         muscleMapViewport = muscleMapViewport,
         scrollState = scrollState,
@@ -177,6 +179,7 @@ internal fun AnalyticsContent(
     onOpenMuscleMap: () -> Unit = {},
     onOpenAchievements: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
+    onOpenWeeklyFacts: () -> Unit = {},
     onOpenWorkoutDetails: (Long) -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
@@ -230,6 +233,7 @@ internal fun AnalyticsContent(
                         onOpenMuscleMap = onOpenMuscleMap,
                         onOpenAchievements = onOpenAchievements,
                         onOpenWeeklyBalance = onOpenWeeklyBalance,
+                        onOpenWeeklyFacts = onOpenWeeklyFacts,
                         muscleMapViewport = muscleMapViewport,
                     )
                 }
@@ -413,6 +417,7 @@ private fun AnalyticsWeekSection(
     onOpenMuscleMap: () -> Unit,
     onOpenAchievements: () -> Unit,
     onOpenWeeklyBalance: () -> Unit,
+    onOpenWeeklyFacts: () -> Unit,
     muscleMapViewport: MuscleMapViewportSlot,
 ) {
     val summary = state.weeklySummary
@@ -461,6 +466,12 @@ private fun AnalyticsWeekSection(
                         )
                     }
                     AnalyticsWeeklyKpiCard(summary = displayedSummary)
+                    state.weeklyFacts?.takeUnless { it.isEmpty }?.let { facts ->
+                        AnalyticsWeeklyFactsSection(
+                            facts = facts,
+                            onOpenAllFacts = onOpenWeeklyFacts,
+                        )
+                    }
                 }
             }
         }

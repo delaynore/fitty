@@ -24,6 +24,7 @@ import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeeklyBalanceSummary
+import com.delaynore.fitty.domain.WeeklyFactsSummary
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import com.delaynore.fitty.domain.WorkoutDynamicsSeries
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
@@ -32,6 +33,7 @@ import com.delaynore.fitty.domain.calculateExerciseDynamicsSeries
 import com.delaynore.fitty.domain.calculateMuscleDynamicsSeries
 import com.delaynore.fitty.domain.calculateMuscleMapRating
 import com.delaynore.fitty.domain.calculateWeeklyBalanceSummary
+import com.delaynore.fitty.domain.calculateWeeklyFacts
 import com.delaynore.fitty.domain.calculateWeeklyLoadSummary
 import com.delaynore.fitty.domain.calculateWorkoutDynamicsSeries
 import com.delaynore.fitty.domain.calendarWeekStart
@@ -60,6 +62,7 @@ internal data class AnalyticsUiState(
     val currentWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val weeklySummary: WeeklyLoadSummary? = null,
     val weeklyBalance: WeeklyBalanceSummary? = null,
+    val weeklyFacts: WeeklyFactsSummary? = null,
     val muscleMapZones: Map<MuscleMapZone, MuscleLoadLevel> = emptyMap(),
     val muscleMapRating: MuscleMapRatingSummary? = null,
     val achievementsTile: AchievementsTileSummary = AchievementsTileSummary(),
@@ -234,6 +237,12 @@ internal class AnalyticsViewModel(
             today = currentDate,
             zoneId = currentZone,
         )
+        val weeklyFacts = calculateWeeklyFacts(
+            completedWorkouts = completedWorkouts,
+            weekStart = effectiveWeekStart,
+            today = currentDate,
+            zoneId = currentZone,
+        )
         val effectiveWindowEnd = session.windowEndWeekStart
             ?.let(::calendarWeekStart)
             ?.takeIf { !it.isAfter(currentWeekStart) }
@@ -297,6 +306,7 @@ internal class AnalyticsViewModel(
             currentWeekStart = currentWeekStart,
             weeklySummary = summary,
             weeklyBalance = weeklyBalance,
+            weeklyFacts = weeklyFacts,
             muscleMapZones = muscleMapRating.toZoneLoads(),
             muscleMapRating = muscleMapRating,
             achievementsTile = achievementsTile,
