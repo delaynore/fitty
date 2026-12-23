@@ -78,6 +78,12 @@ internal enum class TimerSound(val durationMillis: Int) {
     NONE(0),
 }
 
+internal enum class TonnageDisplayMode {
+    EXTERNAL,
+    ESTIMATED,
+    BOTH,
+}
+
 internal enum class HistoryViewMode {
     CALENDAR,
     LIST,
@@ -96,6 +102,7 @@ internal data class WorkoutPreferences(
     val historyViewMode: HistoryViewMode = HistoryViewMode.CALENDAR,
     val chartPeriodSelection: ChartPeriodSelection = ChartPeriodSelection(),
     val dynamicsPreferences: DynamicsPreferences = DynamicsPreferences(),
+    val tonnageDisplayMode: TonnageDisplayMode = TonnageDisplayMode.BOTH,
 ) {
     fun normalized(): WorkoutPreferences = copy(
         restDefaultSeconds = normalizeRestSeconds(restDefaultSeconds),

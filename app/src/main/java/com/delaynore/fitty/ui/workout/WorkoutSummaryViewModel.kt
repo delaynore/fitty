@@ -4,6 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.AchievementCelebrationMarkersStore
+import com.delaynore.fitty.domain.BodyMeasurementsRepository
+import com.delaynore.fitty.domain.BodyWeightLoadIncrease
+import com.delaynore.fitty.domain.TonnageComparison
+import com.delaynore.fitty.domain.TonnageDisplayMode
+import com.delaynore.fitty.domain.calculateTonnageTotals
+import com.delaynore.fitty.domain.compareBodyWeightLoad
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import com.delaynore.fitty.domain.WorkoutSummaryAchievements
@@ -23,6 +29,9 @@ internal data class WorkoutSummaryUiState(
     val loaded: Boolean = false,
     val summary: WorkoutSummaryDisplay? = null,
     val achievements: WorkoutSummaryAchievements = WorkoutSummaryAchievements.EMPTY,
+    val tonnage: TonnageComparison? = null,
+    val tonnageMode: TonnageDisplayMode = TonnageDisplayMode.BOTH,
+    val bodyWeightLoadIncreases: Map<Long, BodyWeightLoadIncrease> = emptyMap(),
 )
 
 internal class WorkoutSummaryViewModel(
@@ -32,6 +41,7 @@ internal class WorkoutSummaryViewModel(
     achievementMarkers: AchievementCelebrationMarkersStore? = null,
     today: () -> LocalDate = { LocalDate.now() },
     zoneId: () -> ZoneId = { ZoneId.systemDefault() },
+    bodyMeasurements: BodyMeasurementsRepository? = null,
 ) : ViewModel() {
     private val preferencesFlow = preferencesStore?.preferences ?: flowOf(WorkoutPreferences())
     private val cutoffFlow = achievementMarkers?.historyCutoff ?: flowOf(null)
@@ -41,7 +51,8 @@ internal class WorkoutSummaryViewModel(
         workouts.completedWorkouts,
         preferencesFlow,
         cutoffFlow,
-    ) { session, completed, prefs, cutoff ->
+        bodyMeasurements?.entries ?: flowOf(emptyList()),
+    ) { session, completed, prefs, cutoff, measurements ->
         val finished = session?.takeIf { it.summary.finishedAtMillis != null }
         val previousComparable = if (finished != null && !finished.summary.isLightened) {
             workouts.recentComparableNormalWorkouts(workoutId, limit = 1).firstOrNull()
@@ -66,6 +77,16 @@ internal class WorkoutSummaryViewModel(
             loaded = true,
             summary = finished?.let { buildWorkoutSummaryDisplay(it, previousComparable) },
             achievements = achievements,
+            tonnage = finished?.let {
+                TonnageComparison(
+                    current = calculateTonnageTotals(listOf(it), measurements),
+                    previous = previousComparable?.let { prior -> calculateTonnageTotals(listOf(prior), measurements) },
+                )
+            },
+            tonnageMode = prefs.tonnageDisplayMode,
+            bodyWeightLoadIncreases = finished?.let {
+                compareBodyWeightLoad(it, previousComparable, measurements)
+            }.orEmpty(),
         )
     }.stateIn(
         scope = viewModelScope,

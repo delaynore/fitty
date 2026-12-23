@@ -392,7 +392,7 @@ internal fun FittyNavigation(
                                 }
                                 RootTab.History -> {
                                     val history = viewModel {
-                                        HistoryViewModel(container.workouts, container.workoutPreferences)
+                                        HistoryViewModel(container.workouts, container.workoutPreferences, bodyMeasurements = container.bodyMeasurements)
                                     }
                                     HistoryScreen(
                                         viewModel = history,
@@ -724,6 +724,7 @@ internal fun FittyNavigation(
                             workouts = container.workouts,
                             preferencesStore = container.workoutPreferences,
                             achievementMarkers = container.achievementMarkers,
+                            bodyMeasurements = container.bodyMeasurements,
                         )
                     }
                     WorkoutSummaryScreen(
@@ -846,7 +847,15 @@ internal fun FittyNavigation(
                 }
                 entry<WorkoutDetailsRoute> { route ->
                     val id = route.workoutId
-                    val details = viewModel { WorkoutDetailsViewModel(id, container.workouts, container.catalog) }
+                    val details = viewModel {
+                        WorkoutDetailsViewModel(
+                            id,
+                            container.workouts,
+                            container.catalog,
+                            preferencesStore = container.workoutPreferences,
+                            bodyMeasurements = container.bodyMeasurements,
+                        )
+                    }
                     WorkoutDetailsScreen(id, details, back)
                 }
                 entry<AchievementsRoute> {

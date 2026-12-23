@@ -78,6 +78,9 @@ import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.HistoryViewMode
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.calculateHistoryWorkoutTonnage
+import com.delaynore.fitty.domain.BodyWeightLoadIncrease
+import com.delaynore.fitty.ui.BodyWeightLoadIncreaseText
+import com.delaynore.fitty.ui.TonnageCard
 import com.delaynore.fitty.domain.formatHistoryCalendarStamp
 import com.delaynore.fitty.domain.formatHistoryDetailsStamp
 import com.delaynore.fitty.domain.formatHistoryExerciseTotal
@@ -190,6 +193,8 @@ private fun HistoryContent(
                         item(key = "history-calendar-zone") {
                             HistoryCalendarZone(
                                 calendar = calendar,
+                                tonnage = uiState.monthlyTonnage,
+                                tonnageMode = uiState.tonnageMode,
                                 isNarrowScreen = isNarrowScreen,
                                 horizontalPadding = horizontalPadding,
                                 onOpenPicker = { pickerOpen = true },
@@ -717,7 +722,8 @@ private fun WorkoutDetailsContent(
                 startedAtMillis = workout.summary.startedAtMillis,
                 finishedAtMillis = workout.summary.finishedAtMillis,
             )
-            val tonnage = calculateHistoryWorkoutTonnage(performedExercises)
+            val comparison = state.details?.tonnage
+            val tonnage = if (comparison == null) calculateHistoryWorkoutTonnage(performedExercises) else null
             val totalSets = performedExercises.sumOf { it.sets.size }
 
             WorkoutDetailsHeroCard(
@@ -728,8 +734,13 @@ private fun WorkoutDetailsContent(
                 exerciseCount = performedExercises.size,
             )
 
+            comparison?.let {
+                TonnageCard(it, state.tonnageMode, Modifier.fillMaxWidth().testTag("workout-details-tonnage"))
+            }
+
             performedExercises.forEach { exercise ->
                 WorkoutDetailsExerciseCard(
+                    bodyWeightLoadIncrease = state.details?.bodyWeightLoadIncreases?.get(exercise.id),
                     exercise = exercise,
                     enabled = !state.saving,
                     canChangeVariant = state.catalogVariants.isNotEmpty(),
@@ -1057,6 +1068,7 @@ private fun HistoryHeroDurationText(duration: String) {
 @Composable
 private fun WorkoutDetailsExerciseCard(
     exercise: WorkoutExercise,
+    bodyWeightLoadIncrease: BodyWeightLoadIncrease?,
     enabled: Boolean,
     canChangeVariant: Boolean,
     onEditSet: (Long) -> Unit,
@@ -1129,6 +1141,14 @@ private fun WorkoutDetailsExerciseCard(
                     ) {
                         Text("Только блины → полный вес", style = MaterialTheme.typography.labelMedium)
                     }
+                }
+            }
+            bodyWeightLoadIncrease?.let {
+                Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    BodyWeightLoadIncreaseText(it)
                 }
             }
             sortedSets.forEachIndexed { index, set ->

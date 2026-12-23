@@ -259,8 +259,7 @@ internal fun calculateWorkoutEstimatedTonnage(
             ?: if (exercise.type == ExerciseType.WEIGHT_AND_REPS) WeightRecordingMethod.TOTAL_WEIGHT else null
         val isPerSideSet = exercise.snapshot?.isPerSideSet == true
 
-        var exerciseIncompleteCount = 0
-        var exerciseIncompleteReason: EstimatedLoadIncompletenessReason? = null
+        val reasonCounts = mutableMapOf<EstimatedLoadIncompletenessReason, Int>()
 
         for (set in exercise.sets) {
             if (!set.result.isValid()) continue
@@ -274,11 +273,9 @@ internal fun calculateWorkoutEstimatedTonnage(
             )
             if (load.isComplete) {
                 completeSets++
-            } else {
-                exerciseIncompleteCount++
-                if (exerciseIncompleteReason == null) {
-                    exerciseIncompleteReason = load.incompletenessReason
-                }
+            }
+            load.incompletenessReason?.let { reason ->
+                reasonCounts[reason] = reasonCounts.getOrDefault(reason, 0) + 1
             }
             if (load.tonnageKg != null && (load.isComplete || load.isLowerBound)) {
                 if (load.tonnageKg > 0.0 || (exercise.type == ExerciseType.WEIGHT_AND_REPS && method != WeightRecordingMethod.ASSISTANCE)) {
@@ -288,12 +285,12 @@ internal fun calculateWorkoutEstimatedTonnage(
             }
         }
 
-        if (exerciseIncompleteCount > 0 && exerciseIncompleteReason != null) {
+        for ((reason, count) in reasonCounts) {
             incompleteExercises += IncompleteEstimatedExercise(
                 exerciseId = exercise.id,
                 exerciseName = exercise.name,
-                reason = exerciseIncompleteReason,
-                incompleteSets = exerciseIncompleteCount,
+                reason = reason,
+                incompleteSets = count,
             )
         }
     }

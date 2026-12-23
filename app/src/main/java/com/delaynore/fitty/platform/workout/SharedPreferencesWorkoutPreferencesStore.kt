@@ -33,6 +33,7 @@ internal class SharedPreferencesWorkoutPreferencesStore(
             .putBoolean(KEY_CELEBRATE_ACHIEVEMENTS_ENABLED, next.celebrateAchievementsEnabled)
             .putBoolean(KEY_DURATION_MANUAL_MODE, next.durationManualMode)
             .putString(KEY_HISTORY_VIEW_MODE, next.historyViewMode.name)
+            .putString(KEY_TONNAGE_DISPLAY_MODE, next.tonnageDisplayMode.name)
             .putString(KEY_CHART_PERIOD_TYPE, next.chartPeriodSelection.type.name)
             .apply {
                 val start = next.chartPeriodSelection.customStartMillis
@@ -81,6 +82,7 @@ internal class SharedPreferencesWorkoutPreferencesStore(
             ),
             durationManualMode = readBoolean(KEY_DURATION_MANUAL_MODE, defaults.durationManualMode),
             historyViewMode = readEnum(KEY_HISTORY_VIEW_MODE, defaults.historyViewMode),
+            tonnageDisplayMode = readEnum(KEY_TONNAGE_DISPLAY_MODE, defaults.tonnageDisplayMode),
             chartPeriodSelection = ChartPeriodSelection(
                 type = readEnum(KEY_CHART_PERIOD_TYPE, defaults.chartPeriodSelection.type),
                 customStartMillis = readOptionalLong(KEY_CHART_PERIOD_CUSTOM_START),
@@ -131,6 +133,7 @@ internal class SharedPreferencesWorkoutPreferencesStore(
         private const val KEY_LOAD_PROMPTS_ENABLED = "workout.loadPromptsEnabled"
         private const val KEY_CELEBRATE_ACHIEVEMENTS_ENABLED = "workout.celebrateAchievementsEnabled"
         private const val KEY_DURATION_MANUAL_MODE = "workout.durationManualMode"
+        private const val KEY_TONNAGE_DISPLAY_MODE = "workout.tonnageDisplayMode"
         private const val KEY_HISTORY_VIEW_MODE = "history.viewMode"
         private const val KEY_CHART_PERIOD_TYPE = "bodyMeasurements.chartPeriod.type"
         private const val KEY_CHART_PERIOD_CUSTOM_START = "bodyMeasurements.chartPeriod.customStartMillis"

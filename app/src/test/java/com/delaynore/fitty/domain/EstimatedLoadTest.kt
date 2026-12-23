@@ -312,6 +312,34 @@ class EstimatedLoadTest {
         )
     }
 
+    @Test
+    fun unchangedAssistanceShowsIncreaseFromBodyWeightAndRecalculatesAfterEdit() {
+        val assistedPullUp = workoutExercise(
+            id = 1,
+            name = "Гравитрон",
+            type = ExerciseType.WEIGHT_AND_REPS,
+            participation = BodyWeightParticipation.FULL,
+            method = WeightRecordingMethod.ASSISTANCE,
+            sets = listOf(SetResult.WeightAndReps(30.0, 10)),
+        )
+        val previous = WorkoutSession(
+            summary = WorkoutSummary(1, "Программа", "День", baseTime - dayMs + 3_600_000L, startedAtMillis = baseTime - dayMs),
+            exercises = listOf(assistedPullUp),
+        )
+        val current = previous.copy(
+            summary = previous.summary.copy(id = 2, startedAtMillis = baseTime),
+        )
+        val firstMeasurement = bodyWeightEntry(1, baseTime - dayMs, 80.0)
+        val secondMeasurement = bodyWeightEntry(2, baseTime, 85.0)
+
+        assertEquals(
+            BodyWeightLoadIncrease(50.0, 55.0, 500.0, 550.0),
+            compareBodyWeightLoad(current, previous, listOf(firstMeasurement, secondMeasurement))[1],
+        )
+        assertTrue(compareBodyWeightLoad(current, previous, listOf(firstMeasurement)).isEmpty())
+        assertEquals(500.0, calculateTonnageTotals(listOf(current), listOf(firstMeasurement)).estimated.tonnageKg)
+    }
+
     // --- DoubleProgression & Set suggestion invariance ---
 
     @Test

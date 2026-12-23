@@ -79,6 +79,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.delaynore.fitty.domain.HistoryCalendarCell
 import com.delaynore.fitty.domain.HistoryCalendarMonthState
+import com.delaynore.fitty.domain.TonnageComparison
+import com.delaynore.fitty.domain.TonnageDisplayMode
+import com.delaynore.fitty.ui.TonnageCard
 import com.delaynore.fitty.domain.HistoryCalendarMonthlyTotals
 import com.delaynore.fitty.domain.HistoryCalendarTone
 import com.delaynore.fitty.domain.HistoryViewMode
@@ -197,6 +200,8 @@ internal fun HistoryCalendarZone(
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onSelectDate: (LocalDate) -> Unit,
+    tonnage: TonnageComparison? = null,
+    tonnageMode: TonnageDisplayMode = TonnageDisplayMode.BOTH,
 ) {
     val dragOffset = remember { Animatable(0f) }
     val dragScope = rememberCoroutineScope()
@@ -230,6 +235,8 @@ internal fun HistoryCalendarZone(
     ) {
         HistoryCalendarMonthBlock(
             calendar = calendar,
+            tonnage = tonnage,
+            tonnageMode = tonnageMode,
             isNarrowScreen = isNarrowScreen,
             horizontalPadding = horizontalPadding,
             onOpenPicker = onOpenPicker,
@@ -346,6 +353,8 @@ internal fun HistoryCalendarZone(
 @Composable
 private fun HistoryCalendarMonthBlock(
     calendar: HistoryCalendarMonthState,
+    tonnage: TonnageComparison?,
+    tonnageMode: TonnageDisplayMode,
     isNarrowScreen: Boolean,
     horizontalPadding: Dp,
     onOpenPicker: () -> Unit,
@@ -460,13 +469,19 @@ private fun HistoryCalendarMonthBlock(
             }
         }
 
-        MonthlyTotalsSubtitle(totals = calendar.totals)
+        MonthlyTotalsSubtitle(
+            totals = calendar.totals,
+            showTonnage = tonnage == null && tonnageMode != TonnageDisplayMode.ESTIMATED,
+        )
+        tonnage?.let {
+            TonnageCard(it, tonnageMode, Modifier.fillMaxWidth().testTag("history-monthly-tonnage"), monthly = true)
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MonthlyTotalsSubtitle(totals: HistoryCalendarMonthlyTotals) {
+private fun MonthlyTotalsSubtitle(totals: HistoryCalendarMonthlyTotals, showTonnage: Boolean) {
     val valueStyle = FittyTheme.typography.metric.copy(
         fontSize = 15.5.sp,
         lineHeight = 18.sp,
@@ -507,7 +522,7 @@ private fun MonthlyTotalsSubtitle(totals: HistoryCalendarMonthlyTotals) {
             valueStyle = valueStyle.copy(color = mutedColor),
             unitStyle = unitStyle.copy(color = mutedColor, fontWeight = FontWeight.SemiBold),
         )
-        totals.formattedTonnage?.let { tonnage ->
+        totals.formattedTonnage?.takeIf { showTonnage }?.let { tonnage ->
             Text(
                 text = "·",
                 style = unitStyle,
