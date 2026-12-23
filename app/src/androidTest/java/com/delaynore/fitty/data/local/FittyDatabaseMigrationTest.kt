@@ -123,6 +123,13 @@ class FittyDatabaseMigrationTest {
                 )
                 """.trimIndent(),
             )
+            execSQL(
+                """
+                INSERT INTO workout_exercises (
+                    id, sessionId, position, name, type, hasEverLoggedSet, progressionEnabled
+                ) VALUES (2, 1, 1, 'Without snapshot', 'REPS', 0, 0)
+                """.trimIndent(),
+            )
             close()
         }
 
@@ -149,6 +156,7 @@ class FittyDatabaseMigrationTest {
                 BodyWeightParticipation.UNSPECIFIED,
                 session?.exercises?.first()?.snapshot?.bodyWeightParticipation,
             )
+            assertEquals(null, requireNotNull(session).exercises[1].snapshot)
         }
     }
 

@@ -69,6 +69,13 @@ internal abstract class FittyDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE workout_exercises ADD COLUMN originalSnapshot_bodyWeightParticipation TEXT DEFAULT 'UNSPECIFIED'",
                 )
+                // Room treats a nullable embedded snapshot as absent only when every column is null.
+                for (prefix in listOf("snapshot_", "originalSnapshot_")) {
+                    db.execSQL(
+                        "UPDATE workout_exercises SET ${prefix}bodyWeightParticipation = NULL " +
+                            "WHERE ${prefix}exerciseName IS NULL",
+                    )
+                }
             }
         }
 
