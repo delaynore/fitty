@@ -381,6 +381,7 @@ internal fun FittyNavigation(
                                     val analytics = viewModel {
                                         AnalyticsViewModel(
                                             workouts = container.workouts,
+                                            preferencesStore = container.workoutPreferences,
                                             weekSelection = container.analyticsWeekSelection,
                                         )
                                     }
@@ -789,6 +790,7 @@ internal fun FittyNavigation(
                     val analytics = viewModel {
                         AnalyticsViewModel(
                             workouts = container.workouts,
+                            preferencesStore = container.workoutPreferences,
                             weekSelection = container.analyticsWeekSelection,
                         )
                     }
@@ -806,6 +808,7 @@ internal fun FittyNavigation(
                     val analytics = viewModel {
                         AnalyticsViewModel(
                             workouts = container.workouts,
+                            preferencesStore = container.workoutPreferences,
                             weekSelection = container.analyticsWeekSelection,
                         )
                     }

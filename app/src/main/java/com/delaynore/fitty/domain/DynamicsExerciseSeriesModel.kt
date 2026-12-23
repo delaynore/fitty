@@ -191,6 +191,16 @@ internal data class ExerciseDynamicsSeries(
     val hasMultipleSnapshotSeries: Boolean
         get() = snapshotSeries.size > 1
 
+    val metricCategory: DynamicsExerciseMetricCategory
+        get() {
+            val active = snapshotSeries.firstOrNull { it.key == selectedSnapshotSeriesKey }
+                ?: snapshotSeries.firstOrNull()
+            return DynamicsExerciseMetricCategory.of(
+                type = active?.type ?: exercise.type,
+                weightRecordingMethod = active?.weightRecordingMethod ?: exercise.weightRecordingMethod,
+            )
+        }
+
     val isViewingCurrentPeriod: Boolean
         get() = !windowEndWeekStart.isBefore(currentWeekStart)
 
@@ -693,6 +703,7 @@ internal fun calculateExerciseDynamicsSeries(
     mode: DynamicsExerciseMode = DynamicsExerciseMode.BY_WORKOUT,
     period: DynamicsPeriod = DynamicsPeriod.DEFAULT,
     selectedMetric: DynamicsExerciseMetric? = null,
+    savedMetricsByCategory: Map<DynamicsExerciseMetricCategory, DynamicsExerciseMetric> = emptyMap(),
     selectedSnapshotSeriesKey: String? = null,
     today: LocalDate = LocalDate.now(),
     zoneId: ZoneId = ZoneId.systemDefault(),
@@ -736,7 +747,10 @@ internal fun calculateExerciseDynamicsSeries(
         }
         if (hasEligibleE1rmSet) DynamicsExerciseMetric.E1RM else DynamicsExerciseMetric.MAX_WEIGHT
     }
-    val effectiveMetric = selectedMetric?.takeIf { it in availableMetrics } ?: defaultMetricForSeries
+    val metricCategory = DynamicsExerciseMetricCategory.of(effectiveType, effectiveMethod)
+    val effectiveMetric = selectedMetric?.takeIf { it in availableMetrics }
+        ?: savedMetricsByCategory[metricCategory]?.takeIf { it in availableMetrics }
+        ?: defaultMetricForSeries
 
     val currentWeekStart = calendarWeekStart(today)
     val effectiveWindowEnd = calendarWeekStart(windowEndWeekStart).let {

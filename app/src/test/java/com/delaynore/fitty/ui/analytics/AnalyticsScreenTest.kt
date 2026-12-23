@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.analytics
 
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -56,6 +57,7 @@ class AnalyticsScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
@@ -98,6 +100,7 @@ class AnalyticsScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
@@ -159,6 +162,7 @@ class AnalyticsScreenTest {
         val weekSelection = AnalyticsWeekSelection()
         val viewModel = AnalyticsViewModel(
             workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             weekSelection = weekSelection,
             today = { epochWeekToday },
             zoneId = { utc },
@@ -218,6 +222,7 @@ class AnalyticsScreenTest {
         val weekSelection = AnalyticsWeekSelection()
         val firstVm = AnalyticsViewModel(
             workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             weekSelection = weekSelection,
             today = { epochWeekToday },
             zoneId = { utc },
@@ -229,6 +234,7 @@ class AnalyticsScreenTest {
         // Simulate switching tabs / opening child screen and recreating ViewModel
         val recreatedVm = AnalyticsViewModel(
             workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             weekSelection = weekSelection,
             today = { epochWeekToday },
             zoneId = { utc },
@@ -267,6 +273,7 @@ class AnalyticsScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
@@ -332,6 +339,7 @@ class AnalyticsScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )
@@ -413,6 +421,7 @@ class AnalyticsScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochWeekToday },
             zoneId = { utc },
         )

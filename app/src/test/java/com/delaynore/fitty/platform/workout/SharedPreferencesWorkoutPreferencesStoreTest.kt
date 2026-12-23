@@ -4,6 +4,14 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.domain.ChartPeriodSelection
 import com.delaynore.fitty.domain.ChartPeriodType
+import com.delaynore.fitty.domain.DynamicsAutoComparisonBaseline
+import com.delaynore.fitty.domain.DynamicsExerciseMetric
+import com.delaynore.fitty.domain.DynamicsExerciseMetricCategory
+import com.delaynore.fitty.domain.DynamicsExerciseMode
+import com.delaynore.fitty.domain.DynamicsMuscleMetric
+import com.delaynore.fitty.domain.DynamicsPeriod
+import com.delaynore.fitty.domain.DynamicsPreferences
+import com.delaynore.fitty.domain.DynamicsWorkoutMetric
 import com.delaynore.fitty.domain.HistoryViewMode
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.TimerSound
@@ -95,5 +103,53 @@ class SharedPreferencesWorkoutPreferencesStoreTest {
         SharedPreferencesWorkoutPreferencesStore.clear(context, "clear-prefs.db")
 
         assertEquals(WorkoutPreferences(), SharedPreferencesWorkoutPreferencesStore(context, "clear-prefs.db").preferences.value)
+    }
+
+    @Test
+    fun dynamicsPreferencesPersistAcrossStoreInstances() {
+        val dynamics = DynamicsPreferences(
+            period = DynamicsPeriod.WEEKS_26,
+            workoutMetric = DynamicsWorkoutMetric.EXTERNAL_TONNAGE,
+            muscleMetric = DynamicsMuscleMetric.PRIMARY_SHARE,
+            exerciseMetricsByCategory = mapOf(
+                DynamicsExerciseMetricCategory.WEIGHTED to DynamicsExerciseMetric.MAX_WEIGHT,
+                DynamicsExerciseMetricCategory.ADDED_WEIGHT to DynamicsExerciseMetric.EXTERNAL_TONNAGE,
+                DynamicsExerciseMetricCategory.ASSISTANCE to DynamicsExerciseMetric.TOTAL_REPS,
+                DynamicsExerciseMetricCategory.REPS to DynamicsExerciseMetric.TOTAL_REPS,
+                DynamicsExerciseMetricCategory.DISTANCE to DynamicsExerciseMetric.TOTAL_DISTANCE,
+                DynamicsExerciseMetricCategory.DURATION to DynamicsExerciseMetric.TOTAL_DURATION,
+            ),
+            exerciseMode = DynamicsExerciseMode.BY_WEEK,
+            showAverageLine = true,
+            autoComparisonBaseline = DynamicsAutoComparisonBaseline.FOUR_WEEK_AVERAGE,
+        )
+        SharedPreferencesWorkoutPreferencesStore(context, "dynamics-prefs.db").update {
+            it.copy(dynamicsPreferences = dynamics)
+        }
+
+        val restored = SharedPreferencesWorkoutPreferencesStore(context, "dynamics-prefs.db")
+            .preferences.value.dynamicsPreferences
+
+        assertEquals(dynamics, restored)
+    }
+
+    @Test
+    fun malformedDynamicsPreferencesFallBackToDefaults() {
+        context.getSharedPreferences("broken-dynamics.db.preferences", Context.MODE_PRIVATE).edit()
+            .putString("dynamics.period", "INVALID")
+            .putString("dynamics.workoutMetric", "INVALID")
+            .putString("dynamics.muscleMetric", "INVALID")
+            .putString("dynamics.exerciseMode", "INVALID")
+            .putString("dynamics.showAverageLine", "not-a-bool")
+            .putString("dynamics.autoComparisonBaseline", "INVALID")
+            .putString("dynamics.exerciseMetric.WEIGHTED", "MAX_DISTANCE")
+            .putString("dynamics.exerciseMetric.REPS", "INVALID")
+            .apply()
+
+        assertEquals(
+            DynamicsPreferences(),
+            SharedPreferencesWorkoutPreferencesStore(context, "broken-dynamics.db")
+                .preferences.value.dynamicsPreferences,
+        )
     }
 }

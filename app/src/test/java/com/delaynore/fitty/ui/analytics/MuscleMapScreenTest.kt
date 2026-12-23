@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.analytics
 
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
@@ -99,6 +100,7 @@ class MuscleMapScreenTest {
         val weekSelection = AnalyticsWeekSelection()
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             weekSelection = weekSelection,
             today = { today },
             zoneId = { zoneId },
@@ -129,6 +131,7 @@ class MuscleMapScreenTest {
         val weekSelection = AnalyticsWeekSelection()
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             weekSelection = weekSelection,
             today = { workoutDate },
             zoneId = { zoneId },
@@ -176,6 +179,7 @@ class MuscleMapScreenTest {
         val (repo, workoutDate) = repoWithCompletedWorkout()
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             weekSelection = AnalyticsWeekSelection(),
             today = { workoutDate },
             zoneId = { zoneId },
@@ -276,6 +280,7 @@ class MuscleMapScreenTest {
         }
         val viewModel = AnalyticsViewModel(
             workouts = repo,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             weekSelection = weekSelection,
             today = { workoutDate },
             zoneId = { zoneId },

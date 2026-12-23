@@ -1,5 +1,6 @@
 package com.delaynore.fitty.ui.analytics
 
+import com.delaynore.fitty.domain.InMemoryWorkoutPreferencesStore
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -67,6 +68,7 @@ class AnalyticsDynamicsScreenTest {
         val epochThursday = LocalDate.of(1970, 1, 1)
         val viewModel = AnalyticsViewModel(
             workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochThursday },
             zoneId = { utc },
         )
@@ -179,6 +181,7 @@ class AnalyticsDynamicsScreenTest {
         val workouts = StaticCompletedWorkoutsRepository(sessions)
         val viewModel = AnalyticsViewModel(
             workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { today },
             zoneId = { utc },
         )
@@ -285,6 +288,7 @@ class AnalyticsDynamicsScreenTest {
 
         val viewModel = AnalyticsViewModel(
             workouts = StaticCompletedWorkoutsRepository(listOf(prevWeekSession, currWeekSession)),
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { sunday },
             zoneId = { utc },
         )
@@ -396,6 +400,7 @@ class AnalyticsDynamicsScreenTest {
         val epochThursday = LocalDate.of(1970, 1, 1)
         val viewModel = AnalyticsViewModel(
             workouts = workouts,
+            preferencesStore = InMemoryWorkoutPreferencesStore(),
             today = { epochThursday },
             zoneId = { utc },
         )
