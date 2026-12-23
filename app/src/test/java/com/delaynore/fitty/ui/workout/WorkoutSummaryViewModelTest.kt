@@ -2,14 +2,21 @@ package com.delaynore.fitty.ui.workout
 
 import androidx.lifecycle.ViewModelStore
 import com.delaynore.fitty.data.exercises.ExerciseType
+import com.delaynore.fitty.data.measurements.FakeBodyMeasurementsRepository
 import com.delaynore.fitty.data.workouts.FakeWorkoutsRepository
 import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
+import com.delaynore.fitty.data.workouts.WorkoutExerciseSnapshot
 import com.delaynore.fitty.data.workouts.WorkoutSession
+import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.AchievementCelebrationMarkersStore
 import com.delaynore.fitty.domain.AchievementCutoff
+import com.delaynore.fitty.domain.BodyMeasurementInput
+import com.delaynore.fitty.domain.BodyWeightParticipation
+import com.delaynore.fitty.domain.BuiltInBodyMetrics
+import com.delaynore.fitty.domain.SaveEntryResult
 import com.delaynore.fitty.domain.SessionLighteningMode
 import com.delaynore.fitty.domain.SummaryPill
 import com.delaynore.fitty.domain.SummaryPillKind
@@ -25,6 +32,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -40,6 +48,66 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkoutSummaryViewModelTest {
+
+    @Test
+    fun retroactiveBodyWeightAddsEstimatedRecordsWithoutCelebration() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            val variant = WorkoutExercise(
+                id = 1L,
+                name = "Подтягивания",
+                sets = listOf(LoggedSet(1, SetResult.Reps(1))),
+                type = ExerciseType.REPS,
+                snapshot = WorkoutExerciseSnapshot(
+                    exerciseName = "Подтягивания",
+                    type = ExerciseType.REPS,
+                    bodyWeightParticipation = BodyWeightParticipation.FULL,
+                ),
+            )
+            val first = WorkoutSession(
+                summary = WorkoutSummary(
+                    id = 1L,
+                    programName = "Силовая",
+                    dayName = "День А",
+                    finishedAtMillis = 90_000L,
+                    startedAtMillis = 60_000L,
+                ),
+                exercises = listOf(variant),
+            )
+            val second = first.copy(
+                summary = first.summary.copy(id = 2L, finishedAtMillis = 150_000L, startedAtMillis = 120_000L),
+            )
+            val workouts = object : WorkoutsRepository by FakeWorkoutsRepository() {
+                override val completedWorkouts = flowOf(listOf(first, second))
+                override fun observeWorkout(id: Long) = flowOf(second.takeIf { it.summary.id == id })
+            }
+            val measurements = FakeBodyMeasurementsRepository()
+            val weight = BodyMeasurementInput(BuiltInBodyMetrics.BODY_WEIGHT_ID, value = 70.0)
+            measurements.saveEntry(60_000L, listOf(weight))
+            val viewModel = WorkoutSummaryViewModel(2L, workouts, bodyMeasurements = measurements)
+            store.put("summary", viewModel)
+            backgroundScope.launch { viewModel.uiState.collect() }
+            runCurrent()
+            assertFalse(viewModel.uiState.value.achievements.cards.any { it.isEstimatedRecord })
+
+            val retroactiveEntry = measurements.saveEntry(120_000L, listOf(weight.copy(value = 75.0)))
+            runCurrent()
+
+            val achievements = viewModel.uiState.value.achievements
+            assertEquals(2, achievements.cards.count { it.isEstimatedRecord })
+            assertTrue(achievements.cards.any { it.subtitle?.contains("Масса тела увеличилась") == true })
+            assertFalse(achievements.shouldCelebrate)
+
+            measurements.deleteEntry((retroactiveEntry as SaveEntryResult.Saved).entryId)
+            runCurrent()
+            assertFalse(viewModel.uiState.value.achievements.cards.any { it.isEstimatedRecord })
+        } finally {
+            store.clear()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
 
     @Test
     fun loadsCompletedRegularHeavyLightAndLightenedSessions() = runTest {

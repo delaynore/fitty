@@ -24,6 +24,7 @@ internal data class CurrentExerciseRecordItem(
     val sessionId: Long,
     val finishedAtMillis: Long,
     val priorityTier: Int,
+    val reason: String? = null,
 )
 
 internal data class CurrentPeriodRecordItem(
@@ -72,6 +73,7 @@ internal fun buildAchievementsOverview(
     selectedWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     today: LocalDate = LocalDate.now(),
     zoneId: ZoneId = ZoneId.systemDefault(),
+    measurements: List<BodyMeasurementEntry> = emptyList(),
 ): AchievementsOverview {
     val finishedSessions = completed
         .filter { it.summary.finishedAtMillis != null }
@@ -82,7 +84,7 @@ internal fun buildAchievementsOverview(
 
     val streaks = calculateWeeklyStreaks(finishedSessions, today, zoneId)
     val milestones = calculateGlobalMilestones(finishedSessions, zoneId)
-    val workoutWeek = calculateWorkoutAndWeekRecords(finishedSessions, zoneId)
+    val workoutWeek = calculateWorkoutAndWeekRecords(finishedSessions, zoneId, measurements)
 
     // Deduplicate compatible exercise variants across the whole history
     val uniqueVariants = distinctExerciseVariantsFromSessions(finishedSessions)
@@ -91,7 +93,7 @@ internal fun buildAchievementsOverview(
     val feedItems = mutableListOf<AchievementFeedItem>()
 
     for (variant in uniqueVariants) {
-        val summary = calculateExerciseVariantPrs(finishedSessions, variant, oneRmFormula)
+        val summary = calculateExerciseVariantPrs(finishedSessions, variant, oneRmFormula, measurements)
         if (!summary.hasComparableHistory) continue
         val catalogId = variant.catalogExerciseId
         val weightMethod = variant.effectiveWeightRecordingMethod()
@@ -133,6 +135,7 @@ internal fun buildAchievementsOverview(
         // Current key records per variant (peak set metric, e1RM, session volume)
         val keyMetrics = listOf(
             ExercisePrMetric.MAX_WEIGHT,
+            ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP,
             ExercisePrMetric.ESTIMATED_ONE_RM,
             ExercisePrMetric.MAX_REPS,
             ExercisePrMetric.MAX_DURATION_SECONDS,
@@ -151,6 +154,7 @@ internal fun buildAchievementsOverview(
                     sessionId = event.sessionId,
                     finishedAtMillis = event.finishedAtMillis,
                     priorityTier = exercisePrPriorityTier(metric),
+                    reason = event.bodyWeightRecordReason(),
                 ),
             )
         }
@@ -172,7 +176,9 @@ internal fun buildAchievementsOverview(
                         id = "feed-ex-$key-${ev.sessionId}-${ev.setId ?: 0L}-${ev.metric.name}-${ev.qualifierWeightKg ?: 0.0}-${ev.qualifierReps ?: 0}",
                         badgeText = "NEW PR",
                         title = variant.name,
-                        subtitle = listOfNotNull(formatExercisePrMetricLabel(ev, weightMethod), prev).joinToString(" · "),
+                        subtitle = listOfNotNull(
+                            ev.bodyWeightRecordReason(), formatExercisePrMetricLabel(ev, weightMethod), prev,
+                        ).joinToString(" · "),
                         valueText = formatExercisePrMetricValue(ev.metric, ev.value, DistanceUnit.METERS),
                         finishedAtMillis = ev.finishedAtMillis,
                         sessionId = ev.sessionId,

@@ -10,6 +10,7 @@ import kotlin.math.abs
 
 internal enum class WorkoutPrMetric {
     EXTERNAL_TONNAGE_KG,
+    ESTIMATED_TONNAGE_KG,
     LOGGED_SETS,
     TOTAL_REPS,
     TOTAL_DISTANCE_METERS,
@@ -18,6 +19,7 @@ internal enum class WorkoutPrMetric {
 
 internal enum class WeekPrMetric {
     EXTERNAL_TONNAGE_KG,
+    ESTIMATED_TONNAGE_KG,
     LOGGED_SETS,
     TOTAL_REPS,
     TOTAL_DISTANCE_METERS,
@@ -57,8 +59,11 @@ internal data class WorkoutAndWeekRecordsSummary(
 internal fun calculateWorkoutAndWeekRecords(
     completed: List<WorkoutSession>,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    measurements: List<BodyMeasurementEntry> = emptyList(),
 ): WorkoutAndWeekRecordsSummary {
-    val sessions = aggregateCompletedSessions(completed, zoneId)
+    val sessions = aggregateCompletedSessions(completed, zoneId, measurements)
+    val incompleteWeeks = sessions.filter { it.estimatedTonnage?.isComplete == false }
+        .mapTo(hashSetOf()) { it.weekStart }
     if (sessions.isEmpty()) {
         return WorkoutAndWeekRecordsSummary(
             currentWorkoutRecords = emptyMap(),
@@ -152,6 +157,12 @@ internal fun calculateWorkoutAndWeekRecords(
             activeWeekStart = agg.weekStart
         }
 
+        if (agg.weekStart !in incompleteWeeks) {
+            agg.estimatedTonnage?.tonnageKg?.let { tonnage ->
+                val metric = WeekPrMetric.ESTIMATED_TONNAGE_KG
+                activeWeekTotals[metric] = (activeWeekTotals[metric] ?: 0.0) + tonnage
+            }
+        }
         activeWeekDays.add(agg.localDate)
         activeWeekTotals[WeekPrMetric.EXTERNAL_TONNAGE_KG] =
             (activeWeekTotals[WeekPrMetric.EXTERNAL_TONNAGE_KG] ?: 0.0) + agg.externalTonnageKg
@@ -254,6 +265,7 @@ internal data class AggregatedWorkoutSession(
     val totalReps: Int,
     val totalDistanceMeters: Double,
     val totalDurationSeconds: Int,
+    val estimatedTonnage: WorkoutEstimatedTonnage? = null,
 ) {
     fun workoutMetrics(): List<Pair<WorkoutPrMetric, Double>> = listOf(
         WorkoutPrMetric.EXTERNAL_TONNAGE_KG to externalTonnageKg,
@@ -261,12 +273,17 @@ internal data class AggregatedWorkoutSession(
         WorkoutPrMetric.TOTAL_REPS to totalReps.toDouble(),
         WorkoutPrMetric.TOTAL_DISTANCE_METERS to totalDistanceMeters,
         WorkoutPrMetric.TOTAL_DURATION_SECONDS to totalDurationSeconds.toDouble(),
+    ) + listOfNotNull(
+        estimatedTonnage?.takeIf { it.isComplete }?.tonnageKg?.let {
+            WorkoutPrMetric.ESTIMATED_TONNAGE_KG to it
+        },
     )
 }
 
 internal fun aggregateCompletedSessions(
     completed: List<WorkoutSession>,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    measurements: List<BodyMeasurementEntry>? = null,
 ): List<AggregatedWorkoutSession> = completed
     .asSequence()
     .filter { it.summary.finishedAtMillis != null }
@@ -320,6 +337,9 @@ internal fun aggregateCompletedSessions(
             totalReps = reps,
             totalDistanceMeters = distance,
             totalDurationSeconds = duration,
+            estimatedTonnage = measurements?.let {
+                calculateWorkoutEstimatedTonnage(session.exercises, session.bodyWeightKg(it))
+            },
         )
     }
     .toList()

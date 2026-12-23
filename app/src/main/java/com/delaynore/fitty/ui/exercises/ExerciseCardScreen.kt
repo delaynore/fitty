@@ -60,7 +60,11 @@ import com.delaynore.fitty.domain.DayReplacePreview
 import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.ExercisePrMetric
+import com.delaynore.fitty.domain.bodyWeightRecordReason
+import com.delaynore.fitty.domain.formatExercisePrMetricLabel
+import com.delaynore.fitty.domain.formatExercisePrMetricValue
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.ExerciseVariantPrSummary
 import com.delaynore.fitty.domain.LightWeekRule
@@ -566,6 +570,28 @@ internal fun ExerciseCardContent(
                             ) {
                                 Text("Применить к истории")
                             }
+                        }
+                    }
+                }
+            }
+
+            prSummary?.currentRecords?.get(ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP)?.let { record ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth().testTag("exercise-card-estimated-load-record"),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(formatExercisePrMetricLabel(record), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            formatExercisePrMetricValue(record.metric, record.value, DistanceUnit.METERS),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        record.bodyWeightRecordReason()?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

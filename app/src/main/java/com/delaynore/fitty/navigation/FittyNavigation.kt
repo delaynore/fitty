@@ -645,7 +645,9 @@ internal fun FittyNavigation(
                             .distinctUntilChanged()
                     }
                     val card = viewModel {
-                        ExerciseCardViewModel(exerciseId, container.catalog, container.workouts, oneRmFormula)
+                        ExerciseCardViewModel(
+                            exerciseId, container.catalog, container.workouts, oneRmFormula, container.bodyMeasurements,
+                        )
                     }
                     val mode = if (replaceId != null) {
                         val preview = replaceSlot?.let { slot ->
@@ -833,7 +835,9 @@ internal fun FittyNavigation(
                             .distinctUntilChanged()
                     }
                     val card = viewModel {
-                        ExerciseCardViewModel(catalogExerciseId, container.catalog, container.workouts, oneRmFormula)
+                        ExerciseCardViewModel(
+                            catalogExerciseId, container.catalog, container.workouts, oneRmFormula, container.bodyMeasurements,
+                        )
                     }
                     ExerciseCardScreen(
                         viewModel = card,
@@ -875,6 +879,7 @@ internal fun FittyNavigation(
                             workouts = container.workouts,
                             oneRmFormula = oneRmFormula,
                             weekSelection = container.analyticsWeekSelection,
+                            bodyMeasurements = container.bodyMeasurements,
                         )
                     }
                     AchievementsScreen(
@@ -1103,7 +1108,9 @@ internal fun FittyNavigation(
                             .distinctUntilChanged()
                     }
                     val card = viewModel {
-                        ExerciseCardViewModel(route.exerciseId, container.catalog, container.workouts, oneRmFormula)
+                        ExerciseCardViewModel(
+                            route.exerciseId, container.catalog, container.workouts, oneRmFormula, container.bodyMeasurements,
+                        )
                     }
                     ExerciseCardScreen(
                         viewModel = card,

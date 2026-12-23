@@ -295,6 +295,7 @@ internal class AnalyticsViewModel(
                 selectedWeekStart = effectiveWeekStart,
                 today = currentDate,
                 zoneId = currentZone,
+                measurements = measurements,
             ).tileSummary
         } else {
             AchievementsTileSummary()

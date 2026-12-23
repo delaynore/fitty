@@ -103,6 +103,7 @@ import com.delaynore.fitty.ui.UiEventEffect
 import com.delaynore.fitty.ui.buildSessionLoadLamps
 import com.delaynore.fitty.ui.screenContentPadding
 import com.delaynore.fitty.ui.theme.FittyTheme
+import com.delaynore.fitty.ui.workout.WorkoutSummaryAchievementsBlock
 
 @Composable
 internal fun HistoryScreen(
@@ -736,6 +737,10 @@ private fun WorkoutDetailsContent(
 
             comparison?.let {
                 TonnageCard(it, state.tonnageMode, Modifier.fillMaxWidth().testTag("workout-details-tonnage"))
+            }
+
+            state.details?.achievements?.let { achievements ->
+                WorkoutSummaryAchievementsBlock(workout.summary.id, achievements)
             }
 
             performedExercises.forEach { exercise ->

@@ -25,6 +25,7 @@ import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseMergeCompatibility
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.BodyMeasurementsRepository
 import com.delaynore.fitty.domain.ExerciseVariantPrSummary
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.MergeMappingValidationResult
@@ -180,6 +181,7 @@ internal class ExerciseCardViewModel(
     private val catalog: ExerciseCatalogRepository,
     private val workouts: WorkoutsRepository,
     private val oneRmFormula: Flow<OneRmFormula> = flowOf(OneRmFormula.DEFAULT),
+    bodyMeasurements: BodyMeasurementsRepository? = null,
 ) : ViewModel() {
     private val localState = MutableStateFlow(LocalState())
 
@@ -187,9 +189,9 @@ internal class ExerciseCardViewModel(
         catalog.observeExercise(exerciseId),
         catalog.allExercises,
         workouts.completedWorkouts,
-        oneRmFormula,
+        combine(oneRmFormula, bodyMeasurements?.entries ?: flowOf(emptyList()), ::Pair),
         localState,
-    ) { domainExercise, legacyExercises, completedWorkouts, formula, local ->
+    ) { domainExercise, legacyExercises, completedWorkouts, (formula, measurements), local ->
         val legacyExercise = domainExercise?.toLegacyCatalogExercise()
             ?: legacyExercises.find { it.id == exerciseId }
         val allVariants = domainExercise?.resolveAllVariants().orEmpty()
@@ -199,6 +201,7 @@ internal class ExerciseCardViewModel(
                     completed = completedWorkouts,
                     target = variant.toPrTarget(completedWorkouts),
                     oneRmFormula = formula,
+                    measurements = measurements,
                 )
             }
         val milestonesSummaries = allVariants

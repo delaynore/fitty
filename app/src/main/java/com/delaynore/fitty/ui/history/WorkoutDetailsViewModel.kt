@@ -16,6 +16,8 @@ import com.delaynore.fitty.domain.BodyWeightLoadIncrease
 import com.delaynore.fitty.domain.TonnageComparison
 import com.delaynore.fitty.domain.TonnageDisplayMode
 import com.delaynore.fitty.domain.WorkoutPreferences
+import com.delaynore.fitty.domain.WorkoutSummaryAchievements
+import com.delaynore.fitty.domain.buildWorkoutSummaryAchievements
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
 import com.delaynore.fitty.domain.calculateTonnageTotals
 import com.delaynore.fitty.domain.compareBodyWeightLoad
@@ -37,6 +39,7 @@ internal data class WorkoutDetails(
     val workout: WorkoutSession?,
     val tonnage: TonnageComparison? = null,
     val bodyWeightLoadIncreases: Map<Long, BodyWeightLoadIncrease> = emptyMap(),
+    val achievements: WorkoutSummaryAchievements = WorkoutSummaryAchievements.EMPTY,
 )
 
 internal class PendingHistorySetUndo(val exerciseName: String, val deletion: CompletedSetDeletion)
@@ -79,7 +82,7 @@ internal class WorkoutDetailsViewModel(
         workouts.observeWorkout(workoutId),
         bodyMeasurements?.entries ?: flowOf(emptyList()),
         workouts.completedWorkouts,
-    ) { session, measurements, _ ->
+    ) { session, measurements, completed ->
         val finished = session?.takeIf { it.summary.finishedAtMillis != null }
         if (finished == null || bodyMeasurements == null) {
             WorkoutDetails(finished)
@@ -94,6 +97,14 @@ internal class WorkoutDetailsViewModel(
                     previous = previous?.let { calculateTonnageTotals(listOf(it), measurements) },
                 ),
                 bodyWeightLoadIncreases = compareBodyWeightLoad(finished, previous, measurements),
+                achievements = WorkoutSummaryAchievements(
+                    cards = buildWorkoutSummaryAchievements(
+                        completed = completed,
+                        target = finished,
+                        celebrateAchievementsEnabled = false,
+                        measurements = measurements,
+                    ).cards.filter { it.isEstimatedRecord },
+                ),
             )
         }
     }

@@ -15,6 +15,48 @@ import org.junit.Test
 
 class PersonalRecordsTest {
     @Test
+    fun heavierBodyWeightSetsEstimatedLoadRecordWithoutSettingRepetitionRecord() {
+        fun pullUps(id: Long, date: Long, repetitions: Int): WorkoutSession {
+            val variant = exercise(
+                id = id,
+                catalogExerciseId = "pull-up",
+                type = ExerciseType.REPS,
+                weightRecordingMethod = null,
+                sets = listOf(repsSet(id, 0, repetitions)),
+            )
+            val full = variant.copy(
+                snapshot = variant.snapshot?.copy(bodyWeightParticipation = BodyWeightParticipation.FULL),
+            )
+            val workout = session(id, date + 30_000L, listOf(full))
+            return workout.copy(summary = workout.summary.copy(startedAtMillis = date))
+        }
+
+        fun weighIn(id: Long, date: Long, weight: Double) = BodyMeasurementEntry(
+            id, date, listOf(BodyMeasurement(id, id, BuiltInBodyMetrics.BODY_WEIGHT_ID, MeasurementSide.UNSPECIFIED, weight)),
+        )
+
+        val first = pullUps(1L, 60_000L, 5)
+        val second = pullUps(2L, 120_000L, 1)
+        val initialWeight = weighIn(1L, 60_000L, 70.0)
+        val correctedHistory = listOf(initialWeight, weighIn(2L, 120_000L, 75.0))
+        val sessions = listOf(first, second)
+        val target = second.exercises.single()
+
+        val updated = calculateExerciseVariantPrs(sessions, target, measurements = correctedHistory)
+        val loadRecord = updated.currentRecords.getValue(ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP)
+        assertEquals(2L, loadRecord.sessionId)
+        assertEquals(75.0, loadRecord.value, 1e-9)
+        assertTrue(loadRecord.isDueToBodyWeightIncrease)
+        assertEquals(1L, updated.currentRecords.getValue(ExercisePrMetric.MAX_REPS).sessionId)
+
+        val afterDeletion = calculateExerciseVariantPrs(sessions, target, measurements = listOf(initialWeight))
+        assertEquals(1L, afterDeletion.currentRecords.getValue(ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP).sessionId)
+        assertTrue(afterDeletion.events.none {
+            it.metric == ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP && it.status == RecordStatus.PERSONAL_RECORD
+        })
+    }
+
+    @Test
     fun firstComparableSessionSetsBaselineWithNoPrsAndEqualityReportsRepeat() {
         val target = exercise(
             id = 1L,
