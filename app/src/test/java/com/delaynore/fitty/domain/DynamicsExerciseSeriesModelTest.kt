@@ -105,10 +105,12 @@ class DynamicsExerciseSeriesModelTest {
             ),
         )
         val key = listDynamicsExerciseOptions(withEligibleSets).single().key
-        val defaultMetricEligible = defaultExerciseDynamicsMetric(
+        val defaultMetricEligible = calculateExerciseDynamicsSeries(
             completedWorkouts = withEligibleSets,
             exerciseKey = key,
-        )
+            today = today,
+            zoneId = zone,
+        ).selectedMetric
         assertEquals(DynamicsExerciseMetric.E1RM, defaultMetricEligible)
 
         val onlyHighRepSets = listOf(
@@ -119,10 +121,12 @@ class DynamicsExerciseSeriesModelTest {
             ),
         )
         val highRepKey = listDynamicsExerciseOptions(onlyHighRepSets).single().key
-        val defaultMetricFallback = defaultExerciseDynamicsMetric(
+        val defaultMetricFallback = calculateExerciseDynamicsSeries(
             completedWorkouts = onlyHighRepSets,
             exerciseKey = highRepKey,
-        )
+            today = today,
+            zoneId = zone,
+        ).selectedMetric
         assertEquals(DynamicsExerciseMetric.MAX_WEIGHT, defaultMetricFallback)
     }
 
@@ -571,7 +575,8 @@ class DynamicsExerciseSeriesModelTest {
         assertEquals(DynamicsExerciseProgressStatus.NO_COMPATIBLE_BASELINE, p5.progressEvaluation.status)
         assertNull(p5.progressEvaluation.peakTrend)
 
-        // Manual baseline comparing LIGHT session 5 against HEAVY session 4 -> WEEK_VARIANT_MISMATCH, no better/worse
+        // Manual baseline comparing LIGHT session 5 against HEAVY session 4 changes only numerical comparison;
+        // #249 progress evaluation stays strictly independent (NO_COMPATIBLE_BASELINE for session 5).
         val manualMismatchSeries = calculateExerciseDynamicsSeries(
             completedWorkouts = sessions,
             exerciseKey = key,
@@ -584,10 +589,11 @@ class DynamicsExerciseSeriesModelTest {
         )
         val p5Manual = manualMismatchSeries.workoutPoints.first { it.sessionId == 5L }
         assertEquals("−25 кг (−23,8%)", p5Manual.comparisonByMetric[DynamicsExerciseMetric.MAX_WEIGHT]!!.formattedDelta)
-        assertEquals(DynamicsExerciseProgressStatus.WEEK_VARIANT_MISMATCH, p5Manual.progressEvaluation.status)
+        assertEquals(DynamicsExerciseProgressStatus.NO_COMPATIBLE_BASELINE, p5Manual.progressEvaluation.status)
         assertNull(p5Manual.progressEvaluation.peakTrend)
 
-        // Manual baseline pointing to Lightened session 3 -> LIGHTENED_BASELINE, no better/worse
+        // Manual baseline pointing to Lightened session 3 changes only numerical comparison;
+        // #249 progress evaluation for session 4 still compares against session 1 (UP).
         val manualLightenedSeries = calculateExerciseDynamicsSeries(
             completedWorkouts = sessions,
             exerciseKey = key,
@@ -600,7 +606,66 @@ class DynamicsExerciseSeriesModelTest {
         )
         val p4ManualLightened = manualLightenedSeries.workoutPoints.first { it.sessionId == 4L }
         assertEquals("+35 кг (+50%)", p4ManualLightened.comparisonByMetric[DynamicsExerciseMetric.MAX_WEIGHT]!!.formattedDelta)
-        assertEquals(DynamicsExerciseProgressStatus.LIGHTENED_BASELINE, p4ManualLightened.progressEvaluation.status)
-        assertNull(p4ManualLightened.progressEvaluation.peakTrend)
+        assertEquals(DynamicsExerciseProgressStatus.COMPARED, p4ManualLightened.progressEvaluation.status)
+        assertEquals(1L, p4ManualLightened.progressEvaluation.baselineSessionId)
+        assertEquals(ComparisonTrend.UP, p4ManualLightened.progressEvaluation.peakTrend)
+    }
+
+    @Test
+    fun perSideSetDoublesTotalRepsAndCrossWeekProgramSwitchIsDetected() {
+        val perSideSession1 = weightedSession(
+            id = 1,
+            date = LocalDate.of(2026, 4, 6),
+            programName = "Программа А",
+            isPerSideSet = true,
+            sets = listOf(SetResult.WeightAndReps(20.0, 10)),
+        )
+        val perSideSession2 = weightedSession(
+            id = 2,
+            date = LocalDate.of(2026, 4, 13),
+            programName = "Программа Б",
+            isPerSideSet = true,
+            sets = listOf(SetResult.WeightAndReps(20.0, 12)),
+        )
+        val key = listDynamicsExerciseOptions(listOf(perSideSession1, perSideSession2)).single().key
+        val series = calculateExerciseDynamicsSeries(
+            completedWorkouts = listOf(perSideSession1, perSideSession2),
+            exerciseKey = key,
+            mode = DynamicsExerciseMode.BY_WEEK,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsExerciseMetric.TOTAL_REPS,
+            today = LocalDate.of(2026, 4, 19),
+            zoneId = zone,
+        )
+        val week1 = series.weekPoints.first { it.weekStart == LocalDate.of(2026, 4, 6) }
+        val week2 = series.weekPoints.first { it.weekStart == LocalDate.of(2026, 4, 13) }
+        assertEquals(20, week1.metrics.totalReps)
+        assertEquals(24, week2.metrics.totalReps)
+        assertFalse(week1.hasProgramSwitch)
+        assertTrue(week2.hasProgramSwitch)
+    }
+
+    @Test
+    fun byWorkoutVisibleAverageExcludesIncompleteFirstAndCurrentWeeks() {
+        // First history workout is on Wednesday (incomplete first history week 2026-03-30)
+        // Middle workout is in full week 2026-04-06
+        // Current workout is on Wednesday 2026-04-15 (incomplete current week 2026-04-13)
+        val sessions = listOf(
+            weightedSession(id = 1, date = LocalDate.of(2026, 4, 1), sets = listOf(SetResult.WeightAndReps(50.0, 5))),
+            weightedSession(id = 2, date = LocalDate.of(2026, 4, 8), sets = listOf(SetResult.WeightAndReps(100.0, 5))),
+            weightedSession(id = 3, date = LocalDate.of(2026, 4, 15), sets = listOf(SetResult.WeightAndReps(150.0, 5))),
+        )
+        val key = listDynamicsExerciseOptions(sessions).single().key
+        val series = calculateExerciseDynamicsSeries(
+            completedWorkouts = sessions,
+            exerciseKey = key,
+            mode = DynamicsExerciseMode.BY_WORKOUT,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsExerciseMetric.MAX_WEIGHT,
+            today = LocalDate.of(2026, 4, 15), // Wednesday
+            zoneId = zone,
+        )
+        // Only session 2 (100.0) is in a complete week
+        assertEquals(100.0, series.visiblePeriodAverage!!, 1e-6)
     }
 }

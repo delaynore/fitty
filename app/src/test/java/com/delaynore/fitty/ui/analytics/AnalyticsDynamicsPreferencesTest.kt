@@ -101,9 +101,9 @@ class AnalyticsDynamicsPreferencesTest {
         }
 
         val state = restartedVm.uiState.value
-        assertEquals(DynamicsPeriod.WEEKS_26, state.dynamicsPeriod)
-        assertEquals(DynamicsWorkoutMetric.EXTERNAL_TONNAGE, state.dynamicsMetric)
-        assertEquals(DynamicsMuscleMetric.PRIMARY_SHARE, state.dynamicsMuscleMetric)
+        assertEquals(DynamicsPeriod.WEEKS_26, state.dynamicsSeries?.period)
+        assertEquals(DynamicsWorkoutMetric.EXTERNAL_TONNAGE, state.dynamicsSeries?.selectedMetric)
+        assertEquals(DynamicsMuscleMetric.PRIMARY_SHARE, state.dynamicsMuscleSeries?.selectedMetric)
         assertEquals(true, state.dynamicsShowAverageLine)
         assertEquals(DynamicsComparisonBaseline.FourWeekAverage, state.dynamicsSeries?.comparisonBaseline)
         assertEquals(DynamicsExerciseMode.BY_WEEK, state.dynamicsExerciseSeries?.mode)
@@ -190,6 +190,70 @@ class AnalyticsDynamicsPreferencesTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(DynamicsExerciseMetric.TOTAL_DURATION, reopenedVm.uiState.value.dynamicsExerciseSeries?.selectedMetric)
         reopenedJob.cancel()
+    }
+
+    @Test
+    fun transientSessionStateResetsOnInSessionModeSwitchToDynamics() = runTest(UnconfinedTestDispatcher()) {
+        val sessions = listOf(
+            session(
+                id = 1L,
+                date = currentWeekStart.minusWeeks(4),
+                weekVariant = WeekVariant.HEAVY,
+                exercises = listOf(weightedExercise("bench", "Жим лёжа", weight = 75.0, reps = 8)),
+            ),
+            session(
+                id = 2L,
+                date = currentWeekStart.minusWeeks(2),
+                weekVariant = WeekVariant.LIGHT,
+                exercises = listOf(weightedExercise("bench", "Жим лёжа", weight = 80.0, reps = 8)),
+            ),
+            session(
+                id = 3L,
+                date = currentWeekStart,
+                weekVariant = WeekVariant.HEAVY,
+                exercises = listOf(weightedExercise("bench", "Жим лёжа", weight = 85.0, reps = 8)),
+            ),
+        )
+        val repo = staticRepo(sessions)
+        val store: WorkoutPreferencesStore = InMemoryWorkoutPreferencesStore()
+        val vm = AnalyticsViewModel(
+            workouts = repo,
+            preferencesStore = store,
+            today = { today },
+            zoneId = { utc },
+        )
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect()
+        }
+
+        vm.selectMode(AnalyticsMode.DYNAMICS)
+        vm.selectDynamicsComparisonBaseline(DynamicsComparisonBaseline.FourWeekAverage)
+        vm.shiftDynamicsWindow(-2)
+        vm.jumpDynamicsToDate(currentWeekStart.minusWeeks(2))
+        vm.selectDynamicsWeekVariantFilter(WeekVariant.HEAVY)
+        vm.selectDynamicsComparisonBaseline(
+            DynamicsComparisonBaseline.ManualWeek(currentWeekStart.minusWeeks(4)),
+        )
+        vm.selectDynamicsExerciseWorkoutBaseline(
+            DynamicsExerciseWorkoutBaseline.ManualWorkout(1L),
+        )
+
+        // Switch away to WEEK and back to DYNAMICS within the same ViewModel session
+        vm.selectMode(AnalyticsMode.WEEK)
+        shadowOf(Looper.getMainLooper()).idle()
+        vm.selectMode(AnalyticsMode.DYNAMICS)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val state = vm.uiState.value
+        assertTrue(state.dynamicsSeries!!.isViewingCurrentPeriod)
+        assertEquals(currentWeekStart, state.dynamicsSelectedWeekStart)
+        assertNull(state.dynamicsSeries!!.weekVariantFilter)
+        assertEquals(DynamicsComparisonBaseline.FourWeekAverage, state.dynamicsSeries!!.comparisonBaseline)
+        assertEquals(
+            DynamicsExerciseWorkoutBaseline.PreviousWorkout,
+            state.dynamicsExerciseSeries!!.workoutBaseline,
+        )
+        job.cancel()
     }
 
     @Test

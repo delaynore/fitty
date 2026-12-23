@@ -321,7 +321,6 @@ class DynamicsSeriesModelTest {
         assertEquals(shiftedEnd, shiftedSeries.weeks.last().weekStart)
         assertEquals(shiftedEnd.minusWeeks(3), shiftedSeries.weeks.first().weekStart)
         assertFalse(shiftedSeries.isViewingCurrentPeriod)
-        assertTrue(shiftedSeries.canShiftBackward)
 
         val currentSeries = calculateWorkoutDynamicsSeries(
             completedWorkouts = workouts,

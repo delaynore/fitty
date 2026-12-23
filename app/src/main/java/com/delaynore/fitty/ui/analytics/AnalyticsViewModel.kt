@@ -20,6 +20,7 @@ import com.delaynore.fitty.domain.MuscleId
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMapZone
+import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeeklyBalanceSummary
 import com.delaynore.fitty.domain.WeeklyLoadSummary
@@ -58,10 +59,6 @@ internal data class AnalyticsUiState(
     val muscleMapZones: Map<MuscleMapZone, MuscleLoadLevel> = emptyMap(),
     val muscleMapRating: MuscleMapRatingSummary? = null,
     val dynamicsSlice: DynamicsSlice = DynamicsSlice.WORKOUTS,
-    val dynamicsPeriod: DynamicsPeriod = DynamicsPeriod.DEFAULT,
-    val dynamicsMetric: DynamicsWorkoutMetric = DynamicsWorkoutMetric.DEFAULT,
-    val dynamicsMuscleId: MuscleId = MuscleId.CHEST,
-    val dynamicsMuscleMetric: DynamicsMuscleMetric = DynamicsMuscleMetric.DEFAULT,
     val dynamicsMusclePairedBars: Boolean = false,
     val dynamicsSelectedWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val dynamicsShowAverageLine: Boolean = false,
@@ -97,6 +94,7 @@ private data class DynamicsSessionControlsState(
 
 private data class DynamicsAllControls(
     val preferences: DynamicsPreferences,
+    val oneRmFormula: OneRmFormula,
     val session: DynamicsSessionControlsState,
     val muscle: DynamicsMuscleControlsState,
     val exercise: DynamicsExerciseControlsState,
@@ -173,6 +171,7 @@ internal class AnalyticsViewModel(
     ) { workoutPreferences, session, muscle, exercise ->
         DynamicsAllControls(
             preferences = workoutPreferences.dynamicsPreferences,
+            oneRmFormula = workoutPreferences.oneRmFormula,
             session = session,
             muscle = muscle,
             exercise = exercise,
@@ -260,6 +259,7 @@ internal class AnalyticsViewModel(
                 workoutBaseline = exerciseControls.workoutBaseline,
                 weekBaseline = comparisonBaseline,
                 weekVariantFilter = session.weekVariantFilter,
+                oneRmFormula = controls.oneRmFormula,
             )
         }
         val effectiveExerciseSessionId = exerciseControls.selectedSessionId
@@ -282,10 +282,6 @@ internal class AnalyticsViewModel(
             muscleMapZones = muscleMapRating.toZoneLoads(),
             muscleMapRating = muscleMapRating,
             dynamicsSlice = muscleControls.slice,
-            dynamicsPeriod = dynamicsPrefs.period,
-            dynamicsMetric = dynamicsPrefs.workoutMetric,
-            dynamicsMuscleId = muscleControls.muscleId,
-            dynamicsMuscleMetric = dynamicsPrefs.muscleMetric,
             dynamicsMusclePairedBars = muscleControls.pairedBars,
             dynamicsSelectedWeekStart = effectiveDynamicsWeekStart,
             dynamicsShowAverageLine = dynamicsPrefs.showAverageLine,
@@ -306,7 +302,20 @@ internal class AnalyticsViewModel(
     )
 
     fun selectMode(mode: AnalyticsMode) {
+        if (mode == AnalyticsMode.DYNAMICS && selectedMode.value != AnalyticsMode.DYNAMICS) {
+            resetDynamicsTransientState()
+        }
         selectedMode.value = mode
+    }
+
+    fun resetDynamicsTransientState() {
+        selectedDynamicsWeekStart.value = null
+        selectedDynamicsWindowEnd.value = null
+        manualDynamicsComparisonWeek.value = null
+        selectedDynamicsWeekVariant.value = null
+        selectedDynamicsExerciseSessionId.value = null
+        selectedDynamicsExerciseWorkoutBaseline.value =
+            DynamicsExerciseWorkoutBaseline.PreviousWorkout
     }
 
     fun selectDynamicsSlice(slice: DynamicsSlice) {

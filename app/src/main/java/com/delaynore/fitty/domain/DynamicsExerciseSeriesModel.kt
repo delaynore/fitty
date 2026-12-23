@@ -203,13 +203,6 @@ internal data class ExerciseDynamicsSeries(
 
     val isViewingCurrentPeriod: Boolean
         get() = !windowEndWeekStart.isBefore(currentWeekStart)
-
-    val canShiftBackward: Boolean
-        get() {
-            val first = firstHistoryWeekStart ?: return false
-            val windowStart = weekPoints.firstOrNull()?.weekStart ?: return false
-            return windowStart.isAfter(first)
-        }
 }
 
 internal fun dynamicsExerciseKeyOf(exercise: WorkoutExercise): String {
@@ -324,20 +317,20 @@ internal fun availableExerciseMetrics(
     )
 }
 
-internal fun defaultExerciseDynamicsMetric(
+private fun resolveDefaultExerciseMetric(
     completedWorkouts: Iterable<WorkoutSession>,
     exerciseKey: String,
-    oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
+    availableMetrics: List<DynamicsExerciseMetric>,
+    snapshotSeriesKey: String?,
+    oneRmFormula: OneRmFormula,
 ): DynamicsExerciseMetric {
-    val option = listDynamicsExerciseOptions(completedWorkouts).firstOrNull { it.key == exerciseKey }
-        ?: return DynamicsExerciseMetric.E1RM
-    val available = availableExerciseMetrics(option.type, option.weightRecordingMethod)
-    if (available.first() != DynamicsExerciseMetric.E1RM) {
-        return available.first()
+    if (availableMetrics.first() != DynamicsExerciseMetric.E1RM) {
+        return availableMetrics.first()
     }
     val hasEligibleE1rmSet = completedWorkouts.any { session ->
         session.exercises.any { exercise ->
             dynamicsExerciseKeyOf(exercise) == exerciseKey &&
+                (snapshotSeriesKey == null || snapshotSeriesKeyOf(exercise) == snapshotSeriesKey) &&
                 exercise.sets.any { set ->
                     val res = set.result
                     res is SetResult.WeightAndReps &&
@@ -437,13 +430,14 @@ private fun aggregateExerciseMatches(
         match.exercises.forEach { exercise ->
             val effectiveMethod = exercise.effectiveWeightRecordingMethod() ?: method
             val isPerSide = exercise.snapshot?.isPerSideSet == true
+            val sideMultiplier = if (isPerSide) 2 else 1
             exercise.sets.forEach { loggedSet ->
                 val result = loggedSet.result
                 if (!result.isValid()) return@forEach
                 totalSets += 1
                 when (result) {
                     is SetResult.WeightAndReps -> {
-                        totalReps += result.repetitions
+                        totalReps += result.repetitions * sideMultiplier
                         if (effectiveMethod == WeightRecordingMethod.ASSISTANCE) {
                             minAssistanceCandidates.add(
                                 PeakCandidate(
@@ -514,7 +508,7 @@ private fun aggregateExerciseMatches(
                         }
                     }
                     is SetResult.Reps -> {
-                        totalReps += result.repetitions
+                        totalReps += result.repetitions * sideMultiplier
                         maxRepsCandidates.add(
                             PeakCandidate(
                                 sessionId = summary.id,
@@ -544,7 +538,7 @@ private fun aggregateExerciseMatches(
                         )
                     }
                     is SetResult.Duration -> {
-                        totalDurationSeconds += result.seconds
+                        totalDurationSeconds += result.seconds * sideMultiplier
                         maxDurationCandidates.add(
                             PeakCandidate(
                                 sessionId = summary.id,
@@ -729,24 +723,13 @@ internal fun calculateExerciseDynamicsSeries(
     val effectiveType = effectiveSnapshotSeries?.type ?: option.type
     val effectiveMethod = effectiveSnapshotSeries?.weightRecordingMethod ?: option.weightRecordingMethod
     val availableMetrics = availableExerciseMetrics(effectiveType, effectiveMethod)
-    val defaultMetricForSeries = if (availableMetrics.first() != DynamicsExerciseMetric.E1RM) {
-        availableMetrics.first()
-    } else {
-        val hasEligibleE1rmSet = allWorkoutsList.any { session ->
-            session.exercises.any { exercise ->
-                dynamicsExerciseKeyOf(exercise) == exerciseKey &&
-                    (effectiveSnapshotSeries == null || snapshotSeriesKeyOf(exercise) == effectiveSnapshotSeries.key) &&
-                    exercise.sets.any { set ->
-                        val res = set.result
-                        res is SetResult.WeightAndReps &&
-                            res.isValid() &&
-                            res.repetitions in 1..COMPARISON_ONE_RM_MAX_REPS &&
-                            oneRmFormula.calculateOneRm(res.weightKg, res.repetitions) != null
-                    }
-            }
-        }
-        if (hasEligibleE1rmSet) DynamicsExerciseMetric.E1RM else DynamicsExerciseMetric.MAX_WEIGHT
-    }
+    val defaultMetricForSeries = resolveDefaultExerciseMetric(
+        completedWorkouts = allWorkoutsList,
+        exerciseKey = exerciseKey,
+        availableMetrics = availableMetrics,
+        snapshotSeriesKey = effectiveSnapshotSeries?.key,
+        oneRmFormula = oneRmFormula,
+    )
     val metricCategory = DynamicsExerciseMetricCategory.of(effectiveType, effectiveMethod)
     val effectiveMetric = selectedMetric?.takeIf { it in availableMetrics }
         ?: savedMetricsByCategory[metricCategory]?.takeIf { it in availableMetrics }
@@ -839,8 +822,6 @@ internal fun calculateExerciseDynamicsSeries(
         }
         val progressEvaluation = buildProgressEvaluation(
             match = match,
-            workoutBaseline = workoutBaseline,
-            manualBaselineMatch = manualBaselineMatch?.first,
             comparison = progressComparisonsBySessionId[match.session.summary.id],
             matchBySessionId = matchBySessionId,
         )
@@ -866,6 +847,13 @@ internal fun calculateExerciseDynamicsSeries(
 
     // Build week points
     val matchesByWeek = allMatches.groupBy { it.weekStart }
+    val programSwitchWeeks = detectProgramSwitchWeeks(
+        programsByWeek = matchesByWeek.mapValues { (_, weekMatches) ->
+            weekMatches
+                .sortedWith(compareBy<ExerciseSessionMatch> { it.finishedAtMillis }.thenBy { it.session.summary.id })
+                .map { it.session.summary.programName }
+        },
+    )
     val fullWeekCache = mutableMapOf<LocalDate, AggregatedExerciseData>()
     fun fullWeekData(weekStart: LocalDate): AggregatedExerciseData =
         fullWeekCache.getOrPut(weekStart) {
@@ -1012,7 +1000,7 @@ internal fun calculateExerciseDynamicsSeries(
             peakByMetric = aggregated.peaks,
             comparisonByMetric = comparisonByMetric,
             programNames = programNames,
-            hasProgramSwitch = programNames.size > 1,
+            hasProgramSwitch = weekStart in programSwitchWeeks,
             weekVariants = weekVariants,
             hasMixedWeekVariants = weekVariants.size > 1,
             hasLightenedSession = weekMatches.any { it.session.summary.isLightened },
@@ -1021,7 +1009,15 @@ internal fun calculateExerciseDynamicsSeries(
 
     val visibleAverage = when (mode) {
         DynamicsExerciseMode.BY_WORKOUT -> {
-            val values = visibleWorkoutPoints.mapNotNull { it.value }
+            val isCurrentWeekIncomplete = today.dayOfWeek != DayOfWeek.SUNDAY
+            val values = visibleWorkoutPoints
+                .filter { point ->
+                    val ws = calendarWeekStart(point.localDate)
+                    val inIncompleteCurrent = isCurrentWeekIncomplete && ws == currentWeekStart
+                    val inIncompleteFirst = isFirstHistoryWeekIncomplete && ws == firstHistoryWeekStart
+                    !inIncompleteCurrent && !inIncompleteFirst
+                }
+                .mapNotNull { it.value }
             if (values.isEmpty()) null else values.sum() / values.size
         }
         DynamicsExerciseMode.BY_WEEK -> calculateVisiblePeriodAverage(
@@ -1063,8 +1059,6 @@ internal fun calculateExerciseDynamicsSeries(
 
 private fun buildProgressEvaluation(
     match: ExerciseSessionMatch,
-    workoutBaseline: DynamicsExerciseWorkoutBaseline,
-    manualBaselineMatch: ExerciseSessionMatch?,
     comparison: ExerciseWorkoutComparison?,
     matchBySessionId: Map<Long, ExerciseSessionMatch>,
 ): DynamicsExerciseProgressEvaluation {
@@ -1072,21 +1066,6 @@ private fun buildProgressEvaluation(
         return DynamicsExerciseProgressEvaluation(
             status = DynamicsExerciseProgressStatus.LIGHTENED,
         )
-    }
-    if (workoutBaseline is DynamicsExerciseWorkoutBaseline.ManualWorkout &&
-        manualBaselineMatch != null &&
-        manualBaselineMatch.session.summary.id != match.session.summary.id
-    ) {
-        if (manualBaselineMatch.session.summary.isLightened) {
-            return DynamicsExerciseProgressEvaluation(
-                status = DynamicsExerciseProgressStatus.LIGHTENED_BASELINE,
-            )
-        }
-        if (manualBaselineMatch.session.summary.weekVariant != match.session.summary.weekVariant) {
-            return DynamicsExerciseProgressEvaluation(
-                status = DynamicsExerciseProgressStatus.WEEK_VARIANT_MISMATCH,
-            )
-        }
     }
     if (comparison != null && comparison.status == ExerciseComparisonStatus.COMPARED) {
         val baseMatch = comparison.baselineSessionId?.let(matchBySessionId::get)
@@ -1108,33 +1087,38 @@ private fun buildProgressEvaluation(
     )
 }
 
-internal fun formatExerciseDynamicsMetricValue(
+internal fun formatExerciseDynamicsMetricParts(
     metric: DynamicsExerciseMetric,
     value: Double?,
-): String {
-    if (value == null) return "—"
+): Pair<String, String?> {
+    if (value == null) return "—" to null
     return when (metric) {
         DynamicsExerciseMetric.E1RM,
         DynamicsExerciseMetric.MAX_WEIGHT,
         DynamicsExerciseMetric.MAX_ADDED_WEIGHT,
         DynamicsExerciseMetric.MIN_ASSISTANCE,
         DynamicsExerciseMetric.EXTERNAL_TONNAGE,
-        -> "${formatHistoryGroupedNumber(value)} кг"
+        -> formatHistoryGroupedNumber(value) to "кг"
         DynamicsExerciseMetric.MAX_REPS,
         DynamicsExerciseMetric.TOTAL_REPS,
         DynamicsExerciseMetric.WORKOUTS,
         DynamicsExerciseMetric.SETS,
-        -> formatHistoryGroupedNumber(value)
+        -> formatHistoryGroupedNumber(value) to null
         DynamicsExerciseMetric.MAX_DISTANCE,
         DynamicsExerciseMetric.TOTAL_DISTANCE,
-        -> {
-            val (num, unit) = formatWeeklyDistance(value)
-            "$num $unit"
-        }
+        -> formatWeeklyDistance(value)
         DynamicsExerciseMetric.MAX_DURATION,
         DynamicsExerciseMetric.TOTAL_DURATION,
-        -> formatMinSec(value.roundToLong().toInt())
+        -> formatMinSec(value.roundToLong().toInt()) to null
     }
+}
+
+internal fun formatExerciseDynamicsMetricValue(
+    metric: DynamicsExerciseMetric,
+    value: Double?,
+): String {
+    val (num, unit) = formatExerciseDynamicsMetricParts(metric, value)
+    return if (unit == null) num else "$num $unit"
 }
 
 internal fun formatExerciseDynamicsDelta(

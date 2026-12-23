@@ -167,13 +167,6 @@ internal data class WorkoutDynamicsSeries(
     val isViewingCurrentPeriod: Boolean
         get() = !windowEndWeekStart.isBefore(currentWeekStart)
 
-    val canShiftBackward: Boolean
-        get() {
-            val first = firstHistoryWeekStart ?: return false
-            val windowStart = weeks.firstOrNull()?.weekStart ?: return false
-            return windowStart.isAfter(first)
-        }
-
     fun comparisonFor(weekStart: LocalDate, metric: DynamicsWorkoutMetric): DynamicsWeekComparison {
         val point = weeks.firstOrNull { it.weekStart == weekStart }
             ?: return DynamicsWeekComparison(
@@ -291,16 +284,49 @@ private data class ValidatedSession(
     val weekStart: LocalDate,
 )
 
-internal fun calculateWorkoutDynamicsSeries(
+private data class PreparedWeekSeriesContext(
+    val currentWeekStart: LocalDate,
+    val normalizedEndWeek: LocalDate,
+    val hasCompleted: Boolean,
+    val firstHistoryWeekStart: LocalDate?,
+    val isFirstHistoryWeekIncomplete: Boolean,
+    val sessionsByWeek: Map<LocalDate, List<ValidatedSession>>,
+    val availableHistoryWeeks: List<LocalDate>,
+    val weekStarts: List<LocalDate>,
+    val programSwitchWeeks: Set<LocalDate>,
+    val daysElapsedInCurrentWeek: Int,
+)
+
+internal fun detectProgramSwitchWeeks(
+    programsByWeek: Map<LocalDate, List<String>>,
+): Set<LocalDate> {
+    val orderedWeeks = programsByWeek.keys.sorted()
+    val switchWeeks = mutableSetOf<LocalDate>()
+    var previousWeekLastProgram: String? = null
+    for (week in orderedWeeks) {
+        val distinctPrograms = programsByWeek[week].orEmpty()
+            .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+            .distinct()
+        if (distinctPrograms.isNotEmpty()) {
+            val switchedFromPrev = previousWeekLastProgram != null && distinctPrograms.first() != previousWeekLastProgram
+            val switchedWithinWeek = distinctPrograms.size > 1
+            if (switchedFromPrev || switchedWithinWeek) {
+                switchWeeks.add(week)
+            }
+            previousWeekLastProgram = distinctPrograms.last()
+        }
+    }
+    return switchWeeks
+}
+
+private fun prepareWeekSeriesContext(
     completedWorkouts: Iterable<WorkoutSession>,
-    period: DynamicsPeriod = DynamicsPeriod.DEFAULT,
-    selectedMetric: DynamicsWorkoutMetric = DynamicsWorkoutMetric.DEFAULT,
-    today: LocalDate = LocalDate.now(),
-    zoneId: ZoneId = ZoneId.systemDefault(),
-    windowEndWeekStart: LocalDate = calendarWeekStart(today),
-    comparisonBaseline: DynamicsComparisonBaseline = DynamicsComparisonBaseline.PreviousWeek,
-    weekVariantFilter: WeekVariant? = null,
-): WorkoutDynamicsSeries {
+    period: DynamicsPeriod,
+    today: LocalDate,
+    zoneId: ZoneId,
+    windowEndWeekStart: LocalDate,
+    weekVariantFilter: WeekVariant?,
+): PreparedWeekSeriesContext {
     val currentWeekStart = calendarWeekStart(today)
     val normalizedEndWeek = calendarWeekStart(windowEndWeekStart)
         .let { if (it.isAfter(currentWeekStart)) currentWeekStart else it }
@@ -348,25 +374,135 @@ internal fun calculateWorkoutDynamicsSeries(
         normalizedEndWeek.minusWeeks((period.weeks - 1 - index).toLong())
     }
 
-    // Program switch detection across chronological non-empty weeks
-    val orderedNonEmptyWeeks = sessionsByWeek.keys.sorted()
-    val programSwitchWeeks = mutableSetOf<LocalDate>()
-    var previousWeekLastProgram: String? = null
-    for (week in orderedNonEmptyWeeks) {
-        val sortedInWeek = sessionsByWeek[week].orEmpty()
+    val programsByWeek = sessionsByWeek.mapValues { (_, weekSessions) ->
+        weekSessions
             .sortedWith(compareBy<ValidatedSession> { it.finishedAtMillis }.thenBy { it.session.summary.id })
-        val distinctPrograms = sortedInWeek.mapNotNull {
-            it.session.summary.programName.trim().takeIf(String::isNotEmpty)
-        }.distinct()
-        if (distinctPrograms.isNotEmpty()) {
-            val switchedFromPrev = previousWeekLastProgram != null && distinctPrograms.first() != previousWeekLastProgram
-            val switchedWithinWeek = distinctPrograms.size > 1
-            if (switchedFromPrev || switchedWithinWeek) {
-                programSwitchWeeks.add(week)
-            }
-            previousWeekLastProgram = distinctPrograms.last()
-        }
+            .map { it.session.summary.programName }
     }
+    val programSwitchWeeks = detectProgramSwitchWeeks(programsByWeek)
+    val daysElapsedInCurrentWeek = ChronoUnit.DAYS.between(currentWeekStart, today).toInt().coerceIn(0, 6)
+
+    return PreparedWeekSeriesContext(
+        currentWeekStart = currentWeekStart,
+        normalizedEndWeek = normalizedEndWeek,
+        hasCompleted = hasCompleted,
+        firstHistoryWeekStart = firstHistoryWeekStart,
+        isFirstHistoryWeekIncomplete = isFirstHistoryWeekIncomplete,
+        sessionsByWeek = sessionsByWeek,
+        availableHistoryWeeks = availableHistoryWeeks,
+        weekStarts = weekStarts,
+        programSwitchWeeks = programSwitchWeeks,
+        daysElapsedInCurrentWeek = daysElapsedInCurrentWeek,
+    )
+}
+
+private fun buildWeekComparison(
+    comparisonBaseline: DynamicsComparisonBaseline,
+    weekStart: LocalDate,
+    firstHistoryWeekStart: LocalDate?,
+    isFirstHistoryWeekIncomplete: Boolean,
+    isIncompleteCurrentWeek: Boolean,
+    aggregation: DynamicsMetricAggregation,
+    currentVal: Double?,
+    fullWeekValue: (LocalDate) -> Double?,
+    sameDaysWeekValue: (LocalDate) -> Double?,
+    formatDelta: (current: Double?, baseline: Double?) -> DynamicsDelta,
+): DynamicsWeekComparison = when (comparisonBaseline) {
+    DynamicsComparisonBaseline.PreviousWeek -> {
+        val previousWeekStart = weekStart.minusWeeks(1)
+        val hasPreviousHistory = firstHistoryWeekStart != null &&
+            !previousWeekStart.isBefore(firstHistoryWeekStart)
+        val fullPrevVal = if (hasPreviousHistory) fullWeekValue(previousWeekStart) else null
+        val baselineVal = when {
+            !hasPreviousHistory -> null
+            isIncompleteCurrentWeek -> sameDaysWeekValue(previousWeekStart)
+            else -> fullPrevVal
+        }
+        val delta = formatDelta(currentVal, baselineVal)
+        DynamicsWeekComparison(
+            currentValue = currentVal,
+            baselineValue = baselineVal,
+            fullPreviousWeekValue = fullPrevVal,
+            isSameDaysToDate = isIncompleteCurrentWeek,
+            deltaStatus = delta.status,
+            formattedDelta = delta.formatted,
+        )
+    }
+
+    is DynamicsComparisonBaseline.ManualWeek -> {
+        val manualWeekStart = calendarWeekStart(comparisonBaseline.weekStart)
+        val fullManualVal = fullWeekValue(manualWeekStart)
+        val baselineVal = if (isIncompleteCurrentWeek) {
+            sameDaysWeekValue(manualWeekStart)
+        } else {
+            fullManualVal
+        }
+        val delta = formatDelta(currentVal, baselineVal)
+        DynamicsWeekComparison(
+            currentValue = currentVal,
+            baselineValue = baselineVal,
+            fullPreviousWeekValue = fullManualVal,
+            isSameDaysToDate = isIncompleteCurrentWeek,
+            deltaStatus = delta.status,
+            formattedDelta = delta.formatted,
+        )
+    }
+
+    DynamicsComparisonBaseline.FourWeekAverage -> {
+        val avgResult = calculateDynamicsFourWeekAverage(
+            targetWeekStart = weekStart,
+            firstHistoryWeekStart = firstHistoryWeekStart,
+            isFirstHistoryWeekIncomplete = isFirstHistoryWeekIncomplete,
+            aggregation = aggregation,
+            valueForWeek = { candidateWeek ->
+                if (isIncompleteCurrentWeek) {
+                    sameDaysWeekValue(candidateWeek)
+                } else {
+                    fullWeekValue(candidateWeek)
+                }
+            },
+        )
+        val delta = formatDelta(currentVal, avgResult.value)
+        DynamicsWeekComparison(
+            currentValue = currentVal,
+            baselineValue = avgResult.value,
+            fullPreviousWeekValue = null,
+            isSameDaysToDate = isIncompleteCurrentWeek,
+            deltaStatus = delta.status,
+            formattedDelta = delta.formatted,
+            baselineSampleSize = avgResult.sampleSize.takeIf { it > 0 },
+        )
+    }
+}
+
+internal fun calculateWorkoutDynamicsSeries(
+    completedWorkouts: Iterable<WorkoutSession>,
+    period: DynamicsPeriod = DynamicsPeriod.DEFAULT,
+    selectedMetric: DynamicsWorkoutMetric = DynamicsWorkoutMetric.DEFAULT,
+    today: LocalDate = LocalDate.now(),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    windowEndWeekStart: LocalDate = calendarWeekStart(today),
+    comparisonBaseline: DynamicsComparisonBaseline = DynamicsComparisonBaseline.PreviousWeek,
+    weekVariantFilter: WeekVariant? = null,
+): WorkoutDynamicsSeries {
+    val ctx = prepareWeekSeriesContext(
+        completedWorkouts = completedWorkouts,
+        period = period,
+        today = today,
+        zoneId = zoneId,
+        windowEndWeekStart = windowEndWeekStart,
+        weekVariantFilter = weekVariantFilter,
+    )
+    val currentWeekStart = ctx.currentWeekStart
+    val normalizedEndWeek = ctx.normalizedEndWeek
+    val hasCompleted = ctx.hasCompleted
+    val firstHistoryWeekStart = ctx.firstHistoryWeekStart
+    val isFirstHistoryWeekIncomplete = ctx.isFirstHistoryWeekIncomplete
+    val sessionsByWeek = ctx.sessionsByWeek
+    val availableHistoryWeeks = ctx.availableHistoryWeeks
+    val weekStarts = ctx.weekStarts
+    val programSwitchWeeks = ctx.programSwitchWeeks
+    val daysElapsedInCurrentWeek = ctx.daysElapsedInCurrentWeek
 
     val metricsCache = mutableMapOf<LocalDate, Pair<DynamicsWeekMetrics, List<WeeklyWorkoutEntry>>>()
     fun fullWeekData(weekStart: LocalDate): Pair<DynamicsWeekMetrics, List<WeeklyWorkoutEntry>> =
@@ -378,7 +514,6 @@ internal fun calculateWorkoutDynamicsSeries(
             )
         }
 
-    val daysElapsedInCurrentWeek = ChronoUnit.DAYS.between(currentWeekStart, today).toInt().coerceIn(0, 6)
     val sameDaysCache = mutableMapOf<LocalDate, DynamicsWeekMetrics>()
     fun sameDaysWeekMetrics(weekStart: LocalDate): DynamicsWeekMetrics =
         sameDaysCache.getOrPut(weekStart) {
@@ -404,90 +539,18 @@ internal fun calculateWorkoutDynamicsSeries(
         val hasLightened = weekSessions.any { it.session.summary.isLightened }
 
         val comparisons = DynamicsWorkoutMetric.entries.associateWith { metric ->
-            val currentVal = metrics.valueOf(metric)
-            when (comparisonBaseline) {
-                DynamicsComparisonBaseline.PreviousWeek -> {
-                    val previousWeekStart = weekStart.minusWeeks(1)
-                    val hasPreviousHistory = firstHistoryWeekStart != null &&
-                        !previousWeekStart.isBefore(firstHistoryWeekStart)
-                    val fullPrevVal = if (hasPreviousHistory) {
-                        fullWeekData(previousWeekStart).first.valueOf(metric)
-                    } else {
-                        null
-                    }
-                    val baselineVal = when {
-                        !hasPreviousHistory -> null
-                        isIncompleteCurrentWeek -> sameDaysWeekMetrics(previousWeekStart).valueOf(metric)
-                        else -> fullPrevVal
-                    }
-                    val delta = formatDynamicsDelta(
-                        metric = metric,
-                        current = currentVal,
-                        baseline = baselineVal,
-                    )
-                    DynamicsWeekComparison(
-                        currentValue = currentVal,
-                        baselineValue = baselineVal,
-                        fullPreviousWeekValue = fullPrevVal,
-                        isSameDaysToDate = isIncompleteCurrentWeek,
-                        deltaStatus = delta.status,
-                        formattedDelta = delta.formatted,
-                    )
-                }
-
-                is DynamicsComparisonBaseline.ManualWeek -> {
-                    val manualWeekStart = calendarWeekStart(comparisonBaseline.weekStart)
-                    val fullManualVal = fullWeekData(manualWeekStart).first.valueOf(metric)
-                    val baselineVal = if (isIncompleteCurrentWeek) {
-                        sameDaysWeekMetrics(manualWeekStart).valueOf(metric)
-                    } else {
-                        fullManualVal
-                    }
-                    val delta = formatDynamicsDelta(
-                        metric = metric,
-                        current = currentVal,
-                        baseline = baselineVal,
-                    )
-                    DynamicsWeekComparison(
-                        currentValue = currentVal,
-                        baselineValue = baselineVal,
-                        fullPreviousWeekValue = fullManualVal,
-                        isSameDaysToDate = isIncompleteCurrentWeek,
-                        deltaStatus = delta.status,
-                        formattedDelta = delta.formatted,
-                    )
-                }
-
-                DynamicsComparisonBaseline.FourWeekAverage -> {
-                    val avgResult = calculateDynamicsFourWeekAverage(
-                        targetWeekStart = weekStart,
-                        firstHistoryWeekStart = firstHistoryWeekStart,
-                        isFirstHistoryWeekIncomplete = isFirstHistoryWeekIncomplete,
-                        aggregation = metric.aggregation,
-                        valueForWeek = { candidateWeek ->
-                            if (isIncompleteCurrentWeek) {
-                                sameDaysWeekMetrics(candidateWeek).valueOf(metric)
-                            } else {
-                                fullWeekData(candidateWeek).first.valueOf(metric)
-                            }
-                        },
-                    )
-                    val delta = formatDynamicsDelta(
-                        metric = metric,
-                        current = currentVal,
-                        baseline = avgResult.value,
-                    )
-                    DynamicsWeekComparison(
-                        currentValue = currentVal,
-                        baselineValue = avgResult.value,
-                        fullPreviousWeekValue = null,
-                        isSameDaysToDate = isIncompleteCurrentWeek,
-                        deltaStatus = delta.status,
-                        formattedDelta = delta.formatted,
-                        baselineSampleSize = avgResult.sampleSize.takeIf { it > 0 },
-                    )
-                }
-            }
+            buildWeekComparison(
+                comparisonBaseline = comparisonBaseline,
+                weekStart = weekStart,
+                firstHistoryWeekStart = firstHistoryWeekStart,
+                isFirstHistoryWeekIncomplete = isFirstHistoryWeekIncomplete,
+                isIncompleteCurrentWeek = isIncompleteCurrentWeek,
+                aggregation = metric.aggregation,
+                currentVal = metrics.valueOf(metric),
+                fullWeekValue = { fullWeekData(it).first.valueOf(metric) },
+                sameDaysWeekValue = { sameDaysWeekMetrics(it).valueOf(metric) },
+                formatDelta = { cur, base -> formatDynamicsDelta(metric, cur, base) },
+            )
         }
 
         DynamicsWeekPoint(
@@ -640,6 +703,42 @@ private fun aggregateSessions(
         compareByDescending<WeeklyWorkoutEntry> { it.finishedAtMillis }.thenByDescending { it.sessionId },
     )
     return metrics to sortedEntries
+}
+
+internal fun formatDynamicsMetricPairs(
+    metric: DynamicsWorkoutMetric,
+    value: Double?,
+): List<Pair<String, String>> {
+    if (value == null) return listOf("—" to "")
+    return when (metric) {
+        DynamicsWorkoutMetric.SETS,
+        DynamicsWorkoutMetric.WORKOUTS,
+        DynamicsWorkoutMetric.UNIQUE_DATES,
+        DynamicsWorkoutMetric.UNIQUE_EXERCISES,
+        DynamicsWorkoutMetric.WEIGHTED_REPS,
+        DynamicsWorkoutMetric.BODYWEIGHT_REPS,
+        -> listOf(formatHistoryGroupedNumber(value) to "")
+        DynamicsWorkoutMetric.TOTAL_DURATION,
+        DynamicsWorkoutMetric.AVERAGE_DURATION,
+        -> if (value <= 0.0) {
+            listOf("0" to "мин")
+        } else {
+            formatTotalWorkoutDurationPairs(value.roundToLong())
+        }
+        DynamicsWorkoutMetric.EXTERNAL_TONNAGE ->
+            listOf(formatHistoryGroupedNumber(value) to "кг")
+        DynamicsWorkoutMetric.DISTANCE -> {
+            if (value <= 0.0) {
+                listOf("0" to "м")
+            } else {
+                listOf(formatWeeklyDistance(value))
+            }
+        }
+        DynamicsWorkoutMetric.EXERCISE_DURATION -> {
+            val seconds = value.roundToLong().toInt()
+            listOf((if (seconds <= 0) "0:00" else formatMinSec(seconds)) to "")
+        }
+    }
 }
 
 internal fun formatDynamicsMetricValue(
@@ -845,13 +944,6 @@ internal data class MuscleDynamicsSeries(
     val isViewingCurrentPeriod: Boolean
         get() = !windowEndWeekStart.isBefore(currentWeekStart)
 
-    val canShiftBackward: Boolean
-        get() {
-            val first = firstHistoryWeekStart ?: return false
-            val windowStart = weeks.firstOrNull()?.weekStart ?: return false
-            return windowStart.isAfter(first)
-        }
-
     fun comparisonFor(weekStart: LocalDate, metric: DynamicsMuscleMetric): DynamicsWeekComparison {
         val point = weeks.firstOrNull { it.weekStart == weekStart }
             ?: return DynamicsWeekComparison(
@@ -885,71 +977,24 @@ internal fun calculateMuscleDynamicsSeries(
     comparisonBaseline: DynamicsComparisonBaseline = DynamicsComparisonBaseline.PreviousWeek,
     weekVariantFilter: WeekVariant? = null,
 ): MuscleDynamicsSeries {
-    val currentWeekStart = calendarWeekStart(today)
-    val normalizedEndWeek = calendarWeekStart(windowEndWeekStart)
-        .let { if (it.isAfter(currentWeekStart)) currentWeekStart else it }
-
-    val allValidatedSessions = completedWorkouts.mapNotNull { session ->
-        val finishedAt = session.summary.finishedAtMillis ?: return@mapNotNull null
-        val hasValidSet = session.exercises.any { exercise ->
-            exercise.sets.any { it.result.isValid() }
-        }
-        if (!hasValidSet) return@mapNotNull null
-        val localDate = Instant.ofEpochMilli(finishedAt).atZone(zoneId).toLocalDate()
-        ValidatedSession(
-            session = session,
-            finishedAtMillis = finishedAt,
-            localDate = localDate,
-            weekStart = calendarWeekStart(localDate),
-        )
-    }
-
-    val hasCompleted = allValidatedSessions.isNotEmpty()
-    val firstHistoryDate = allValidatedSessions.minOfOrNull { it.localDate }
-    val firstHistoryWeekStart = firstHistoryDate?.let(::calendarWeekStart)
-    val isFirstHistoryWeekIncomplete = firstHistoryDate != null && firstHistoryDate.dayOfWeek != DayOfWeek.MONDAY
-
-    val filteredSessions = if (weekVariantFilter == null) {
-        allValidatedSessions
-    } else {
-        allValidatedSessions.filter { it.session.summary.weekVariant == weekVariantFilter }
-    }
-    val sessionsByWeek = filteredSessions.groupBy { it.weekStart }
-
-    val availableHistoryWeeks = if (firstHistoryWeekStart == null) {
-        emptyList()
-    } else {
-        buildList {
-            var cursor = currentWeekStart
-            while (!cursor.isBefore(firstHistoryWeekStart)) {
-                add(cursor)
-                cursor = cursor.minusWeeks(1)
-            }
-        }
-    }
-
-    val weekStarts = List(period.weeks) { index ->
-        normalizedEndWeek.minusWeeks((period.weeks - 1 - index).toLong())
-    }
-
-    val orderedNonEmptyWeeks = sessionsByWeek.keys.sorted()
-    val programSwitchWeeks = mutableSetOf<LocalDate>()
-    var previousWeekLastProgram: String? = null
-    for (week in orderedNonEmptyWeeks) {
-        val sortedInWeek = sessionsByWeek[week].orEmpty()
-            .sortedWith(compareBy<ValidatedSession> { it.finishedAtMillis }.thenBy { it.session.summary.id })
-        val distinctPrograms = sortedInWeek.mapNotNull {
-            it.session.summary.programName.trim().takeIf(String::isNotEmpty)
-        }.distinct()
-        if (distinctPrograms.isNotEmpty()) {
-            val switchedFromPrev = previousWeekLastProgram != null && distinctPrograms.first() != previousWeekLastProgram
-            val switchedWithinWeek = distinctPrograms.size > 1
-            if (switchedFromPrev || switchedWithinWeek) {
-                programSwitchWeeks.add(week)
-            }
-            previousWeekLastProgram = distinctPrograms.last()
-        }
-    }
+    val ctx = prepareWeekSeriesContext(
+        completedWorkouts = completedWorkouts,
+        period = period,
+        today = today,
+        zoneId = zoneId,
+        windowEndWeekStart = windowEndWeekStart,
+        weekVariantFilter = weekVariantFilter,
+    )
+    val currentWeekStart = ctx.currentWeekStart
+    val normalizedEndWeek = ctx.normalizedEndWeek
+    val hasCompleted = ctx.hasCompleted
+    val firstHistoryWeekStart = ctx.firstHistoryWeekStart
+    val isFirstHistoryWeekIncomplete = ctx.isFirstHistoryWeekIncomplete
+    val sessionsByWeek = ctx.sessionsByWeek
+    val availableHistoryWeeks = ctx.availableHistoryWeeks
+    val weekStarts = ctx.weekStarts
+    val programSwitchWeeks = ctx.programSwitchWeeks
+    val daysElapsedInCurrentWeek = ctx.daysElapsedInCurrentWeek
 
     val metricsCache = mutableMapOf<LocalDate, Pair<DynamicsMuscleWeekMetrics, List<WeeklyWorkoutEntry>>>()
     fun fullWeekData(weekStart: LocalDate): Pair<DynamicsMuscleWeekMetrics, List<WeeklyWorkoutEntry>> =
@@ -962,7 +1007,6 @@ internal fun calculateMuscleDynamicsSeries(
             )
         }
 
-    val daysElapsedInCurrentWeek = ChronoUnit.DAYS.between(currentWeekStart, today).toInt().coerceIn(0, 6)
     val sameDaysCache = mutableMapOf<LocalDate, DynamicsMuscleWeekMetrics>()
     fun sameDaysWeekMetrics(weekStart: LocalDate): DynamicsMuscleWeekMetrics =
         sameDaysCache.getOrPut(weekStart) {
@@ -989,90 +1033,18 @@ internal fun calculateMuscleDynamicsSeries(
         val hasLightened = weekSessions.any { it.session.summary.isLightened }
 
         val comparisons = DynamicsMuscleMetric.entries.associateWith { metric ->
-            val currentVal = metrics.valueOf(metric)
-            when (comparisonBaseline) {
-                DynamicsComparisonBaseline.PreviousWeek -> {
-                    val previousWeekStart = weekStart.minusWeeks(1)
-                    val hasPreviousHistory = firstHistoryWeekStart != null &&
-                        !previousWeekStart.isBefore(firstHistoryWeekStart)
-                    val fullPrevVal = if (hasPreviousHistory) {
-                        fullWeekData(previousWeekStart).first.valueOf(metric)
-                    } else {
-                        null
-                    }
-                    val baselineVal = when {
-                        !hasPreviousHistory -> null
-                        isIncompleteCurrentWeek -> sameDaysWeekMetrics(previousWeekStart).valueOf(metric)
-                        else -> fullPrevVal
-                    }
-                    val delta = formatMuscleDynamicsDelta(
-                        metric = metric,
-                        current = currentVal,
-                        baseline = baselineVal,
-                    )
-                    DynamicsWeekComparison(
-                        currentValue = currentVal,
-                        baselineValue = baselineVal,
-                        fullPreviousWeekValue = fullPrevVal,
-                        isSameDaysToDate = isIncompleteCurrentWeek,
-                        deltaStatus = delta.status,
-                        formattedDelta = delta.formatted,
-                    )
-                }
-
-                is DynamicsComparisonBaseline.ManualWeek -> {
-                    val manualWeekStart = calendarWeekStart(comparisonBaseline.weekStart)
-                    val fullManualVal = fullWeekData(manualWeekStart).first.valueOf(metric)
-                    val baselineVal = if (isIncompleteCurrentWeek) {
-                        sameDaysWeekMetrics(manualWeekStart).valueOf(metric)
-                    } else {
-                        fullManualVal
-                    }
-                    val delta = formatMuscleDynamicsDelta(
-                        metric = metric,
-                        current = currentVal,
-                        baseline = baselineVal,
-                    )
-                    DynamicsWeekComparison(
-                        currentValue = currentVal,
-                        baselineValue = baselineVal,
-                        fullPreviousWeekValue = fullManualVal,
-                        isSameDaysToDate = isIncompleteCurrentWeek,
-                        deltaStatus = delta.status,
-                        formattedDelta = delta.formatted,
-                    )
-                }
-
-                DynamicsComparisonBaseline.FourWeekAverage -> {
-                    val avgResult = calculateDynamicsFourWeekAverage(
-                        targetWeekStart = weekStart,
-                        firstHistoryWeekStart = firstHistoryWeekStart,
-                        isFirstHistoryWeekIncomplete = isFirstHistoryWeekIncomplete,
-                        aggregation = metric.aggregation,
-                        valueForWeek = { candidateWeek ->
-                            if (isIncompleteCurrentWeek) {
-                                sameDaysWeekMetrics(candidateWeek).valueOf(metric)
-                            } else {
-                                fullWeekData(candidateWeek).first.valueOf(metric)
-                            }
-                        },
-                    )
-                    val delta = formatMuscleDynamicsDelta(
-                        metric = metric,
-                        current = currentVal,
-                        baseline = avgResult.value,
-                    )
-                    DynamicsWeekComparison(
-                        currentValue = currentVal,
-                        baselineValue = avgResult.value,
-                        fullPreviousWeekValue = null,
-                        isSameDaysToDate = isIncompleteCurrentWeek,
-                        deltaStatus = delta.status,
-                        formattedDelta = delta.formatted,
-                        baselineSampleSize = avgResult.sampleSize.takeIf { it > 0 },
-                    )
-                }
-            }
+            buildWeekComparison(
+                comparisonBaseline = comparisonBaseline,
+                weekStart = weekStart,
+                firstHistoryWeekStart = firstHistoryWeekStart,
+                isFirstHistoryWeekIncomplete = isFirstHistoryWeekIncomplete,
+                isIncompleteCurrentWeek = isIncompleteCurrentWeek,
+                aggregation = metric.aggregation,
+                currentVal = metrics.valueOf(metric),
+                fullWeekValue = { fullWeekData(it).first.valueOf(metric) },
+                sameDaysWeekValue = { sameDaysWeekMetrics(it).valueOf(metric) },
+                formatDelta = { cur, base -> formatMuscleDynamicsDelta(metric, cur, base) },
+            )
         }
 
         DynamicsMuscleWeekPoint(
@@ -1187,6 +1159,21 @@ private fun aggregateMuscleSessions(
         primaryExercises = primaryExercises.size,
         primarySharePercent = sharePercent,
     ) to entries
+}
+
+internal fun formatMuscleDynamicsMetricParts(
+    metric: DynamicsMuscleMetric,
+    value: Double?,
+): Pair<String, String?> {
+    if (value == null) return "—" to null
+    return when (metric) {
+        DynamicsMuscleMetric.PRIMARY_SETS,
+        DynamicsMuscleMetric.ASSISTING_SETS,
+        DynamicsMuscleMetric.PRIMARY_DAYS,
+        DynamicsMuscleMetric.PRIMARY_EXERCISES,
+        -> formatHistoryGroupedNumber(value) to null
+        DynamicsMuscleMetric.PRIMARY_SHARE -> "${formatPercentNumber(value)}%" to null
+    }
 }
 
 internal fun formatMuscleDynamicsMetricValue(

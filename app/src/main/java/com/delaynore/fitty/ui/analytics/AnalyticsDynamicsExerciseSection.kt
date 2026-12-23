@@ -1,5 +1,8 @@
 package com.delaynore.fitty.ui.analytics
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -7,6 +10,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +39,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -57,10 +63,12 @@ import com.delaynore.fitty.domain.DynamicsExerciseWeekPoint
 import com.delaynore.fitty.domain.DynamicsExerciseWorkoutBaseline
 import com.delaynore.fitty.domain.DynamicsExerciseWorkoutPoint
 import com.delaynore.fitty.domain.ExerciseDynamicsSeries
+import com.delaynore.fitty.domain.formatExerciseDynamicsMetricParts
 import com.delaynore.fitty.domain.formatExerciseDynamicsMetricValue
 import com.delaynore.fitty.domain.formatFourWeekAverageLabel
 import com.delaynore.fitty.domain.formatHistoryShortMonth
 import com.delaynore.fitty.domain.formatSameDaysRangeLabel
+import com.delaynore.fitty.domain.formatWeekVariantLabel
 import com.delaynore.fitty.domain.formatWeeklyRangeLabel
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -88,7 +96,7 @@ internal fun DynamicsExerciseSelectorRow(
                 .clip(MaterialTheme.shapes.medium)
                 .clickable(onClick = onOpenExercisePicker),
             shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = MaterialTheme.colorScheme.surface,
         ) {
             Row(
                 modifier = Modifier
@@ -120,6 +128,22 @@ internal fun DynamicsExerciseSelectorRow(
                     DynamicsExerciseMode.BY_WORKOUT -> "dynamics-exercise-mode-by-workout"
                     DynamicsExerciseMode.BY_WEEK -> "dynamics-exercise-mode-by-week"
                 }
+                val containerColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    label = "exercise-mode-chip-bg",
+                )
+                val contentColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    label = "exercise-mode-chip-fg",
+                )
                 Surface(
                     modifier = Modifier
                         .testTag(tag)
@@ -130,21 +154,13 @@ internal fun DynamicsExerciseSelectorRow(
                             role = Role.Tab
                         },
                     shape = CircleShape,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainer
-                    },
+                    color = containerColor,
                 ) {
                     Text(
                         text = item.label,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        color = contentColor,
                     )
                 }
             }
@@ -177,83 +193,94 @@ internal fun AnalyticsDynamicsExerciseBody(
             onSelectSeries = onSelectSnapshotSeries,
         )
     }
-    when (series.mode) {
-        DynamicsExerciseMode.BY_WORKOUT -> {
-            val selectedPoint = series.workoutPoints.firstOrNull { it.sessionId == selectedSessionId }
-                ?: series.workoutPoints.lastOrNull()
-            DynamicsExerciseChartCard(
-                metric = series.selectedMetric,
-                chartValues = series.workoutPoints.map { it.value },
-                selectedIndex = series.workoutPoints.indexOfFirst {
-                    it.sessionId == selectedPoint?.sessionId
-                }.coerceAtLeast(0),
-                averageValue = series.visiblePeriodAverage,
-                showAverageLine = showAverageLine,
-                emptyLabel = "Нет тренировок за выбранный период",
-                onSelectIndex = { idx ->
-                    series.workoutPoints.getOrNull(idx)?.let { onSelectWorkout(it.sessionId) }
-                },
-                onShiftWindow = onShiftWindow,
-            )
-            DynamicsExerciseWorkoutBaselineSelector(
-                baseline = series.workoutBaseline,
-                onSelectPrevious = {
-                    onSelectWorkoutBaseline(DynamicsExerciseWorkoutBaseline.PreviousWorkout)
-                },
-                onOpenManualPicker = onOpenManualWorkoutPicker,
-            )
-            if (selectedPoint != null) {
-                DynamicsExerciseWorkoutDetailCard(
-                    series = series,
-                    point = selectedPoint,
-                    onOpenWorkoutDetails = onOpenWorkoutDetails,
-                )
-                DynamicsOtherExerciseMetricsSection(
-                    availableMetrics = series.availableMetrics,
-                    selectedMetric = series.selectedMetric,
-                    valueOf = { selectedPoint.metricValue(it) },
-                    formattedDeltaOf = { selectedPoint.comparisonByMetric[it]?.formattedDelta.orEmpty() },
-                    onSelectMetric = onSelectMetric,
-                )
-            }
-        }
-        DynamicsExerciseMode.BY_WEEK -> {
-            val selectedPoint = series.weekPoints.firstOrNull { it.weekStart == selectedWeekStart }
-                ?: series.weekPoints.lastOrNull()
-            DynamicsExerciseChartCard(
-                metric = series.selectedMetric,
-                chartValues = series.weekPoints.map { it.value },
-                selectedIndex = series.weekPoints.indexOfFirst {
-                    it.weekStart == selectedPoint?.weekStart
-                }.coerceAtLeast(0),
-                averageValue = series.visiblePeriodAverage,
-                showAverageLine = showAverageLine,
-                emptyLabel = "Нет данных за выбранный период",
-                onSelectIndex = { idx ->
-                    series.weekPoints.getOrNull(idx)?.let { onSelectWeek(it.weekStart) }
-                },
-                onShiftWindow = onShiftWindow,
-            )
-            DynamicsComparisonSelector(
-                baseline = series.weekBaseline,
-                onSelectPreviousWeek = { onSelectWeekBaseline(DynamicsComparisonBaseline.PreviousWeek) },
-                onSelectFourWeekAverage = { onSelectWeekBaseline(DynamicsComparisonBaseline.FourWeekAverage) },
-                onOpenManualWeekPicker = onOpenManualWeekPicker,
-            )
-            if (selectedPoint != null) {
-                DynamicsExerciseWeekDetailCard(
-                    series = series,
-                    point = selectedPoint,
-                    onOpenWeekWorkouts = onOpenWeekWorkouts,
-                    onOpenWorkoutDetails = onOpenWorkoutDetails,
-                )
-                DynamicsOtherExerciseMetricsSection(
-                    availableMetrics = series.availableMetrics,
-                    selectedMetric = series.selectedMetric,
-                    valueOf = { selectedPoint.metricValue(it) },
-                    formattedDeltaOf = { selectedPoint.comparisonByMetric[it]?.formattedDelta.orEmpty() },
-                    onSelectMetric = onSelectMetric,
-                )
+    Crossfade(
+        targetState = series.mode,
+        label = "dynamics-exercise-mode",
+    ) { mode ->
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (mode) {
+                DynamicsExerciseMode.BY_WORKOUT -> {
+                    val selectedPoint = series.workoutPoints.firstOrNull { it.sessionId == selectedSessionId }
+                        ?: series.workoutPoints.lastOrNull()
+                    DynamicsExerciseChartCard(
+                        metric = series.selectedMetric,
+                        chartValues = series.workoutPoints.map { it.value },
+                        selectedIndex = series.workoutPoints.indexOfFirst {
+                            it.sessionId == selectedPoint?.sessionId
+                        }.coerceAtLeast(0),
+                        averageValue = series.visiblePeriodAverage,
+                        showAverageLine = showAverageLine,
+                        emptyLabel = "Нет тренировок за выбранный период",
+                        onSelectIndex = { idx ->
+                            series.workoutPoints.getOrNull(idx)?.let { onSelectWorkout(it.sessionId) }
+                        },
+                        onShiftWindow = onShiftWindow,
+                    )
+                    DynamicsExerciseWorkoutBaselineSelector(
+                        baseline = series.workoutBaseline,
+                        onSelectPrevious = {
+                            onSelectWorkoutBaseline(DynamicsExerciseWorkoutBaseline.PreviousWorkout)
+                        },
+                        onOpenManualPicker = onOpenManualWorkoutPicker,
+                    )
+                    if (selectedPoint != null) {
+                        DynamicsExerciseWorkoutDetailCard(
+                            series = series,
+                            point = selectedPoint,
+                            onOpenWorkoutDetails = onOpenWorkoutDetails,
+                        )
+                        DynamicsOtherExerciseMetricsSection(
+                            availableMetrics = series.availableMetrics,
+                            selectedMetric = series.selectedMetric,
+                            valueOf = { selectedPoint.metricValue(it) },
+                            formattedDeltaOf = { selectedPoint.comparisonByMetric[it]?.formattedDelta.orEmpty() },
+                            onSelectMetric = onSelectMetric,
+                        )
+                    }
+                }
+                DynamicsExerciseMode.BY_WEEK -> {
+                    val selectedPoint = series.weekPoints.firstOrNull { it.weekStart == selectedWeekStart }
+                        ?: series.weekPoints.lastOrNull()
+                    DynamicsExerciseChartCard(
+                        metric = series.selectedMetric,
+                        chartValues = series.weekPoints.map { it.value },
+                        selectedIndex = series.weekPoints.indexOfFirst {
+                            it.weekStart == selectedPoint?.weekStart
+                        }.coerceAtLeast(0),
+                        averageValue = series.visiblePeriodAverage,
+                        showAverageLine = showAverageLine,
+                        emptyLabel = "Нет данных за выбранный период",
+                        weekMarkers = series.weekPoints,
+                        onSelectIndex = { idx ->
+                            series.weekPoints.getOrNull(idx)?.let { onSelectWeek(it.weekStart) }
+                        },
+                        onShiftWindow = onShiftWindow,
+                    )
+                    DynamicsComparisonSelector(
+                        baseline = series.weekBaseline,
+                        onSelectPreviousWeek = { onSelectWeekBaseline(DynamicsComparisonBaseline.PreviousWeek) },
+                        onSelectFourWeekAverage = { onSelectWeekBaseline(DynamicsComparisonBaseline.FourWeekAverage) },
+                        onOpenManualWeekPicker = onOpenManualWeekPicker,
+                    )
+                    if (selectedPoint != null) {
+                        DynamicsExerciseWeekDetailCard(
+                            series = series,
+                            point = selectedPoint,
+                            onOpenWeekWorkouts = onOpenWeekWorkouts,
+                            onOpenWorkoutDetails = onOpenWorkoutDetails,
+                        )
+                        DynamicsOtherExerciseMetricsSection(
+                            availableMetrics = series.availableMetrics,
+                            selectedMetric = series.selectedMetric,
+                            valueOf = { selectedPoint.metricValue(it) },
+                            formattedDeltaOf = { selectedPoint.comparisonByMetric[it]?.formattedDelta.orEmpty() },
+                            onSelectMetric = onSelectMetric,
+                        )
+                    }
+                }
             }
         }
     }
@@ -267,22 +294,25 @@ private fun DynamicsExerciseChartCard(
     averageValue: Double?,
     showAverageLine: Boolean,
     emptyLabel: String,
+    weekMarkers: List<DynamicsExerciseWeekPoint>? = null,
     onSelectIndex: (Int) -> Unit,
     onShiftWindow: (Long) -> Unit,
 ) {
     val latestOnSelect by rememberUpdatedState(onSelectIndex)
     val latestOnShift by rememberUpdatedState(onShiftWindow)
+    val swipeThresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.surfaceVariant
     val gridColor = FittyTheme.colors.surfaceHairline
     val avgColor = FittyTheme.colors.amber
+    val secondaryMarkerColor = MaterialTheme.colorScheme.secondary
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("dynamics-exercise-chart-card"),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -339,9 +369,9 @@ private fun DynamicsExerciseChartCard(
                                 onDragStart = { dragTotal = 0f },
                                 onHorizontalDrag = { _, dragAmount -> dragTotal += dragAmount },
                                 onDragEnd = {
-                                    if (dragTotal > 80f) {
+                                    if (dragTotal > swipeThresholdPx) {
                                         latestOnShift(-1L)
-                                    } else if (dragTotal < -80f) {
+                                    } else if (dragTotal < -swipeThresholdPx) {
                                         latestOnShift(1L)
                                     }
                                 },
@@ -391,6 +421,19 @@ private fun DynamicsExerciseChartCard(
                                     size = Size(barWidth, barHeight),
                                     cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
                                 )
+                                val marker = weekMarkers?.getOrNull(index)
+                                if (marker?.isIncompleteCurrentWeek == true) {
+                                    drawRoundRect(
+                                        color = avgColor,
+                                        topLeft = Offset(left, top),
+                                        size = Size(barWidth, barHeight),
+                                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                                        style = Stroke(
+                                            width = 1.5.dp.toPx(),
+                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)),
+                                        ),
+                                    )
+                                }
                             }
                         }
                         DynamicsChartType.LINE -> {
@@ -444,6 +487,33 @@ private fun DynamicsExerciseChartCard(
                             }
                         }
                     }
+
+                    weekMarkers?.forEachIndexed { index, weekPoint ->
+                        val centerX = index * slotWidth + slotWidth / 2f
+                        if (weekPoint.hasProgramSwitch) {
+                            drawLine(
+                                color = avgColor.copy(alpha = 0.7f),
+                                start = Offset(index * slotWidth, topPad),
+                                end = Offset(index * slotWidth, topPad + chartHeight),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f)),
+                            )
+                        }
+                        if (weekPoint.isFirstHistoryWeek) {
+                            drawCircle(
+                                color = avgColor,
+                                radius = 3.dp.toPx(),
+                                center = Offset(centerX, size.height - 4.dp.toPx()),
+                            )
+                        }
+                        if (weekPoint.hasMixedWeekVariants) {
+                            drawCircle(
+                                color = secondaryMarkerColor,
+                                radius = 2.5.dp.toPx(),
+                                center = Offset(centerX, 6.dp.toPx()),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -464,6 +534,22 @@ private fun DynamicsExerciseWorkoutBaselineSelector(
     ) {
         val prevSelected = baseline is DynamicsExerciseWorkoutBaseline.PreviousWorkout
         val manualSelected = baseline is DynamicsExerciseWorkoutBaseline.ManualWorkout
+        val prevBg by animateColorAsState(
+            targetValue = if (prevSelected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHighest
+            },
+            label = "workout-baseline-prev-bg",
+        )
+        val manualBg by animateColorAsState(
+            targetValue = if (manualSelected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHighest
+            },
+            label = "workout-baseline-manual-bg",
+        )
         Surface(
             modifier = Modifier
                 .testTag("dynamics-exercise-baseline-previous")
@@ -474,11 +560,7 @@ private fun DynamicsExerciseWorkoutBaselineSelector(
                     role = Role.Tab
                 },
             shape = CircleShape,
-            color = if (prevSelected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            },
+            color = prevBg,
         ) {
             Text(
                 text = "Пред. тренировка",
@@ -501,11 +583,7 @@ private fun DynamicsExerciseWorkoutBaselineSelector(
                     role = Role.Tab
                 },
             shape = CircleShape,
-            color = if (manualSelected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            },
+            color = manualBg,
         ) {
             Text(
                 text = "Выбрать тренировку",
@@ -521,6 +599,7 @@ private fun DynamicsExerciseWorkoutBaselineSelector(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DynamicsExerciseWorkoutDetailCard(
     series: ExerciseDynamicsSeries,
@@ -529,12 +608,14 @@ private fun DynamicsExerciseWorkoutDetailCard(
 ) {
     val comparison = point.comparisonByMetric[series.selectedMetric]
     val peak = point.peakByMetric[series.selectedMetric]
+    val (metricNumber, metricUnit) = formatExerciseDynamicsMetricParts(series.selectedMetric, point.value)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize()
             .testTag("dynamics-exercise-detail-card"),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -548,9 +629,11 @@ private fun DynamicsExerciseWorkoutDetailCard(
                 color = FittyTheme.colors.textDim,
             )
             FittyMetricText(
-                value = formatExerciseDynamicsMetricValue(series.selectedMetric, point.value),
+                value = metricNumber,
+                unit = metricUnit,
                 modifier = Modifier.testTag("dynamics-exercise-selected-value"),
                 valueStyle = FittyTheme.typography.metric,
+                unitStyle = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (comparison != null) {
@@ -560,6 +643,32 @@ private fun DynamicsExerciseWorkoutDetailCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            val contextBadges = buildList {
+                if (point.programName.isNotBlank()) add(point.programName)
+                add(formatWeekVariantLabel(point.weekVariant))
+                if (point.isLightened) add("Облегчённая")
+            }
+            if (contextBadges.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.testTag("dynamics-exercise-workout-context"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    contextBadges.forEach { badge ->
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        ) {
+                            Text(
+                                text = badge,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
             DynamicsExerciseProgressBlock(evaluation = point.progressEvaluation)
             if (peak != null) {
@@ -610,7 +719,7 @@ private fun DynamicsExerciseSnapshotSeriesSwitcher(
                     color = if (isSelected) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainer
+                        MaterialTheme.colorScheme.surfaceContainerHighest
                     },
                 ) {
                     Text(
@@ -660,7 +769,7 @@ private fun DynamicsExerciseProgressBlock(
             .fillMaxWidth()
             .testTag("dynamics-exercise-progress-card"),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
         Column(
             modifier = Modifier
@@ -690,6 +799,7 @@ private fun DynamicsExerciseProgressBlock(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DynamicsExerciseWeekDetailCard(
     series: ExerciseDynamicsSeries,
@@ -699,12 +809,14 @@ private fun DynamicsExerciseWeekDetailCard(
 ) {
     val comparison = point.comparisonByMetric[series.selectedMetric]
     val peak = point.peakByMetric[series.selectedMetric]
+    val (metricNumber, metricUnit) = formatExerciseDynamicsMetricParts(series.selectedMetric, point.value)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize()
             .testTag("dynamics-exercise-detail-card"),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -722,18 +834,33 @@ private fun DynamicsExerciseWeekDetailCard(
                     style = MaterialTheme.typography.labelLarge,
                     color = FittyTheme.colors.textDim,
                 )
-                if (point.isFirstHistoryWeek) {
-                    Text(
-                        text = DYNAMICS_FIRST_WEEK_LABEL,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = FittyTheme.colors.amber,
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (point.isIncompleteCurrentWeek) {
+                        Text(
+                            text = "Незавершённая",
+                            modifier = Modifier.testTag("dynamics-exercise-incomplete-badge"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FittyTheme.colors.amber,
+                        )
+                    }
+                    if (point.isFirstHistoryWeek) {
+                        Text(
+                            text = DYNAMICS_FIRST_WEEK_LABEL,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FittyTheme.colors.amber,
+                        )
+                    }
                 }
             }
             FittyMetricText(
-                value = formatExerciseDynamicsMetricValue(series.selectedMetric, point.value),
+                value = metricNumber,
+                unit = metricUnit,
                 modifier = Modifier.testTag("dynamics-exercise-selected-value"),
                 valueStyle = FittyTheme.typography.metric,
+                unitStyle = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (comparison != null) {
@@ -760,6 +887,56 @@ private fun DynamicsExerciseWeekDetailCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (comparison.isSameDaysToDate && comparison.fullPreviousWeekValue != null) {
+                    Text(
+                        text = "Полный итог прошлой недели: ${
+                            formatExerciseDynamicsMetricValue(
+                                series.selectedMetric,
+                                comparison.fullPreviousWeekValue,
+                            )
+                        }",
+                        modifier = Modifier.testTag("dynamics-exercise-full-prev-week"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = FittyTheme.colors.textDim,
+                    )
+                }
+            }
+            val contextBadges = buildList {
+                if (point.programNames.isNotEmpty()) {
+                    add(point.programNames.joinToString(" → "))
+                }
+                if (point.hasProgramSwitch) {
+                    add("Смена программы")
+                }
+                if (point.hasMixedWeekVariants) {
+                    add("Смешанные типы недель")
+                } else if (point.weekVariants.size == 1) {
+                    add(formatWeekVariantLabel(point.weekVariants.first()))
+                }
+                if (point.hasLightenedSession) {
+                    add("Облегчённая")
+                }
+            }
+            if (contextBadges.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.testTag("dynamics-exercise-week-context"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    contextBadges.forEach { badge ->
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        ) {
+                            Text(
+                                text = badge,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
             if (peak != null) {
                 DynamicsExercisePeakBlock(
@@ -775,7 +952,7 @@ private fun DynamicsExerciseWeekDetailCard(
                         .clip(MaterialTheme.shapes.medium)
                         .clickable(onClick = onOpenWeekWorkouts),
                     shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 ) {
                     Row(
                         modifier = Modifier
@@ -809,7 +986,7 @@ private fun DynamicsExercisePeakBlock(
             .clip(MaterialTheme.shapes.medium)
             .clickable { onOpenWorkoutDetails(peak.sessionId) },
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
         Row(
             modifier = Modifier
@@ -853,7 +1030,7 @@ private fun DynamicsOtherExerciseMetricsSection(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             others.forEachIndexed { index, metric ->
@@ -887,9 +1064,12 @@ private fun DynamicsOtherExerciseMetricsSection(
                             )
                         }
                     }
+                    val (otherNum, otherUnit) = formatExerciseDynamicsMetricParts(metric, valueOf(metric))
                     FittyMetricText(
-                        value = formatExerciseDynamicsMetricValue(metric, valueOf(metric)),
+                        value = otherNum,
+                        unit = otherUnit,
                         valueStyle = MaterialTheme.typography.titleSmall,
+                        unitStyle = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -932,7 +1112,7 @@ internal fun DynamicsExercisePickerSheet(
                     color = if (isSelected) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainer
+                        MaterialTheme.colorScheme.surface
                     },
                 ) {
                     Row(
@@ -1004,7 +1184,7 @@ internal fun DynamicsManualWorkoutPickerSheet(
                     color = if (isSelected) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainer
+                        MaterialTheme.colorScheme.surface
                     },
                 ) {
                     Row(
