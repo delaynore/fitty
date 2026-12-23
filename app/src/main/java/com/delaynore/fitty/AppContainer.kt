@@ -7,6 +7,7 @@ import com.delaynore.fitty.data.exercises.RoomExerciseCatalogRepository
 import com.delaynore.fitty.data.measurements.RoomBodyMeasurementsRepository
 import com.delaynore.fitty.data.programs.RoomProgramsRepository
 import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
+import com.delaynore.fitty.ui.analytics.AnalyticsDynamicsHandoff
 import com.delaynore.fitty.ui.analytics.AnalyticsWeekSelection
 import com.delaynore.fitty.ui.settings.InstalledApp
 import com.delaynore.fitty.ui.settings.UpdateCoordinator
@@ -32,6 +33,7 @@ internal class AppContainer(application: FittyApplication, restoredState: Bundle
     val catalog = RoomExerciseCatalogRepository(application.database)
     val bodyMeasurements = RoomBodyMeasurementsRepository(application.database)
     val analyticsWeekSelection = AnalyticsWeekSelection()
+    val analyticsDynamicsHandoff = AnalyticsDynamicsHandoff()
     val workoutPreferences: WorkoutPreferencesStore =
         SharedPreferencesWorkoutPreferencesStore(application, application.activeDatabaseName)
     val achievementMarkers: AchievementCelebrationMarkersStore =
