@@ -415,6 +415,7 @@ internal fun FittyNavigation(
                                             preferencesStore = container.workoutPreferences,
                                             weekSelection = container.analyticsWeekSelection,
                                             oneRmFormula = oneRmFormula,
+                                            bodyMeasurements = container.bodyMeasurements,
                                         )
                                     }
                                     AnalyticsScreen(
@@ -432,6 +433,12 @@ internal fun FittyNavigation(
                                         },
                                         onOpenWorkoutDetails = { workoutId ->
                                             if (selectedTab == tab) backStack.add(WorkoutDetailsRoute(workoutId))
+                                        },
+                                        onOpenBodyMetricChart = { metricId ->
+                                            if (selectedTab == tab) backStack.navigateSingleTop(BodyMetricChartRoute(metricId))
+                                        },
+                                        onOpenBodyMeasurements = {
+                                            if (selectedTab == tab) backStack.navigateSingleTop(BodyMeasurementsRoute)
                                         },
                                         muscleMapViewport = muscleMapPreviewViewport,
                                     )

@@ -71,6 +71,7 @@ import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.DynamicsMuscleMetric
 import com.delaynore.fitty.domain.DynamicsSlice
+import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.domain.MuscleId
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyLoadSummary
@@ -108,6 +109,8 @@ internal fun AnalyticsScreen(
     onOpenAchievements: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
     onOpenWorkoutDetails: (Long) -> Unit = {},
+    onOpenBodyMetricChart: (String) -> Unit = {},
+    onOpenBodyMeasurements: () -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
     },
@@ -142,6 +145,15 @@ internal fun AnalyticsScreen(
         onOpenAchievements = onOpenAchievements,
         onOpenWeeklyBalance = onOpenWeeklyBalance,
         onOpenWorkoutDetails = onOpenWorkoutDetails,
+        onOpenBodyMetricChart = onOpenBodyMetricChart,
+        onOpenBodyMeasurements = onOpenBodyMeasurements,
+        onOpenQuickMeasurementEntry = viewModel::openQuickMeasurementEntry,
+        onDismissQuickMeasurementEntry = viewModel::dismissQuickMeasurementEntry,
+        onQuickMeasurementCurrentTimeMillis = viewModel::currentTimeMillis,
+        onQuickMeasurementDraftChange = viewModel::updateQuickMeasurementDraft,
+        onQuickMeasurementUseCurrentTimeChange = viewModel::updateQuickMeasurementUseCurrentTime,
+        onQuickMeasurementMinuteChange = viewModel::updateQuickMeasurementMinute,
+        onSubmitQuickMeasurementEntry = viewModel::submitQuickMeasurementEntry,
         muscleMapViewport = muscleMapViewport,
         scrollState = scrollState,
         bottomContentPadding = bottomContentPadding,
@@ -178,6 +190,15 @@ internal fun AnalyticsContent(
     onOpenAchievements: () -> Unit = {},
     onOpenWeeklyBalance: () -> Unit = {},
     onOpenWorkoutDetails: (Long) -> Unit = {},
+    onOpenBodyMetricChart: (String) -> Unit = {},
+    onOpenBodyMeasurements: () -> Unit = {},
+    onOpenQuickMeasurementEntry: () -> Unit = {},
+    onDismissQuickMeasurementEntry: () -> Unit = {},
+    onQuickMeasurementCurrentTimeMillis: () -> Long = { 0L },
+    onQuickMeasurementDraftChange: (String, MeasurementSide, String) -> Unit = { _, _, _ -> },
+    onQuickMeasurementUseCurrentTimeChange: (Boolean) -> Unit = {},
+    onQuickMeasurementMinuteChange: (Long) -> Unit = {},
+    onSubmitQuickMeasurementEntry: () -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
     },
@@ -230,6 +251,8 @@ internal fun AnalyticsContent(
                         onOpenMuscleMap = onOpenMuscleMap,
                         onOpenAchievements = onOpenAchievements,
                         onOpenWeeklyBalance = onOpenWeeklyBalance,
+                        onOpenBodyMetricChart = onOpenBodyMetricChart,
+                        onOpenQuickMeasurementEntry = onOpenQuickMeasurementEntry,
                         muscleMapViewport = muscleMapViewport,
                     )
                 }
@@ -268,11 +291,24 @@ internal fun AnalyticsContent(
                             onToggleAverageLine = onToggleDynamicsAverageLine,
                             onSelectWeekVariantFilter = onSelectDynamicsWeekVariantFilter,
                             onOpenWorkoutDetails = onOpenWorkoutDetails,
+                            onOpenBodyMeasurements = onOpenBodyMeasurements,
                         ),
                     )
                 }
             }
         }
+    }
+
+    state.quickMeasurementEntry?.let { quickState ->
+        AnalyticsQuickMeasurementSheet(
+            state = quickState,
+            onDismiss = onDismissQuickMeasurementEntry,
+            onCurrentTimeMillis = onQuickMeasurementCurrentTimeMillis,
+            onDraftChange = onQuickMeasurementDraftChange,
+            onUseCurrentTimeChange = onQuickMeasurementUseCurrentTimeChange,
+            onMinuteChange = onQuickMeasurementMinuteChange,
+            onSubmit = onSubmitQuickMeasurementEntry,
+        )
     }
 }
 
@@ -413,6 +449,8 @@ private fun AnalyticsWeekSection(
     onOpenMuscleMap: () -> Unit,
     onOpenAchievements: () -> Unit,
     onOpenWeeklyBalance: () -> Unit,
+    onOpenBodyMetricChart: (String) -> Unit,
+    onOpenQuickMeasurementEntry: () -> Unit,
     muscleMapViewport: MuscleMapViewportSlot,
 ) {
     val summary = state.weeklySummary
@@ -463,6 +501,14 @@ private fun AnalyticsWeekSection(
                     AnalyticsWeeklyKpiCard(summary = displayedSummary)
                 }
             }
+        }
+
+        if (state.bodyMeasurementItems.isNotEmpty()) {
+            AnalyticsBodyMeasurementsSection(
+                items = state.bodyMeasurementItems,
+                onOpenChart = onOpenBodyMetricChart,
+                onOpenQuickEntry = onOpenQuickMeasurementEntry,
+            )
         }
     }
 }
