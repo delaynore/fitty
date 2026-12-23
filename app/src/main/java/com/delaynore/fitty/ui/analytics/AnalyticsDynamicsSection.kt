@@ -77,6 +77,8 @@ import com.delaynore.fitty.domain.DynamicsMuscleWeekPoint
 import com.delaynore.fitty.domain.DynamicsPeriod
 import com.delaynore.fitty.domain.DynamicsSlice
 import com.delaynore.fitty.domain.DynamicsWeekPoint
+import com.delaynore.fitty.domain.TonnageDisplayMode
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.delaynore.fitty.domain.DynamicsWorkoutMetric
 import com.delaynore.fitty.domain.ExerciseDynamicsSeries
 import com.delaynore.fitty.domain.MuscleCatalog
@@ -164,6 +166,7 @@ internal data class AnalyticsDynamicsActions(
 @Composable
 internal fun AnalyticsDynamicsSection(
     slice: DynamicsSlice,
+    initialTonnageMode: TonnageDisplayMode,
     series: WorkoutDynamicsSeries,
     muscleSeries: MuscleDynamicsSeries?,
     musclePairedBars: Boolean,
@@ -180,6 +183,7 @@ internal fun AnalyticsDynamicsSection(
         ?: return
     val selectedMusclePoint = muscleSeries?.weeks?.firstOrNull { it.weekStart == selectedWeekStart }
         ?: muscleSeries?.weeks?.lastOrNull()
+    var tonnageMode by rememberSaveable(initialTonnageMode) { mutableStateOf(initialTonnageMode) }
     var showWeekWorkoutsSheet by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showManualWeekSheet by remember { mutableStateOf(false) }
@@ -238,6 +242,8 @@ internal fun AnalyticsDynamicsSection(
                 if (activeSlice == DynamicsSlice.EXERCISES && exerciseSeries != null) {
                     AnalyticsDynamicsExerciseBody(
                         series = exerciseSeries,
+                        tonnageMode = tonnageMode,
+                        onSelectTonnageMode = { tonnageMode = it },
                         selectedSessionId = selectedExerciseSessionId,
                         selectedWeekStart = selectedWeekStart,
                         showAverageLine = showAverageLine,
@@ -281,13 +287,28 @@ internal fun AnalyticsDynamicsSection(
                         onSelectMetric = actions.onSelectMuscleMetric,
                     )
                 } else {
-                    DynamicsChartCard(
-                        series = series,
-                        selectedPoint = selectedPoint,
-                        showAverageLine = showAverageLine,
-                        onSelectWeek = actions.onSelectWeek,
-                        onShiftWindow = actions.onShiftWindow,
-                    )
+                    if (series.selectedMetric == DynamicsWorkoutMetric.EXTERNAL_TONNAGE) {
+                        DynamicsTonnageChart(
+                            points = series.weeks.map { it.tonnage },
+                            selectedIndex = series.weeks.indexOf(selectedPoint),
+                            mode = tonnageMode,
+                            onSelectMode = { tonnageMode = it },
+                            onSelectIndex = { actions.onSelectWeek(series.weeks[it].weekStart) },
+                            onShiftWindow = actions.onShiftWindow,
+                            axisStart = series.weeks.firstOrNull()?.weekStart?.let(::formatWeeklyRangeLabel),
+                            axisEnd = series.weeks.lastOrNull()?.weekStart?.let(::formatWeeklyRangeLabel),
+                            canvasTag = "dynamics-chart-canvas",
+                            averageExternal = series.visiblePeriodAverage.takeIf { showAverageLine },
+                        )
+                    } else {
+                        DynamicsChartCard(
+                            series = series,
+                            selectedPoint = selectedPoint,
+                            showAverageLine = showAverageLine,
+                            onSelectWeek = actions.onSelectWeek,
+                            onShiftWindow = actions.onShiftWindow,
+                        )
+                    }
                     DynamicsComparisonSelector(
                         baseline = series.comparisonBaseline,
                         onSelectPreviousWeek = { actions.onSelectComparisonBaseline(DynamicsComparisonBaseline.PreviousWeek) },
@@ -296,6 +317,7 @@ internal fun AnalyticsDynamicsSection(
                     )
                     DynamicsWeekDetailCard(
                         series = series,
+                        tonnageMode = tonnageMode,
                         selectedPoint = selectedPoint,
                         onOpenWeekWorkouts = { showWeekWorkoutsSheet = true },
                     )
@@ -1147,6 +1169,7 @@ private fun DynamicsChartCard(
 @Composable
 private fun DynamicsWeekDetailCard(
     series: WorkoutDynamicsSeries,
+    tonnageMode: TonnageDisplayMode,
     selectedPoint: DynamicsWeekPoint,
     onOpenWeekWorkouts: () -> Unit,
 ) {
@@ -1209,47 +1232,71 @@ private fun DynamicsWeekDetailCard(
                 }
             }
 
-            DynamicsMetricReadout(
-                pairs = formatDynamicsMetricPairs(selectedMetric, selectedPoint.value),
-                modifier = Modifier.testTag("dynamics-selected-value"),
-                valueStyle = FittyTheme.typography.metric,
-                unitStyle = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = comparison.formattedDelta,
-                    modifier = Modifier.testTag("dynamics-selected-delta"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = FittyTheme.colors.textDim,
+            if (selectedMetric == DynamicsWorkoutMetric.EXTERNAL_TONNAGE) {
+                val tonnage = selectedPoint.tonnage
+                if (tonnage != null && tonnage.current.estimated.totalApplicableSets > 0) {
+                    DynamicsTonnageDetails(tonnage, tonnageMode)
+                } else {
+                    Text("Нет данных по тоннажу", style = MaterialTheme.typography.bodyMedium)
+                }
+            } else {
+                DynamicsMetricReadout(
+                    pairs = formatDynamicsMetricPairs(selectedMetric, selectedPoint.value),
+                    modifier = Modifier.testTag("dynamics-selected-value"),
+                    valueStyle = FittyTheme.typography.metric,
+                    unitStyle = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-                when (val baseline = series.comparisonBaseline) {
-                    DynamicsComparisonBaseline.PreviousWeek -> {
-                        if (comparison.isSameDaysToDate) {
-                            Text(
-                                text = "Сравнение за ${formatSameDaysRangeLabel(series.today)} прошлой недели",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = FittyTheme.colors.textDim,
-                            )
-                            if (comparison.fullPreviousWeekValue != null) {
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = comparison.formattedDelta,
+                        modifier = Modifier.testTag("dynamics-selected-delta"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = FittyTheme.colors.textDim,
+                    )
+                    when (val baseline = series.comparisonBaseline) {
+                        DynamicsComparisonBaseline.PreviousWeek -> {
+                            if (comparison.isSameDaysToDate) {
                                 Text(
-                                    text = "Полный итог прошлой недели: ${
-                                        formatDynamicsMetricValue(selectedMetric, comparison.fullPreviousWeekValue)
-                                    }",
-                                    modifier = Modifier.testTag("dynamics-full-prev-week"),
+                                    text = "Сравнение за ${formatSameDaysRangeLabel(series.today)} прошлой недели",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = FittyTheme.colors.textDim,
+                                )
+                                if (comparison.fullPreviousWeekValue != null) {
+                                    Text(
+                                        text = "Полный итог прошлой недели: ${
+                                            formatDynamicsMetricValue(selectedMetric, comparison.fullPreviousWeekValue)
+                                        }",
+                                        modifier = Modifier.testTag("dynamics-full-prev-week"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+
+                        DynamicsComparisonBaseline.FourWeekAverage -> {
+                            val sampleSize = comparison.baselineSampleSize
+                            if (sampleSize != null) {
+                                val label = buildString {
+                                    append(formatFourWeekAverageLabel(sampleSize))
+                                    if (comparison.isSameDaysToDate) {
+                                        append(" (${formatSameDaysRangeLabel(series.today)})")
+                                    }
+                                }
+                                Text(
+                                    text = label,
+                                    modifier = Modifier.testTag("dynamics-baseline-label"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = FittyTheme.colors.textDim,
                                 )
                             }
                         }
-                    }
 
-                    DynamicsComparisonBaseline.FourWeekAverage -> {
-                        val sampleSize = comparison.baselineSampleSize
-                        if (sampleSize != null) {
+                        is DynamicsComparisonBaseline.ManualWeek -> {
                             val label = buildString {
-                                append(formatFourWeekAverageLabel(sampleSize))
+                                append("База: ${formatWeeklyRangeLabel(baseline.weekStart)}")
                                 if (comparison.isSameDaysToDate) {
                                     append(" (${formatSameDaysRangeLabel(series.today)})")
                                 }
@@ -1262,22 +1309,8 @@ private fun DynamicsWeekDetailCard(
                             )
                         }
                     }
-
-                    is DynamicsComparisonBaseline.ManualWeek -> {
-                        val label = buildString {
-                            append("База: ${formatWeeklyRangeLabel(baseline.weekStart)}")
-                            if (comparison.isSameDaysToDate) {
-                                append(" (${formatSameDaysRangeLabel(series.today)})")
-                            }
-                        }
-                        Text(
-                            text = label,
-                            modifier = Modifier.testTag("dynamics-baseline-label"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = FittyTheme.colors.textDim,
-                        )
-                    }
                 }
+
             }
 
             if (selectedPoint.programNames.isNotEmpty() || selectedPoint.weekVariants.isNotEmpty()) {

@@ -278,6 +278,7 @@ internal fun AnalyticsContent(
                 } else {
                     AnalyticsDynamicsSection(
                         slice = state.dynamicsSlice,
+                        initialTonnageMode = state.tonnageMode,
                         series = state.dynamicsSeries,
                         muscleSeries = state.dynamicsMuscleSeries,
                         musclePairedBars = state.dynamicsMusclePairedBars,

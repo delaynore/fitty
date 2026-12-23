@@ -40,11 +40,13 @@ internal fun TonnageCard(
     mode: TonnageDisplayMode,
     modifier: Modifier = Modifier,
     monthly: Boolean = false,
+    showEqualEstimates: Boolean = false,
 ) {
     val current = comparison.current
     val previous = comparison.previous
     val showExternal = mode != TonnageDisplayMode.ESTIMATED && current.externalKg != null
-    val showEstimated = comparison.showsEstimated(mode)
+    val showEstimated = comparison.showsEstimated(mode) ||
+        (showEqualEstimates && mode == TonnageDisplayMode.BOTH && current.estimated.totalApplicableSets > 0)
     if (!showExternal && !showEstimated) return
 
     val estimate = current.estimated

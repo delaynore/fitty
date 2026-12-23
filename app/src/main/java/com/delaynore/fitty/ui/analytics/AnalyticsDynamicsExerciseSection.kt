@@ -52,6 +52,10 @@ import com.delaynore.fitty.domain.ComparisonTrend
 import com.delaynore.fitty.domain.DYNAMICS_FIRST_WEEK_LABEL
 import com.delaynore.fitty.domain.DynamicsChartType
 import com.delaynore.fitty.domain.DynamicsComparisonBaseline
+import com.delaynore.fitty.domain.formatDecimal
+import com.delaynore.fitty.domain.TonnageComparison
+import com.delaynore.fitty.domain.TonnageDisplayMode
+import com.delaynore.fitty.ui.BodyWeightLoadIncreaseText
 import com.delaynore.fitty.domain.DynamicsExerciseMetric
 import com.delaynore.fitty.domain.DynamicsExerciseMode
 import com.delaynore.fitty.domain.DynamicsExerciseOption
@@ -171,6 +175,8 @@ internal fun DynamicsExerciseSelectorRow(
 @Composable
 internal fun AnalyticsDynamicsExerciseBody(
     series: ExerciseDynamicsSeries,
+    tonnageMode: TonnageDisplayMode,
+    onSelectTonnageMode: (TonnageDisplayMode) -> Unit,
     selectedSessionId: Long?,
     selectedWeekStart: LocalDate,
     showAverageLine: Boolean,
@@ -207,6 +213,9 @@ internal fun AnalyticsDynamicsExerciseBody(
                         ?: series.workoutPoints.lastOrNull()
                     DynamicsExerciseChartCard(
                         metric = series.selectedMetric,
+                        tonnagePoints = series.workoutPoints.map { it.tonnage },
+                        tonnageMode = tonnageMode,
+                        onSelectTonnageMode = onSelectTonnageMode,
                         chartValues = series.workoutPoints.map { it.value },
                         axisStartLabel = series.workoutPoints.firstOrNull()?.let { "${it.localDate.dayOfMonth} ${formatHistoryShortMonth(it.localDate.month)}" },
                         axisEndLabel = series.workoutPoints.lastOrNull()?.let { "${it.localDate.dayOfMonth} ${formatHistoryShortMonth(it.localDate.month)}" },
@@ -232,6 +241,7 @@ internal fun AnalyticsDynamicsExerciseBody(
                         DynamicsExerciseWorkoutDetailCard(
                             series = series,
                             point = selectedPoint,
+                            tonnageMode = tonnageMode,
                             onOpenWorkoutDetails = onOpenWorkoutDetails,
                         )
                         DynamicsOtherExerciseMetricsSection(
@@ -248,6 +258,9 @@ internal fun AnalyticsDynamicsExerciseBody(
                         ?: series.weekPoints.lastOrNull()
                     DynamicsExerciseChartCard(
                         metric = series.selectedMetric,
+                        tonnagePoints = series.weekPoints.map { it.tonnage },
+                        tonnageMode = tonnageMode,
+                        onSelectTonnageMode = onSelectTonnageMode,
                         chartValues = series.weekPoints.map { it.value },
                         axisStartLabel = series.weekPoints.firstOrNull()?.let { "${it.weekStart.dayOfMonth} ${formatHistoryShortMonth(it.weekStart.month)}" },
                         axisEndLabel = series.weekPoints.lastOrNull()?.let { "${it.weekStart.dayOfMonth} ${formatHistoryShortMonth(it.weekStart.month)}" },
@@ -273,6 +286,7 @@ internal fun AnalyticsDynamicsExerciseBody(
                         DynamicsExerciseWeekDetailCard(
                             series = series,
                             point = selectedPoint,
+                            tonnageMode = tonnageMode,
                             onOpenWeekWorkouts = onOpenWeekWorkouts,
                             onOpenWorkoutDetails = onOpenWorkoutDetails,
                         )
@@ -294,6 +308,9 @@ internal fun AnalyticsDynamicsExerciseBody(
 private fun DynamicsExerciseChartCard(
     metric: DynamicsExerciseMetric,
     chartValues: List<Double?>,
+    tonnagePoints: List<TonnageComparison?>,
+    tonnageMode: TonnageDisplayMode,
+    onSelectTonnageMode: (TonnageDisplayMode) -> Unit,
     axisStartLabel: String?,
     axisEndLabel: String?,
     selectedIndex: Int,
@@ -304,6 +321,21 @@ private fun DynamicsExerciseChartCard(
     onSelectIndex: (Int) -> Unit,
     onShiftWindow: (Long) -> Unit,
 ) {
+    if (metric == DynamicsExerciseMetric.EXTERNAL_TONNAGE) {
+        DynamicsTonnageChart(
+            points = tonnagePoints,
+            selectedIndex = selectedIndex,
+            mode = tonnageMode,
+            onSelectMode = onSelectTonnageMode,
+            onSelectIndex = onSelectIndex,
+            onShiftWindow = onShiftWindow,
+            axisStart = axisStartLabel,
+            axisEnd = axisEndLabel,
+            canvasTag = "dynamics-exercise-chart-canvas",
+            averageExternal = averageValue.takeIf { showAverageLine },
+        )
+        return
+    }
     val latestOnSelect by rememberUpdatedState(onSelectIndex)
     val latestOnShift by rememberUpdatedState(onShiftWindow)
     val swipeThresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
@@ -628,6 +660,7 @@ private fun DynamicsExerciseWorkoutBaselineSelector(
 private fun DynamicsExerciseWorkoutDetailCard(
     series: ExerciseDynamicsSeries,
     point: DynamicsExerciseWorkoutPoint,
+    tonnageMode: TonnageDisplayMode,
     onOpenWorkoutDetails: (Long) -> Unit,
 ) {
     val comparison = point.comparisonByMetric[series.selectedMetric]
@@ -652,21 +685,27 @@ private fun DynamicsExerciseWorkoutDetailCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = FittyTheme.colors.textDim,
             )
-            FittyMetricText(
-                value = metricNumber,
-                unit = metricUnit,
-                modifier = Modifier.testTag("dynamics-exercise-selected-value"),
-                valueStyle = FittyTheme.typography.metric,
-                unitStyle = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (comparison != null) {
-                Text(
-                    text = comparison.formattedDelta,
-                    modifier = Modifier.testTag("dynamics-exercise-detail-delta"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (series.selectedMetric == DynamicsExerciseMetric.EXTERNAL_TONNAGE) {
+                point.tonnage?.takeIf { it.current.estimated.totalApplicableSets > 0 }?.let {
+                    DynamicsTonnageDetails(it, tonnageMode)
+                } ?: Text("Нет данных по тоннажу", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                FittyMetricText(
+                    value = metricNumber,
+                    unit = metricUnit,
+                    modifier = Modifier.testTag("dynamics-exercise-selected-value"),
+                    valueStyle = FittyTheme.typography.metric,
+                    unitStyle = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
+                if (comparison != null) {
+                    Text(
+                        text = comparison.formattedDelta,
+                        modifier = Modifier.testTag("dynamics-exercise-detail-delta"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             val contextBadges = buildList {
                 if (point.programName.isNotBlank()) add(point.programName)
@@ -695,6 +734,14 @@ private fun DynamicsExerciseWorkoutDetailCard(
                 }
             }
             DynamicsExerciseProgressBlock(evaluation = point.progressEvaluation)
+            val increase = point.bodyWeightLoadIncrease
+            if (increase != null) {
+                BodyWeightLoadIncreaseText(increase)
+            } else if (series.selectedMetric == DynamicsExerciseMetric.EXTERNAL_TONNAGE &&
+                tonnageMode != TonnageDisplayMode.EXTERNAL
+            ) {
+                EstimatedLoadReadout(point.peakEstimatedLoadKg)
+            }
             if (peak != null) {
                 DynamicsExercisePeakBlock(
                     peak = peak,
@@ -828,6 +875,7 @@ private fun DynamicsExerciseProgressBlock(
 private fun DynamicsExerciseWeekDetailCard(
     series: ExerciseDynamicsSeries,
     point: DynamicsExerciseWeekPoint,
+    tonnageMode: TonnageDisplayMode,
     onOpenWeekWorkouts: () -> Unit,
     onOpenWorkoutDetails: (Long) -> Unit,
 ) {
@@ -879,51 +927,62 @@ private fun DynamicsExerciseWeekDetailCard(
                     }
                 }
             }
-            FittyMetricText(
-                value = metricNumber,
-                unit = metricUnit,
-                modifier = Modifier.testTag("dynamics-exercise-selected-value"),
-                valueStyle = FittyTheme.typography.metric,
-                unitStyle = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (comparison != null) {
-                val baselineNote = when (series.weekBaseline) {
-                    DynamicsComparisonBaseline.FourWeekAverage ->
-                        comparison.baselineSampleSize?.let(::formatFourWeekAverageLabel)
-                    else -> null
-                }
-                val sameDaysNote = if (comparison.isSameDaysToDate) {
-                    " (${formatSameDaysRangeLabel(series.today)})"
-                } else {
-                    ""
-                }
-                Text(
-                    text = buildString {
-                        append(comparison.formattedDelta)
-                        if (baselineNote != null) {
-                            append(" · ")
-                            append(baselineNote)
-                        }
-                        append(sameDaysNote)
-                    },
-                    modifier = Modifier.testTag("dynamics-exercise-detail-delta"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (series.selectedMetric == DynamicsExerciseMetric.EXTERNAL_TONNAGE) {
+                point.tonnage?.takeIf { it.current.estimated.totalApplicableSets > 0 }?.let {
+                    DynamicsTonnageDetails(it, tonnageMode)
+                } ?: Text("Нет данных по тоннажу", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                FittyMetricText(
+                    value = metricNumber,
+                    unit = metricUnit,
+                    modifier = Modifier.testTag("dynamics-exercise-selected-value"),
+                    valueStyle = FittyTheme.typography.metric,
+                    unitStyle = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-                if (comparison.isSameDaysToDate && comparison.fullPreviousWeekValue != null) {
+                if (comparison != null) {
+                    val baselineNote = when (series.weekBaseline) {
+                        DynamicsComparisonBaseline.FourWeekAverage ->
+                            comparison.baselineSampleSize?.let(::formatFourWeekAverageLabel)
+                        else -> null
+                    }
+                    val sameDaysNote = if (comparison.isSameDaysToDate) {
+                        " (${formatSameDaysRangeLabel(series.today)})"
+                    } else {
+                        ""
+                    }
                     Text(
-                        text = "Полный итог прошлой недели: ${
-                            formatExerciseDynamicsMetricValue(
-                                series.selectedMetric,
-                                comparison.fullPreviousWeekValue,
-                            )
-                        }",
-                        modifier = Modifier.testTag("dynamics-exercise-full-prev-week"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = FittyTheme.colors.textDim,
+                        text = buildString {
+                            append(comparison.formattedDelta)
+                            if (baselineNote != null) {
+                                append(" · ")
+                                append(baselineNote)
+                            }
+                            append(sameDaysNote)
+                        },
+                        modifier = Modifier.testTag("dynamics-exercise-detail-delta"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (comparison.isSameDaysToDate && comparison.fullPreviousWeekValue != null) {
+                        Text(
+                            text = "Полный итог прошлой недели: ${
+                                formatExerciseDynamicsMetricValue(
+                                    series.selectedMetric,
+                                    comparison.fullPreviousWeekValue,
+                                )
+                            }",
+                            modifier = Modifier.testTag("dynamics-exercise-full-prev-week"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = FittyTheme.colors.textDim,
+                        )
+                    }
                 }
+            }
+            if (series.selectedMetric == DynamicsExerciseMetric.EXTERNAL_TONNAGE &&
+                tonnageMode != TonnageDisplayMode.EXTERNAL
+            ) {
+                EstimatedLoadReadout(point.peakEstimatedLoadKg)
             }
             val contextBadges = buildList {
                 if (point.programNames.isNotEmpty()) {
@@ -995,6 +1054,16 @@ private fun DynamicsExerciseWeekDetailCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EstimatedLoadReadout(kg: Double?) {
+    if (kg != null) {
+        Text(
+            text = "Пиковая расчётная нагрузка: ${formatDecimal(kg)} кг",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

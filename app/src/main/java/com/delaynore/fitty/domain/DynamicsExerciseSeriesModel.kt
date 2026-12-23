@@ -30,7 +30,7 @@ internal enum class DynamicsExerciseMetric(
     MAX_WEIGHT("Макс. вес", DynamicsChartType.LINE, DynamicsMetricAggregation.AVERAGE_OR_PEAK),
     MAX_ADDED_WEIGHT("Макс. доп. вес", DynamicsChartType.LINE, DynamicsMetricAggregation.AVERAGE_OR_PEAK),
     MIN_ASSISTANCE("Мин. помощь", DynamicsChartType.LINE, DynamicsMetricAggregation.AVERAGE_OR_PEAK),
-    EXTERNAL_TONNAGE("Внешний тоннаж", DynamicsChartType.BAR, DynamicsMetricAggregation.SUM),
+    EXTERNAL_TONNAGE("Тоннаж", DynamicsChartType.BAR, DynamicsMetricAggregation.SUM),
     MAX_REPS("Макс. повторений", DynamicsChartType.LINE, DynamicsMetricAggregation.AVERAGE_OR_PEAK),
     TOTAL_REPS("Суммарные повторения", DynamicsChartType.BAR, DynamicsMetricAggregation.SUM),
     MAX_DISTANCE("Макс. дистанция", DynamicsChartType.LINE, DynamicsMetricAggregation.AVERAGE_OR_PEAK),
@@ -139,6 +139,9 @@ internal data class DynamicsExerciseWorkoutPoint(
     val value: Double?,
     val peakByMetric: Map<DynamicsExerciseMetric, DynamicsExercisePeakDetail>,
     val comparisonByMetric: Map<DynamicsExerciseMetric, DynamicsWeekComparison>,
+    val tonnage: TonnageComparison? = null,
+    val peakEstimatedLoadKg: Double? = null,
+    val bodyWeightLoadIncrease: BodyWeightLoadIncrease? = null,
     val progressEvaluation: DynamicsExerciseProgressEvaluation = DynamicsExerciseProgressEvaluation(
         status = DynamicsExerciseProgressStatus.NO_COMPATIBLE_BASELINE,
     ),
@@ -162,6 +165,8 @@ internal data class DynamicsExerciseWeekPoint(
     val weekVariants: Set<WeekVariant> = emptySet(),
     val hasMixedWeekVariants: Boolean = false,
     val hasLightenedSession: Boolean = false,
+    val tonnage: TonnageComparison? = null,
+    val peakEstimatedLoadKg: Double? = null,
 ) {
     fun metricValue(metric: DynamicsExerciseMetric): Double? = metrics.valueOf(metric)
 }
@@ -285,6 +290,7 @@ internal fun availableExerciseMetrics(
         )
         WeightRecordingMethod.ASSISTANCE -> listOf(
             DynamicsExerciseMetric.MIN_ASSISTANCE,
+            DynamicsExerciseMetric.EXTERNAL_TONNAGE,
             DynamicsExerciseMetric.TOTAL_REPS,
             DynamicsExerciseMetric.WORKOUTS,
             DynamicsExerciseMetric.SETS,
@@ -299,6 +305,7 @@ internal fun availableExerciseMetrics(
     }
     ExerciseType.REPS -> listOf(
         DynamicsExerciseMetric.MAX_REPS,
+        DynamicsExerciseMetric.EXTERNAL_TONNAGE,
         DynamicsExerciseMetric.TOTAL_REPS,
         DynamicsExerciseMetric.WORKOUTS,
         DynamicsExerciseMetric.SETS,
@@ -706,6 +713,7 @@ internal fun calculateExerciseDynamicsSeries(
     weekBaseline: DynamicsComparisonBaseline = DynamicsComparisonBaseline.PreviousWeek,
     weekVariantFilter: WeekVariant? = null,
     oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
+    measurements: List<BodyMeasurementEntry> = emptyList(),
 ): ExerciseDynamicsSeries {
     val allWorkoutsList = completedWorkouts.toList()
     val option = listDynamicsExerciseOptions(allWorkoutsList).firstOrNull { it.key == exerciseKey }
@@ -793,20 +801,46 @@ internal fun calculateExerciseDynamicsSeries(
     val rawWorkoutData = allMatches.map { match ->
         match to aggregateExerciseMatches(listOf(match), effectiveMethod, oneRmFormula)
     }
+    val scopedSessions = allMatches.associate { match ->
+        val exercises = match.exercises.map { exercise ->
+            exercise.copy(sets = exercise.sets.filter { it.result.isValid() })
+        }
+        match.session.summary.id to match.session.copy(exercises = exercises)
+    }
+    val estimatedPeaks = scopedSessions.mapValues { (_, session) ->
+        val bodyWeight = session.bodyWeightKg(measurements)
+        session.exercises.maxOfOrNull { exercise ->
+            val snapshot = exercise.snapshot ?: return@maxOfOrNull 0.0
+            if (snapshot.bodyWeightParticipation != BodyWeightParticipation.FULL) return@maxOfOrNull 0.0
+            exercise.sets.mapNotNull { set ->
+                calculateEstimatedSetLoad(
+                    set.result,
+                    snapshot.bodyWeightParticipation,
+                    snapshot.weightRecordingMethod,
+                    bodyWeight,
+                    snapshot.isPerSideSet,
+                ).takeIf { it.isComplete }?.perRepLoadKg
+            }.maxOrNull() ?: 0.0
+        }?.takeIf { it > 0 }
+    }
+    val workoutTonnages = scopedSessions.mapValues { (_, session) ->
+        calculateDynamicsTonnage(listOf(session), measurements)
+    }
     val manualBaselineMatch = (workoutBaseline as? DynamicsExerciseWorkoutBaseline.ManualWorkout)
         ?.let { manual -> rawWorkoutData.firstOrNull { it.first.session.summary.id == manual.sessionId } }
 
     val allWorkoutPoints = rawWorkoutData.mapIndexed { index, (match, aggregated) ->
-        val baselineData = when (workoutBaseline) {
+        val baseline = when (workoutBaseline) {
             DynamicsExerciseWorkoutBaseline.PreviousWorkout ->
-                rawWorkoutData.getOrNull(index - 1)?.second
+                rawWorkoutData.getOrNull(index - 1)
             is DynamicsExerciseWorkoutBaseline.ManualWorkout ->
                 if (manualBaselineMatch?.first?.session?.summary?.id == match.session.summary.id) {
                     null
                 } else {
-                    manualBaselineMatch?.second
+                    manualBaselineMatch
                 }
         }
+        val baselineData = baseline?.second
         val comparisonByMetric = availableMetrics.associateWith { metric ->
             val currentVal = aggregated.metrics.valueOf(metric)
             val baseVal = baselineData?.metrics?.valueOf(metric)
@@ -837,6 +871,16 @@ internal fun calculateExerciseDynamicsSeries(
             value = aggregated.metrics.valueOf(effectiveMetric),
             peakByMetric = aggregated.peaks,
             comparisonByMetric = comparisonByMetric,
+            tonnage = TonnageComparison(
+                current = workoutTonnages.getValue(match.session.summary.id),
+                previous = baseline?.first?.session?.summary?.id?.let(workoutTonnages::get),
+            ),
+            peakEstimatedLoadKg = estimatedPeaks[match.session.summary.id],
+            bodyWeightLoadIncrease = compareBodyWeightLoad(
+                current = scopedSessions.getValue(match.session.summary.id),
+                previous = progressEvaluation.baselineSessionId?.let(scopedSessions::get),
+                measurements = measurements,
+            ).values.firstOrNull(),
             progressEvaluation = progressEvaluation,
         )
     }
@@ -874,6 +918,12 @@ internal fun calculateExerciseDynamicsSeries(
     val weekStarts = (0 until period.weeks).map { idx ->
         windowStart.plusWeeks(idx.toLong())
     }
+    val tonnageForWeek = dynamicsWeekTonnage(
+        today, firstHistoryWeekStart, isFirstHistoryWeekIncomplete, weekBaseline, measurements,
+        matchesByWeek.mapValues { (_, matches) ->
+            matches.map { it.localDate to scopedSessions.getValue(it.session.summary.id) }
+        },
+    )
     val weekPoints = weekStarts.map { weekStart ->
         val weekEnd = weekStart.plusDays(6)
         val isCurrentWeek = weekStart == currentWeekStart
@@ -1004,6 +1054,8 @@ internal fun calculateExerciseDynamicsSeries(
             weekVariants = weekVariants,
             hasMixedWeekVariants = weekVariants.size > 1,
             hasLightenedSession = weekMatches.any { it.session.summary.isLightened },
+            tonnage = tonnageForWeek(weekStart),
+            peakEstimatedLoadKg = weekMatches.mapNotNull { estimatedPeaks[it.session.summary.id] }.maxOrNull(),
         )
     }
 

@@ -148,7 +148,7 @@ class DynamicsExerciseSeriesModelTest {
         )
         assertEquals(DynamicsExerciseMetric.MIN_ASSISTANCE, assistanceMetrics.first())
         assertTrue(DynamicsExerciseMetric.MIN_ASSISTANCE in assistanceMetrics)
-        assertFalse(DynamicsExerciseMetric.EXTERNAL_TONNAGE in assistanceMetrics)
+        assertTrue(DynamicsExerciseMetric.EXTERNAL_TONNAGE in assistanceMetrics)
         assertFalse(DynamicsExerciseMetric.E1RM in assistanceMetrics)
     }
 
