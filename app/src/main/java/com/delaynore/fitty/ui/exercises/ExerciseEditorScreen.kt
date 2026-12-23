@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -61,6 +64,7 @@ import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.domain.EXERCISE_NAME_MAX_GRAPHEMES
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.MovementFamily
 import com.delaynore.fitty.domain.MovementSelection
@@ -173,6 +177,7 @@ internal fun ExerciseEditorScreen(
             onAssistingMusclesChange = viewModel::setAssistingMuscles,
             onEquipmentChange = viewModel::setEquipment,
             onDifficultySelected = viewModel::selectDifficulty,
+            onBodyWeightParticipationSelected = viewModel::selectBodyWeightParticipation,
             onTechniqueChange = viewModel::changeTechnique,
             onBack = handleBack,
             onSave = viewModel::save,
@@ -180,6 +185,7 @@ internal fun ExerciseEditorScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ExerciseEditorContent(
     state: ExerciseEditorState,
@@ -198,6 +204,7 @@ internal fun ExerciseEditorContent(
     onAssistingMusclesChange: (Set<MuscleGroup>) -> Unit,
     onEquipmentChange: (Set<Equipment>) -> Unit,
     onDifficultySelected: (TechniqueDifficulty?) -> Unit,
+    onBodyWeightParticipationSelected: (BodyWeightParticipation) -> Unit = {},
     onTechniqueChange: (String) -> Unit,
     onBack: () -> Unit,
     onSave: () -> Unit,
@@ -381,6 +388,28 @@ internal fun ExerciseEditorContent(
                             activeSheet = EditorSheet.PRIMARY_MOVEMENT
                         },
                     )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Участие массы тела",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        BodyWeightParticipation.entries.forEach { option ->
+                            FilterChip(
+                                selected = state.bodyWeightParticipation == option,
+                                onClick = { onBodyWeightParticipationSelected(option) },
+                                enabled = !state.saving,
+                                label = { Text(option.label) },
+                                modifier = Modifier.testTag("editor-bodyweight-${option.name}"),
+                            )
+                        }
+                    }
                 }
             }
 

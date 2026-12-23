@@ -15,6 +15,7 @@ import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
 import com.delaynore.fitty.data.workouts.RoomWorkoutsRepository
 import com.delaynore.fitty.domain.BodyMeasurementInput
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.SaveEntryResult
 import kotlinx.coroutines.flow.first
@@ -71,6 +72,83 @@ class FittyDatabaseMigrationTest {
             assertEquals(1, programs.allPrograms.first().size)
             assertTrue(workouts.history.first().isEmpty())
             assertTrue(catalog.exercises.first().isNotEmpty())
+        }
+    }
+
+    @Test
+    @MigrationTest
+    fun migrate1To2PreservesDataAndSetsDefaultBodyWeightParticipation() = runBlocking {
+        helper.createDatabase(databaseName, 1).apply {
+            execSQL(
+                """
+                INSERT INTO training_programs (id, name, alternatingWeeks, lightWeekRule)
+                VALUES (1, 'Legacy Program', 0, 'EASIER_SETS')
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO custom_exercises (
+                    id, name, type, primaryEquipment, weightRecordingMethod, primaryMovement,
+                    primaryMuscles, assistingMuscles, chestAccents, additionalMovements, additionalEquipment,
+                    difficulty, technique, baseVariantId, baseVariantIsPerSideSet, isArchived
+                ) VALUES (
+                    'custom:legacy', 'Legacy Exercise', 'REPS', 'EQUIPMENT_FREE', NULL, NULL,
+                    '', '', '', '', '', NULL, NULL, 'custom:legacy:base', 0, 0
+                )
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO workout_sessions (
+                    id, programName, dayName, startedAtMillis, finishedAtMillis, programId, trainingDayId,
+                    weekVariant, isLightened, activeLighteningMode
+                ) VALUES (
+                    1, 'Legacy Program', 'Day 1', 1765000000000, 1765003600000, 1, NULL,
+                    'REGULAR', 0, NULL
+                )
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO workout_exercises (
+                    id, sessionId, position, name, catalogExerciseId, catalogVariantId, type,
+                    hasEverLoggedSet, progressionEnabled,
+                    snapshot_exerciseName, snapshot_primaryEquipment, snapshot_additionalEquipment,
+                    snapshot_additionalMovements, snapshot_primaryMuscles, snapshot_assistingMuscles,
+                    snapshot_chestAccents, snapshot_isPerSideSet, snapshot_machineStartingResistanceMode
+                ) VALUES (
+                    1, 1, 0, 'Legacy Exercise', 'custom:legacy', 'custom:legacy:base', 'REPS',
+                    1, 1,
+                    'Legacy Exercise', 'EQUIPMENT_FREE', '', '', '', '', '', 0, 'FULL_WEIGHT'
+                )
+                """.trimIndent(),
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(
+            databaseName,
+            2,
+            true,
+            FittyDatabase.MIGRATION_1_2,
+        ).close()
+
+        withOpenDatabase { database ->
+            val programs = RoomProgramsRepository(database)
+            val catalog = RoomExerciseCatalogRepository(database)
+            val workouts = RoomWorkoutsRepository(database)
+
+            assertEquals(1, programs.allPrograms.first().size)
+            val custom = catalog.findExercise("custom:legacy")
+            assertEquals(
+                BodyWeightParticipation.UNSPECIFIED,
+                custom?.effectiveProperties?.bodyWeightParticipation,
+            )
+            val session = workouts.observeWorkout(1L).first()
+            assertEquals(
+                BodyWeightParticipation.UNSPECIFIED,
+                session?.exercises?.first()?.snapshot?.bodyWeightParticipation,
+            )
         }
     }
 

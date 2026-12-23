@@ -57,6 +57,7 @@ import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.DayReplacePreview
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExercisePrMetric
@@ -230,6 +231,9 @@ internal fun ExerciseCardScreen(
         onRequestHistoryMarkupRefresh = {
             viewModel.requestHistoryMarkupRefresh(activeVariant?.variantId ?: selectedVariantId)
         },
+        onRequestHistoryBodyWeightRefresh = {
+            viewModel.requestHistoryBodyWeightRefresh(activeVariant?.variantId ?: selectedVariantId)
+        },
         onSelectHistoryMarkupRefreshScope = viewModel::selectHistoryMarkupRefreshScope,
         onToggleHistoryMarkupRefreshSession = viewModel::toggleHistoryMarkupRefreshSession,
         onConfirmHistoryMarkupRefresh = viewModel::confirmHistoryMarkupRefresh,
@@ -283,6 +287,7 @@ internal fun ExerciseCardContent(
     onConfirmMergeVariant: () -> Unit = {},
     historyMarkupRefreshSheet: HistoryMarkupRefreshSheetState? = null,
     onRequestHistoryMarkupRefresh: () -> Unit = {},
+    onRequestHistoryBodyWeightRefresh: () -> Unit = {},
     onSelectHistoryMarkupRefreshScope: (HistoryMarkupRefreshScope) -> Unit = {},
     onToggleHistoryMarkupRefreshSession: (Long) -> Unit = {},
     onConfirmHistoryMarkupRefresh: () -> Unit = {},
@@ -519,6 +524,52 @@ internal fun ExerciseCardContent(
             }
 
             ExercisePassportCard(exercise = exercise)
+
+            val activeEffectiveVariant = domainExercise?.resolveVariant(selectedVariantId)
+                ?: domainExercise?.resolveBaseVariant()
+            if (activeEffectiveVariant != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Участие массы тела",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = activeEffectiveVariant.bodyWeightParticipation.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag("exercise-card-bodyweight-participation"),
+                            )
+                        }
+                        if (showBrowseActions && domainExercise != null) {
+                            OutlinedButton(
+                                onClick = onRequestHistoryBodyWeightRefresh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("exercise-card-apply-bodyweight-history"),
+                            ) {
+                                Text("Применить к истории")
+                            }
+                        }
+                    }
+                }
+            }
 
             if (prSummary != null &&
                 supportsFullWeightedPrs(prSummary.type, prSummary.weightRecordingMethod) &&
@@ -1238,6 +1289,7 @@ private fun BuiltInOverridesSection(
                     OverridableProperty.ADDITIONAL_EQUIPMENT -> "Доп. инвентарь"
                     OverridableProperty.DIFFICULTY -> "Сложность"
                     OverridableProperty.TECHNIQUE -> "Техника"
+                    OverridableProperty.BODY_WEIGHT_PARTICIPATION -> "Участие массы тела"
                 }
                 val originLabel = when (origin) {
                     PropertyOrigin.PERSONAL -> "Своё"
@@ -1382,8 +1434,9 @@ private fun HistoryMarkupRefreshModalSheet(
         onDismissRequest = onDismiss,
         dismissible = !sheet.applying,
     ) {
+        val isBodyWeightTarget = sheet.target == HistoryRefreshTarget.BODY_WEIGHT_PARTICIPATION
         FittySheetContent(
-            title = "Обновить разметку в истории",
+            title = if (isBodyWeightTarget) "Применить к истории" else "Обновить разметку в истории",
         ) {
             if (sheet.affectedWorkouts.isEmpty()) {
                 Text(
@@ -1394,8 +1447,13 @@ private fun HistoryMarkupRefreshModalSheet(
                 )
             } else {
                 Text(
-                    text = "Затронуто завершённых тренировок: ${sheet.affectedWorkouts.size}. " +
-                        "Обновятся только мышцы, роли, акценты и классификация движений.",
+                    text = if (isBodyWeightTarget) {
+                        "Затронуто завершённых тренировок: ${sheet.affectedWorkouts.size}. " +
+                            "Обновится только разметка участия массы тела и пересчитается расчётный тоннаж."
+                    } else {
+                        "Затронуто завершённых тренировок: ${sheet.affectedWorkouts.size}. " +
+                            "Обновятся только мышцы, роли, акценты и классификация движений."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("history-markup-preview-count"),

@@ -11,6 +11,7 @@ import com.delaynore.fitty.data.programs.RoomProgramsRepository
 import com.delaynore.fitty.data.programs.TrainingDay
 import com.delaynore.fitty.data.programs.TrainingExercise
 import com.delaynore.fitty.data.programs.TrainingProgram
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.ChestAccent
 import com.delaynore.fitty.domain.ExercisePersonalOverrides
 import com.delaynore.fitty.domain.Movement
@@ -199,6 +200,39 @@ class HistoryMarkupRefreshRoomTest {
         assertEquals(2, updatedCount)
         assertEquals(newMarkup.muscles, workouts.observeWorkout(session1).first()?.exercises?.single()?.snapshot?.muscles)
         assertEquals(newMarkup.muscles, workouts.observeWorkout(session2).first()?.exercises?.single()?.snapshot?.muscles)
+    }
+
+    @Test
+    fun refreshHistoryBodyWeightParticipationUpdatesCompletedSnapshotsTransactionally() = runBlocking {
+        val builtIn = requireNotNull(catalog.findExercise("weighted-pull-up"))
+        val dayId = saveSingleDayProgram(builtIn.id, builtIn.baseVariant.id, builtIn.name)
+
+        val session1 = completeWorkoutWithOneSet(dayId, weightKg = 10.0, reps = 10)
+        currentTime += 86_400_000L
+        val session2 = completeWorkoutWithOneSet(dayId, weightKg = 12.5, reps = 8)
+
+        assertEquals(
+            BodyWeightParticipation.FULL,
+            workouts.observeWorkout(session1).first()?.exercises?.single()?.snapshot?.bodyWeightParticipation,
+        )
+
+        val updatedCount = workouts.refreshHistoryBodyWeightParticipationForVariant(
+            catalogExerciseId = builtIn.id,
+            catalogVariantId = builtIn.baseVariant.id,
+            includeLegacyBaseWithoutVariantId = true,
+            bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
+            sessionIds = null,
+        )
+
+        assertEquals(2, updatedCount)
+        assertEquals(
+            BodyWeightParticipation.PARTIAL,
+            workouts.observeWorkout(session1).first()?.exercises?.single()?.snapshot?.bodyWeightParticipation,
+        )
+        assertEquals(
+            BodyWeightParticipation.PARTIAL,
+            workouts.observeWorkout(session2).first()?.exercises?.single()?.snapshot?.bodyWeightParticipation,
+        )
     }
 
     private suspend fun saveSingleDayProgram(
