@@ -4,6 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.BodyMeasurementsRepository
+import com.delaynore.fitty.domain.TonnageComparison
+import com.delaynore.fitty.domain.TonnageDisplayMode
+import com.delaynore.fitty.domain.calculateTonnageTotals
 import com.delaynore.fitty.domain.HistoryCalendarMonthState
 import com.delaynore.fitty.domain.HistoryViewMode
 import com.delaynore.fitty.domain.HistoryWorkoutComparator
@@ -21,7 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -36,6 +40,8 @@ internal data class HistoryUiState(
     val mode: HistoryViewMode = HistoryViewMode.CALENDAR,
     val calendar: HistoryCalendarMonthState? = null,
     val pendingEvent: HistoryEvent? = null,
+    val monthlyTonnage: TonnageComparison? = null,
+    val tonnageMode: TonnageDisplayMode = TonnageDisplayMode.BOTH,
 )
 
 private data class CalendarSelection(
@@ -48,6 +54,7 @@ internal class HistoryViewModel(
     private val preferencesStore: WorkoutPreferencesStore,
     private val today: () -> LocalDate = LocalDate::now,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
+    bodyMeasurements: BodyMeasurementsRepository? = null,
 ) : ViewModel() {
     private val selection = MutableStateFlow(CalendarSelection())
     private val pendingEvent = MutableStateFlow<HistoryEvent?>(null)
@@ -58,12 +65,24 @@ internal class HistoryViewModel(
         .map { raw -> raw.filter { it.finishedAtMillis != null } }
         .onEach(::reconcileHistoryUpdate)
 
+    private val tonnageByMonth = if (bodyMeasurements == null) {
+        flowOf(emptyMap())
+    } else {
+        combine(workouts.completedWorkouts, bodyMeasurements.entries) { sessions, measurements ->
+            val currentZone = zoneId()
+            sessions.groupBy { session ->
+                workoutCompletionDate(session.summary, currentZone)?.let(YearMonth::from)
+            }.mapValues { (_, monthSessions) -> calculateTonnageTotals(monthSessions, measurements) }
+        }
+    }
+
     val uiState: StateFlow<HistoryUiState> = combine(
         completedHistory,
-        preferencesStore.preferences.map { it.historyViewMode }.distinctUntilChanged(),
+        preferencesStore.preferences,
+        tonnageByMonth,
         selection,
         pendingEvent,
-    ) { history, mode, sel, event ->
+    ) { history, prefs, tonnage, sel, event ->
         val currentToday = today()
         val currentZone = zoneId()
         val displayedMonth = sel.displayedMonth ?: YearMonth.from(currentToday)
@@ -74,7 +93,11 @@ internal class HistoryViewModel(
         }
         HistoryUiState(
             history = history,
-            mode = mode,
+            mode = prefs.historyViewMode,
+            tonnageMode = prefs.tonnageDisplayMode,
+            monthlyTonnage = tonnage[displayedMonth]?.let {
+                TonnageComparison(it, tonnage[displayedMonth.minusMonths(1)])
+            },
             calendar = buildHistoryCalendarMonth(
                 history = history,
                 displayedMonth = displayedMonth,

@@ -219,7 +219,7 @@ class AnalyticsDynamicsExerciseScreenTest {
         compose.onNodeWithTag("dynamics-exercise-peak-open-workout").performClick()
         assertEquals(21L, openedWorkoutId)
 
-        // Pick Assistance exercise -> Мин. помощь, no e1RM and no external tonnage
+        // Pick Assistance exercise and verify tonnage in both chart modes
         compose.onNodeWithTag("dynamics-exercise-picker-button").performScrollTo().performClick()
         compose.onNodeWithTag("dynamics-exercise-option-variant:gravitron").performClick()
         compose.waitForIdle()
@@ -227,7 +227,13 @@ class AnalyticsDynamicsExerciseScreenTest {
         compose.onNodeWithTag("dynamics-exercise-chart-metric-label")
             .assertTextContains("Мин. помощь", substring = true)
         compose.onNodeWithTag("dynamics-exercise-metric-e1rm").assertDoesNotExist()
-        compose.onNodeWithTag("dynamics-exercise-metric-external_tonnage").assertDoesNotExist()
+        compose.onNodeWithTag("dynamics-exercise-metric-external_tonnage").performScrollTo().performClick()
+        compose.onNodeWithTag("dynamics-tonnage-both").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("dynamics-tonnage-estimated").performScrollTo().performClick()
+        compose.onNodeWithTag("dynamics-tonnage-external-series").assertDoesNotExist()
+        compose.onNodeWithTag("dynamics-exercise-mode-by-week").performScrollTo().performClick()
+        compose.onNodeWithTag("dynamics-tonnage-estimated").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("dynamics-exercise-mode-by-workout").performScrollTo().performClick()
 
         // Pick Reps exercise -> switch metric under chart
         compose.onNodeWithTag("dynamics-exercise-picker-button").performScrollTo().performClick()

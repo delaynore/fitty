@@ -99,16 +99,23 @@ import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutExercise
 import com.delaynore.fitty.domain.BAND_LOAD_WARNING
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.DistanceUnit
+import com.delaynore.fitty.domain.EstimatedLoadIncompletenessReason
 import com.delaynore.fitty.domain.LightenedSessionTarget
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.PreliminarySetPr
 import com.delaynore.fitty.domain.PrimaryEquipment
+import com.delaynore.fitty.domain.ResolvedBodyWeight
 import com.delaynore.fitty.domain.SetInput
 import com.delaynore.fitty.domain.SetInputField
 import com.delaynore.fitty.domain.SetTimer
 import com.delaynore.fitty.domain.WeightRecordingMethod
+import com.delaynore.fitty.domain.calculateEstimatedPerRepLoad
+import com.delaynore.fitty.domain.formatAssistanceExceedsBodyWeightExplanation
+import com.delaynore.fitty.domain.formatDecimal
 import com.delaynore.fitty.domain.formatDistanceValue
+import com.delaynore.fitty.domain.formatEstimatedLoadFormula
 import com.delaynore.fitty.domain.formatMinSec
 import com.delaynore.fitty.domain.formatQuickAdjustLabel
 import com.delaynore.fitty.domain.isBandPrimaryEquipment
@@ -196,6 +203,8 @@ internal fun WorkoutSetList(
     celebratePosition: Int? = null,
     celebrateAnimationsEnabled: Boolean = true,
     onOpenPreliminaryPr: (Int, PreliminarySetPr) -> Unit = { _, _ -> },
+    resolvedBodyWeight: ResolvedBodyWeight? = null,
+    onOpenQuickBodyWeight: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isSingleMeasureTable = !exercise.type.hasWeightField
@@ -419,28 +428,47 @@ internal fun WorkoutSetList(
                             val rowSuggestion = suggestionFor(position)
                             val armedForRow = restGuardArmed != null && restGuardArmed.position == position
                             val resetVersion = rows.resetVersions[position]
-                            key(resetVersion) {
-                                DraftSetRow(
-                                    number = number,
-                                    input = (rows.inputs[position] ?: SetInput(exercise.type, distanceUnit = distanceUnit))
-                                        .copy(distanceUnit = distanceUnit),
-                                    resetKey = resetVersion,
-                                    suggestion = rowSuggestion,
-                                    enabled = !measuring && !saving,
-                                    restGuardActive = restGuardActive,
-                                    restGuardArmed = armedForRow,
-                                    restGuardArmedKey = restGuardArmed?.armedAtMillis,
-                                    remainingRestMillis = remainingRestMillis,
-                                    distanceUnit = distanceUnit,
-                                    metrics = metrics,
-                                    onInput = { field, text -> onChangeDraft(position, field, text) },
-                                    onQuickAdjust = { delta -> onQuickAdjustMeasure(position, delta) },
-                                    onCancelInput = {
-                                        focus.clearFocus()
-                                        onCancelInput(position)
-                                    },
-                                    onLog = { onLogSet(position) },
-                                )
+                            val draftInput = (rows.inputs[position] ?: SetInput(exercise.type, distanceUnit = distanceUnit))
+                                .copy(distanceUnit = distanceUnit)
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                key(resetVersion) {
+                                    DraftSetRow(
+                                        number = number,
+                                        input = draftInput,
+                                        resetKey = resetVersion,
+                                        suggestion = rowSuggestion,
+                                        enabled = !measuring && !saving,
+                                        restGuardActive = restGuardActive,
+                                        restGuardArmed = armedForRow,
+                                        restGuardArmedKey = restGuardArmed?.armedAtMillis,
+                                        remainingRestMillis = remainingRestMillis,
+                                        distanceUnit = distanceUnit,
+                                        metrics = metrics,
+                                        onInput = { field, text -> onChangeDraft(position, field, text) },
+                                        onQuickAdjust = { delta -> onQuickAdjustMeasure(position, delta) },
+                                        onCancelInput = {
+                                            focus.clearFocus()
+                                            onCancelInput(position)
+                                        },
+                                        onLog = { onLogSet(position) },
+                                    )
+                                }
+                                if (exercise.snapshot?.bodyWeightParticipation == BodyWeightParticipation.FULL &&
+                                    (exercise.type == ExerciseType.WEIGHT_AND_REPS || exercise.type == ExerciseType.REPS)
+                                ) {
+                                    val draftWeightKg = draftInput.weight.trim().replace(',', '.').toDoubleOrNull()
+                                        ?: rowSuggestion?.weight?.trim()?.replace(',', '.')?.toDoubleOrNull()
+                                    EstimatedLoadBanner(
+                                        exercise = exercise,
+                                        weightKg = draftWeightKg,
+                                        resolvedBodyWeight = resolvedBodyWeight,
+                                        onOpenQuickBodyWeight = {
+                                            focus.clearFocus()
+                                            onOpenQuickBodyWeight()
+                                        },
+                                        modifier = Modifier.padding(top = 6.dp),
+                                    )
+                                }
                             }
                         }
                         else -> {
@@ -454,6 +482,23 @@ internal fun WorkoutSetList(
                         }
                     }
                 }
+            }
+        }
+        if (activePosition == null &&
+            exercise.snapshot?.bodyWeightParticipation == BodyWeightParticipation.FULL &&
+            (exercise.type == ExerciseType.WEIGHT_AND_REPS || exercise.type == ExerciseType.REPS)
+        ) {
+            item(key = "estimated-load-post-sets") {
+                val lastWeightKg = (exercise.sets.lastOrNull()?.result as? SetResult.WeightAndReps)?.weightKg
+                EstimatedLoadBanner(
+                    exercise = exercise,
+                    weightKg = lastWeightKg,
+                    resolvedBodyWeight = resolvedBodyWeight,
+                    onOpenQuickBodyWeight = {
+                        focus.clearFocus()
+                        onOpenQuickBodyWeight()
+                    },
+                )
             }
         }
         if (activePosition == null && lastPosition < Int.MAX_VALUE) {
@@ -1407,6 +1452,142 @@ private fun LoggedSetRow(
                             FittyGlyph(FittyIcon.Check)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun EstimatedLoadBanner(
+    exercise: WorkoutExercise,
+    weightKg: Double?,
+    resolvedBodyWeight: ResolvedBodyWeight?,
+    onOpenQuickBodyWeight: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val snapshot = exercise.snapshot ?: return
+    val participation = snapshot.bodyWeightParticipation
+    if (participation != BodyWeightParticipation.FULL) return
+    val method = snapshot.weightRecordingMethod
+    val isPerSideSet = snapshot.isPerSideSet
+    val estimated = calculateEstimatedPerRepLoad(
+        exerciseType = exercise.type,
+        participation = participation,
+        weightRecordingMethod = method,
+        weightKg = weightKg,
+        bodyWeightKg = resolvedBodyWeight?.weightKg,
+        isPerSideSet = isPerSideSet,
+    )
+    var formulaExpanded by rememberSaveable(exercise.id) { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = tween(180, easing = FastOutSlowInEasing)),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        when {
+            resolvedBodyWeight == null -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val label = if (estimated.perRepLoadKg != null) {
+                        "Расчётная нагрузка ≥ ${formatDecimal(estimated.perRepLoadKg)} кг"
+                    } else {
+                        "Масса тела не указана"
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("workout-estimated-load-missing"),
+                    )
+                    TextButton(
+                        onClick = onOpenQuickBodyWeight,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("workout-add-body-weight"),
+                    ) {
+                        Text("Добавить замер")
+                    }
+                }
+            }
+            estimated.incompletenessReason == EstimatedLoadIncompletenessReason.ASSISTANCE_EXCEEDS_BODY_WEIGHT -> {
+                val assistance = weightKg ?: 0.0
+                Text(
+                    text = formatAssistanceExceedsBodyWeightExplanation(
+                        bodyWeightKg = resolvedBodyWeight.weightKg,
+                        assistanceKg = assistance,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("workout-estimated-load-unknown"),
+                )
+            }
+            estimated.perRepLoadKg != null && estimated.formula != null -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { formulaExpanded = !formulaExpanded }
+                        .padding(vertical = 2.dp)
+                        .testTag("workout-estimated-load"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Расчётная нагрузка ${formatDecimal(estimated.perRepLoadKg)} кг",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FittyGlyph(
+                        icon = FittyIcon.ChevronDown,
+                        size = 16.dp,
+                        modifier = Modifier.graphicsLayer {
+                            rotationZ = if (formulaExpanded) 180f else 0f
+                        },
+                    )
+                }
+                if (formulaExpanded) {
+                    Text(
+                        text = formatEstimatedLoadFormula(estimated.formula),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("workout-estimated-load-formula"),
+                    )
+                }
+            }
+        }
+        if (resolvedBodyWeight != null && resolvedBodyWeight.isStale) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Замер массы тела от ${resolvedBodyWeight.ageDays} дн. назад",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("workout-body-weight-stale"),
+                )
+                TextButton(
+                    onClick = onOpenQuickBodyWeight,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("workout-update-body-weight"),
+                ) {
+                    Text("Обновить")
                 }
             }
         }

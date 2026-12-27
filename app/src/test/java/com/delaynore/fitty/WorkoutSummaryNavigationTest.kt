@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -37,12 +38,14 @@ import com.delaynore.fitty.ui.workout.WorkoutSummaryUiState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = WorkoutSummaryTestApplication::class)
@@ -410,6 +413,7 @@ class WorkoutSummaryScreenUiTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun rendersTopThreeAchievementsAndExpandsAllWithShowAllButton() {
         val session = WorkoutSession(
             summary = WorkoutSummary(
@@ -458,7 +462,7 @@ class WorkoutSummaryScreenUiTest {
                     priorityTier = 3,
                     celebrationKind = SummaryCelebrationKind.TROPHY,
                     badgeText = "NEW PR",
-                    title = "e1RM",
+                    title = "Макс. расчётная нагрузка за повторение",
                     subtitle = "Приседания · Было: 100 кг",
                     valueText = "108 кг",
                 ),
@@ -503,6 +507,10 @@ class WorkoutSummaryScreenUiTest {
         rule.onNodeWithTag("summary-achievement-card-c1").assertExists()
         rule.onNodeWithTag("summary-achievement-card-c2").assertExists()
         rule.onNodeWithTag("summary-achievement-card-c3").assertExists()
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText("Макс. расчётная нагрузка за повторение", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertFalse(layouts.single().hasVisualOverflow)
         rule.onNodeWithTag("summary-achievement-card-c4").assertDoesNotExist()
         rule.onNodeWithTag("summary-achievement-card-c5").assertDoesNotExist()
 

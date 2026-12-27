@@ -53,8 +53,9 @@ class WorkoutHistoryNavigationTest {
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.onNodeWithContentDescription("История").performClick()
-            compose.awaitText("День А")
-            compose.onNodeWithText("День А").performClick()
+            compose.awaitNode(hasTestTag("history-calendar-list"))
+            compose.onNodeWithTag("history-calendar-list").performScrollToNode(hasTestTag("history-card-$id"))
+            compose.scrollAboveBottomBar(compose.onNodeWithTag("history-card-$id")).performClick()
             compose.awaitText("60,5 кг × 8")
             compose.onNodeWithText("Жим штанги лёжа").assertIsDisplayed()
 
@@ -74,6 +75,8 @@ class WorkoutHistoryNavigationTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             history.performClick()
             compose.awaitNode(hasTestTag("history-card-$id"))
+            compose.onNodeWithTag("history-calendar-list").performScrollToNode(hasTestTag("history-card-$id"))
+            compose.scrollAboveBottomBar(card)
             val settledBounds = card.getUnclippedBoundsInRoot()
             compose.onNodeWithContentDescription("Главная").performClick()
             compose.waitForIdle()

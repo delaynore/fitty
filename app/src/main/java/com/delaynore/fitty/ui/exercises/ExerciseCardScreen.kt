@@ -57,9 +57,14 @@ import com.delaynore.fitty.data.exercises.MuscleGroup
 import com.delaynore.fitty.data.exercises.toLegacyCatalogExercise
 import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.domain.DayReplacePreview
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.Exercise
+import com.delaynore.fitty.domain.DistanceUnit
 import com.delaynore.fitty.domain.ExercisePrMetric
+import com.delaynore.fitty.domain.bodyWeightRecordReason
+import com.delaynore.fitty.domain.formatExercisePrMetricLabel
+import com.delaynore.fitty.domain.formatExercisePrMetricValue
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.ExerciseVariantPrSummary
 import com.delaynore.fitty.domain.LightWeekRule
@@ -230,6 +235,9 @@ internal fun ExerciseCardScreen(
         onRequestHistoryMarkupRefresh = {
             viewModel.requestHistoryMarkupRefresh(activeVariant?.variantId ?: selectedVariantId)
         },
+        onRequestHistoryBodyWeightRefresh = {
+            viewModel.requestHistoryBodyWeightRefresh(activeVariant?.variantId ?: selectedVariantId)
+        },
         onSelectHistoryMarkupRefreshScope = viewModel::selectHistoryMarkupRefreshScope,
         onToggleHistoryMarkupRefreshSession = viewModel::toggleHistoryMarkupRefreshSession,
         onConfirmHistoryMarkupRefresh = viewModel::confirmHistoryMarkupRefresh,
@@ -283,13 +291,14 @@ internal fun ExerciseCardContent(
     onConfirmMergeVariant: () -> Unit = {},
     historyMarkupRefreshSheet: HistoryMarkupRefreshSheetState? = null,
     onRequestHistoryMarkupRefresh: () -> Unit = {},
+    onRequestHistoryBodyWeightRefresh: () -> Unit = {},
     onSelectHistoryMarkupRefreshScope: (HistoryMarkupRefreshScope) -> Unit = {},
     onToggleHistoryMarkupRefreshSession: (Long) -> Unit = {},
     onConfirmHistoryMarkupRefresh: () -> Unit = {},
     onDismissHistoryMarkupRefreshSheet: () -> Unit = {},
 ) {
     val showBrowseActions = mode is ExerciseCardMode.SettingsBrowse && !isExerciseArchived
-    val showCustomEdit = showBrowseActions && exercise.isCustom
+    val showEdit = showBrowseActions && onEdit != null
     val inContextVariantIds = when (mode) {
         ExerciseCardMode.SettingsBrowse -> emptySet()
         is ExerciseCardMode.DayPick -> mode.inDayVariantIds
@@ -326,9 +335,9 @@ internal fun ExerciseCardContent(
                 actions = if (showBrowseActions) {
                     {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (showCustomEdit) {
+                            if (showEdit) {
                                 IconButton(
-                                    onClick = { onEdit?.invoke() },
+                                    onClick = onEdit,
                                     modifier = Modifier
                                         .semantics { contentDescription = "Редактировать" }
                                         .testTag("exercise-card-edit"),
@@ -519,6 +528,74 @@ internal fun ExerciseCardContent(
             }
 
             ExercisePassportCard(exercise = exercise)
+
+            val activeEffectiveVariant = domainExercise?.resolveVariant(selectedVariantId)
+                ?: domainExercise?.resolveBaseVariant()
+            if (activeEffectiveVariant != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Участие массы тела",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = activeEffectiveVariant.bodyWeightParticipation.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag("exercise-card-bodyweight-participation"),
+                            )
+                        }
+                        if (showBrowseActions && domainExercise != null) {
+                            OutlinedButton(
+                                onClick = onRequestHistoryBodyWeightRefresh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("exercise-card-apply-bodyweight-history"),
+                            ) {
+                                Text("Применить к истории")
+                            }
+                        }
+                    }
+                }
+            }
+
+            prSummary?.currentRecords?.get(ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP)?.let { record ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth().testTag("exercise-card-estimated-load-record"),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(formatExercisePrMetricLabel(record), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            formatExercisePrMetricValue(record.metric, record.value, DistanceUnit.METERS),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        record.bodyWeightRecordReason()?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
 
             if (prSummary != null &&
                 supportsFullWeightedPrs(prSummary.type, prSummary.weightRecordingMethod) &&
@@ -1238,6 +1315,7 @@ private fun BuiltInOverridesSection(
                     OverridableProperty.ADDITIONAL_EQUIPMENT -> "Доп. инвентарь"
                     OverridableProperty.DIFFICULTY -> "Сложность"
                     OverridableProperty.TECHNIQUE -> "Техника"
+                    OverridableProperty.BODY_WEIGHT_PARTICIPATION -> "Участие массы тела"
                 }
                 val originLabel = when (origin) {
                     PropertyOrigin.PERSONAL -> "Своё"
@@ -1382,20 +1460,30 @@ private fun HistoryMarkupRefreshModalSheet(
         onDismissRequest = onDismiss,
         dismissible = !sheet.applying,
     ) {
+        val isBodyWeightTarget = sheet.target == HistoryRefreshTarget.BODY_WEIGHT_PARTICIPATION
         FittySheetContent(
-            title = "Обновить разметку в истории",
+            title = if (isBodyWeightTarget) "Применить к истории" else "Обновить разметку в истории",
         ) {
             if (sheet.affectedWorkouts.isEmpty()) {
                 Text(
-                    text = "Нет завершённых тренировок с этим вариантом.",
+                    text = if (isBodyWeightTarget) {
+                        "Участие массы тела в истории обновлять не нужно."
+                    } else {
+                        "Нет завершённых тренировок с этим вариантом."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("history-markup-empty"),
                 )
             } else {
                 Text(
-                    text = "Затронуто завершённых тренировок: ${sheet.affectedWorkouts.size}. " +
-                        "Обновятся только мышцы, роли, акценты и классификация движений.",
+                    text = if (isBodyWeightTarget) {
+                        "Затронуто завершённых тренировок: ${sheet.affectedWorkouts.size}. " +
+                            "Обновится только разметка участия массы тела и пересчитается расчётный тоннаж."
+                    } else {
+                        "Затронуто завершённых тренировок: ${sheet.affectedWorkouts.size}. " +
+                            "Обновятся только мышцы, роли, акценты и классификация движений."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("history-markup-preview-count"),

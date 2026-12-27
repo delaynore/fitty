@@ -823,6 +823,55 @@ class DynamicsSeriesModelTest {
         assertEquals(16.0 / 3.0, heavySeries.visiblePeriodAverage!!, 1e-6)
     }
 
+    @Test
+    fun measuredBodyWeightRecalculatesIncompleteWeeksAndKeepsEmptyWeeksAsGaps() {
+        val today = LocalDate.of(2026, 4, 19)
+        val earlier = LocalDate.of(2026, 3, 30)
+        val latest = LocalDate.of(2026, 4, 13)
+        val sample = muscleExercise(id = 10L, name = "Weighted pull-up")
+        val exercise = sample.copy(snapshot = checkNotNull(sample.snapshot).copy(
+            weightRecordingMethod = WeightRecordingMethod.ADDED_WEIGHT,
+            bodyWeightParticipation = BodyWeightParticipation.FULL,
+        ))
+        val workouts = listOf(
+            workoutOn(id = 1L, date = earlier, exercises = listOf(exercise)),
+            workoutOn(id = 2L, date = latest, exercises = listOf(exercise)),
+        )
+        fun measurement(id: Long, date: LocalDate, kg: Double) = BodyMeasurementEntry(
+            id = id,
+            recordedAtMinuteMillis = date.atStartOfDay(utc).toInstant().toEpochMilli(),
+            measurements = listOf(
+                BodyMeasurement(id, id, BuiltInBodyMetrics.BODY_WEIGHT_ID, MeasurementSide.UNSPECIFIED, kg),
+            ),
+        )
+        fun series(vararg entries: BodyMeasurementEntry) = calculateWorkoutDynamicsSeries(
+            completedWorkouts = workouts,
+            period = DynamicsPeriod.WEEKS_4,
+            selectedMetric = DynamicsWorkoutMetric.EXTERNAL_TONNAGE,
+            today = today,
+            zoneId = utc,
+            comparisonBaseline = DynamicsComparisonBaseline.ManualWeek(earlier),
+            measurements = entries.toList(),
+        )
+
+        val before = series(measurement(2L, latest, 80.0))
+        val current = checkNotNull(before.weeks.last().tonnage)
+        val baseline = checkNotNull(current.previous)
+        assertTrue(current.current.estimated.isComplete)
+        assertEquals(1400.0, current.current.estimated.tonnageKg)
+        assertFalse(baseline.estimated.isComplete)
+        assertEquals(600.0, baseline.estimated.tonnageKg)
+        val gap = checkNotNull(before.weeks.first { it.weekStart == earlier.plusWeeks(1) }.tonnage)
+        assertNull(gap.current.externalKg)
+        assertNull(gap.current.estimated.tonnageKg)
+
+        val after = series(measurement(1L, earlier, 70.0), measurement(2L, latest, 80.0))
+        val corrected = checkNotNull(after.weeks.last().tonnage?.previous)
+        assertTrue(corrected.estimated.isComplete)
+        assertEquals(1300.0, corrected.estimated.tonnageKg)
+        assertEquals(600.0, corrected.externalKg)
+    }
+
     private fun muscleExercise(
         id: Long,
         name: String,

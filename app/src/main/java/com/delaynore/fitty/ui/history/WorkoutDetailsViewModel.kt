@@ -11,6 +11,16 @@ import com.delaynore.fitty.data.workouts.LoggedSet
 import com.delaynore.fitty.data.workouts.SetResult
 import com.delaynore.fitty.data.workouts.WorkoutSession
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
+import com.delaynore.fitty.domain.BodyMeasurementsRepository
+import com.delaynore.fitty.domain.BodyWeightLoadIncrease
+import com.delaynore.fitty.domain.TonnageComparison
+import com.delaynore.fitty.domain.TonnageDisplayMode
+import com.delaynore.fitty.domain.WorkoutPreferences
+import com.delaynore.fitty.domain.WorkoutSummaryAchievements
+import com.delaynore.fitty.domain.buildWorkoutSummaryAchievements
+import com.delaynore.fitty.domain.WorkoutPreferencesStore
+import com.delaynore.fitty.domain.calculateTonnageTotals
+import com.delaynore.fitty.domain.compareBodyWeightLoad
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.HistorySetDraft
 import com.delaynore.fitty.ui.UNDO_SNACKBAR_DURATION_MS
@@ -19,12 +29,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-internal data class WorkoutDetails(val workout: WorkoutSession?)
+internal data class WorkoutDetails(
+    val workout: WorkoutSession?,
+    val tonnage: TonnageComparison? = null,
+    val bodyWeightLoadIncreases: Map<Long, BodyWeightLoadIncrease> = emptyMap(),
+    val achievements: WorkoutSummaryAchievements = WorkoutSummaryAchievements.EMPTY,
+)
 
 internal class PendingHistorySetUndo(val exerciseName: String, val deletion: CompletedSetDeletion)
 
@@ -47,25 +63,61 @@ internal data class WorkoutDetailsUiState(
     val activeSheet: WorkoutDetailsSheet? = null,
     val catalogVariants: List<EffectiveExerciseVariant> = emptyList(),
     val pendingSetUndo: PendingHistorySetUndo? = null,
+    val tonnageMode: TonnageDisplayMode = TonnageDisplayMode.BOTH,
 )
 
 internal class WorkoutDetailsViewModel(
     private val workoutId: Long,
     private val workouts: WorkoutsRepository,
     private val exerciseCatalog: ExerciseCatalogRepository,
+    preferencesStore: WorkoutPreferencesStore? = null,
+    bodyMeasurements: BodyMeasurementsRepository? = null,
 ) : ViewModel() {
     private val localState = MutableStateFlow(WorkoutDetailsUiState(workoutId = workoutId))
     private val catalogVariants = exerciseCatalog.exercises.map { exercises ->
         exercises.flatMap { it.resolveActiveVariants() }
     }
 
-    val uiState = combine(
+    private val details = combine(
         workouts.observeWorkout(workoutId),
+        bodyMeasurements?.entries ?: flowOf(emptyList()),
+        workouts.completedWorkouts,
+    ) { session, measurements, completed ->
+        val finished = session?.takeIf { it.summary.finishedAtMillis != null }
+        if (finished == null || bodyMeasurements == null) {
+            WorkoutDetails(finished)
+        } else {
+            val previous = if (finished.summary.isLightened) null else {
+                workouts.recentComparableNormalWorkouts(workoutId, limit = 1).firstOrNull()
+            }
+            WorkoutDetails(
+                workout = finished,
+                tonnage = TonnageComparison(
+                    current = calculateTonnageTotals(listOf(finished), measurements),
+                    previous = previous?.let { calculateTonnageTotals(listOf(it), measurements) },
+                ),
+                bodyWeightLoadIncreases = compareBodyWeightLoad(finished, previous, measurements),
+                achievements = WorkoutSummaryAchievements(
+                    cards = buildWorkoutSummaryAchievements(
+                        completed = completed,
+                        target = finished,
+                        celebrateAchievementsEnabled = false,
+                        measurements = measurements,
+                    ).cards.filter { it.isEstimatedRecord },
+                ),
+            )
+        }
+    }
+
+    val uiState = combine(
+        details,
+        preferencesStore?.preferences ?: flowOf(WorkoutPreferences()),
         catalogVariants,
         localState,
-    ) { session, catalog, local ->
+    ) { details, prefs, catalog, local ->
         local.copy(
-            details = WorkoutDetails(session?.takeIf { it.summary.finishedAtMillis != null }),
+            details = details,
+            tonnageMode = prefs.tonnageDisplayMode,
             catalogVariants = catalog,
         )
     }.stateIn(

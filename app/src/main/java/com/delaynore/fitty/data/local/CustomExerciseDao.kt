@@ -13,6 +13,7 @@ import androidx.room.Update
 import androidx.room.Upsert
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.WeightRecordingMethod
 import kotlinx.coroutines.flow.Flow
 
@@ -54,6 +55,8 @@ internal data class CustomExerciseEntity(
     val baseVariantIsPerSideSet: Boolean,
     @androidx.room.ColumnInfo(defaultValue = "0")
     val isArchived: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "'UNSPECIFIED'")
+    val bodyWeightParticipation: BodyWeightParticipation = BodyWeightParticipation.UNSPECIFIED,
 )
 
 @Entity(
@@ -83,6 +86,9 @@ internal data class CustomExerciseVariantEntity(
     val technique: String?,
     @androidx.room.ColumnInfo(defaultValue = "0")
     val isArchived: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "'INHERITED'")
+    val bodyWeightParticipationState: OverrideState = OverrideState.INHERITED,
+    val bodyWeightParticipation: BodyWeightParticipation? = null,
 )
 
 @Entity(tableName = "built_in_exercise_overrides")
@@ -102,6 +108,9 @@ internal data class BuiltInExerciseOverrideEntity(
     val technique: String?,
     @androidx.room.ColumnInfo(defaultValue = "0")
     val isArchived: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "'NONE'")
+    val bodyWeightParticipationState: PersonalOverrideState = PersonalOverrideState.NONE,
+    val bodyWeightParticipation: BodyWeightParticipation? = null,
 )
 
 @Entity(
@@ -125,6 +134,9 @@ internal data class BuiltInVariantOverrideEntity(
     val technique: String?,
     @androidx.room.ColumnInfo(defaultValue = "0")
     val isArchived: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "'NONE'")
+    val bodyWeightParticipationState: VariantPersonalOverrideState = VariantPersonalOverrideState.NONE,
+    val bodyWeightParticipation: BodyWeightParticipation? = null,
 )
 
 internal data class StoredCustomExercise(

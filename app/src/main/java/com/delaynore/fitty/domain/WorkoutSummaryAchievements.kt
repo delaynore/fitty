@@ -28,6 +28,7 @@ internal data class SummaryAchievementCard(
     val subtitle: String?,
     val valueText: String,
     val details: List<SummaryAchievementDetail> = emptyList(),
+    val isEstimatedRecord: Boolean = false,
 )
 
 internal data class WorkoutSummaryAchievements(
@@ -51,6 +52,7 @@ internal fun buildWorkoutSummaryAchievements(
     zoneId: ZoneId = ZoneId.systemDefault(),
     historyCutoff: AchievementCutoff? = null,
     celebrateAchievementsEnabled: Boolean = true,
+    measurements: List<BodyMeasurementEntry> = emptyList(),
 ): WorkoutSummaryAchievements {
     val sessionId = target.summary.id
     val finishedAtMillis = target.summary.finishedAtMillis ?: return WorkoutSummaryAchievements.EMPTY
@@ -137,14 +139,18 @@ internal fun buildWorkoutSummaryAchievements(
             }
 
         // 3b. Exercise variant PRs (PERSONAL_RECORD only; group same-set PRs into one card)
-        val variantPrs = calculateExerciseVariantPrs(completed, exercise, oneRmFormula)
+        val variantPrs = calculateExerciseVariantPrs(completed, exercise, oneRmFormula, measurements)
         val sessionPrs = variantPrs.sessionEvents[sessionId]
             .orEmpty()
             .filter { it.status == RecordStatus.PERSONAL_RECORD }
         if (sessionPrs.isEmpty()) continue
 
-        val setGrouped = sessionPrs.filter { it.setId != null }.groupBy { it.setId!! }
-        val sessionLevel = sessionPrs.filter { it.setId == null }
+        val setGrouped = sessionPrs.filter {
+            it.setId != null && it.metric != ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP
+        }.groupBy { it.setId!! }
+        val sessionLevel = sessionPrs.filter {
+            it.setId == null || it.metric == ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP
+        }
 
         setGrouped.forEach { (setId, eventsForSet) ->
             val sortedEvents = eventsForSet.sortedWith(
@@ -199,7 +205,9 @@ internal fun buildWorkoutSummaryAchievements(
                     celebrationKind = SummaryCelebrationKind.TROPHY,
                     badgeText = "NEW PR",
                     title = formatExercisePrMetricLabel(ev, weightMethod),
-                    subtitle = listOfNotNull(exercise.name, prev).joinToString(" · "),
+                    subtitle = listOfNotNull(exercise.name, ev.bodyWeightRecordReason(), prev)
+                        .joinToString(" · "),
+                    isEstimatedRecord = ev.metric == ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP,
                     valueText = formatExercisePrMetricValue(ev.metric, ev.value, distanceUnit),
                     details = listOf(
                         SummaryAchievementDetail(
@@ -214,7 +222,7 @@ internal fun buildWorkoutSummaryAchievements(
     }
 
     // 4. Workout & calendar-week PRs (tier 4)
-    val workoutWeekSummary = calculateWorkoutAndWeekRecords(completed, zoneId)
+    val workoutWeekSummary = calculateWorkoutAndWeekRecords(completed, zoneId, measurements)
     workoutWeekSummary.workoutEventsBySession[sessionId]
         .orEmpty()
         .filter { it.status == RecordStatus.PERSONAL_RECORD }
@@ -227,6 +235,7 @@ internal fun buildWorkoutSummaryAchievements(
                     celebrationKind = SummaryCelebrationKind.TROPHY,
                     badgeText = "NEW PR",
                     title = formatWorkoutPrLabel(ev.metric),
+                    isEstimatedRecord = ev.metric == WorkoutPrMetric.ESTIMATED_TONNAGE_KG,
                     subtitle = listOfNotNull("Рекорд тренировки", prev).joinToString(" · "),
                     valueText = formatWorkoutPrValue(ev.metric, ev.value),
                 ),
@@ -245,6 +254,7 @@ internal fun buildWorkoutSummaryAchievements(
                     celebrationKind = SummaryCelebrationKind.TROPHY,
                     badgeText = "NEW PR",
                     title = formatWeekPrLabel(ev.metric),
+                    isEstimatedRecord = ev.metric == WeekPrMetric.ESTIMATED_TONNAGE_KG,
                     subtitle = listOfNotNull("Рекорд недели", prev).joinToString(" · "),
                     valueText = formatWeekPrValue(ev.metric, ev.value),
                 ),
@@ -269,6 +279,7 @@ internal fun buildWorkoutSummaryAchievements(
 }
 
 internal fun exercisePrPriorityTier(metric: ExercisePrMetric): Int = when (metric) {
+    ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP,
     ExercisePrMetric.MAX_WEIGHT,
     ExercisePrMetric.MAX_REPS,
     ExercisePrMetric.MAX_DISTANCE_METERS,
@@ -289,6 +300,9 @@ internal fun exercisePrPriorityTier(metric: ExercisePrMetric): Int = when (metri
     -> TIER_SPECIFIC_WEIGHT_OR_REPS
 }
 
+internal fun ExercisePrEvent.bodyWeightRecordReason(): String? =
+    "Масса тела увеличилась".takeIf { isDueToBodyWeightIncrease }
+
 internal fun formatExercisePrMetricLabel(
     event: ExercisePrEvent,
     weightRecordingMethod: WeightRecordingMethod? = null,
@@ -298,6 +312,7 @@ internal fun formatExercisePrMetricLabel(
     } else {
         "Макс. вес"
     }
+    ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP -> "Макс. расчётная нагрузка за повторение"
     ExercisePrMetric.ESTIMATED_ONE_RM -> "e1RM"
     ExercisePrMetric.REPS_AT_WEIGHT -> {
         val w = event.qualifierWeightKg?.let(::formatDecimal)
@@ -322,6 +337,7 @@ internal fun formatExercisePrMetricValue(
     value: Double,
     distanceUnit: DistanceUnit,
 ): String = when (metric) {
+    ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP,
     ExercisePrMetric.MAX_WEIGHT,
     ExercisePrMetric.SET_TONNAGE,
     ExercisePrMetric.MAX_WEIGHT_FOR_REPS,
@@ -342,6 +358,7 @@ internal fun formatExercisePrMetricValue(
 
 internal fun formatWorkoutPrLabel(metric: WorkoutPrMetric): String = when (metric) {
     WorkoutPrMetric.EXTERNAL_TONNAGE_KG -> "Тоннаж тренировки"
+    WorkoutPrMetric.ESTIMATED_TONNAGE_KG -> "Расчётный тоннаж тренировки"
     WorkoutPrMetric.LOGGED_SETS -> "Подходы тренировки"
     WorkoutPrMetric.TOTAL_REPS -> "Повторения тренировки"
     WorkoutPrMetric.TOTAL_DISTANCE_METERS -> "Дистанция тренировки"
@@ -349,6 +366,7 @@ internal fun formatWorkoutPrLabel(metric: WorkoutPrMetric): String = when (metri
 }
 
 internal fun formatWorkoutPrValue(metric: WorkoutPrMetric, value: Double): String = when (metric) {
+    WorkoutPrMetric.ESTIMATED_TONNAGE_KG,
     WorkoutPrMetric.EXTERNAL_TONNAGE_KG -> "${formatDecimal(value)} кг"
     WorkoutPrMetric.LOGGED_SETS -> "${value.roundToInt()} подх."
     WorkoutPrMetric.TOTAL_REPS -> "${value.roundToInt()} повт."
@@ -358,6 +376,7 @@ internal fun formatWorkoutPrValue(metric: WorkoutPrMetric, value: Double): Strin
 
 internal fun formatWeekPrLabel(metric: WeekPrMetric): String = when (metric) {
     WeekPrMetric.EXTERNAL_TONNAGE_KG -> "Тоннаж недели"
+    WeekPrMetric.ESTIMATED_TONNAGE_KG -> "Расчётный тоннаж недели"
     WeekPrMetric.LOGGED_SETS -> "Подходы недели"
     WeekPrMetric.TOTAL_REPS -> "Повторения недели"
     WeekPrMetric.TOTAL_DISTANCE_METERS -> "Дистанция недели"
@@ -367,6 +386,7 @@ internal fun formatWeekPrLabel(metric: WeekPrMetric): String = when (metric) {
 }
 
 internal fun formatWeekPrValue(metric: WeekPrMetric, value: Double): String = when (metric) {
+    WeekPrMetric.ESTIMATED_TONNAGE_KG,
     WeekPrMetric.EXTERNAL_TONNAGE_KG -> "${formatDecimal(value)} кг"
     WeekPrMetric.LOGGED_SETS -> "${value.roundToInt()} подх."
     WeekPrMetric.TOTAL_REPS -> "${value.roundToInt()} повт."

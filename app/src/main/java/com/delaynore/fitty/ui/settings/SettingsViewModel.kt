@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.SystemSoundMode
 import com.delaynore.fitty.domain.TimerSignalPlayer
+import com.delaynore.fitty.domain.TonnageDisplayMode
 import com.delaynore.fitty.domain.TimerSound
 import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WorkoutPreferencesStore
@@ -33,6 +34,7 @@ internal data class SettingsUiState(
     val installedApp: InstalledApp = InstalledApp("", 0),
     val updateCheck: UpdateCheckState = UpdateCheckState.Idle,
     val updateInstall: UpdateInstallState = UpdateInstallState.Idle,
+    val tonnageDisplayMode: TonnageDisplayMode = TonnageDisplayMode.BOTH,
 )
 
 internal class SettingsViewModel(
@@ -75,6 +77,10 @@ internal class SettingsViewModel(
 
     fun setRestAutoStart(enabled: Boolean) {
         preferencesStore.update { it.copy(restAutoStart = enabled) }
+    }
+
+    fun setTonnageDisplayMode(mode: TonnageDisplayMode) {
+        preferencesStore.update { it.copy(tonnageDisplayMode = mode) }
     }
 
     fun setOneRmFormula(formula: OneRmFormula) {
@@ -146,6 +152,7 @@ internal class SettingsViewModel(
         restDefaultSeconds = preferences.restDefaultSeconds,
         restAutoStart = preferences.restAutoStart,
         oneRmFormula = preferences.oneRmFormula,
+        tonnageDisplayMode = preferences.tonnageDisplayMode,
         timerSound = preferences.timerSound,
         timerVibrationEnabled = preferences.timerVibrationEnabled,
         previewingSound = previewingSound,

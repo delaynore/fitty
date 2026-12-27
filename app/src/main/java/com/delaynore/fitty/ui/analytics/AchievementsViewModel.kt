@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.AchievementsOverview
+import com.delaynore.fitty.domain.BodyMeasurementsRepository
 import com.delaynore.fitty.domain.OneRmFormula
 import com.delaynore.fitty.domain.buildAchievementsOverview
 import com.delaynore.fitty.domain.calendarWeekStart
@@ -28,12 +29,14 @@ internal class AchievementsViewModel(
     private val weekSelection: AnalyticsWeekSelection = AnalyticsWeekSelection(),
     private val today: () -> LocalDate = LocalDate::now,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
+    bodyMeasurements: BodyMeasurementsRepository? = null,
 ) : ViewModel() {
     val uiState: StateFlow<AchievementsUiState> = combine(
         workouts.completedWorkouts,
         oneRmFormula,
         weekSelection.selectedWeekStart,
-    ) { completedWorkouts, formula, chosenWeekStart ->
+        bodyMeasurements?.entries ?: flowOf(emptyList()),
+    ) { completedWorkouts, formula, chosenWeekStart, measurements ->
         val currentDate = today()
         val currentZone = zoneId()
         val currentWeekStart = calendarWeekStart(currentDate)
@@ -47,6 +50,7 @@ internal class AchievementsViewModel(
             selectedWeekStart = effectiveWeekStart,
             today = currentDate,
             zoneId = currentZone,
+            measurements = measurements,
         )
         AchievementsUiState(
             isLoading = false,

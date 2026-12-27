@@ -39,6 +39,7 @@ import com.delaynore.fitty.data.local.toDomain
 import com.delaynore.fitty.domain.EffectiveExerciseVariant
 import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.ProgressionPrompt
@@ -511,12 +512,18 @@ internal class RoomWorkoutsRepository(
         catalogExerciseId: String,
         catalogVariantId: String,
         includeLegacyBaseWithoutVariantId: Boolean,
+        newParticipation: BodyWeightParticipation?,
     ): List<WorkoutSummary> = runStorageOperation {
+        val changedSessions = newParticipation?.let {
+            workouts.completedExercisesForVariant(catalogExerciseId, catalogVariantId, includeLegacyBaseWithoutVariantId)
+                .filter { row -> row.snapshotParticipation() != newParticipation }
+                .mapTo(HashSet()) { row -> row.sessionId }
+        }
         workouts.completedSessionsForVariant(
             exerciseId = catalogExerciseId,
             variantId = catalogVariantId,
             includeLegacyBase = includeLegacyBaseWithoutVariantId,
-        ).map { it.toSummary() }
+        ).filter { changedSessions == null || it.id in changedSessions }.map { it.toSummary() }
     }
 
     override suspend fun refreshHistoryMarkupForVariant(
@@ -564,6 +571,54 @@ internal class RoomWorkoutsRepository(
             updatedSessionIds.size
         }
     }
+
+    override suspend fun refreshHistoryBodyWeightParticipationForVariant(
+        catalogExerciseId: String,
+        catalogVariantId: String,
+        includeLegacyBaseWithoutVariantId: Boolean,
+        bodyWeightParticipation: BodyWeightParticipation,
+        sessionIds: Set<Long>?,
+    ): Int {
+        if (sessionIds != null && sessionIds.isEmpty()) return 0
+        var updatedCount = 0
+        changeCompletedHistory {
+            database.withTransaction {
+                val matchingExercises = workouts.completedExercisesForVariant(
+                    exerciseId = catalogExerciseId,
+                    variantId = catalogVariantId,
+                    includeLegacyBase = includeLegacyBaseWithoutVariantId,
+                ).let { rows ->
+                    if (sessionIds == null) rows else rows.filter { it.sessionId in sessionIds }
+                }
+                if (matchingExercises.isEmpty()) return@withTransaction false
+
+                val updatedSessionIds = LinkedHashSet<Long>()
+                for (exercise in matchingExercises) {
+                    if (exercise.snapshotParticipation() == bodyWeightParticipation) continue
+                    val baseSnapshot = exercise.snapshot ?: StoredWorkoutExerciseSnapshot(
+                        exerciseName = exercise.name,
+                        primaryEquipment = PrimaryEquipment.Unspecified.encode(),
+                        weightRecordingMethod = if (exercise.type == ExerciseType.WEIGHT_AND_REPS) {
+                            WeightRecordingMethod.TOTAL_WEIGHT
+                        } else {
+                            null
+                        },
+                    )
+                    val updatedSnapshot = baseSnapshot.copy(
+                        bodyWeightParticipation = bodyWeightParticipation,
+                    )
+                    workouts.updateExercise(exercise.copy(snapshot = updatedSnapshot))
+                    updatedSessionIds.add(exercise.sessionId)
+                }
+                updatedCount = updatedSessionIds.size
+                updatedCount > 0
+            }
+        }
+        return updatedCount
+    }
+
+    private fun WorkoutExerciseEntity.snapshotParticipation(): BodyWeightParticipation =
+        snapshot?.bodyWeightParticipation ?: BodyWeightParticipation.UNSPECIFIED
 
     override suspend fun updateExerciseStartingResistanceMode(
         sessionId: Long,
@@ -614,6 +669,7 @@ internal class RoomWorkoutsRepository(
                     weightRecordingMethod = edit.weightRecordingMethod,
                     technique = trimmedTechnique,
                     machineStartingResistanceMode = edit.machineStartingResistanceMode,
+                    bodyWeightParticipation = edit.bodyWeightParticipation,
                 )
                 val displayName = if (trimmedVariantName != null) {
                     "$trimmedName ($trimmedVariantName)"
@@ -922,6 +978,7 @@ internal class RoomWorkoutsRepository(
             technique = technique,
             isPerSideSet = isPerSideSet,
             machineStartingResistanceMode = machineStartingResistanceMode,
+            bodyWeightParticipation = bodyWeightParticipation,
         )
 
     private fun WorkoutSessionEntity.toSummary(tonnageKg: Double? = null) = WorkoutSummary(
@@ -955,4 +1012,5 @@ internal fun EffectiveExerciseVariant.toStoredSnapshot(): StoredWorkoutExerciseS
         technique = technique,
         isPerSideSet = isPerSideSet,
         machineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+        bodyWeightParticipation = bodyWeightParticipation,
     )

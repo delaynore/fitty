@@ -345,11 +345,14 @@ internal class MeasurementEntryEditorViewModel(
             }
 
             if (!skipAffectedWorkoutsCheck) {
-                val affectsWeight = state.hadBodyWeightOriginally ||
-                    inputs.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID }
-                if (affectsWeight) {
-                    val earliestMinute = minOf(state.originalRecordedAtMinuteMillis, minute)
-                    val affected = repository.countAffectedCompletedWorkouts(earliestMinute)
+                val hasWeight = inputs.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID }
+                if (state.hadBodyWeightOriginally || hasWeight) {
+                    val affected = repository.countAffectedCompletedWorkoutsForEdit(
+                        originalMinute = state.originalRecordedAtMinuteMillis,
+                        newMinute = minute,
+                        hadWeight = state.hadBodyWeightOriginally,
+                        hasWeight = hasWeight,
+                    )
                     if (affected > 0) {
                         _uiState.update { it.copy(pendingAffectedWorkoutsCount = affected) }
                         return@launch

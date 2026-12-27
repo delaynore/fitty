@@ -46,6 +46,7 @@ class WeeklyLoadSummaryTest {
                     ),
                     snapshot = WorkoutExerciseSnapshot(
                         exerciseName = "Bench Press",
+                        bodyWeightParticipation = BodyWeightParticipation.NONE,
                         type = ExerciseType.WEIGHT_AND_REPS,
                         weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
                         muscles = MuscleMarkup(primary = setOf(MuscleId.CHEST)),
@@ -59,6 +60,7 @@ class WeeklyLoadSummaryTest {
                     sets = listOf(LoggedSet(1, SetResult.Reps(20))),
                     snapshot = WorkoutExerciseSnapshot(
                         exerciseName = "Push-ups",
+                        bodyWeightParticipation = BodyWeightParticipation.FULL,
                         type = ExerciseType.REPS,
                         muscles = MuscleMarkup(primary = setOf(MuscleId.CHEST)),
                     ),
@@ -89,12 +91,42 @@ class WeeklyLoadSummaryTest {
             ),
         )
 
+        val priorMonday = session.copy(summary = session.summary.copy(
+            id = 2L,
+            startedAtMillis = millis("2026-04-06T10:00:00"),
+            finishedAtMillis = millis("2026-04-06T11:15:00"),
+        ))
+        val priorThursday = session.copy(summary = session.summary.copy(
+            id = 3L,
+            startedAtMillis = millis("2026-04-09T10:00:00"),
+            finishedAtMillis = millis("2026-04-09T11:15:00"),
+        ))
         val summary = calculateWeeklyLoadSummary(
-            completedWorkouts = listOf(session),
+            completedWorkouts = listOf(session, priorMonday, priorThursday),
             weekStart = monday,
             today = LocalDate.of(2026, 4, 15),
             zoneId = zone,
+            measurements = listOf(
+                BodyMeasurementEntry(
+                    id = 1L,
+                    recordedAtMinuteMillis = millis("2026-04-08T10:00:00"),
+                    measurements = listOf(
+                        BodyMeasurement(1L, 1L, BuiltInBodyMetrics.BODY_WEIGHT_ID, MeasurementSide.UNSPECIFIED, 80.0),
+                    ),
+                ),
+            ),
         )
+
+        val tonnage = checkNotNull(summary.tonnageComparison)
+        assertEquals(3040.0, checkNotNull(tonnage.current.estimated.tonnageKg), 1e-6)
+        assertEquals(3, tonnage.current.estimated.totalApplicableSets)
+        assertTrue(tonnage.current.estimated.isComplete)
+        val previous = checkNotNull(tonnage.previous)
+        assertEquals(1440.0, checkNotNull(previous.externalKg), 1e-6)
+        assertEquals(1440.0, checkNotNull(previous.estimated.tonnageKg), 1e-6)
+        assertTrue(previous.estimated.isLowerBound)
+        assertEquals(2, previous.estimated.completeSets)
+        assertEquals(3, previous.estimated.totalApplicableSets)
 
         assertTrue(summary.isCurrentWeek)
         assertEquals(monday, summary.weekStart)

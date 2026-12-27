@@ -394,7 +394,7 @@ internal fun FittyNavigation(
                                 }
                                 RootTab.History -> {
                                     val history = viewModel {
-                                        HistoryViewModel(container.workouts, container.workoutPreferences)
+                                        HistoryViewModel(container.workouts, container.workoutPreferences, bodyMeasurements = container.bodyMeasurements)
                                     }
                                     HistoryScreen(
                                         viewModel = history,
@@ -418,6 +418,7 @@ internal fun FittyNavigation(
                                             weekSelection = container.analyticsWeekSelection,
                                             dynamicsHandoff = container.analyticsDynamicsHandoff,
                                             oneRmFormula = oneRmFormula,
+                                            bodyMeasurements = container.bodyMeasurements,
                                         )
                                     }
                                     AnalyticsScreen(
@@ -438,6 +439,12 @@ internal fun FittyNavigation(
                                         },
                                         onOpenWorkoutDetails = { workoutId ->
                                             if (selectedTab == tab) backStack.add(WorkoutDetailsRoute(workoutId))
+                                        },
+                                        onOpenBodyMetricChart = { metricId ->
+                                            if (selectedTab == tab) backStack.navigateSingleTop(BodyMetricChartRoute(metricId))
+                                        },
+                                        onOpenBodyMeasurements = {
+                                            if (selectedTab == tab) backStack.navigateSingleTop(BodyMeasurementsRoute)
                                         },
                                         muscleMapViewport = muscleMapPreviewViewport,
                                     )
@@ -638,7 +645,9 @@ internal fun FittyNavigation(
                             .distinctUntilChanged()
                     }
                     val card = viewModel {
-                        ExerciseCardViewModel(exerciseId, container.catalog, container.workouts, oneRmFormula)
+                        ExerciseCardViewModel(
+                            exerciseId, container.catalog, container.workouts, oneRmFormula, container.bodyMeasurements,
+                        )
                     }
                     val mode = if (replaceId != null) {
                         val preview = replaceSlot?.let { slot ->
@@ -723,6 +732,7 @@ internal fun FittyNavigation(
                             workouts = container.workouts,
                             preferencesStore = container.workoutPreferences,
                             achievementMarkers = container.achievementMarkers,
+                            bodyMeasurements = container.bodyMeasurements,
                         )
                     }
                     WorkoutSummaryScreen(
@@ -825,7 +835,9 @@ internal fun FittyNavigation(
                             .distinctUntilChanged()
                     }
                     val card = viewModel {
-                        ExerciseCardViewModel(catalogExerciseId, container.catalog, container.workouts, oneRmFormula)
+                        ExerciseCardViewModel(
+                            catalogExerciseId, container.catalog, container.workouts, oneRmFormula, container.bodyMeasurements,
+                        )
                     }
                     ExerciseCardScreen(
                         viewModel = card,
@@ -845,7 +857,15 @@ internal fun FittyNavigation(
                 }
                 entry<WorkoutDetailsRoute> { route ->
                     val id = route.workoutId
-                    val details = viewModel { WorkoutDetailsViewModel(id, container.workouts, container.catalog) }
+                    val details = viewModel {
+                        WorkoutDetailsViewModel(
+                            id,
+                            container.workouts,
+                            container.catalog,
+                            preferencesStore = container.workoutPreferences,
+                            bodyMeasurements = container.bodyMeasurements,
+                        )
+                    }
                     WorkoutDetailsScreen(id, details, back)
                 }
                 entry<AchievementsRoute> {
@@ -859,6 +879,7 @@ internal fun FittyNavigation(
                             workouts = container.workouts,
                             oneRmFormula = oneRmFormula,
                             weekSelection = container.analyticsWeekSelection,
+                            bodyMeasurements = container.bodyMeasurements,
                         )
                     }
                     AchievementsScreen(
@@ -1087,7 +1108,9 @@ internal fun FittyNavigation(
                             .distinctUntilChanged()
                     }
                     val card = viewModel {
-                        ExerciseCardViewModel(route.exerciseId, container.catalog, container.workouts, oneRmFormula)
+                        ExerciseCardViewModel(
+                            route.exerciseId, container.catalog, container.workouts, oneRmFormula, container.bodyMeasurements,
+                        )
                     }
                     ExerciseCardScreen(
                         viewModel = card,
@@ -1104,7 +1127,7 @@ internal fun FittyNavigation(
                     LaunchedEffect(route) {
                         if (exercise.uiState.value.draft != null) return@LaunchedEffect
                         val stored = if (editorOpened) null
-                        else container.catalog.allExercises.first().find { it.id == id && it.isCustom }
+                        else container.catalog.allExercises.first().find { it.id == id }
                         if (stored == null) backStack.popBack()
                         else {
                             exercise.open(stored)

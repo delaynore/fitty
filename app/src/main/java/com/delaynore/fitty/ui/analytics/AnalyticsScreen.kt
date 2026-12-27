@@ -72,12 +72,14 @@ import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.DynamicsMuscleMetric
 import com.delaynore.fitty.domain.DynamicsSlice
+import com.delaynore.fitty.domain.MeasurementSide
 import com.delaynore.fitty.domain.MuscleId
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.WeeklyFactAction
 import com.delaynore.fitty.domain.WeeklyLoadSummary
 import java.time.LocalDate
-import com.delaynore.fitty.domain.formatHistoryGroupedNumber
+import com.delaynore.fitty.domain.TonnageDisplayMode
+import com.delaynore.fitty.ui.TonnageCard
 import com.delaynore.fitty.domain.formatMilestoneCurrentValue
 import com.delaynore.fitty.domain.formatMilestoneValue
 import com.delaynore.fitty.domain.formatMinSec
@@ -112,6 +114,8 @@ internal fun AnalyticsScreen(
     onOpenWeeklyBalance: () -> Unit = {},
     onOpenWeeklyFacts: () -> Unit = {},
     onOpenWorkoutDetails: (Long) -> Unit = {},
+    onOpenBodyMetricChart: (String) -> Unit = {},
+    onOpenBodyMeasurements: () -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
     },
@@ -152,6 +156,15 @@ internal fun AnalyticsScreen(
         onOpenWeeklyBalance = onOpenWeeklyBalance,
         onOpenWeeklyFacts = onOpenWeeklyFacts,
         onOpenWorkoutDetails = onOpenWorkoutDetails,
+        onOpenBodyMetricChart = onOpenBodyMetricChart,
+        onOpenBodyMeasurements = onOpenBodyMeasurements,
+        onOpenQuickMeasurementEntry = viewModel::openQuickMeasurementEntry,
+        onDismissQuickMeasurementEntry = viewModel::dismissQuickMeasurementEntry,
+        onQuickMeasurementCurrentTimeMillis = viewModel::currentTimeMillis,
+        onQuickMeasurementDraftChange = viewModel::updateQuickMeasurementDraft,
+        onQuickMeasurementUseCurrentTimeChange = viewModel::updateQuickMeasurementUseCurrentTime,
+        onQuickMeasurementMinuteChange = viewModel::updateQuickMeasurementMinute,
+        onSubmitQuickMeasurementEntry = viewModel::submitQuickMeasurementEntry,
         onOpenDynamicsFact = viewModel::openDynamicsFromFact,
         muscleMapViewport = muscleMapViewport,
         scrollState = scrollState,
@@ -190,6 +203,15 @@ internal fun AnalyticsContent(
     onOpenWeeklyBalance: () -> Unit = {},
     onOpenWeeklyFacts: () -> Unit = {},
     onOpenWorkoutDetails: (Long) -> Unit = {},
+    onOpenBodyMetricChart: (String) -> Unit = {},
+    onOpenBodyMeasurements: () -> Unit = {},
+    onOpenQuickMeasurementEntry: () -> Unit = {},
+    onDismissQuickMeasurementEntry: () -> Unit = {},
+    onQuickMeasurementCurrentTimeMillis: () -> Long = { 0L },
+    onQuickMeasurementDraftChange: (String, MeasurementSide, String) -> Unit = { _, _, _ -> },
+    onQuickMeasurementUseCurrentTimeChange: (Boolean) -> Unit = {},
+    onQuickMeasurementMinuteChange: (Long) -> Unit = {},
+    onSubmitQuickMeasurementEntry: () -> Unit = {},
     onOpenDynamicsFact: (WeeklyFactAction) -> Unit = {},
     muscleMapViewport: MuscleMapViewportSlot = { zoneLoads, facing, modifier ->
         MuscleMapViewport(zoneLoads = zoneLoads, facing = facing, modifier = modifier)
@@ -243,6 +265,8 @@ internal fun AnalyticsContent(
                         onOpenMuscleMap = onOpenMuscleMap,
                         onOpenAchievements = onOpenAchievements,
                         onOpenWeeklyBalance = onOpenWeeklyBalance,
+                        onOpenBodyMetricChart = onOpenBodyMetricChart,
+                        onOpenQuickMeasurementEntry = onOpenQuickMeasurementEntry,
                         onOpenWeeklyFacts = onOpenWeeklyFacts,
                         onOpenWorkoutDetails = onOpenWorkoutDetails,
                         onOpenDynamicsFact = onOpenDynamicsFact,
@@ -254,6 +278,7 @@ internal fun AnalyticsContent(
                 } else {
                     AnalyticsDynamicsSection(
                         slice = state.dynamicsSlice,
+                        initialTonnageMode = state.tonnageMode,
                         series = state.dynamicsSeries,
                         muscleSeries = state.dynamicsMuscleSeries,
                         musclePairedBars = state.dynamicsMusclePairedBars,
@@ -284,11 +309,24 @@ internal fun AnalyticsContent(
                             onToggleAverageLine = onToggleDynamicsAverageLine,
                             onSelectWeekVariantFilter = onSelectDynamicsWeekVariantFilter,
                             onOpenWorkoutDetails = onOpenWorkoutDetails,
+                            onOpenBodyMeasurements = onOpenBodyMeasurements,
                         ),
                     )
                 }
             }
         }
+    }
+
+    state.quickMeasurementEntry?.let { quickState ->
+        AnalyticsQuickMeasurementSheet(
+            state = quickState,
+            onDismiss = onDismissQuickMeasurementEntry,
+            onCurrentTimeMillis = onQuickMeasurementCurrentTimeMillis,
+            onDraftChange = onQuickMeasurementDraftChange,
+            onUseCurrentTimeChange = onQuickMeasurementUseCurrentTimeChange,
+            onMinuteChange = onQuickMeasurementMinuteChange,
+            onSubmit = onSubmitQuickMeasurementEntry,
+        )
     }
 }
 
@@ -429,6 +467,8 @@ private fun AnalyticsWeekSection(
     onOpenMuscleMap: (MuscleMapZone?) -> Unit,
     onOpenAchievements: () -> Unit,
     onOpenWeeklyBalance: () -> Unit,
+    onOpenBodyMetricChart: (String) -> Unit,
+    onOpenQuickMeasurementEntry: () -> Unit,
     onOpenWeeklyFacts: () -> Unit,
     onOpenWorkoutDetails: (Long) -> Unit,
     onOpenDynamicsFact: (WeeklyFactAction) -> Unit,
@@ -479,7 +519,7 @@ private fun AnalyticsWeekSection(
                             onOpenWeeklyBalance = onOpenWeeklyBalance,
                         )
                     }
-                    AnalyticsWeeklyKpiCard(summary = displayedSummary)
+                    AnalyticsWeeklyKpiCard(summary = displayedSummary, tonnageMode = state.tonnageMode)
                     state.weeklyFacts?.takeUnless { it.isEmpty }?.let { facts ->
                         AnalyticsWeeklyFactsSection(
                             facts = facts,
@@ -496,6 +536,14 @@ private fun AnalyticsWeekSection(
                     }
                 }
             }
+        }
+
+        if (state.bodyMeasurementItems.isNotEmpty() || state.hasCompletedWorkouts) {
+            AnalyticsBodyMeasurementsSection(
+                items = state.bodyMeasurementItems,
+                onOpenChart = onOpenBodyMetricChart,
+                onOpenQuickEntry = onOpenQuickMeasurementEntry,
+            )
         }
     }
 }
@@ -626,7 +674,10 @@ private fun WeekArrowButton(
 }
 
 @Composable
-private fun AnalyticsWeeklyKpiCard(summary: WeeklyLoadSummary) {
+private fun AnalyticsWeeklyKpiCard(
+    summary: WeeklyLoadSummary,
+    tonnageMode: TonnageDisplayMode,
+) {
     val metrics = buildWeeklyKpiMetrics(summary)
     val rows = metrics.chunked(3)
     Surface(
@@ -661,6 +712,14 @@ private fun AnalyticsWeeklyKpiCard(summary: WeeklyLoadSummary) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
+            }
+            summary.tonnageComparison?.let { comparison ->
+                TonnageCard(
+                    comparison = comparison,
+                    mode = tonnageMode,
+                    modifier = Modifier.fillMaxWidth().testTag("analytics-kpi-tonnage"),
+                    showIncompletePeriods = true,
+                )
             }
         }
     }
@@ -735,16 +794,6 @@ private fun buildWeeklyKpiMetrics(summary: WeeklyLoadSummary): List<WeeklyKpiMet
             value = summary.uniqueExercisesCount.toString(),
         ),
     )
-    summary.externalTonnageKg?.let { tonnage ->
-        add(
-            WeeklyKpiMetric(
-                tag = "analytics-kpi-tonnage",
-                label = "Тоннаж",
-                value = formatHistoryGroupedNumber(tonnage),
-                unit = "кг",
-            ),
-        )
-    }
     summary.weightedReps?.let { reps ->
         add(
             WeeklyKpiMetric(

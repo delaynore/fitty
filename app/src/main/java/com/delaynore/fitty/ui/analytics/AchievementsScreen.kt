@@ -367,6 +367,7 @@ private fun CurrentRecordsSection(
                     if (idx > 0) HorizontalDivider(color = FittyTheme.colors.surfaceHairline)
                     RecordRow(
                         title = record.exerciseName,
+                        reason = record.reason,
                         subtitle = "${record.metricLabel} · ${formatAchievementDate(record.finishedAtMillis, zoneId)}",
                         value = record.valueText,
                         onClick = {
@@ -437,6 +438,7 @@ private fun RecordRow(
     title: String,
     subtitle: String,
     value: String,
+    reason: String? = null,
     onClick: () -> Unit,
 ) {
     Row(
@@ -466,6 +468,9 @@ private fun RecordRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            reason?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = FittyTheme.colors.textDim)
+            }
         }
         Text(
             text = value,
