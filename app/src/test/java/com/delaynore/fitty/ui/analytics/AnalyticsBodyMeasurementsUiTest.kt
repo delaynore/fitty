@@ -171,6 +171,14 @@ class AnalyticsBodyMeasurementsUiTest {
         compose.onNodeWithTag("analytics-body-measurements-add").performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("analytics-quick-measurement-sheet").assertIsDisplayed()
+        compose.onNodeWithText("Пред.: 79,0").assertExists()
+        compose.runOnIdle { viewModel.updateQuickMeasurementMinute(120_000L) }
+        compose.onNodeWithText("Пред.: 80,0").assertExists()
+        compose.runOnIdle { viewModel.updateQuickMeasurementMinute(60_000L) }
+        compose.onNodeWithText("Пред.: 80,0").assertDoesNotExist()
+        compose.onNodeWithText("Пред.: 79,0").assertDoesNotExist()
+        compose.runOnIdle { viewModel.updateQuickMeasurementUseCurrentTime(true) }
+        compose.onNodeWithText("Пред.: 79,0").assertExists()
         compose.onNodeWithTag("measurement-input-body_weight").performScrollTo().performTextInput("81.5")
         compose.waitForIdle()
         currentTime = 240_000L

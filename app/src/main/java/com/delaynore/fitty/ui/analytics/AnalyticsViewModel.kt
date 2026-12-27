@@ -19,6 +19,7 @@ import com.delaynore.fitty.domain.buildAnalyticsBodyMeasurementItems
 import com.delaynore.fitty.domain.isFutureMinute
 import com.delaynore.fitty.domain.normalizeToMinuteMillis
 import com.delaynore.fitty.domain.parseBodyMeasurementValue
+import com.delaynore.fitty.domain.previousMeasurementsBefore
 import com.delaynore.fitty.ui.measurements.MeasurementFieldKey
 import com.delaynore.fitty.domain.DynamicsComparisonBaseline
 import com.delaynore.fitty.domain.DynamicsExerciseMetric
@@ -171,21 +172,24 @@ internal class AnalyticsViewModel(
     private val quickMeasurementState = MutableStateFlow<AnalyticsQuickMeasurementState?>(null)
     private var latestActiveMetrics: List<BodyMetric> = emptyList()
 
-    private val bodyMeasurementsItemsFlow: Flow<List<AnalyticsBodyMeasurementItem>> =
-        if (bodyMeasurements == null) {
-            flowOf(emptyList())
-        } else {
-            combine(bodyMeasurements.metrics, bodyMeasurements.entries) { metrics, entries ->
-                latestActiveMetrics = metrics
-                buildAnalyticsBodyMeasurementItems(metrics = metrics, entries = entries)
-            }
-        }
+    private val measurementHistory = combine(
+        bodyMeasurements?.metrics ?: flowOf(emptyList()),
+        bodyMeasurements?.entries ?: flowOf(emptyList()),
+    ) { metrics, entries ->
+        latestActiveMetrics = metrics
+        buildAnalyticsBodyMeasurementItems(metrics, entries) to entries
+    }
 
     private val bodyMeasurementsPanelFlow = combine(
-        bodyMeasurementsItemsFlow,
+        measurementHistory,
         quickMeasurementState,
-    ) { items, quickEntry ->
-        items to quickEntry
+    ) { (items, entries), quickEntry ->
+        items to quickEntry?.let { draft ->
+            val previous = previousMeasurementsBefore(entries, draft.entryMinuteMillis).associate {
+                MeasurementFieldKey(it.metricId, it.side) to it.value
+            }
+            draft.copy(previousByKey = previous)
+        }
     }
 
     private val dynamicsExerciseFlow = combine(
@@ -420,7 +424,7 @@ internal class AnalyticsViewModel(
     fun currentTimeMillis(): Long = nowMillis()
 
     fun openQuickMeasurementEntry() {
-        val repo = bodyMeasurements ?: return
+        if (bodyMeasurements == null) return
         val items = uiState.value.bodyMeasurementItems
         val pinnedMetrics = latestActiveMetrics
             .filter { !it.isArchived && it.isPinned }
@@ -430,16 +434,8 @@ internal class AnalyticsViewModel(
         }.ifEmpty {
             items.map { it.metric }.distinctBy { it.id }
         } + listOfNotNull(BuiltInBodyMetrics.byId(BuiltInBodyMetrics.BODY_WEIGHT_ID))).distinctBy { it.id }
-        val latestByKey = items
-            .mapNotNull { item ->
-                item.latestValue?.let { value ->
-                    MeasurementFieldKey(item.metric.id, item.side) to value
-                }
-            }
-            .toMap()
         quickMeasurementState.value = AnalyticsQuickMeasurementState(
             metrics = entryMetrics,
-            latestByKey = latestByKey,
             useCurrentTimeOnSave = true,
             entryMinuteMillis = normalizeToMinuteMillis(nowMillis()),
         )
@@ -466,7 +462,7 @@ internal class AnalyticsViewModel(
         quickMeasurementState.update { state ->
             state?.copy(
                 useCurrentTimeOnSave = enabled,
-                entryMinuteMillis = if (enabled) state.entryMinuteMillis else minute,
+                entryMinuteMillis = minute,
                 timeError = null,
                 warnings = emptyList(),
                 hasConflicts = false,

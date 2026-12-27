@@ -1466,7 +1466,11 @@ private fun HistoryMarkupRefreshModalSheet(
         ) {
             if (sheet.affectedWorkouts.isEmpty()) {
                 Text(
-                    text = "Нет завершённых тренировок с этим вариантом.",
+                    text = if (isBodyWeightTarget) {
+                        "Участие массы тела в истории обновлять не нужно."
+                    } else {
+                        "Нет завершённых тренировок с этим вариантом."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("history-markup-empty"),

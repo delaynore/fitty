@@ -20,6 +20,25 @@ data class AnalyticsBodyMeasurementItem(
 private const val MAX_SPARKLINE_POINTS = 12
 private const val DIRECTION_EPSILON = 1e-9
 
+internal fun previousMeasurementsBefore(
+    entries: List<BodyMeasurementEntry>,
+    beforeMinute: Long,
+): List<BodyMeasurement> {
+    val previous = mutableMapOf<Pair<String, MeasurementSide>, TimedBodyMeasurement>()
+    for (entry in entries) {
+        val minute = entry.recordedAtMinuteMillis
+        if (minute >= beforeMinute) continue
+        for (measurement in entry.measurements) {
+            val key = measurement.metricId to measurement.side
+            val latest = previous[key]
+            if (latest == null || latest.recordedAtMinuteMillis < minute) {
+                previous[key] = TimedBodyMeasurement(measurement, minute)
+            }
+        }
+    }
+    return previous.values.map { it.measurement }
+}
+
 fun buildAnalyticsBodyMeasurementItems(
     metrics: List<BodyMetric>,
     entries: List<BodyMeasurementEntry>,

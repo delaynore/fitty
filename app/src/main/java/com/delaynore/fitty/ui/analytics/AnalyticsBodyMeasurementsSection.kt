@@ -57,7 +57,7 @@ import java.util.Locale
 
 internal data class AnalyticsQuickMeasurementState(
     val metrics: List<BodyMetric>,
-    val latestByKey: Map<MeasurementFieldKey, Double>,
+    val previousByKey: Map<MeasurementFieldKey, Double> = emptyMap(),
     val useCurrentTimeOnSave: Boolean = true,
     val entryMinuteMillis: Long,
     val draftValues: Map<MeasurementFieldKey, String> = emptyMap(),
@@ -344,7 +344,7 @@ internal fun AnalyticsQuickMeasurementSheet(
                             ) {
                                 PAIRED_SIDES.forEach { side ->
                                     val key = MeasurementFieldKey(metric.id, side)
-                                    val previous = state.latestByKey[key]
+                                    val previous = state.previousByKey[key]
                                     val hint = previous?.let {
                                         "Пред.: ${formatMeasurementValue(it, metric.kind)}"
                                     }
@@ -365,7 +365,7 @@ internal fun AnalyticsQuickMeasurementSheet(
                         }
                     } else {
                         val key = MeasurementFieldKey(metric.id, MeasurementSide.UNSPECIFIED)
-                        val previous = state.latestByKey[key]
+                        val previous = state.previousByKey[key]
                         val hint = previous?.let {
                             "Пред.: ${formatMeasurementValue(it, metric.kind)}"
                         }

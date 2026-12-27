@@ -7,6 +7,25 @@ import org.junit.Test
 class AnalyticsBodyMeasurementsTest {
 
     @Test
+    fun previousValuesIgnoreSameMinuteAndFutureMeasurementsAndKeepSidesSeparate() {
+        fun entry(id: Long, side: MeasurementSide, value: Double) = BodyMeasurementEntry(
+            id, id * 60_000L, listOf(BodyMeasurement(id, id, "arm", side, value)),
+        )
+        val entries = listOf(
+            entry(3, MeasurementSide.LEFT, 33.0),
+            entry(1, MeasurementSide.LEFT, 31.0),
+            entry(5, MeasurementSide.RIGHT, 35.0),
+            entry(4, MeasurementSide.LEFT, 34.0),
+            entry(2, MeasurementSide.RIGHT, 32.0),
+        )
+        val previous = previousMeasurementsBefore(entries, beforeMinute = 240_000L)
+        assertEquals(
+            mapOf(MeasurementSide.LEFT to 33.0, MeasurementSide.RIGHT to 32.0),
+            previous.associate { it.side to it.value },
+        )
+    }
+
+    @Test
     fun ordersPinnedFirstThenRecordedUnpinnedAndComputesSparklineAndDirection() {
         val weight = BuiltInBodyMetrics.ALL.first { it.id == BuiltInBodyMetrics.BODY_WEIGHT_ID }
             .copy(isPinned = true, pinnedOrder = 1)

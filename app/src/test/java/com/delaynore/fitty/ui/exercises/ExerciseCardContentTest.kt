@@ -313,6 +313,15 @@ class ExerciseCardContentTest {
 
         compose.onNodeWithTag("history-markup-confirm").performClick()
         assertTrue(confirmed)
+
+        compose.runOnIdle {
+            sheetState = requireNotNull(sheetState).copy(
+                target = HistoryRefreshTarget.BODY_WEIGHT_PARTICIPATION,
+                affectedWorkouts = emptyList(),
+                selectedSessionIds = emptySet(),
+            )
+        }
+        compose.onNodeWithText("Участие массы тела в истории обновлять не нужно.").assertIsDisplayed()
     }
 
     @Test

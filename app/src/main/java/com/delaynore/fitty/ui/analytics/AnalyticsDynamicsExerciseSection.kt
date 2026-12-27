@@ -980,8 +980,19 @@ private fun DynamicsExerciseWeekDetailCard(
                 }
             }
             if (tonnageMode != TonnageDisplayMode.EXTERNAL) {
-                val increase = point.bodyWeightLoadIncrease
+                val workout = point.loadIncreaseWorkout
+                val increase = workout?.bodyWeightLoadIncrease
                 if (increase != null) {
+                    val baseline = workout.progressEvaluation.baselineDate
+                    Text(
+                        text = if (baseline == null) {
+                            "Сравнение отдельных тренировок"
+                        } else {
+                            "Тренировки: ${baseline.dayOfMonth} ${formatHistoryShortMonth(baseline.month)} → " +
+                                "${workout.localDate.dayOfMonth} ${formatHistoryShortMonth(workout.localDate.month)}"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                     BodyWeightLoadIncreaseText(increase)
                 } else if (series.selectedMetric == DynamicsExerciseMetric.EXTERNAL_TONNAGE) {
                     EstimatedLoadReadout(point.peakEstimatedLoadKg)
