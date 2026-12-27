@@ -25,6 +25,7 @@ import com.delaynore.fitty.domain.Exercise
 import com.delaynore.fitty.domain.ExerciseMergeCompatibility
 import com.delaynore.fitty.domain.ExerciseRemovalAction
 import com.delaynore.fitty.domain.ExerciseVariant
+import com.delaynore.fitty.domain.BodyMeasurementsRepository
 import com.delaynore.fitty.domain.ExerciseVariantPrSummary
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.MergeMappingValidationResult
@@ -124,6 +125,11 @@ internal sealed interface ExerciseMergeSheetState {
     ) : ExerciseMergeSheetState
 }
 
+internal enum class HistoryRefreshTarget {
+    MARKUP,
+    BODY_WEIGHT_PARTICIPATION,
+}
+
 internal enum class HistoryMarkupRefreshScope {
     ALL_HISTORY,
     SELECTED_WORKOUTS,
@@ -134,6 +140,7 @@ internal data class HistoryMarkupRefreshSheetState(
     val variantName: String?,
     val isBaseVariant: Boolean,
     val affectedWorkouts: List<WorkoutSummary>,
+    val target: HistoryRefreshTarget = HistoryRefreshTarget.MARKUP,
     val scope: HistoryMarkupRefreshScope = HistoryMarkupRefreshScope.ALL_HISTORY,
     val selectedSessionIds: Set<Long> = emptySet(),
     val applying: Boolean = false,
@@ -174,6 +181,7 @@ internal class ExerciseCardViewModel(
     private val catalog: ExerciseCatalogRepository,
     private val workouts: WorkoutsRepository,
     private val oneRmFormula: Flow<OneRmFormula> = flowOf(OneRmFormula.DEFAULT),
+    bodyMeasurements: BodyMeasurementsRepository? = null,
 ) : ViewModel() {
     private val localState = MutableStateFlow(LocalState())
 
@@ -181,9 +189,9 @@ internal class ExerciseCardViewModel(
         catalog.observeExercise(exerciseId),
         catalog.allExercises,
         workouts.completedWorkouts,
-        oneRmFormula,
+        combine(oneRmFormula, bodyMeasurements?.entries ?: flowOf(emptyList()), ::Pair),
         localState,
-    ) { domainExercise, legacyExercises, completedWorkouts, formula, local ->
+    ) { domainExercise, legacyExercises, completedWorkouts, (formula, measurements), local ->
         val legacyExercise = domainExercise?.toLegacyCatalogExercise()
             ?: legacyExercises.find { it.id == exerciseId }
         val allVariants = domainExercise?.resolveAllVariants().orEmpty()
@@ -193,6 +201,7 @@ internal class ExerciseCardViewModel(
                     completed = completedWorkouts,
                     target = variant.toPrTarget(completedWorkouts),
                     oneRmFormula = formula,
+                    measurements = measurements,
                 )
             }
         val milestonesSummaries = allVariants
@@ -560,6 +569,8 @@ internal class ExerciseCardViewModel(
                         OverridableProperty.ADDITIONAL_EQUIPMENT -> exercise.personalOverrides.copy(additionalEquipment = PersonalPropertyOverride.None)
                         OverridableProperty.DIFFICULTY -> exercise.personalOverrides.copy(difficulty = PersonalPropertyOverride.None)
                         OverridableProperty.TECHNIQUE -> exercise.personalOverrides.copy(technique = PersonalPropertyOverride.None)
+                        OverridableProperty.BODY_WEIGHT_PARTICIPATION ->
+                            exercise.personalOverrides.copy(bodyWeightParticipation = PersonalPropertyOverride.None)
                     }
                     catalog.saveBuiltInExerciseOverrides(exerciseId, updated)
                 } else {
@@ -571,6 +582,8 @@ internal class ExerciseCardViewModel(
                                 OverridableProperty.ADDITIONAL_EQUIPMENT -> variant.personalOverrides.copy(additionalEquipment = null)
                                 OverridableProperty.DIFFICULTY -> variant.personalOverrides.copy(difficulty = null)
                                 OverridableProperty.TECHNIQUE -> variant.personalOverrides.copy(technique = null)
+                                OverridableProperty.BODY_WEIGHT_PARTICIPATION ->
+                                    variant.personalOverrides.copy(bodyWeightParticipation = null)
                             }
                             catalog.saveBuiltInVariantOverrides(exerciseId, variant.id, updated)
                         }
@@ -581,6 +594,8 @@ internal class ExerciseCardViewModel(
                                 OverridableProperty.ADDITIONAL_EQUIPMENT -> variant.overrides.copy(additionalEquipment = VariantPropertyOverride.Inherited)
                                 OverridableProperty.DIFFICULTY -> variant.overrides.copy(difficulty = VariantPropertyOverride.Inherited)
                                 OverridableProperty.TECHNIQUE -> variant.overrides.copy(technique = VariantPropertyOverride.Inherited)
+                                OverridableProperty.BODY_WEIGHT_PARTICIPATION ->
+                                    variant.overrides.copy(bodyWeightParticipation = VariantPropertyOverride.Inherited)
                             }
                             catalog.updateCustomVariant(exerciseId, variant.copy(overrides = updatedOverrides))
                         }
@@ -902,6 +917,17 @@ internal class ExerciseCardViewModel(
     }
 
     fun requestHistoryMarkupRefresh(variantId: String) {
+        requestHistoryRefresh(variantId, HistoryRefreshTarget.MARKUP)
+    }
+
+    fun requestHistoryBodyWeightRefresh(variantId: String) {
+        requestHistoryRefresh(variantId, HistoryRefreshTarget.BODY_WEIGHT_PARTICIPATION)
+    }
+
+    private fun requestHistoryRefresh(
+        variantId: String,
+        target: HistoryRefreshTarget,
+    ) {
         val workoutsRepo = workouts
         val domainExercise = uiState.value.domainExercise ?: return
         val effective = domainExercise.resolveVariant(variantId) ?: return
@@ -913,6 +939,9 @@ internal class ExerciseCardViewModel(
                     catalogExerciseId = domainExercise.id,
                     catalogVariantId = effective.variantId,
                     includeLegacyBaseWithoutVariantId = effective.isBaseVariant,
+                    newParticipation = effective.bodyWeightParticipation.takeIf {
+                        target == HistoryRefreshTarget.BODY_WEIGHT_PARTICIPATION
+                    },
                 )
                 localState.update {
                     it.copy(
@@ -922,6 +951,7 @@ internal class ExerciseCardViewModel(
                             variantName = effective.variantName,
                             isBaseVariant = effective.isBaseVariant,
                             affectedWorkouts = affected,
+                            target = target,
                         ),
                     )
                 }
@@ -974,17 +1004,30 @@ internal class ExerciseCardViewModel(
                     HistoryMarkupRefreshScope.ALL_HISTORY -> null
                     HistoryMarkupRefreshScope.SELECTED_WORKOUTS -> sheet.selectedSessionIds
                 }
-                workoutsRepo.refreshHistoryMarkupForVariant(
-                    catalogExerciseId = domainExercise.id,
-                    catalogVariantId = effective.variantId,
-                    includeLegacyBaseWithoutVariantId = effective.isBaseVariant,
-                    markup = VariantMarkupUpdate(
-                        primaryMovement = effective.movementClassification.primary,
-                        additionalMovements = effective.movementClassification.additional,
-                        muscles = effective.muscles,
-                    ),
-                    sessionIds = sessionIds,
-                )
+                when (sheet.target) {
+                    HistoryRefreshTarget.MARKUP -> {
+                        workoutsRepo.refreshHistoryMarkupForVariant(
+                            catalogExerciseId = domainExercise.id,
+                            catalogVariantId = effective.variantId,
+                            includeLegacyBaseWithoutVariantId = effective.isBaseVariant,
+                            markup = VariantMarkupUpdate(
+                                primaryMovement = effective.movementClassification.primary,
+                                additionalMovements = effective.movementClassification.additional,
+                                muscles = effective.muscles,
+                            ),
+                            sessionIds = sessionIds,
+                        )
+                    }
+                    HistoryRefreshTarget.BODY_WEIGHT_PARTICIPATION -> {
+                        workoutsRepo.refreshHistoryBodyWeightParticipationForVariant(
+                            catalogExerciseId = domainExercise.id,
+                            catalogVariantId = effective.variantId,
+                            includeLegacyBaseWithoutVariantId = effective.isBaseVariant,
+                            bodyWeightParticipation = effective.bodyWeightParticipation,
+                            sessionIds = sessionIds,
+                        )
+                    }
+                }
                 localState.update {
                     it.copy(
                         historyMarkupRefreshSheet = null,
@@ -1062,6 +1105,7 @@ private fun EffectiveExerciseVariant.toPrTarget(completedWorkouts: List<WorkoutS
             weightRecordingMethod = weightRecordingMethod,
             isPerSideSet = isPerSideSet,
             machineStartingResistanceMode = resistanceMode,
+            bodyWeightParticipation = bodyWeightParticipation,
         ),
     )
 }

@@ -14,6 +14,7 @@ import com.delaynore.fitty.domain.DynamicsPreferences
 import com.delaynore.fitty.domain.DynamicsWorkoutMetric
 import com.delaynore.fitty.domain.HistoryViewMode
 import com.delaynore.fitty.domain.OneRmFormula
+import com.delaynore.fitty.domain.TonnageDisplayMode
 import com.delaynore.fitty.domain.TimerSound
 import com.delaynore.fitty.domain.WorkoutPreferences
 import org.junit.Assert.assertEquals
@@ -57,6 +58,7 @@ class SharedPreferencesWorkoutPreferencesStoreTest {
             loadPromptsEnabled = false,
             celebrateAchievementsEnabled = false,
             historyViewMode = HistoryViewMode.LIST,
+            tonnageDisplayMode = TonnageDisplayMode.ESTIMATED,
             chartPeriodSelection = ChartPeriodSelection(
                 type = ChartPeriodType.CUSTOM,
                 customStartMillis = 1_700_000_000_000L,

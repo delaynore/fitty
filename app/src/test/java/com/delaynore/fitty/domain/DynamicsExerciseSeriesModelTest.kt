@@ -148,8 +148,50 @@ class DynamicsExerciseSeriesModelTest {
         )
         assertEquals(DynamicsExerciseMetric.MIN_ASSISTANCE, assistanceMetrics.first())
         assertTrue(DynamicsExerciseMetric.MIN_ASSISTANCE in assistanceMetrics)
-        assertFalse(DynamicsExerciseMetric.EXTERNAL_TONNAGE in assistanceMetrics)
+        assertTrue(DynamicsExerciseMetric.EXTERNAL_TONNAGE in assistanceMetrics)
         assertFalse(DynamicsExerciseMetric.E1RM in assistanceMetrics)
+    }
+
+    @Test
+    fun weeklyLoadIncreaseKeepsTheWorkoutDatesSeparateFromWeeklyTotals() {
+        val dates = listOf(today.minusDays(8), today.minusDays(7), today)
+        val sessions = dates.mapIndexed { index, date ->
+            val workout = weightedSession(
+                id = index + 1L,
+                date = date,
+                method = WeightRecordingMethod.ASSISTANCE,
+                exerciseName = "Гравитрон",
+                variantId = "gravitron",
+                trainingDayId = 1L,
+                sets = listOf(SetResult.WeightAndReps(30.0, 10)),
+            )
+            val exercise = workout.exercises.single()
+            workout.copy(
+                summary = workout.summary.copy(startedAtMillis = epochAt(date, 9)),
+                exercises = listOf(exercise.copy(snapshot = requireNotNull(exercise.snapshot).copy(
+                    bodyWeightParticipation = BodyWeightParticipation.FULL,
+                ))),
+            )
+        }
+        fun weight(id: Long, date: LocalDate, kg: Double) = BodyMeasurementEntry(
+            id, epochAt(date, 8),
+            listOf(BodyMeasurement(id, id, BuiltInBodyMetrics.BODY_WEIGHT_ID, MeasurementSide.UNSPECIFIED, kg)),
+        )
+        val series = calculateExerciseDynamicsSeries(
+            completedWorkouts = sessions,
+            exerciseKey = listDynamicsExerciseOptions(sessions).single().key,
+            mode = DynamicsExerciseMode.BY_WEEK,
+            selectedMetric = DynamicsExerciseMetric.EXTERNAL_TONNAGE,
+            measurements = listOf(weight(1L, dates.first(), 80.0), weight(2L, today, 85.0)),
+            today = today,
+            zoneId = zone,
+        )
+        val week = series.weekPoints.last()
+        val workout = requireNotNull(week.loadIncreaseWorkout)
+        assertEquals(today.minusDays(7), workout.progressEvaluation.baselineDate)
+        assertEquals(today, workout.localDate)
+        assertEquals(500.0, workout.bodyWeightLoadIncrease?.previousTonnageKg)
+        assertEquals(1_000.0, week.tonnage?.previous?.estimated?.tonnageKg)
     }
 
     @Test

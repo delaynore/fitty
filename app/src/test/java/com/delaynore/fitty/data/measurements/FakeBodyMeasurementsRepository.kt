@@ -201,6 +201,13 @@ class FakeBodyMeasurementsRepository(
         entriesFlow.value = entriesFlow.value.filterNot { it.id == entryId }
     }
 
+    override suspend fun countAffectedCompletedWorkoutsForEdit(
+        originalMinute: Long,
+        newMinute: Long,
+        hadWeight: Boolean,
+        hasWeight: Boolean,
+    ): Int = countAffectedCompletedWorkouts(minOf(originalMinute, newMinute))
+
     override suspend fun countAffectedCompletedWorkouts(changedAtMinuteMillis: Long): Int =
         affectedWorkoutsCount
 

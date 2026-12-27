@@ -1,5 +1,6 @@
 package com.delaynore.fitty.data.exercises
 
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.ChestAccent
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.EquipmentRequirement
@@ -81,6 +82,33 @@ class BuiltInExercisesTest {
             assertEquals(id, BuiltInExercises.findById(id)?.id)
         }
         assertNull(BuiltInExercises.findById("non-existent-id"))
+    }
+
+    @Test
+    fun allBuiltInExercisesHaveExplicitBodyWeightParticipation() {
+        for (exercise in BuiltInExercises.exercises) {
+            val participation = exercise.resolveBaseVariant().bodyWeightParticipation
+            assertTrue(
+                "Built-in exercise ${exercise.id} must have explicit bodyWeightParticipation",
+                participation != BodyWeightParticipation.UNSPECIFIED,
+            )
+        }
+        assertEquals(
+            BodyWeightParticipation.FULL,
+            BuiltInExercises.findById("pull-up")?.resolveBaseVariant()?.bodyWeightParticipation,
+        )
+        assertEquals(
+            BodyWeightParticipation.FULL,
+            BuiltInExercises.findById("weighted-pull-up")?.resolveBaseVariant()?.bodyWeightParticipation,
+        )
+        assertEquals(
+            BodyWeightParticipation.PARTIAL,
+            BuiltInExercises.findById("push-up")?.resolveBaseVariant()?.bodyWeightParticipation,
+        )
+        assertEquals(
+            BodyWeightParticipation.NONE,
+            BuiltInExercises.findById("barbell-bench-press")?.resolveBaseVariant()?.bodyWeightParticipation,
+        )
     }
 
     @Test

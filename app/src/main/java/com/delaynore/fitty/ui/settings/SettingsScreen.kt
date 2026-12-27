@@ -19,6 +19,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -42,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.delaynore.fitty.data.updates.UpdateCheckResult
 import com.delaynore.fitty.domain.OneRmFormula
+import com.delaynore.fitty.domain.TonnageDisplayMode
 import com.delaynore.fitty.domain.TimerSound
 import com.delaynore.fitty.ui.FittyGlyph
 import com.delaynore.fitty.ui.FittyIcon
@@ -70,6 +74,7 @@ internal fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     SettingsContent(
         state = state,
+        onSelectTonnageDisplayMode = viewModel::setTonnageDisplayMode,
         scrollState = scrollState,
         bottomContentPadding = bottomContentPadding,
         onSelectRestSeconds = viewModel::setRestDefaultSeconds,
@@ -114,6 +119,7 @@ internal fun SettingsContent(
     demoModeEnabled: Boolean = false,
     onOpenDeveloperMenu: () -> Unit = {},
     onOpenBodyMeasurements: () -> Unit = {},
+    onSelectTonnageDisplayMode: (TonnageDisplayMode) -> Unit = {},
 ) {
     val installedApp = state.installedApp
     val availableUpdate = ((state.updateCheck as? UpdateCheckState.Checked)?.result as? UpdateCheckResult.Available)?.update
@@ -186,6 +192,7 @@ internal fun SettingsContent(
                         .fillMaxHeight(),
                 )
             }
+            TonnageModeSetting(state.tonnageDisplayMode, onSelectTonnageDisplayMode)
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = MaterialTheme.shapes.large,
@@ -389,6 +396,33 @@ internal fun SettingsContent(
                 showTimerSignalSheet = false
             },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TonnageModeSetting(
+    selectedMode: TonnageDisplayMode,
+    onSelectMode: (TonnageDisplayMode) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        Text("Отображение тоннажа", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TonnageDisplayMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = selectedMode == mode,
+                    onClick = { onSelectMode(mode) },
+                    label = {
+                        Text(when (mode) {
+                            TonnageDisplayMode.EXTERNAL -> "Внешний"
+                            TonnageDisplayMode.ESTIMATED -> "Расчётный"
+                            TonnageDisplayMode.BOTH -> "Оба"
+                        })
+                    },
+                    modifier = Modifier.testTag("settings-tonnage-mode-${mode.name.lowercase()}"),
+                )
+            }
+        }
     }
 }
 

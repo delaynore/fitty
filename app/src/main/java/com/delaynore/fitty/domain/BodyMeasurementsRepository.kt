@@ -2,6 +2,23 @@ package com.delaynore.fitty.domain
 
 import kotlinx.coroutines.flow.Flow
 
+internal suspend fun BodyMeasurementsRepository.checkEntryWarnings(
+    minute: Long,
+    inputs: List<BodyMeasurementInput>,
+    metrics: List<BodyMetric>,
+): List<String> = buildList {
+    for (input in inputs) {
+        val metric = metrics.firstOrNull { it.id == input.metricId } ?: continue
+        val previous = getLatestValueBefore(metric.id, input.side, minute)
+        val warning = checkBodyMeasurementDeviation(metric, input.value, previous, input.side) ?: continue
+        add("${warning.metricName} — изменение более чем на 20 %")
+    }
+    if (inputs.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID }) {
+        val affected = countAffectedCompletedWorkouts(minute)
+        if (affected > 0) add("Затронуто завершённых тренировок: $affected")
+    }
+}
+
 interface BodyMeasurementsRepository {
     val metrics: Flow<List<BodyMetric>>
     val archivedMetrics: Flow<List<BodyMetric>>
@@ -39,6 +56,13 @@ interface BodyMeasurementsRepository {
 
     suspend fun countAffectedCompletedWorkouts(
         changedAtMinuteMillis: Long,
+    ): Int
+
+    suspend fun countAffectedCompletedWorkoutsForEdit(
+        originalMinute: Long,
+        newMinute: Long,
+        hadWeight: Boolean,
+        hasWeight: Boolean,
     ): Int
 
     suspend fun createCustomMetric(

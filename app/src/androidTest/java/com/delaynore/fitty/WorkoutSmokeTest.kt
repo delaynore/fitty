@@ -3,11 +3,13 @@ package com.delaynore.fitty
 import android.Manifest
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -19,6 +21,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -105,12 +109,7 @@ class WorkoutSmokeTest {
             ActivityScenario.launch(MainActivity::class.java).use {
                 compose.awaitText("Силовая")
                 compose.onNodeWithContentDescription("История").performClick()
-                compose.awaitText("День А")
-                compose.onNode(
-                    hasText(calendarStamp(workoutDate)) or hasText(calendarStamp(LocalDate.now())),
-                ).assertIsDisplayed()
-                compose.onNodeWithText("Лёгкая · Облегчена").assertIsDisplayed()
-                compose.onNodeWithText("День А").performClick()
+                openHistoryWorkout(workoutDate)
                 verifyAndEditHistory()
             }
         } finally {
@@ -168,12 +167,35 @@ class WorkoutSmokeTest {
         }
     }
 
+    private fun openHistoryWorkout(workoutDate: LocalDate) {
+        val historyList = hasTestTag("history-calendar-list")
+        val workoutCard = hasText("День А") and hasClickAction()
+        compose.awaitNode(historyList)
+        compose.onNode(historyList).performScrollToNode(workoutCard)
+
+        val card = compose.onNode(workoutCard).performScrollTo()
+        val bottomBar = compose.onNodeWithTag("bottom-nav-bar")
+        val overlap = card.fetchSemanticsNode().boundsInRoot.bottom -
+            bottomBar.fetchSemanticsNode().boundsInRoot.top
+        if (overlap > 0) {
+            compose.onNode(historyList).performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
+                val _ = scrollBy(0f, overlap)
+            }
+        }
+
+        compose.onNode(
+            hasText(calendarStamp(workoutDate)) or hasText(calendarStamp(LocalDate.now())),
+        ).assertIsDisplayed()
+        compose.onNodeWithText("Лёгкая · Облегчена").assertIsDisplayed()
+        card.performClick()
+    }
+
     private fun verifyAndEditHistory() {
         compose.awaitText("60,5 кг × 8")
-        compose.onNodeWithTag("workout-details-hero").assertIsDisplayed()
-        compose.onNodeWithText("Жим гантелей лёжа").assertIsDisplayed()
+        compose.onNodeWithTag("workout-details-hero").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Жим гантелей лёжа").performScrollTo().assertIsDisplayed()
         compose.onNode(hasText("968 кг") and hasAnyAncestor(hasTestTag("workout-details-tonnage")))
-            .assertIsDisplayed()
+            .performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithText("60,5 кг × 8").performScrollTo().performClick()
         compose.awaitNode(hasTestTag("history-set-weight"))
@@ -183,7 +205,7 @@ class WorkoutSmokeTest {
         compose.onNodeWithText("Сохранить").performScrollTo().performClick()
         compose.awaitText("65,5 кг × 8")
         compose.onNode(hasText("1 048 кг") and hasAnyAncestor(hasTestTag("workout-details-tonnage")))
-            .assertIsDisplayed()
+            .performScrollTo().assertIsDisplayed()
         compose.onAllNodes(hasText("1 048 кг")).assertCountEquals(2)
     }
 

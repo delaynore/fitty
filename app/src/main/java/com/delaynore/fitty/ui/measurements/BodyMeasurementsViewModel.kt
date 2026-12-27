@@ -8,6 +8,7 @@ import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.BodyMetricConflict
 import com.delaynore.fitty.domain.BodyMetricPreset
 import com.delaynore.fitty.domain.BodyMetricSummary
+import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.CustomMetricSaveResult
 import com.delaynore.fitty.domain.DeviationWarning
 import com.delaynore.fitty.domain.MeasurementParseResult
@@ -44,6 +45,7 @@ internal data class BodyMeasurementsUiState(
     val isSaving: Boolean = false,
     val pendingConflicts: List<BodyMetricConflict> = emptyList(),
     val pendingDeviationWarnings: List<DeviationWarning> = emptyList(),
+    val pendingAffectedWorkoutsCount: Int? = null,
     val customMetricEditor: CustomMetricEditorState? = null,
     val pendingEvent: BodyMeasurementsEvent? = null,
 ) {
@@ -264,7 +266,7 @@ internal class BodyMeasurementsViewModel(
     }
 
     fun confirmReplaceConflicts() {
-        submitEntry(replaceExisting = true, ignoreDeviationWarning = true)
+        submitEntry(replaceExisting = true, ignoreDeviationWarning = true, ignoreAffectedWorkouts = true)
     }
 
     fun dismissDeviationWarnings() {
@@ -273,6 +275,14 @@ internal class BodyMeasurementsViewModel(
 
     fun confirmDeviationWarnings() {
         submitEntry(replaceExisting = false, ignoreDeviationWarning = true)
+    }
+
+    fun dismissAffectedWorkoutsWarning() {
+        localState.update { it.copy(pendingAffectedWorkoutsCount = null) }
+    }
+
+    fun confirmAffectedWorkoutsWarning() {
+        submitEntry(replaceExisting = false, ignoreDeviationWarning = true, ignoreAffectedWorkouts = true)
     }
 
     fun openCreateCustomMetric() {
@@ -413,6 +423,7 @@ internal class BodyMeasurementsViewModel(
     fun submitEntry(
         replaceExisting: Boolean = false,
         ignoreDeviationWarning: Boolean = false,
+        ignoreAffectedWorkouts: Boolean = false,
     ) {
         val state = uiState.value
         val currentNow = nowMillis()
@@ -464,7 +475,13 @@ internal class BodyMeasurementsViewModel(
         }
 
         viewModelScope.launch {
-            localState.update { it.copy(isSaving = true, pendingDeviationWarnings = emptyList()) }
+            localState.update {
+                it.copy(
+                    isSaving = true,
+                    pendingDeviationWarnings = emptyList(),
+                    pendingAffectedWorkoutsCount = null,
+                )
+            }
             try {
                 if (!ignoreDeviationWarning) {
                     val warnings = inputs.mapNotNull { input ->
@@ -479,6 +496,16 @@ internal class BodyMeasurementsViewModel(
                     if (warnings.isNotEmpty()) {
                         localState.update {
                             it.copy(isSaving = false, pendingDeviationWarnings = warnings)
+                        }
+                        return@launch
+                    }
+                }
+
+                if (!ignoreAffectedWorkouts && inputs.any { it.metricId == BuiltInBodyMetrics.BODY_WEIGHT_ID }) {
+                    val affected = repository.countAffectedCompletedWorkouts(minuteMillis)
+                    if (affected > 0) {
+                        localState.update {
+                            it.copy(isSaving = false, pendingAffectedWorkoutsCount = affected)
                         }
                         return@launch
                     }

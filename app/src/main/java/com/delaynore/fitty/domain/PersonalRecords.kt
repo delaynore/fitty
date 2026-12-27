@@ -11,6 +11,7 @@ import kotlin.math.roundToLong
 
 internal enum class ExercisePrMetric {
     MAX_WEIGHT,
+    MAX_ESTIMATED_LOAD_PER_REP,
     ESTIMATED_ONE_RM,
     REPS_AT_WEIGHT,
     SET_TONNAGE,
@@ -41,6 +42,7 @@ internal data class ExercisePrEvent(
     val setResult: SetResult? = null,
     val qualifierWeightKg: Double? = null,
     val qualifierReps: Int? = null,
+    val isDueToBodyWeightIncrease: Boolean = false,
 )
 
 internal data class RepMaxRecord(
@@ -83,6 +85,7 @@ internal fun calculateExerciseVariantPrs(
     completed: List<WorkoutSession>,
     target: WorkoutExercise,
     oneRmFormula: OneRmFormula = OneRmFormula.DEFAULT,
+    measurements: List<BodyMeasurementEntry> = emptyList(),
 ): ExerciseVariantPrSummary {
     val targetType = target.type
     val targetMethod = target.effectiveWeightRecordingMethod()
@@ -99,8 +102,13 @@ internal fun calculateExerciseVariantPrs(
                 .thenBy { it.summary.id },
         )
         .mapNotNull { session ->
-            val matchingSets = session.exercises
-                .filter { it.matchesExerciseHistoryFor(target, targetNormalizedName) }
+            val matchingExercises = session.exercises.filter {
+                it.matchesExerciseHistoryFor(target, targetNormalizedName)
+            }
+            val matchingSets = matchingExercises.flatMap { it.sets }.filter { it.result.isValid() }
+            val bodyWeight = session.bodyWeightKg(measurements)
+            val fullBodyWeightSets = matchingExercises
+                .filter { it.snapshot?.bodyWeightParticipation == BodyWeightParticipation.FULL }
                 .flatMap { it.sets }
                 .filter { it.result.isValid() }
             if (matchingSets.isEmpty()) null
@@ -108,6 +116,8 @@ internal fun calculateExerciseVariantPrs(
                 sessionId = session.summary.id,
                 finishedAtMillis = session.summary.finishedAtMillis!!,
                 sets = matchingSets,
+                bodyWeightKg = bodyWeight,
+                fullBodyWeightSets = fullBodyWeightSets,
             )
         }
         .toList()
@@ -136,6 +146,7 @@ internal fun calculateExerciseVariantPrs(
     val bestWeightForReps = mutableMapOf<Int, ExercisePrEvent>()
     val allEvents = mutableListOf<ExercisePrEvent>()
     val eventsBySession = linkedMapOf<Long, MutableList<ExercisePrEvent>>()
+    var bodyWeightAtEstimatedRecord: Double? = null
 
     fun recordEvent(event: ExercisePrEvent) {
         if (event.status == RecordStatus.BASELINE) return
@@ -226,6 +237,32 @@ internal fun calculateExerciseVariantPrs(
     sessionsWithSets.forEach { session ->
         val sessionId = session.sessionId
         val finishedAtMillis = session.finishedAtMillis
+
+        val bodyWeight = session.bodyWeightKg
+        if (bodyWeight != null) {
+            val peakLoad = session.fullBodyWeightSets.mapNotNull { logged ->
+                val estimate = calculateEstimatedSetLoad(
+                    logged.result, BodyWeightParticipation.FULL, targetMethod, bodyWeight, targetIsPerSide,
+                )
+                estimate.perRepLoadKg?.takeIf { estimate.isComplete }?.let { it to logged }
+            }.maxByOrNull { it.first }
+            if (peakLoad != null) {
+                val (load, logged) = peakLoad
+                val metric = ExercisePrMetric.MAX_ESTIMATED_LOAD_PER_REP
+                val previous = bestSingle[metric]
+                val event = evaluateSingleMetric(sessionId, finishedAtMillis, metric, load, logged.id, logged.result)
+                val previousBodyWeight = bodyWeightAtEstimatedRecord
+                val dueToBodyWeight = event.status == RecordStatus.PERSONAL_RECORD &&
+                    previous != null && previousBodyWeight != null &&
+                    load - bodyWeight <= previous.value - previousBodyWeight + PR_EPSILON
+                val estimatedRecord = event.copy(isDueToBodyWeightIncrease = dueToBodyWeight)
+                if (previous == null || event.status == RecordStatus.PERSONAL_RECORD) {
+                    bestSingle[metric] = estimatedRecord
+                    bodyWeightAtEstimatedRecord = bodyWeight
+                }
+                recordEvent(estimatedRecord)
+            }
+        }
 
         when (targetType) {
             ExerciseType.WEIGHT_AND_REPS -> {
@@ -521,6 +558,8 @@ private data class SessionSets(
     val sessionId: Long,
     val finishedAtMillis: Long,
     val sets: List<LoggedSet>,
+    val bodyWeightKg: Double?,
+    val fullBodyWeightSets: List<LoggedSet>,
 )
 
 internal data class PreliminarySetPr(

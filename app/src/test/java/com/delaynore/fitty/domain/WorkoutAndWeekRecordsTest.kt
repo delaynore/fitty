@@ -116,6 +116,36 @@ class WorkoutAndWeekRecordsTest {
     )
 
     @Test
+    fun incompleteWorkoutCannotSetEstimatedRecordsAndInvalidatesItsCalendarWeek() {
+        val early = weightedEx(1, listOf(SetResult.WeightAndReps(20.0, 5)))
+        val later = weightedEx(2, listOf(SetResult.WeightAndReps(30.0, 5)))
+        val partial = weightedEx(3, listOf(SetResult.WeightAndReps(100.0, 5)))
+        val history = listOf(
+            session(1, "2026-01-05", exercises = listOf(
+                early.copy(snapshot = early.snapshot?.copy(bodyWeightParticipation = BodyWeightParticipation.NONE)),
+            )),
+            session(2, "2026-01-12", exercises = listOf(
+                later.copy(snapshot = later.snapshot?.copy(bodyWeightParticipation = BodyWeightParticipation.NONE)),
+            )),
+            session(3, "2026-01-13", exercises = listOf(
+                partial.copy(snapshot = partial.snapshot?.copy(bodyWeightParticipation = BodyWeightParticipation.PARTIAL)),
+            )),
+        )
+
+        val completeWeeks = calculateWorkoutAndWeekRecords(history.take(2), zone)
+        val weekRecord = completeWeeks.currentWeekRecords.getValue(WeekPrMetric.ESTIMATED_TONNAGE_KG)
+        assertEquals(RecordStatus.PERSONAL_RECORD, weekRecord.status)
+        assertEquals(150.0, weekRecord.value, 1e-9)
+
+        val records = calculateWorkoutAndWeekRecords(history, zone)
+
+        assertEquals(2L, records.currentWorkoutRecords.getValue(WorkoutPrMetric.ESTIMATED_TONNAGE_KG).sessionId)
+        assertEquals(3L, records.currentWorkoutRecords.getValue(WorkoutPrMetric.EXTERNAL_TONNAGE_KG).sessionId)
+        assertEquals(1L, records.currentWeekRecords.getValue(WeekPrMetric.ESTIMATED_TONNAGE_KG).sessionId)
+        assertTrue(records.weekEvents.none { it.metric == WeekPrMetric.ESTIMATED_TONNAGE_KG })
+    }
+
+    @Test
     fun firstWorkoutAndFirstWeekEstablishBaselineWithoutPrEvents() {
         val s1 = session(
             id = 1L,

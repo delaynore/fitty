@@ -1,10 +1,26 @@
 package com.delaynore.fitty.ui.analytics
 
 import androidx.lifecycle.ViewModel
+import com.delaynore.fitty.domain.BuiltInBodyMetrics
+import com.delaynore.fitty.domain.SaveEntryResult
+import com.delaynore.fitty.domain.StorageException
+import com.delaynore.fitty.domain.checkEntryWarnings
 import androidx.lifecycle.viewModelScope
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.AchievementsTileSummary
+import com.delaynore.fitty.domain.AnalyticsBodyMeasurementItem
+import com.delaynore.fitty.domain.BodyMeasurementInput
+import com.delaynore.fitty.domain.BodyMeasurementsRepository
+import com.delaynore.fitty.domain.BodyMetric
 import com.delaynore.fitty.domain.DynamicsAutoComparisonBaseline
+import com.delaynore.fitty.domain.MeasurementParseResult
+import com.delaynore.fitty.domain.MeasurementSide
+import com.delaynore.fitty.domain.buildAnalyticsBodyMeasurementItems
+import com.delaynore.fitty.domain.isFutureMinute
+import com.delaynore.fitty.domain.normalizeToMinuteMillis
+import com.delaynore.fitty.domain.parseBodyMeasurementValue
+import com.delaynore.fitty.domain.previousMeasurementsBefore
+import com.delaynore.fitty.ui.measurements.MeasurementFieldKey
 import com.delaynore.fitty.domain.DynamicsComparisonBaseline
 import com.delaynore.fitty.domain.DynamicsExerciseMetric
 import com.delaynore.fitty.domain.DynamicsExerciseMode
@@ -22,6 +38,7 @@ import com.delaynore.fitty.domain.MuscleLoadLevel
 import com.delaynore.fitty.domain.MuscleMapRatingSummary
 import com.delaynore.fitty.domain.MuscleMapZone
 import com.delaynore.fitty.domain.OneRmFormula
+import com.delaynore.fitty.domain.TonnageDisplayMode
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.domain.WeeklyBalanceSummary
 import com.delaynore.fitty.domain.WeeklyFactAction
@@ -48,6 +65,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -67,6 +86,7 @@ internal data class AnalyticsUiState(
     val selectedWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val currentWeekStart: LocalDate = calendarWeekStart(LocalDate.now()),
     val weeklySummary: WeeklyLoadSummary? = null,
+    val tonnageMode: TonnageDisplayMode = TonnageDisplayMode.BOTH,
     val weeklyBalance: WeeklyBalanceSummary? = null,
     val weeklyFacts: WeeklyFactsSummary? = null,
     val muscleMapZones: Map<MuscleMapZone, MuscleLoadLevel> = emptyMap(),
@@ -81,6 +101,8 @@ internal data class AnalyticsUiState(
     val dynamicsExerciseOptions: List<DynamicsExerciseOption> = emptyList(),
     val dynamicsExerciseSeries: ExerciseDynamicsSeries? = null,
     val dynamicsSelectedExerciseSessionId: Long? = null,
+    val bodyMeasurementItems: List<AnalyticsBodyMeasurementItem> = emptyList(),
+    val quickMeasurementEntry: AnalyticsQuickMeasurementState? = null,
     val pendingEvent: AnalyticsEvent? = null,
 ) {
     val canGoNextWeek: Boolean
@@ -107,8 +129,9 @@ private data class DynamicsSessionControlsState(
     val weekVariantFilter: WeekVariant?,
 )
 
-private data class DynamicsAllControls(
+private data class AnalyticsControls(
     val preferences: DynamicsPreferences,
+    val tonnageMode: TonnageDisplayMode,
     val oneRmFormula: OneRmFormula,
     val session: DynamicsSessionControlsState,
     val muscle: DynamicsMuscleControlsState,
@@ -126,8 +149,10 @@ internal class AnalyticsViewModel(
     private val weekSelection: AnalyticsWeekSelection = AnalyticsWeekSelection(),
     private val dynamicsHandoff: AnalyticsDynamicsHandoff = AnalyticsDynamicsHandoff(),
     private val oneRmFormula: Flow<OneRmFormula> = flowOf(OneRmFormula.DEFAULT),
+    private val bodyMeasurements: BodyMeasurementsRepository? = null,
     private val today: () -> LocalDate = LocalDate::now,
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     private val selectedMode = MutableStateFlow(AnalyticsMode.WEEK)
     private val selectedDynamicsSlice = MutableStateFlow(DynamicsSlice.WORKOUTS)
@@ -144,6 +169,28 @@ internal class AnalyticsViewModel(
         MutableStateFlow<DynamicsExerciseWorkoutBaseline>(
             DynamicsExerciseWorkoutBaseline.PreviousWorkout,
         )
+    private val quickMeasurementState = MutableStateFlow<AnalyticsQuickMeasurementState?>(null)
+    private var latestActiveMetrics: List<BodyMetric> = emptyList()
+
+    private val measurementHistory = combine(
+        bodyMeasurements?.metrics ?: flowOf(emptyList()),
+        bodyMeasurements?.entries ?: flowOf(emptyList()),
+    ) { metrics, entries ->
+        latestActiveMetrics = metrics
+        buildAnalyticsBodyMeasurementItems(metrics, entries) to entries
+    }
+
+    private val bodyMeasurementsPanelFlow = combine(
+        measurementHistory,
+        quickMeasurementState,
+    ) { (items, entries), quickEntry ->
+        items to quickEntry?.let { draft ->
+            val previous = previousMeasurementsBefore(entries, draft.entryMinuteMillis).associate {
+                MeasurementFieldKey(it.metricId, it.side) to it.value
+            }
+            draft.copy(previousByKey = previous)
+        }
+    }
 
     private val dynamicsExerciseFlow = combine(
         selectedDynamicsExerciseKey,
@@ -185,14 +232,15 @@ internal class AnalyticsViewModel(
         )
     }
 
-    private val dynamicsAllControlsFlow = combine(
+    private val analyticsControlsFlow = combine(
         preferencesStore.preferences,
         dynamicsSessionFlow,
         dynamicsMuscleFlow,
         dynamicsExerciseFlow,
     ) { workoutPreferences, session, muscle, exercise ->
-        DynamicsAllControls(
+        AnalyticsControls(
             preferences = workoutPreferences.dynamicsPreferences,
+            tonnageMode = workoutPreferences.tonnageDisplayMode,
             oneRmFormula = workoutPreferences.oneRmFormula,
             session = session,
             muscle = muscle,
@@ -207,13 +255,19 @@ internal class AnalyticsViewModel(
         AnalyticsSelectionInputs(chosenWeekStart, pendingAction)
     }
 
-    val uiState: StateFlow<AnalyticsUiState> = combine(
+    private val formulaAndMeasurementsFlow = combine(
+        oneRmFormula,
+        bodyMeasurements?.entries ?: flowOf(emptyList()),
+        ::Pair,
+    )
+
+    private val coreAnalyticsFlow = combine(
         workouts.completedWorkouts,
         selectedMode,
         selectionInputsFlow,
-        dynamicsAllControlsFlow,
-        oneRmFormula,
-    ) { completedWorkouts, mode, selectionInputs, controls, formula ->
+        analyticsControlsFlow,
+        formulaAndMeasurementsFlow,
+    ) { completedWorkouts, mode, selectionInputs, controls, (formula, measurements) ->
         val chosenWeekStart = selectionInputs.chosenWeekStart
         val dynamicsPrefs = controls.preferences
         val session = controls.session
@@ -231,6 +285,7 @@ internal class AnalyticsViewModel(
             weekStart = effectiveWeekStart,
             today = currentDate,
             zoneId = currentZone,
+            measurements = measurements,
         )
         val hasCompleted = completedWorkouts.any { sessionItem ->
             sessionItem.exercises.any { exercise -> exercise.sets.any { it.result.isValid() } }
@@ -248,6 +303,7 @@ internal class AnalyticsViewModel(
                 selectedWeekStart = effectiveWeekStart,
                 today = currentDate,
                 zoneId = currentZone,
+                measurements = measurements,
             ).tileSummary
         } else {
             AchievementsTileSummary()
@@ -272,6 +328,7 @@ internal class AnalyticsViewModel(
             completedWorkouts = completedWorkouts,
             period = dynamicsPrefs.period,
             selectedMetric = dynamicsPrefs.workoutMetric,
+            measurements = measurements,
             today = currentDate,
             zoneId = currentZone,
             windowEndWeekStart = effectiveWindowEnd,
@@ -301,6 +358,7 @@ internal class AnalyticsViewModel(
                 period = dynamicsPrefs.period,
                 savedMetricsByCategory = dynamicsPrefs.exerciseMetricsByCategory,
                 selectedSnapshotSeriesKey = exerciseControls.snapshotSeriesKey,
+                measurements = measurements,
                 today = currentDate,
                 zoneId = currentZone,
                 windowEndWeekStart = effectiveWindowEnd,
@@ -326,6 +384,7 @@ internal class AnalyticsViewModel(
             selectedWeekStart = effectiveWeekStart,
             currentWeekStart = currentWeekStart,
             weeklySummary = summary,
+            tonnageMode = controls.tonnageMode,
             weeklyBalance = weeklyBalance,
             weeklyFacts = weeklyFacts,
             muscleMapZones = muscleMapRating.toZoneLoads(),
@@ -342,6 +401,16 @@ internal class AnalyticsViewModel(
             dynamicsSelectedExerciseSessionId = effectiveExerciseSessionId,
             pendingEvent = selectionInputs.pendingDynamicsAction?.let(AnalyticsEvent::OpenDynamicsFact),
         )
+    }
+
+    val uiState: StateFlow<AnalyticsUiState> = combine(
+        coreAnalyticsFlow,
+        bodyMeasurementsPanelFlow,
+    ) { core, (items, quickEntry) ->
+        core.copy(
+            bodyMeasurementItems = items,
+            quickMeasurementEntry = quickEntry,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -351,6 +420,133 @@ internal class AnalyticsViewModel(
             dynamicsSelectedWeekStart = calendarWeekStart(today()),
         ),
     )
+
+    fun currentTimeMillis(): Long = nowMillis()
+
+    fun openQuickMeasurementEntry() {
+        if (bodyMeasurements == null) return
+        val items = uiState.value.bodyMeasurementItems
+        val pinnedMetrics = latestActiveMetrics
+            .filter { !it.isArchived && it.isPinned }
+            .sortedWith(compareBy<BodyMetric> { it.pinnedOrder ?: Int.MAX_VALUE }.thenBy { it.defaultOrder })
+        val entryMetrics = (pinnedMetrics.ifEmpty {
+            latestActiveMetrics.filterNot { it.isArchived }
+        }.ifEmpty {
+            items.map { it.metric }.distinctBy { it.id }
+        } + listOfNotNull(BuiltInBodyMetrics.byId(BuiltInBodyMetrics.BODY_WEIGHT_ID))).distinctBy { it.id }
+        quickMeasurementState.value = AnalyticsQuickMeasurementState(
+            metrics = entryMetrics,
+            useCurrentTimeOnSave = true,
+            entryMinuteMillis = normalizeToMinuteMillis(nowMillis()),
+        )
+    }
+
+    fun dismissQuickMeasurementEntry() {
+        quickMeasurementState.value = null
+    }
+
+    fun updateQuickMeasurementDraft(metricId: String, side: MeasurementSide, raw: String) {
+        val key = MeasurementFieldKey(metricId, side)
+        quickMeasurementState.update { state ->
+            state?.copy(
+                draftValues = state.draftValues + (key to raw),
+                fieldErrors = state.fieldErrors - key,
+                warnings = emptyList(),
+                hasConflicts = false,
+            )
+        }
+    }
+
+    fun updateQuickMeasurementUseCurrentTime(enabled: Boolean) {
+        val minute = normalizeToMinuteMillis(nowMillis())
+        quickMeasurementState.update { state ->
+            state?.copy(
+                useCurrentTimeOnSave = enabled,
+                entryMinuteMillis = minute,
+                timeError = null,
+                warnings = emptyList(),
+                hasConflicts = false,
+            )
+        }
+    }
+
+    fun updateQuickMeasurementMinute(timestampMillis: Long) {
+        val normalized = normalizeToMinuteMillis(timestampMillis)
+        val futureError = if (isFutureMinute(normalized, nowMillis())) {
+            "Нельзя сохранить замер в будущем"
+        } else {
+            null
+        }
+        quickMeasurementState.update { state ->
+            state?.copy(
+                useCurrentTimeOnSave = false,
+                entryMinuteMillis = normalized,
+                timeError = futureError,
+                warnings = emptyList(),
+                hasConflicts = false,
+            )
+        }
+    }
+
+    fun submitQuickMeasurementEntry() {
+        val repo = bodyMeasurements ?: return
+        val state = quickMeasurementState.value ?: return
+        if (state.isSaving) return
+        val minute = if (state.useCurrentTimeOnSave && state.warnings.isEmpty() && !state.hasConflicts) {
+            normalizeToMinuteMillis(nowMillis())
+        } else {
+            state.entryMinuteMillis
+        }
+        if (isFutureMinute(minute, nowMillis())) {
+            quickMeasurementState.update { it?.copy(timeError = "Нельзя сохранить замер в будущем") }
+            return
+        }
+        val metricsById = state.metrics.associateBy { it.id }
+        val errors = mutableMapOf<MeasurementFieldKey, String>()
+        val inputs = mutableListOf<BodyMeasurementInput>()
+        for ((key, raw) in state.draftValues) {
+            if (raw.isBlank()) continue
+            val metric = metricsById[key.metricId] ?: continue
+            when (val parsed = parseBodyMeasurementValue(raw, metric)) {
+                is MeasurementParseResult.Valid -> inputs.add(
+                    BodyMeasurementInput(metric.id, key.side, parsed.value),
+                )
+                is MeasurementParseResult.Invalid -> errors[key] = parsed.message
+            }
+        }
+        if (errors.isNotEmpty()) {
+            quickMeasurementState.update { it?.copy(fieldErrors = errors) }
+            return
+        }
+        if (inputs.isEmpty()) {
+            quickMeasurementState.value = null
+            return
+        }
+        quickMeasurementState.update { it?.copy(isSaving = true, saveError = null) }
+        viewModelScope.launch {
+            try {
+                if (state.warnings.isEmpty() && !state.hasConflicts) {
+                    val warnings = repo.checkEntryWarnings(minute, inputs, state.metrics)
+                    if (warnings.isNotEmpty()) {
+                        quickMeasurementState.update {
+                            it?.copy(isSaving = false, entryMinuteMillis = minute, warnings = warnings)
+                        }
+                        return@launch
+                    }
+                }
+                when (repo.saveEntry(minute, inputs, replaceExisting = state.hasConflicts)) {
+                    is SaveEntryResult.Saved -> quickMeasurementState.value = null
+                    is SaveEntryResult.Conflict -> quickMeasurementState.update {
+                        it?.copy(isSaving = false, entryMinuteMillis = minute, hasConflicts = true)
+                    }
+                }
+            } catch (_: StorageException) {
+                quickMeasurementState.update {
+                    it?.copy(isSaving = false, saveError = "Не удалось сохранить замер")
+                }
+            }
+        }
+    }
 
     fun consumeEvent(event: AnalyticsEvent) {
         when (event) {

@@ -38,6 +38,7 @@ internal data class WeeklyLoadSummary(
     val uniqueExercisesCount: Int,
     val muscleParticipation: MuscleParticipationSummary,
     val workouts: List<WeeklyWorkoutEntry>,
+    val tonnageComparison: TonnageComparison? = null,
 ) {
     val isEmpty: Boolean
         get() = completedWorkoutsCount == 0
@@ -56,12 +57,18 @@ internal fun calculateWeeklyLoadSummary(
     weekStart: LocalDate,
     today: LocalDate = LocalDate.now(),
     zoneId: ZoneId = ZoneId.systemDefault(),
+    measurements: List<BodyMeasurementEntry>? = null,
 ): WeeklyLoadSummary {
     val normalizedStart = calendarWeekStart(weekStart)
     val weekEnd = normalizedStart.plusDays(6)
     val currentWeekStart = calendarWeekStart(today)
     val isCurrentWeek = normalizedStart == currentWeekStart
     val effectiveEnd = if (isCurrentWeek && today.isBefore(weekEnd)) today else weekEnd
+
+    val previousStart = normalizedStart.minusWeeks(1)
+    val previousEnd = effectiveEnd.minusWeeks(1)
+    val currentSessions = mutableListOf<WorkoutSession>()
+    val previousSessions = mutableListOf<WorkoutSession>()
 
     var completedCount = 0
     var totalWorkoutDurationMillis = 0L
@@ -84,7 +91,13 @@ internal fun calculateWeeklyLoadSummary(
     for (session in completedWorkouts) {
         val finishedAt = session.summary.finishedAtMillis ?: continue
         val localDate = Instant.ofEpochMilli(finishedAt).atZone(zoneId).toLocalDate()
-        if (localDate.isBefore(normalizedStart) || localDate.isAfter(effectiveEnd)) continue
+        if (localDate.isBefore(normalizedStart) || localDate.isAfter(effectiveEnd)) {
+            if (measurements != null && localDate in previousStart..previousEnd) {
+                previousSessions.add(session)
+            }
+            continue
+        }
+        if (measurements != null) currentSessions.add(session)
 
         var sessionSetCount = 0
         var sessionExternalTonnage = 0.0
@@ -180,6 +193,14 @@ internal fun calculateWeeklyLoadSummary(
         distanceMeters = if (hasDistance) distanceMeters else null,
         uniqueExercisesCount = uniqueExerciseKeys.size,
         muscleParticipation = calculateMuscleParticipation(muscleRecords),
+        tonnageComparison = measurements?.let {
+            TonnageComparison(
+                current = calculateTonnageTotals(currentSessions, it),
+                previous = previousSessions.takeIf(List<WorkoutSession>::isNotEmpty)?.let { sessions ->
+                    calculateTonnageTotals(sessions, it)
+                },
+            )
+        },
         workouts = workoutEntries.sortedWith(
             compareByDescending<WeeklyWorkoutEntry> { it.finishedAtMillis }.thenByDescending { it.sessionId },
         ),

@@ -85,6 +85,19 @@ class SettingsTest {
     }
 
     @Test
+    fun tonnageDisplayModePersistsAcrossActivityRecreation() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.onNodeWithContentDescription("Настройки").performClick()
+            val estimated = compose.onNodeWithTag("settings-tonnage-mode-estimated")
+            compose.scrollAboveBottomBar(estimated).performClick()
+            estimated.assertIsSelected()
+
+            scenario.recreate()
+            compose.scrollAboveBottomBar(estimated).assertIsSelected()
+        }
+    }
+
+    @Test
     fun eraseRequiresBothConfirmationsAndCanBeCancelledAtEitherStep() {
         val manager = requireNotNull(application.getSystemService(android.app.ActivityManager::class.java))
         val shadow = org.robolectric.Shadows.shadowOf(manager)

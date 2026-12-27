@@ -419,6 +419,16 @@ internal fun BodyMetricChartContent(
         }
     }
 
+    state.pendingAffectedWorkouts?.let { count ->
+        AlertDialog(
+            onDismissRequest = onDismissDeviation,
+            title = { Text("Сохранить замер массы тела?") },
+            text = { Text("Затронуто завершённых тренировок: $count") },
+            confirmButton = { Button(onClick = onConfirmDeviation) { Text("Сохранить") } },
+            dismissButton = { TextButton(onClick = onDismissDeviation) { Text("Отмена") } },
+        )
+    }
+
     if (state.pendingDeviations.isNotEmpty()) {
         val warning = state.pendingDeviations.first()
         AlertDialog(

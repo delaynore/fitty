@@ -10,6 +10,7 @@ import com.delaynore.fitty.data.local.StoredCustomExercise
 import com.delaynore.fitty.data.local.VariantPersonalOverrideState
 import com.delaynore.fitty.data.local.orderedVariants
 import com.delaynore.fitty.domain.AdditionalEquipment
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.ChestAccent
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.EquipmentRequirement
@@ -51,6 +52,7 @@ internal fun Exercise.Custom.toEntity(): CustomExerciseEntity = CustomExerciseEn
     baseVariantId = baseVariant.id,
     baseVariantIsPerSideSet = baseVariant.isPerSideSet,
     isArchived = isArchived,
+    bodyWeightParticipation = properties.bodyWeightParticipation,
 )
 
 internal fun StoredCustomExercise.toDomain(): Exercise.Custom = Exercise.Custom(
@@ -70,6 +72,7 @@ internal fun StoredCustomExercise.toDomain(): Exercise.Custom = Exercise.Custom(
         additionalEquipment = exercise.additionalEquipment.decodeAdditionalEquipmentSet(),
         difficulty = exercise.difficulty,
         technique = exercise.technique,
+        bodyWeightParticipation = exercise.bodyWeightParticipation,
     ),
     baseVariant = ExerciseVariant.Base(
         id = exercise.baseVariantId,
@@ -89,6 +92,7 @@ internal fun ExerciseVariant.Named.Custom.toEntity(
     val additionalEquipment = overrides.additionalEquipment.encodeOverride { it.encodeEquipmentSet() }
     val difficulty = overrides.difficulty.encodeOverride { it }
     val technique = overrides.technique.encodeOverride { it }
+    val bodyWeightParticipation = overrides.bodyWeightParticipation.encodeOverride { it }
 
     return CustomExerciseVariantEntity(
         id = id,
@@ -109,6 +113,8 @@ internal fun ExerciseVariant.Named.Custom.toEntity(
         techniqueState = technique.first,
         technique = technique.second,
         isArchived = isArchived,
+        bodyWeightParticipationState = bodyWeightParticipation.first,
+        bodyWeightParticipation = bodyWeightParticipation.second,
     )
 }
 
@@ -124,6 +130,7 @@ internal fun CustomExerciseVariantEntity.toDomain(): ExerciseVariant.Named.Custo
         },
         difficulty = difficultyState.decodeOverride(difficulty) { it },
         technique = techniqueState.decodeOverride(technique) { it },
+        bodyWeightParticipation = bodyWeightParticipationState.decodeOverride(bodyWeightParticipation) { it },
     ),
     isArchived = isArchived,
 )
@@ -141,6 +148,7 @@ internal fun ExercisePersonalOverrides.toEntity(
     val equipmentParts = additionalEquipment.encodePersonal { it.encodeEquipmentSet() }
     val difficultyParts = difficulty.encodePersonal { it }
     val techniqueParts = technique.encodePersonal { it }
+    val bodyWeightParts = bodyWeightParticipation.encodePersonal { it }
 
     return BuiltInExerciseOverrideEntity(
         exerciseId = exerciseId,
@@ -157,6 +165,8 @@ internal fun ExercisePersonalOverrides.toEntity(
         techniqueState = techniqueParts.first,
         technique = techniqueParts.second,
         isArchived = isArchived,
+        bodyWeightParticipationState = bodyWeightParts.first,
+        bodyWeightParticipation = bodyWeightParts.second,
     )
 }
 
@@ -178,6 +188,7 @@ internal fun BuiltInExerciseOverrideEntity.toDomain(): ExercisePersonalOverrides
     },
     difficulty = difficultyState.decodePersonal(difficulty) { it },
     technique = techniqueState.decodePersonal(technique) { it },
+    bodyWeightParticipation = bodyWeightParticipationState.decodePersonal(bodyWeightParticipation) { it },
 )
 
 internal fun VariantPersonalOverrides.toEntity(
@@ -195,6 +206,7 @@ internal fun VariantPersonalOverrides.toEntity(
     val equipmentParts = additionalEquipment.encodeVariantPersonal { it.encodeEquipmentSet() }
     val difficultyParts = difficulty.encodeVariantPersonal { it }
     val techniqueParts = technique.encodeVariantPersonal { it }
+    val bodyWeightParts = bodyWeightParticipation.encodeVariantPersonal { it }
 
     return BuiltInVariantOverrideEntity(
         variantId = variantId,
@@ -212,6 +224,8 @@ internal fun VariantPersonalOverrides.toEntity(
         techniqueState = techniqueParts.first,
         technique = techniqueParts.second,
         isArchived = isArchived,
+        bodyWeightParticipationState = bodyWeightParts.first,
+        bodyWeightParticipation = bodyWeightParts.second,
     )
 }
 
@@ -236,6 +250,7 @@ internal fun BuiltInVariantOverrideEntity.toDomain(): VariantPersonalOverrides =
     },
     difficulty = difficultyState.decodeVariantPersonal(difficulty) { it },
     technique = techniqueState.decodeVariantPersonal(technique) { it },
+    bodyWeightParticipation = bodyWeightParticipationState.decodeVariantPersonal(bodyWeightParticipation) { it },
 )
 
 internal fun CatalogExercise.toDomainCustomExercise(
@@ -299,6 +314,8 @@ internal fun CatalogExercise.toDomainCustomExercise(
             additionalEquipment = additionalEquipment,
             difficulty = difficulty,
             technique = technique?.trim()?.takeIf(String::isNotEmpty),
+            bodyWeightParticipation = existing?.properties?.bodyWeightParticipation
+                ?: BodyWeightParticipation.UNSPECIFIED,
         ),
         baseVariant = preservedBaseVariant,
         namedVariants = existing?.namedVariants

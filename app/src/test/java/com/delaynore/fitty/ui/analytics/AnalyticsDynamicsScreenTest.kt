@@ -24,6 +24,8 @@ import com.delaynore.fitty.data.workouts.WorkoutSummary
 import com.delaynore.fitty.data.workouts.WorkoutsRepository
 import com.delaynore.fitty.domain.MuscleId
 import com.delaynore.fitty.domain.MuscleMarkup
+import com.delaynore.fitty.domain.TonnageDisplayMode
+import com.delaynore.fitty.domain.WorkoutPreferences
 import com.delaynore.fitty.domain.WeekVariant
 import com.delaynore.fitty.ui.theme.FittyTheme
 import kotlinx.coroutines.flow.Flow
@@ -68,7 +70,9 @@ class AnalyticsDynamicsScreenTest {
         val epochThursday = LocalDate.of(1970, 1, 1)
         val viewModel = AnalyticsViewModel(
             workouts = workouts,
-            preferencesStore = InMemoryWorkoutPreferencesStore(),
+            preferencesStore = InMemoryWorkoutPreferencesStore(
+                WorkoutPreferences(tonnageDisplayMode = TonnageDisplayMode.ESTIMATED),
+            ),
             today = { epochThursday },
             zoneId = { utc },
         )
@@ -107,8 +111,15 @@ class AnalyticsDynamicsScreenTest {
         // Switch metric to External Tonnage, then Average Duration (line chart)
         compose.onNodeWithTag("dynamics-metric-external_tonnage").performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("dynamics-chart-type-label").assertTextContains("Столбцы")
-        compose.onNodeWithTag("dynamics-selected-value").assertTextContains("1 440 кг")
+        compose.onNodeWithTag("dynamics-chart-type-label").assertTextContains("Линия")
+        compose.onNodeWithTag("dynamics-tonnage-estimated").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("dynamics-tonnage-external").performScrollTo().performClick()
+        compose.onNodeWithTag("dynamics-tonnage-external").assertIsSelected()
+        compose.onNodeWithTag("dynamics-tonnage-estimated-series").assertDoesNotExist()
+        compose.onNodeWithTag("dynamics-tonnage-both").performScrollTo().performClick()
+        compose.onNodeWithTag("dynamics-tonnage-external-series").assertExists()
+        compose.onNodeWithTag("dynamics-tonnage-estimated-series").assertExists()
+
 
         compose.onNodeWithTag("dynamics-metric-average_duration").performScrollTo().performClick()
         compose.waitForIdle()

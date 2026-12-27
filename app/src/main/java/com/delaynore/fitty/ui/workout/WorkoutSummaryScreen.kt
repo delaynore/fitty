@@ -49,6 +49,11 @@ import com.delaynore.fitty.domain.SummarySetTone
 import com.delaynore.fitty.domain.SummaryWeightLabel
 import com.delaynore.fitty.domain.WorkoutSummaryAchievements
 import com.delaynore.fitty.domain.WorkoutSummaryDisplay
+import com.delaynore.fitty.domain.BodyWeightLoadIncrease
+import com.delaynore.fitty.domain.TonnageComparison
+import com.delaynore.fitty.domain.TonnageDisplayMode
+import com.delaynore.fitty.ui.BodyWeightLoadIncreaseText
+import com.delaynore.fitty.ui.TonnageCard
 import com.delaynore.fitty.ui.FittyMetricText
 import com.delaynore.fitty.ui.LoadLamps
 import com.delaynore.fitty.ui.buildSessionLoadLamps
@@ -113,6 +118,9 @@ internal fun WorkoutSummaryContent(
                     workoutId = state.workoutId,
                     summary = state.summary,
                     achievements = state.achievements,
+                    tonnage = state.tonnage,
+                    tonnageMode = state.tonnageMode,
+                    bodyWeightLoadIncreases = state.bodyWeightLoadIncreases,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -149,6 +157,9 @@ private fun WorkoutSummaryBody(
     workoutId: Long,
     summary: WorkoutSummaryDisplay,
     achievements: WorkoutSummaryAchievements,
+    tonnage: TonnageComparison?,
+    tonnageMode: TonnageDisplayMode,
+    bodyWeightLoadIncreases: Map<Long, BodyWeightLoadIncrease>,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -177,7 +188,11 @@ private fun WorkoutSummaryBody(
             }
         }
 
-        summary.externalTonnageLabel?.let { tonnageLabel ->
+        if (tonnage != null) {
+            item(key = "tonnage") {
+                TonnageCard(tonnage, tonnageMode, Modifier.fillMaxWidth().testTag("summary-external-tonnage"))
+            }
+        } else summary.externalTonnageLabel?.let { tonnageLabel ->
             item(key = "external-tonnage") {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
@@ -223,7 +238,10 @@ private fun WorkoutSummaryBody(
                 items = section.exercises,
                 key = { card -> "exercise-${card.exerciseId}" },
             ) { card ->
-                SummaryExerciseRow(card = card)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SummaryExerciseRow(card = card)
+                    bodyWeightLoadIncreases[card.exerciseId]?.let { BodyWeightLoadIncreaseText(it) }
+                }
             }
         }
     }

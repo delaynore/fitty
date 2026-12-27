@@ -247,8 +247,6 @@ private fun SummaryAchievementItem(card: SummaryAchievementCard) {
                         text = card.title,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 

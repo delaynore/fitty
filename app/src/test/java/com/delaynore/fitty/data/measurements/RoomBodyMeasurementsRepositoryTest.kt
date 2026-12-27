@@ -9,6 +9,7 @@ import com.delaynore.fitty.data.local.StoredWorkoutExerciseSnapshot
 import com.delaynore.fitty.data.local.WorkoutExerciseEntity
 import com.delaynore.fitty.data.local.WorkoutSessionEntity
 import com.delaynore.fitty.domain.BodyMeasurementInput
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.BuiltInBodyMetrics
 import com.delaynore.fitty.domain.EquipmentKind
 import com.delaynore.fitty.domain.MeasurementSide
@@ -227,7 +228,7 @@ class RoomBodyMeasurementsRepositoryTest {
         val base = 1_700_000_040_000L
         val hour = 3_600_000L
 
-        // Completed with ADDED_WEIGHT -> COUNTED
+        // Completed with FULL participation (ADDED_WEIGHT) -> COUNTED
         val s1 = workoutDao.insertSession(
             WorkoutSessionEntity(programName = "P", dayName = "D", startedAtMillis = base + hour, finishedAtMillis = base + 2 * hour),
         )
@@ -241,12 +242,13 @@ class RoomBodyMeasurementsRepositoryTest {
                         exerciseName = "Pull-ups",
                         primaryEquipment = PrimaryEquipment.EquipmentFree.encode(),
                         weightRecordingMethod = WeightRecordingMethod.ADDED_WEIGHT,
+                        bodyWeightParticipation = BodyWeightParticipation.FULL,
                     ),
                 ),
             ),
         )
 
-        // Completed with ASSISTANCE -> COUNTED
+        // Completed with FULL participation (ASSISTANCE) -> COUNTED
         val s2 = workoutDao.insertSession(
             WorkoutSessionEntity(programName = "P", dayName = "D", startedAtMillis = base + 3 * hour, finishedAtMillis = base + 4 * hour),
         )
@@ -260,12 +262,13 @@ class RoomBodyMeasurementsRepositoryTest {
                         exerciseName = "Assisted Dips",
                         primaryEquipment = PrimaryEquipment.Unspecified.encode(),
                         weightRecordingMethod = WeightRecordingMethod.ASSISTANCE,
+                        bodyWeightParticipation = BodyWeightParticipation.FULL,
                     ),
                 ),
             ),
         )
 
-        // Completed equipment-free REPS -> COUNTED
+        // Completed with PARTIAL participation -> NOT COUNTED
         val s3 = workoutDao.insertSession(
             WorkoutSessionEntity(programName = "P", dayName = "D", startedAtMillis = base + 5 * hour, finishedAtMillis = base + 6 * hour),
         )
@@ -279,12 +282,13 @@ class RoomBodyMeasurementsRepositoryTest {
                     snapshot = StoredWorkoutExerciseSnapshot(
                         exerciseName = "Push-ups",
                         primaryEquipment = PrimaryEquipment.EquipmentFree.encode(),
+                        bodyWeightParticipation = BodyWeightParticipation.PARTIAL,
                     ),
                 ),
             ),
         )
 
-        // Completed TOTAL_WEIGHT (barbell) -> NOT COUNTED
+        // Completed with NONE participation (barbell) -> NOT COUNTED
         val s4 = workoutDao.insertSession(
             WorkoutSessionEntity(programName = "P", dayName = "D", startedAtMillis = base + 7 * hour, finishedAtMillis = base + 8 * hour),
         )
@@ -298,12 +302,13 @@ class RoomBodyMeasurementsRepositoryTest {
                         exerciseName = "Bench Press",
                         primaryEquipment = PrimaryEquipment.Specific(EquipmentKind.BARBELL).encode(),
                         weightRecordingMethod = WeightRecordingMethod.TOTAL_WEIGHT,
+                        bodyWeightParticipation = BodyWeightParticipation.NONE,
                     ),
                 ),
             ),
         )
 
-        // Unfinished bodyweight workout -> NOT COUNTED
+        // Unfinished FULL bodyweight workout -> NOT COUNTED
         val s5 = workoutDao.insertSession(
             WorkoutSessionEntity(programName = "P", dayName = "D", startedAtMillis = base + 9 * hour, finishedAtMillis = null),
         )
@@ -317,12 +322,13 @@ class RoomBodyMeasurementsRepositoryTest {
                     snapshot = StoredWorkoutExerciseSnapshot(
                         exerciseName = "Pull-ups",
                         primaryEquipment = PrimaryEquipment.EquipmentFree.encode(),
+                        bodyWeightParticipation = BodyWeightParticipation.FULL,
                     ),
                 ),
             ),
         )
 
-        assertEquals(3, repository.countAffectedCompletedWorkouts(base))
+        assertEquals(2, repository.countAffectedCompletedWorkouts(base))
     }
 
     @Test

@@ -64,7 +64,7 @@ internal enum class DynamicsWorkoutMetric(
     ),
     WEIGHTED_REPS("Повторения с весом", DynamicsChartType.BAR),
     BODYWEIGHT_REPS("Повторения без веса", DynamicsChartType.BAR),
-    EXTERNAL_TONNAGE("Внешний тоннаж", DynamicsChartType.BAR),
+    EXTERNAL_TONNAGE("Тоннаж", DynamicsChartType.BAR),
     DISTANCE("Дистанция", DynamicsChartType.BAR),
     EXERCISE_DURATION("Время упражнений", DynamicsChartType.BAR),
     ;
@@ -145,6 +145,7 @@ internal data class DynamicsWeekPoint(
     val weekVariants: Set<WeekVariant> = emptySet(),
     val hasMixedWeekVariants: Boolean = false,
     val hasLightenedSession: Boolean = false,
+    val tonnage: TonnageComparison? = null,
 ) {
     fun metricValue(metric: DynamicsWorkoutMetric): Double? = metrics.valueOf(metric)
 }
@@ -484,6 +485,7 @@ internal fun calculateWorkoutDynamicsSeries(
     windowEndWeekStart: LocalDate = calendarWeekStart(today),
     comparisonBaseline: DynamicsComparisonBaseline = DynamicsComparisonBaseline.PreviousWeek,
     weekVariantFilter: WeekVariant? = null,
+    measurements: List<BodyMeasurementEntry> = emptyList(),
 ): WorkoutDynamicsSeries {
     val ctx = prepareWeekSeriesContext(
         completedWorkouts = completedWorkouts,
@@ -523,6 +525,10 @@ internal fun calculateWorkoutDynamicsSeries(
             ).first
         }
 
+    val tonnageForWeek = dynamicsWeekTonnage(
+        today, firstHistoryWeekStart, isFirstHistoryWeekIncomplete, comparisonBaseline, measurements,
+        sessionsByWeek.mapValues { (_, sessions) -> sessions.map { it.localDate to it.session } },
+    )
     val points = weekStarts.map { weekStart ->
         val weekEnd = weekStart.plusDays(6)
         val isCurrentWeek = weekStart == currentWeekStart
@@ -568,6 +574,7 @@ internal fun calculateWorkoutDynamicsSeries(
             weekVariants = weekVariants,
             hasMixedWeekVariants = weekVariants.size > 1,
             hasLightenedSession = hasLightened,
+            tonnage = tonnageForWeek(weekStart),
         )
     }
 

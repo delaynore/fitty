@@ -16,7 +16,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
-import com.delaynore.fitty.data.exercises.encode
+import com.delaynore.fitty.domain.BodyWeightParticipation
 import com.delaynore.fitty.domain.MachineStartingResistanceMode
 import com.delaynore.fitty.domain.PrimaryEquipment
 import com.delaynore.fitty.domain.SessionLighteningMode
@@ -53,6 +53,8 @@ internal data class StoredWorkoutExerciseSnapshot(
     val technique: String? = null,
     val isPerSideSet: Boolean = false,
     val machineStartingResistanceMode: MachineStartingResistanceMode = MachineStartingResistanceMode.FULL_WEIGHT,
+    @ColumnInfo(defaultValue = "'UNSPECIFIED'")
+    val bodyWeightParticipation: BodyWeightParticipation = BodyWeightParticipation.UNSPECIFIED,
 )
 
 @Entity(
@@ -501,23 +503,12 @@ internal interface WorkoutDao {
         WHERE workout_sessions.finishedAtMillis IS NOT NULL
           AND workout_sessions.startedAtMillis >= :fromMillisInclusive
           AND workout_sessions.startedAtMillis < :toMillisExclusive
-          AND (
-            workout_exercises.snapshot_weightRecordingMethod IN (:bodyweightWeightMethods)
-            OR (
-              workout_exercises.type = :repsExerciseType
-              AND workout_exercises.snapshot_primaryEquipment = :equipmentFreeToken
-            )
-          )
+          AND workout_exercises.snapshot_bodyWeightParticipation = :fullParticipation
         """,
     )
     suspend fun countCompletedBodyweightWorkoutsInRange(
         fromMillisInclusive: Long,
         toMillisExclusive: Long,
-        bodyweightWeightMethods: List<String> = listOf(
-            WeightRecordingMethod.ADDED_WEIGHT.name,
-            WeightRecordingMethod.ASSISTANCE.name,
-        ),
-        repsExerciseType: String = ExerciseType.REPS.name,
-        equipmentFreeToken: String = PrimaryEquipment.EquipmentFree.encode(),
+        fullParticipation: String = BodyWeightParticipation.FULL.name,
     ): Int
 }
