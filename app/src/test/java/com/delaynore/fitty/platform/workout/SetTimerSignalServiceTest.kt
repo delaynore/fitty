@@ -1,11 +1,13 @@
 package com.delaynore.fitty.platform.workout
 
 import android.Manifest
+import android.app.Notification
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.ToneGenerator
 import android.os.Looper
+import android.view.View
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.delaynore.fitty.ConsentedTestApplication
@@ -192,20 +194,19 @@ class SetTimerSignalServiceTest {
             )
             val exerciseNotification = service.buildNotification()
             assertEquals(R.drawable.ic_notification_fitty, exerciseNotification.smallIcon.resId)
-            assertEquals("Планка · подход 2 из 3", exerciseNotification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
-            assertEquals("Цель ✓ · +0:05", exerciseNotification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString())
-            assertEquals(R.layout.notification_live_exercise_collapsed, exerciseNotification.contentView?.layoutId)
-            assertEquals(R.layout.notification_live_exercise, exerciseNotification.bigContentView?.layoutId)
-            assertEquals(android.app.Notification.VISIBILITY_PRIVATE, exerciseNotification.visibility)
+            assertEquals("Планка · подход 2 из 3", exerciseNotification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+            assertEquals("Цель ✓ · +0:05", exerciseNotification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+            assertTimerActions(exerciseNotification, R.id.notif_action_stop)
+            assertEquals(Notification.VISIBILITY_PRIVATE, exerciseNotification.visibility)
             val publicExercise = requireNotNull(exerciseNotification.publicVersion)
-            assertEquals("Таймер упражнения", publicExercise.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
-            assertEquals("Цель ✓ · +0:05", publicExercise.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString())
-            val exerciseView = publicExercise.contentView.apply(application, null)
+            assertEquals("Таймер упражнения", publicExercise.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+            assertEquals("Цель ✓ · +0:05", publicExercise.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+            val exerciseView = publicExercise.renderContent()
             assertEquals("Таймер упражнения", exerciseView.findViewById<android.widget.TextView>(R.id.notif_subtitle).text.toString())
             val lockedExercise = buildWorkoutTimerNotification(
                 application, application.setTimerSignals.exerciseNotification.value, null, 35_000L, locked = true,
             )
-            assertEquals("Таймер упражнения", lockedExercise.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
+            assertEquals("Таймер упражнения", lockedExercise.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
 
             application.setTimerSignals.clearExerciseNotification("ex-1")
             application.nowMillis = 10_000L
@@ -220,19 +221,18 @@ class SetTimerSignalServiceTest {
                 ),
             )
             val restNotification = service.buildNotification()
-            assertEquals("Таймер отдыха", restNotification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
-            assertEquals("Отдых · 1:30", restNotification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString())
-            assertEquals(R.layout.notification_live_rest_collapsed, restNotification.contentView?.layoutId)
-            assertEquals(R.layout.notification_live_rest, restNotification.bigContentView?.layoutId)
-            assertEquals(android.app.Notification.VISIBILITY_PRIVATE, restNotification.visibility)
+            assertEquals("Таймер отдыха", restNotification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+            assertEquals("Отдых · 1:30", restNotification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+            assertTimerActions(restNotification, R.id.notif_action_plus30, R.id.notif_action_reset)
+            assertEquals(Notification.VISIBILITY_PRIVATE, restNotification.visibility)
             val publicRest = requireNotNull(restNotification.publicVersion)
-            assertEquals("Отдых · 1:30", publicRest.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString())
-            val restView = publicRest.contentView.apply(application, null)
+            assertEquals("Отдых · 1:30", publicRest.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+            val restView = publicRest.renderContent()
             assertEquals("Таймер отдыха", restView.findViewById<android.widget.TextView>(R.id.notif_subtitle).text.toString())
             val lockedRest = buildWorkoutTimerNotification(
                 application, null, application.setTimerSignals.restNotification.value, 10_000L, locked = true,
             )
-            val lockedRestView = lockedRest.contentView.apply(application, null)
+            val lockedRestView = lockedRest.renderContent()
             assertEquals("Таймер отдыха", lockedRestView.findViewById<android.widget.TextView>(R.id.notif_subtitle).text.toString())
         } finally {
             application.setTimerSignals.cancelWorkout(42L)
@@ -280,7 +280,7 @@ class SetTimerSignalServiceTest {
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(1, fakePlayer.playedSignals.size)
             val overtimeNotification = service.buildNotification()
-            assertEquals("Цель ✓ · +0:15", overtimeNotification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString())
+            assertEquals("Цель ✓ · +0:15", overtimeNotification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
 
             // Rest timer -> plays signal once at 0:00 and auto-dismisses even when UI expires simultaneously
             application.setTimerSignals.clearExerciseNotification("ex-goal")
@@ -425,6 +425,25 @@ class SetTimerSignalServiceTest {
         clock.value = 60_000L
         runCurrent()
         assertEquals(1, played)
+    }
+
+    // Robolectric API 36 can render the app's custom content here. We don't assert System UI styling.
+    @Suppress("DEPRECATION")
+    private fun Notification.renderContent(expanded: Boolean = false): View {
+        val builder = Notification.Builder.recoverBuilder(application, this)
+        val views = if (expanded) builder.createBigContentView() else builder.createContentView()
+        return requireNotNull(views).apply(application, null)
+    }
+
+    private fun assertTimerActions(notification: Notification, vararg actionIds: Int) {
+        val collapsed = notification.renderContent()
+        val expanded = notification.renderContent(expanded = true)
+        for (id in actionIds) {
+            assertNotNull(collapsed.findViewById<View>(id))
+            assertNotNull(expanded.findViewById<View>(id))
+        }
+        assertNull(collapsed.findViewById<View>(R.id.notif_progress))
+        assertNotNull(expanded.findViewById<View>(R.id.notif_progress))
     }
 
     private fun waitUntilIdle(timeoutMillis: Long = 5_000L, predicate: () -> Boolean) {

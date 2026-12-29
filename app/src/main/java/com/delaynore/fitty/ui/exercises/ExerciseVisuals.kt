@@ -15,15 +15,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,16 +37,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.delaynore.fitty.data.exercises.ExerciseType
 import com.delaynore.fitty.data.exercises.TechniqueDifficulty
 import com.delaynore.fitty.domain.CATALOG_SEARCH_MAX_GRAPHEMES
-import com.delaynore.fitty.domain.capGraphemes
-import com.delaynore.fitty.domain.normalizeSingleLineInput
+import com.delaynore.fitty.ui.rememberDraftInput
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
@@ -337,7 +331,7 @@ internal fun CatalogSearchInput(
     containerColor: Color = MaterialTheme.colorScheme.surface,
     clearButtonSize: Dp = 36.dp,
 ) {
-    var field by remember(resetVersion) { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val field = rememberDraftInput(value, resetVersion, onValueChange, maxGraphemes = CATALOG_SEARCH_MAX_GRAPHEMES)
     Surface(
         modifier = modifier.height(48.dp),
         color = containerColor,
@@ -360,7 +354,7 @@ internal fun CatalogSearchInput(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (field.text.isEmpty()) {
+                if (field.state.text.isEmpty()) {
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
@@ -368,23 +362,9 @@ internal fun CatalogSearchInput(
                     )
                 }
                 BasicTextField(
-                    value = field,
-                    onValueChange = { rawNext ->
-                        val normalized = rawNext.text
-                            .normalizeSingleLineInput()
-                            .capGraphemes(CATALOG_SEARCH_MAX_GRAPHEMES)
-                        val next = if (normalized == rawNext.text) {
-                            rawNext
-                        } else {
-                            val start = rawNext.selection.start.coerceIn(0, normalized.length)
-                            val end = rawNext.selection.end.coerceIn(0, normalized.length)
-                            rawNext.copy(text = normalized, selection = TextRange(start, end))
-                        }
-                        val changed = next.text != field.text
-                        field = next
-                        if (changed) onValueChange(next.text)
-                    },
-                    singleLine = true,
+                    state = field.state,
+                    inputTransformation = field.transformation,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
@@ -395,7 +375,7 @@ internal fun CatalogSearchInput(
                         .testTag(inputTag),
                 )
             }
-            if (field.text.isNotEmpty()) {
+            if (field.state.text.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .size(clearButtonSize)

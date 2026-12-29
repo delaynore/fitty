@@ -689,7 +689,7 @@ private fun WorkoutContent(
                         saving = uiState.saving,
                         error = uiState.error,
                         onInput = callbacks.onChangeSetEdit,
-                        onOpenWeightCalculator = if (canOpenCalculator && editExercise != null) {
+                        onOpenWeightCalculator = if (canOpenCalculator) {
                             { callbacks.onOpenSetEditWeightCalculator(editExercise) }
                         } else {
                             null

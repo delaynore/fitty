@@ -247,8 +247,8 @@ class AnalyticsDynamicsPreferencesTest {
         val state = vm.uiState.value
         assertTrue(state.dynamicsSeries!!.isViewingCurrentPeriod)
         assertEquals(currentWeekStart, state.dynamicsSelectedWeekStart)
-        assertNull(state.dynamicsSeries!!.weekVariantFilter)
-        assertEquals(DynamicsComparisonBaseline.FourWeekAverage, state.dynamicsSeries!!.comparisonBaseline)
+        assertNull(state.dynamicsSeries.weekVariantFilter)
+        assertEquals(DynamicsComparisonBaseline.FourWeekAverage, state.dynamicsSeries.comparisonBaseline)
         assertEquals(
             DynamicsExerciseWorkoutBaseline.PreviousWorkout,
             state.dynamicsExerciseSeries!!.workoutBaseline,

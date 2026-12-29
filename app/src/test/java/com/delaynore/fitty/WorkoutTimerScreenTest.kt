@@ -10,7 +10,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -99,7 +99,14 @@ class WorkoutTimerScreenTest {
                 compose.awaitText("A")
                 tap("A")
                 awaitHistorySet("0:47").performClick()
-                compose.onNodeWithTag("history-set-duration").performTextReplacement("49")
+                val seconds = compose.onNodeWithTag("history-set-duration")
+                seconds.performTextReplacement("59")
+                compose.onNodeWithContentDescription("Секунды, +5").performClick()
+                compose.onNodeWithTag("history-set-minutes").assertTextEquals("1")
+                seconds.assertTextEquals("04")
+                compose.onNodeWithContentDescription("Секунды, −5").performClick()
+                compose.onNodeWithTag("history-set-minutes").assertTextEquals("0")
+                seconds.performTextReplacement("49")
 
                 tap("Сохранить")
                 awaitHistorySet("0:49")
