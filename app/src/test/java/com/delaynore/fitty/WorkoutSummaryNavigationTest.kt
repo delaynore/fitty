@@ -3,8 +3,8 @@ package com.delaynore.fitty
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -509,7 +509,7 @@ class WorkoutSummaryScreenUiTest {
         rule.onNodeWithTag("summary-achievement-card-c3").assertExists()
         val layouts = mutableListOf<TextLayoutResult>()
         rule.onNodeWithText("Макс. расчётная нагрузка за повторение", useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         assertFalse(layouts.single().hasVisualOverflow)
         rule.onNodeWithTag("summary-achievement-card-c4").assertDoesNotExist()
         rule.onNodeWithTag("summary-achievement-card-c5").assertDoesNotExist()

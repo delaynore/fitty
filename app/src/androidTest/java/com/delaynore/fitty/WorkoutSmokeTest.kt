@@ -14,7 +14,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -210,7 +210,7 @@ class WorkoutSmokeTest {
     }
 
     private fun calendarStamp(date: LocalDate): String {
-        val shortMonth = when (date.month) {
+        val shortMonth = when (requireNotNull(date.month)) {
             Month.JANUARY -> "ЯНВ"
             Month.FEBRUARY -> "ФЕВ"
             Month.MARCH -> "МАР"
