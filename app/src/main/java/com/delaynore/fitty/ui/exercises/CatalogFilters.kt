@@ -20,11 +20,13 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.RangeSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -431,8 +433,17 @@ private fun DifficultyAccordionBody(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            val start = filters.minDifficulty.ordinal.toFloat()
+            val end = filters.maxDifficulty.ordinal.toFloat()
+            val slider = remember { RangeSliderState(start, end, steps = 1, trackRange = 0f..levels.lastIndex.toFloat()) }
+            SideEffect {
+                // Expand first when jumping to a higher level. Each thumb is clamped by the other.
+                if (start > slider.endValue) slider.endValue = end
+                slider.startValue = start
+                slider.endValue = end
+            }
             RangeSlider(
-                value = filters.minDifficulty.ordinal.toFloat()..filters.maxDifficulty.ordinal.toFloat(),
+                state = slider,
                 onValueChange = { range ->
                     onDragStateChange(true)
                     val startIndex = range.start.roundToInt().coerceIn(0, levels.lastIndex)
@@ -444,8 +455,6 @@ private fun DifficultyAccordionBody(
                     }
                 },
                 onValueChangeFinished = { onDragStateChange(false) },
-                valueRange = 0f..levels.lastIndex.toFloat(),
-                steps = 1,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("filter-difficulty-slider"),

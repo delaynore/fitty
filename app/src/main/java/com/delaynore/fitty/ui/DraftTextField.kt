@@ -14,16 +14,23 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.byValue
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,26 +41,60 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.delaynore.fitty.domain.TextLimitStatus
+import com.delaynore.fitty.domain.capGraphemes
 import com.delaynore.fitty.domain.normalizeSingleLineInput
 import com.delaynore.fitty.ui.theme.FittyTheme
 
-internal fun normalizeDraftTextFieldValue(
-    rawNext: TextFieldValue,
+internal class DraftInput(
+    initialText: String,
     singleLine: Boolean,
-): TextFieldValue {
-    if (!singleLine) return rawNext
-    val normalized = rawNext.text.normalizeSingleLineInput()
-    if (normalized == rawNext.text) return rawNext
-    val start = rawNext.selection.start.coerceIn(0, normalized.length)
-    val end = rawNext.selection.end.coerceIn(0, normalized.length)
-    return rawNext.copy(text = normalized, selection = TextRange(start, end))
+    maxGraphemes: Int?,
+    private val onChange: (String) -> Unit,
+) {
+    val state = TextFieldState(initialText)
+    private var reportedText by mutableStateOf(initialText)
+
+    val transformation = InputTransformation.byValue { _, proposed ->
+        val raw = proposed.toString()
+        val normalized = if (singleLine) raw.normalizeSingleLineInput() else raw
+        val accepted = if (maxGraphemes == null) normalized else normalized.capGraphemes(maxGraphemes)
+        // Save can run immediately after the edit, before a flow collector resumes.
+        report(accepted)
+        if (accepted == raw) proposed else accepted
+    }
+
+    private fun report(text: String) {
+        if (text == reportedText) return
+        reportedText = text
+        onChange(text)
+    }
+
+    // Undo and redo bypass InputTransformation.
+    suspend fun observeHistory() {
+        snapshotFlow { state.text.toString().takeIf { it != reportedText } }
+            .collect { if (it != null) report(it) }
+    }
+}
+
+@Composable
+internal fun rememberDraftInput(
+    value: String,
+    resetKey: Any?,
+    onChange: (String) -> Unit,
+    singleLine: Boolean = true,
+    maxGraphemes: Int? = null,
+): DraftInput {
+    val latestOnChange by rememberUpdatedState(onChange)
+    val input = remember(resetKey, singleLine, maxGraphemes) {
+        DraftInput(value, singleLine, maxGraphemes) { latestOnChange(it) }
+    }
+    LaunchedEffect(input) { input.observeHistory() }
+    return input
 }
 
 internal fun Modifier.draftInputBorder(
@@ -98,7 +139,7 @@ internal fun DraftTextField(
     compact: Boolean = false,
 ) {
     // The field owns selection and IME composition. Only a new draft resets the buffer.
-    var field by remember(resetKey) { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val field = rememberDraftInput(value, resetKey, onValueChange, singleLine)
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val effectiveMinLines = if (singleLine) 1 else minLines.coerceAtLeast(1)
@@ -141,23 +182,16 @@ internal fun DraftTextField(
     val verticalPadding = if (centeredNumeric || compact) 7.dp else 12.dp
 
     BasicTextField(
-        value = field,
-        onValueChange = { rawNext ->
-            val next = normalizeDraftTextFieldValue(rawNext, singleLine)
-            val textChanged = next.text != field.text
-            field = next
-            if (textChanged) onValueChange(next.text)
-        },
+        state = field.state,
+        inputTransformation = field.transformation,
         modifier = modifier,
         enabled = enabled,
         textStyle = baseStyle,
         keyboardOptions = keyboardOptions,
-        singleLine = singleLine,
-        minLines = effectiveMinLines,
-        maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+        lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(minHeightInLines = effectiveMinLines),
         interactionSource = interactionSource,
         cursorBrush = SolidColor(cursorColor),
-        decorationBox = { innerTextField ->
+        decorator = { innerTextField ->
             Column(verticalArrangement = Arrangement.spacedBy(if (compact || centeredNumeric) 2.dp else 6.dp)) {
                 if (label != null) {
                     CompositionLocalProvider(
@@ -199,7 +233,7 @@ internal fun DraftTextField(
                         else -> Alignment.CenterStart
                     },
                 ) {
-                    if (field.text.isEmpty() && placeholder != null) {
+                    if (field.state.text.isEmpty() && placeholder != null) {
                         CompositionLocalProvider(
                             LocalTextStyle provides baseStyle.copy(color = FittyTheme.colors.textPlaceholder),
                             LocalContentColor provides FittyTheme.colors.textPlaceholder,

@@ -28,11 +28,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -837,14 +839,14 @@ private fun DifficultySliderBlock(
                         FittyTheme.colors.textDim
                     },
                 )
+                val slider = remember { SliderState(currentIndex.toFloat(), steps = 2, trackRange = 0f..3f) }
+                SideEffect { slider.value = currentIndex.toFloat() }
                 Slider(
-                    value = currentIndex.toFloat(),
+                    state = slider,
                     onValueChange = { raw ->
                         val step = raw.roundToInt().coerceIn(0, 3)
                         onSelect(if (step == 0) null else TechniqueDifficulty.entries[step - 1])
                     },
-                    valueRange = 0f..3f,
-                    steps = 2,
                     enabled = enabled,
                     modifier = Modifier
                         .fillMaxWidth()

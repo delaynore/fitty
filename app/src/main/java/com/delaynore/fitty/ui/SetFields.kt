@@ -25,15 +25,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -43,11 +42,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -285,7 +282,7 @@ internal fun SingleMeasureCapsuleInput(
     fieldModifier: Modifier = Modifier,
 ) {
     // The field owns selection and IME composition. Only resetKey resets the buffer (ADR-0002).
-    var field by remember(resetKey) { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val field = rememberDraftInput(value, resetKey, onValueChange)
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val localFocusRequester = remember { FocusRequester() }
@@ -333,7 +330,7 @@ internal fun SingleMeasureCapsuleInput(
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val measureText = field.text.ifEmpty { placeholderText.ifBlank { "—" } }
+        val measureText = field.state.text.toString().ifEmpty { placeholderText.ifBlank { "—" } }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
@@ -355,15 +352,10 @@ internal fun SingleMeasureCapsuleInput(
                         .padding(horizontal = 4.dp),
                 )
                 BasicTextField(
-                    value = field,
-                    onValueChange = { rawNext ->
-                        val next = normalizeDraftTextFieldValue(rawNext, singleLine = true)
-                        val changed = next.text != field.text
-                        field = next
-                        if (changed) onValueChange(next.text)
-                    },
+                    state = field.state,
+                    inputTransformation = field.transformation,
                     enabled = enabled,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = valueStyle,
                     keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
                     interactionSource = interactionSource,
@@ -371,12 +363,12 @@ internal fun SingleMeasureCapsuleInput(
                     modifier = fieldModifier
                         .focusRequester(localFocusRequester)
                         .matchParentSize(),
-                    decorationBox = { innerTextField ->
+                    decorator = { innerTextField ->
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (field.text.isEmpty()) {
+                            if (field.state.text.isEmpty()) {
                                 Text(
                                     text = placeholderText.ifBlank { "—" },
                                     style = valueStyle.copy(color = FittyTheme.colors.textPlaceholder),

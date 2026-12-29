@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +66,7 @@ import com.delaynore.fitty.ui.SetFields
 import com.delaynore.fitty.ui.SingleMeasureCapsuleInput
 import com.delaynore.fitty.ui.measureLabel
 import com.delaynore.fitty.ui.measureTag
+import com.delaynore.fitty.ui.rememberDraftInput
 import com.delaynore.fitty.ui.theme.FittyTheme
 
 @Composable
@@ -389,15 +391,17 @@ private fun HistorySetFields(
                 DurationStepper(
                     label = "Минуты", value = draft.minutes, tag = "history-set-minutes", step = 1,
                     enabled = enabled, invalid = errors.measure != null, modifier = Modifier.weight(1f),
+                    resetKey = measureResetKey,
                     onChange = { text -> onChange { it.copy(minutes = text) } },
-                    onStep = { delta -> onChange { it.adjustDuration(delta * 60) } },
+                    onStep = { delta -> onProgrammaticMeasureChange { it.adjustDuration(delta * 60) } },
                 )
                 Text(":", modifier = Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
                 DurationStepper(
                     label = "Секунды", value = draft.measure, tag = measureTag, step = 5,
                     enabled = enabled, invalid = errors.measure != null, modifier = Modifier.weight(1f),
+                    resetKey = measureResetKey,
                     onChange = { text -> onChange { it.copy(measure = text) } },
-                    onStep = { delta -> onChange { it.adjustDuration(delta) } },
+                    onStep = { delta -> onProgrammaticMeasureChange { it.adjustDuration(delta) } },
                 )
             }
             errors.measure?.let { InputError(it) }
@@ -433,6 +437,7 @@ private fun DurationStepper(
     value: String,
     tag: String,
     step: Int,
+    resetKey: Any,
     enabled: Boolean,
     invalid: Boolean,
     modifier: Modifier,
@@ -452,8 +457,12 @@ private fun DurationStepper(
                     modifier = Modifier.semantics { contentDescription = "$label, −$step" },
                 ) { Text("−", style = MaterialTheme.typography.titleMedium) }
                 val textColor = if (enabled) MaterialTheme.colorScheme.onSurface else FittyTheme.colors.textDisabled
+                val field = rememberDraftInput(value, resetKey, onChange)
                 BasicTextField(
-                    value = value, onValueChange = onChange, enabled = enabled, singleLine = true,
+                    state = field.state,
+                    inputTransformation = field.transformation,
+                    enabled = enabled,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.weight(1f).testTag(tag).semantics { contentDescription = label },
                     textStyle = FittyTheme.typography.metric.copy(fontSize = 22.sp, textAlign = TextAlign.Center, color = textColor),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
